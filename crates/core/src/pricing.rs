@@ -5,6 +5,7 @@ use serde::Deserialize;
 const PER_MILLION: f64 = 1_000_000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct ModelPrice {
     pub input: f64,
     pub output: f64,
