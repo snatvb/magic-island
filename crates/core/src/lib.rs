@@ -2,4 +2,5 @@ pub mod claude;
 pub mod money;
 pub mod pricing;
 pub mod session;
+pub mod tail;
 pub mod turn;
