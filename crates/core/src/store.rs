@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::ffi::OsStr;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use crate::claude::record::parse_line;
+use crate::claude::record::{ClaudeLine, ClaudeRecord, parse_line};
 use crate::session::{Provider, Session, Stream};
 use crate::tail::{LineTail, TailStatus};
 
@@ -63,6 +64,32 @@ fn jsonl_stem(name: &OsStr) -> Option<String> {
     Some(file.file_stem()?.to_string_lossy().into_owned())
 }
 
+fn response_key(message_id: &str, request_id: Option<&str>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    message_id.hash(&mut hasher);
+    0u8.hash(&mut hasher);
+    request_id.unwrap_or_default().hash(&mut hasher);
+    hasher.finish()
+}
+
+fn claim_record(record: ClaudeRecord, owner: u32, owners: &mut HashMap<u64, u32>) -> ClaudeRecord {
+    let (key, at) = match &record {
+        ClaudeRecord::Assistant(message) => (
+            response_key(&message.message_id, message.request_id.as_deref()),
+            message.at,
+        ),
+        _ => return record,
+    };
+    match owners.entry(key) {
+        Entry::Vacant(slot) => {
+            slot.insert(owner);
+            record
+        }
+        Entry::Occupied(slot) if *slot.get() == owner => record,
+        Entry::Occupied(_) => ClaudeRecord::Ignored { at: Some(at) },
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct IngestStats {
     pub lines: u64,
@@ -81,6 +108,9 @@ pub struct SessionStore {
     filters: Vec<String>,
     sessions: HashMap<String, Session>,
     files: HashMap<PathBuf, TrackedFile>,
+    owners: HashMap<u64, u32>,
+    session_ids: Vec<String>,
+    session_indexes: HashMap<String, u32>,
     stats: IngestStats,
 }
 
@@ -91,8 +121,27 @@ impl SessionStore {
             filters,
             sessions: HashMap::new(),
             files: HashMap::new(),
+            owners: HashMap::new(),
+            session_ids: Vec::new(),
+            session_indexes: HashMap::new(),
             stats: IngestStats::default(),
         }
+    }
+
+    fn register_session(&mut self, session_id: &str) -> u32 {
+        let index = match self.session_indexes.get(session_id) {
+            Some(index) => *index,
+            None => {
+                let index = self.session_ids.len() as u32;
+                self.session_ids.push(session_id.to_string());
+                self.session_indexes.insert(session_id.to_string(), index);
+                index
+            }
+        };
+        self.sessions
+            .entry(session_id.to_string())
+            .or_insert_with(|| Session::new(Provider::Claude, session_id.to_string()));
+        index
     }
 
     pub fn root(&self) -> &Path {
@@ -105,12 +154,11 @@ impl SessionStore {
             LogFile::Filtered | LogFile::NotALog => return Ok(false),
         };
         let size = std::fs::metadata(path)?.len();
-        self.sessions
-            .entry(session_id.clone())
-            .or_insert_with(|| Session::new(Provider::Claude, session_id.clone()));
+        let owner = self.register_session(&session_id);
         let SessionStore {
             files,
             sessions,
+            owners,
             stats,
             ..
         } = self;
@@ -149,7 +197,9 @@ impl SessionStore {
             stats.lines += 1;
             match parse_line(line) {
                 Ok(parsed) => {
-                    session.apply(&stream, parsed);
+                    let ClaudeLine { cwd, record } = parsed;
+                    let record = claim_record(record, owner, owners);
+                    session.apply(&stream, ClaudeLine { cwd, record });
                     applied = true;
                 }
                 Err(_) => stats.skipped_lines += 1,
@@ -165,6 +215,11 @@ impl SessionStore {
     pub fn stats(&self) -> IngestStats {
         self.stats
     }
+
+    #[cfg(test)]
+    pub fn owner_map_len(&self) -> usize {
+        self.owners.len()
+    }
 }
 
 #[cfg(test)]
@@ -179,6 +234,9 @@ mod tests {
     const SUB_NUMBERED: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:07.000Z","requestId":"req_3","message":{"id":"msg_{}","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":3}}}"#;
     const BROKEN: &str = r#"{"type":"#;
     const TITLE_FILTER: &str = "-t3code-claude-title-";
+    const EXPENSIVE: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:05.000Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"tool_use","usage":{"input_tokens":1000000,"output_tokens":0}}}"#;
+    const EXPENSIVE_REQ2: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:05.000Z","requestId":"req_2","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"tool_use","usage":{"input_tokens":1000000,"output_tokens":0}}}"#;
+    const FOREIGN: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:00.000Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"tool_use","usage":{"input_tokens":0,"output_tokens":0}}}"#;
 
     struct TempRoot {
         path: PathBuf,
@@ -241,6 +299,18 @@ mod tests {
 
     fn ingest(store: &mut SessionStore, path: &Path) -> bool {
         store.ingest(path).unwrap()
+    }
+
+    fn within(cost: f64, expected: f64) -> bool {
+        (cost - expected).abs() < 1e-9
+    }
+
+    fn total_cost(store: &SessionStore) -> f64 {
+        let prices = crate::pricing::PriceTable::embedded();
+        store
+            .sessions()
+            .map(|session| session.cost_total(&prices))
+            .sum()
     }
 
     #[test]
@@ -553,5 +623,101 @@ mod tests {
         root.write("p1/s1.jsonl", "");
         assert!(ingest(&mut store, &path));
         assert_eq!(main_session(&store, "s1").message_count(), 0);
+    }
+
+    #[test]
+    fn response_copied_into_a_later_session_is_counted_once() {
+        let root = TempRoot::new("owner-first-wins");
+        let s1 = root.write("p1/s1.jsonl", &joined(&[EXPENSIVE]));
+        let s2 = root.write("p1/s2.jsonl", &joined(&[EXPENSIVE]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &s1);
+        ingest(&mut store, &s2);
+        assert_eq!(main_session(&store, "s1").message_count(), 1);
+        assert_eq!(main_session(&store, "s2").message_count(), 0);
+        assert!(within(total_cost(&store), 4.0), "{:?}", total_cost(&store));
+    }
+
+    #[test]
+    fn response_is_owned_by_whichever_session_was_ingested_first() {
+        let root = TempRoot::new("owner-second-wins");
+        let s1 = root.write("p1/s1.jsonl", &joined(&[EXPENSIVE]));
+        let s2 = root.write("p1/s2.jsonl", &joined(&[EXPENSIVE]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &s2);
+        ingest(&mut store, &s1);
+        assert_eq!(main_session(&store, "s1").message_count(), 0);
+        assert_eq!(main_session(&store, "s2").message_count(), 1);
+        assert!(within(total_cost(&store), 4.0), "{:?}", total_cost(&store));
+    }
+
+    #[test]
+    fn same_message_id_with_another_request_id_is_owned_twice() {
+        let root = TempRoot::new("owner-request-id");
+        let s1 = root.write("p1/s1.jsonl", &joined(&[EXPENSIVE]));
+        let s2 = root.write("p1/s2.jsonl", &joined(&[EXPENSIVE_REQ2]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &s1);
+        ingest(&mut store, &s2);
+        assert_eq!(main_session(&store, "s1").message_count(), 1);
+        assert_eq!(main_session(&store, "s2").message_count(), 1);
+        assert!(within(total_cost(&store), 8.0), "{:?}", total_cost(&store));
+    }
+
+    #[test]
+    fn same_key_in_main_and_subagent_of_one_session_counts_twice() {
+        let root = TempRoot::new("owner-own-streams");
+        let main = root.write("p1/s1.jsonl", &joined(&[EXPENSIVE]));
+        let sub = root.write("p1/s1/subagents/a.jsonl", &joined(&[EXPENSIVE]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &main);
+        ingest(&mut store, &sub);
+        assert_eq!(main_session(&store, "s1").message_count(), 2);
+        assert!(within(total_cost(&store), 8.0), "{:?}", total_cost(&store));
+    }
+
+    #[test]
+    fn owner_keeps_its_response_after_its_file_is_truncated() {
+        let root = TempRoot::new("owner-truncate");
+        let main = root.write("p1/s1.jsonl", &joined(&[PROMPT, EXPENSIVE]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &main);
+        assert_eq!(store.owner_map_len(), 1);
+        root.write("p1/s1.jsonl", &joined(&[EXPENSIVE]));
+        ingest(&mut store, &main);
+        assert_eq!(main_session(&store, "s1").message_count(), 1);
+        assert_eq!(store.owner_map_len(), 1);
+    }
+
+    #[test]
+    fn foreign_duplicate_counts_only_as_activity() {
+        let root = TempRoot::new("owner-foreign-activity");
+        let s1 = root.write("p1/s1.jsonl", &joined(&[PROMPT, FOREIGN]));
+        let s2 = root.write("p2/s2.jsonl", &joined(&[FOREIGN]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &s1);
+        ingest(&mut store, &s2);
+        let session = main_session(&store, "s2");
+        assert_eq!(session.message_count(), 0);
+        assert_eq!(session.turn().last_activity(), Some(at(0)));
+    }
+
+    #[test]
+    fn owner_map_holds_one_entry_per_distinct_response() {
+        let root = TempRoot::new("owner-map-size");
+        let first: String = (1..=1_000)
+            .map(|number| format!("{}\n", SUB_NUMBERED.replace("{}", &number.to_string())))
+            .collect();
+        let second: String = (1_001..=2_000)
+            .map(|number| format!("{}\n", SUB_NUMBERED.replace("{}", &number.to_string())))
+            .collect();
+        let s1 = root.write("p1/s1.jsonl", &first);
+        let s2 = root.write("p2/s2.jsonl", &second);
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &s1);
+        ingest(&mut store, &s2);
+        assert_eq!(store.owner_map_len(), 2_000);
+        assert_eq!(main_session(&store, "s1").message_count(), 1_000);
+        assert_eq!(main_session(&store, "s2").message_count(), 1_000);
     }
 }
