@@ -1,0 +1,236 @@
+use std::ffi::OsStr;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::session::Stream;
+use crate::store::{LogFile, classify_path};
+
+pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Vec<PathBuf>> {
+    let mut directories = vec![root.to_path_buf()];
+    let mut mains: Vec<(SystemTime, PathBuf)> = Vec::new();
+    let mut others: Vec<(SystemTime, PathBuf)> = Vec::new();
+
+    while let Some(directory) = directories.pop() {
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                if directory == root {
+                    return Err(error);
+                }
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                continue;
+            };
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                directories.push(path);
+                continue;
+            }
+            if path.extension() != Some(OsStr::new("jsonl")) {
+                continue;
+            }
+            let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
+                continue;
+            };
+            if modified < modified_since {
+                continue;
+            }
+            let is_main = matches!(
+                classify_path(root, &path, &[]),
+                LogFile::Session {
+                    stream: Stream::Main,
+                    ..
+                }
+            );
+            if is_main {
+                mains.push((modified, path));
+            } else {
+                others.push((modified, path));
+            }
+        }
+    }
+
+    for group in [&mut mains, &mut others] {
+        group.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    }
+    Ok(mains
+        .into_iter()
+        .chain(others)
+        .map(|(_, path)| path)
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    struct TempRoot {
+        path: PathBuf,
+    }
+
+    impl TempRoot {
+        fn new(name: &str) -> TempRoot {
+            let path = std::env::temp_dir()
+                .join(format!("agent-island-scan-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            TempRoot { path }
+        }
+
+        fn write(&self, relative: &str, modified: SystemTime) -> PathBuf {
+            let path = self.path.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "{}\n").unwrap();
+            let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_modified(modified).unwrap();
+            path
+        }
+
+        fn scan(&self, since: SystemTime) -> io::Result<Vec<PathBuf>> {
+            cold_scan_paths(&self.path, since)
+        }
+
+        fn relative(&self, paths: &[PathBuf]) -> Vec<String> {
+            paths
+                .iter()
+                .map(|path| {
+                    path.strip_prefix(&self.path)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/")
+                })
+                .collect()
+        }
+    }
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn at(offset_seconds: i64) -> SystemTime {
+        let base = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        if offset_seconds < 0 {
+            base - Duration::from_secs((-offset_seconds) as u64)
+        } else {
+            base + Duration::from_secs(offset_seconds as u64)
+        }
+    }
+
+    fn times(offsets: &[i64]) -> Vec<SystemTime> {
+        offsets.iter().map(|offset| at(*offset)).collect()
+    }
+
+    fn written(root: &TempRoot, files: &[(&str, i64)]) {
+        let times = times(&files.iter().map(|(_, offset)| *offset).collect::<Vec<_>>());
+        for ((relative, _), modified) in files.iter().zip(times) {
+            root.write(relative, modified);
+        }
+    }
+
+    #[test]
+    fn a_file_modified_exactly_at_the_boundary_is_included() {
+        let root = TempRoot::new("boundary");
+        written(&root, &[("p/a.jsonl", 0)]);
+        assert_eq!(root.relative(&root.scan(at(0)).unwrap()), ["p/a.jsonl"]);
+    }
+
+    #[test]
+    fn a_file_modified_one_second_early_is_excluded() {
+        let root = TempRoot::new("one-second-early");
+        written(&root, &[("p/a.jsonl", -1)]);
+        assert!(root.scan(at(0)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_jsonl_files_are_collected() {
+        let root = TempRoot::new("only-jsonl");
+        written(
+            &root,
+            &[("p/a.jsonl", 0), ("p/notes.txt", 0), ("p/a.json", 0)],
+        );
+        assert_eq!(root.relative(&root.scan(at(-3600)).unwrap()), ["p/a.jsonl"]);
+    }
+
+    #[test]
+    fn a_main_file_comes_before_the_older_subagent_of_its_session() {
+        let root = TempRoot::new("main-before-subagent");
+        written(&root, &[("p/s1.jsonl", 2), ("p/s1/subagents/x.jsonl", 1)]);
+        assert_eq!(
+            root.relative(&root.scan(at(0)).unwrap()),
+            ["p/s1.jsonl", "p/s1/subagents/x.jsonl"]
+        );
+    }
+
+    #[test]
+    fn main_files_are_ordered_by_modification_time() {
+        let root = TempRoot::new("mtime-order");
+        written(&root, &[("p/s1.jsonl", 2), ("q/s2.jsonl", 1)]);
+        assert_eq!(
+            root.relative(&root.scan(at(0)).unwrap()),
+            ["q/s2.jsonl", "p/s1.jsonl"]
+        );
+    }
+
+    #[test]
+    fn equal_modification_times_break_ties_by_path() {
+        let root = TempRoot::new("path-tie");
+        written(&root, &[("p/b.jsonl", 5), ("p/a.jsonl", 5)]);
+        assert_eq!(
+            root.relative(&root.scan(at(0)).unwrap()),
+            ["p/a.jsonl", "p/b.jsonl"]
+        );
+    }
+
+    #[test]
+    fn equal_modification_times_break_ties_by_path_across_folders() {
+        let root = TempRoot::new("path-tie-folders");
+        written(&root, &[("p/z.jsonl", 5), ("q/a.jsonl", 5)]);
+        assert_eq!(
+            root.relative(&root.scan(at(0)).unwrap()),
+            ["p/z.jsonl", "q/a.jsonl"]
+        );
+    }
+
+    #[test]
+    fn subagent_files_follow_their_main_file_and_keep_their_own_order() {
+        let root = TempRoot::new("subagent-order");
+        written(
+            &root,
+            &[
+                ("p/s1/subagents/y.jsonl", 1),
+                ("p/s1/subagents/x.jsonl", 2),
+                ("p/s1.jsonl", 3),
+            ],
+        );
+        assert_eq!(
+            root.relative(&root.scan(at(0)).unwrap()),
+            [
+                "p/s1.jsonl",
+                "p/s1/subagents/y.jsonl",
+                "p/s1/subagents/x.jsonl"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_empty_root_scans_to_nothing() {
+        let root = TempRoot::new("empty");
+        assert!(root.scan(at(0)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_missing_root_is_an_error() {
+        let missing =
+            std::env::temp_dir().join(format!("agent-island-scan-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&missing);
+        assert!(cold_scan_paths(&missing, at(0)).is_err());
+    }
+}

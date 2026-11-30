@@ -80,7 +80,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let day_start = local_midnight(tz, today);
     let day_end = local_midnight(tz, add_days(today, 1));
     let days_from_monday = i64::from(today.weekday().num_days_from_monday());
-    let week_start = local_midnight(tz, add_days(today, -days_from_monday));
+    let week_start = week_start(now, tz);
     let week_end = local_midnight(tz, add_days(today, 7 - days_from_monday));
 
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -187,6 +187,12 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         unpriced_models,
         models_seen,
     }
+}
+
+pub fn week_start<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
+    let today = now.with_timezone(tz).date_naive();
+    let days_from_monday = i64::from(today.weekday().num_days_from_monday());
+    local_midnight(tz, add_days(today, -days_from_monday))
 }
 
 fn local_midnight<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> DateTime<Utc> {
@@ -683,5 +689,45 @@ mod tests {
         assert_eq!(short_model(&prices, "claude-haiku-5-5"), "haiku");
         assert_eq!(short_model(&prices, "CLAUDE-OPUS-9"), "opus");
         assert_eq!(short_model(&prices, "fable-opus-mix"), "fable");
+    }
+
+    #[test]
+    fn week_start_is_monday_midnight_for_a_wednesday() {
+        assert_eq!(
+            week_start(utc("2026-11-25T06:20:00Z"), &tz(0)),
+            utc("2026-11-23T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn week_start_of_monday_midnight_is_itself() {
+        assert_eq!(
+            week_start(utc("2026-11-23T00:00:00Z"), &tz(0)),
+            utc("2026-11-23T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn week_start_of_sunday_evening_is_the_same_monday() {
+        assert_eq!(
+            week_start(utc("2026-11-29T23:59:59Z"), &tz(0)),
+            utc("2026-11-23T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn week_start_follows_the_local_week_ahead_of_utc() {
+        assert_eq!(
+            week_start(utc("2026-11-22T22:00:00Z"), &tz(3)),
+            utc("2026-11-22T21:00:00Z")
+        );
+    }
+
+    #[test]
+    fn week_start_follows_the_local_week_behind_utc() {
+        assert_eq!(
+            week_start(utc("2026-11-23T03:00:00Z"), &tz(-5)),
+            utc("2026-11-16T05:00:00Z")
+        );
     }
 }

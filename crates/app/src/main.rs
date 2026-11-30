@@ -3,6 +3,9 @@
 slint::include_modules!();
 
 mod cli;
+mod config;
+mod data;
+mod dump;
 mod placement;
 
 use agent_island_core::money::format_usd;
@@ -11,6 +14,9 @@ use slint::{ComponentHandle, Timer};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = cli::parse(std::env::args().skip(1))?;
+    if options.dump_snapshot {
+        return dump_snapshot(&options);
+    }
     select_backend()?;
 
     let island = IslandWindow::new()?;
@@ -24,6 +30,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     island.run()?;
+    Ok(())
+}
+
+fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
+    let mut source = config::source_from_options(options)?;
+    source.set_limits(Vec::new());
+    match source.cold_scan() {
+        Ok(report) => eprintln!(
+            "cold scan: {} files, {} ms",
+            report.files,
+            report.elapsed.as_millis()
+        ),
+        Err(error) => eprintln!(
+            "logs folder not readable: {}: {error}",
+            source.root().display()
+        ),
+    }
+    print!("{}", dump::render_snapshot(&source.snapshot()));
     Ok(())
 }
 

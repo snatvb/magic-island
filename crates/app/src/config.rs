@@ -1,0 +1,248 @@
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use agent_island_core::pricing::PriceTable;
+use agent_island_core::settings::Settings;
+use agent_island_core::store::SessionStore;
+use chrono::{Local, Utc};
+
+use crate::cli::Options;
+use crate::data::{Clock, DataSource};
+
+pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if let Some(config_dir) = non_empty(&env, "CLAUDE_CONFIG_DIR") {
+        return Some(config_dir.join("projects"));
+    }
+    let profile = non_empty(&env, "USERPROFILE")?;
+    Some(profile.join(".claude").join("projects"))
+}
+
+pub fn settings_path(
+    flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    let app_data = non_empty(&env, "APPDATA")?;
+    Some(app_data.join("agent-island").join("settings.toml"))
+}
+
+#[derive(Debug)]
+pub struct LoadedSettings {
+    pub settings: Settings,
+    pub warning: Option<String>,
+}
+
+pub fn load_settings(path: Option<&Path>) -> LoadedSettings {
+    let Some(path) = path else {
+        return LoadedSettings {
+            settings: Settings::default(),
+            warning: None,
+        };
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => match Settings::from_toml(&text) {
+            Ok(settings) => LoadedSettings {
+                settings,
+                warning: None,
+            },
+            Err(error) => fallback(path, &error),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => LoadedSettings {
+            settings: Settings::default(),
+            warning: None,
+        },
+        Err(error) => fallback(path, &error),
+    }
+}
+
+pub fn source_from_options(options: &Options) -> Result<DataSource<Local>, String> {
+    let root = logs_root(options.logs_dir.as_deref(), environment)
+        .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
+    let loaded = load_settings(settings_path(options.settings.as_deref(), environment).as_deref());
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+    let mut prices = PriceTable::embedded();
+    prices.set_overrides(loaded.settings.prices);
+    let store = SessionStore::new(root, loaded.settings.session_filters);
+    let clock: Clock = match options.now {
+        Some(at) => Box::new(move || at),
+        None => Box::new(Utc::now),
+    };
+    Ok(DataSource::new(store, prices, clock, Local))
+}
+
+fn environment(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
+}
+
+fn non_empty(env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
+    let value = env(name)?;
+    if value.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(value))
+    }
+}
+
+fn fallback(path: &Path, error: &dyn std::error::Error) -> LoadedSettings {
+    LoadedSettings {
+        settings: Settings::default(),
+        warning: Some(format!(
+            "settings {}: {error}; using defaults",
+            path.display()
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::fs;
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(name: &str) -> TempDir {
+            let path = std::env::temp_dir()
+                .join(format!("agent-island-config-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).unwrap();
+            TempDir { path }
+        }
+
+        fn write(&self, name: &str, text: &str) -> PathBuf {
+            let path = self.path.join(name);
+            fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let map: HashMap<String, OsString> = pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), OsString::from(value)))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    fn path(text: &str) -> PathBuf {
+        PathBuf::from(text)
+    }
+
+    #[test]
+    fn logs_root_prefers_the_flag() {
+        let root = logs_root(
+            Some(Path::new("D:\\l")),
+            env(&[("CLAUDE_CONFIG_DIR", "D:\\c")]),
+        );
+        assert_eq!(root, Some(path("D:\\l")));
+    }
+
+    #[test]
+    fn logs_root_uses_claude_config_dir_then_projects() {
+        let root = logs_root(
+            None,
+            env(&[
+                ("CLAUDE_CONFIG_DIR", "D:\\c"),
+                ("USERPROFILE", "C:\\Users\\u"),
+            ]),
+        );
+        assert_eq!(root, Some(path("D:\\c\\projects")));
+    }
+
+    #[test]
+    fn empty_claude_config_dir_counts_as_unset() {
+        let root = logs_root(
+            None,
+            env(&[("CLAUDE_CONFIG_DIR", ""), ("USERPROFILE", "C:\\Users\\u")]),
+        );
+        assert_eq!(root, Some(path("C:\\Users\\u\\.claude\\projects")));
+    }
+
+    #[test]
+    fn logs_root_falls_back_to_userprofile() {
+        let root = logs_root(None, env(&[("USERPROFILE", "C:\\Users\\u")]));
+        assert_eq!(root, Some(path("C:\\Users\\u\\.claude\\projects")));
+    }
+
+    #[test]
+    fn logs_root_without_any_environment_is_none() {
+        assert_eq!(logs_root(None, env(&[])), None);
+    }
+
+    #[test]
+    fn settings_path_prefers_the_flag() {
+        let settings = settings_path(Some(Path::new("D:\\s.toml")), env(&[("APPDATA", "X")]));
+        assert_eq!(settings, Some(path("D:\\s.toml")));
+    }
+
+    #[test]
+    fn settings_path_uses_appdata() {
+        let settings = settings_path(None, env(&[("APPDATA", "C:\\Users\\u\\AppData\\Roaming")]));
+        assert_eq!(
+            settings,
+            Some(path(
+                "C:\\Users\\u\\AppData\\Roaming\\agent-island\\settings.toml"
+            ))
+        );
+    }
+
+    #[test]
+    fn empty_or_missing_appdata_gives_no_settings_path() {
+        assert_eq!(settings_path(None, env(&[("APPDATA", "")])), None);
+        assert_eq!(settings_path(None, env(&[])), None);
+    }
+
+    #[test]
+    fn no_path_gives_default_settings_without_a_warning() {
+        let loaded = load_settings(None);
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.warning, None);
+    }
+
+    #[test]
+    fn a_missing_file_gives_default_settings_and_is_not_created() {
+        let dir = TempDir::new("missing-settings");
+        let path = dir.path.join("missing.toml");
+        let loaded = load_settings(Some(&path));
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.warning, None);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_parsing_file_keeps_its_values() {
+        let dir = TempDir::new("good-settings");
+        let path = dir.write("settings.toml", "session_filters = []");
+        let loaded = load_settings(Some(&path));
+        assert_eq!(loaded.settings.session_filters, Vec::<String>::new());
+        assert_eq!(loaded.warning, None);
+    }
+
+    #[test]
+    fn an_unparsable_file_warns_and_uses_defaults() {
+        let dir = TempDir::new("bad-settings");
+        let path = dir.write("settings.toml", "position = 5");
+        let loaded = load_settings(Some(&path));
+        assert_eq!(loaded.settings, Settings::default());
+        let warning = loaded.warning.expect("a warning was produced");
+        assert!(warning.starts_with("settings "), "{warning}");
+        assert!(warning.contains(&path.display().to_string()), "{warning}");
+        assert!(warning.contains("using defaults"), "{warning}");
+    }
+}

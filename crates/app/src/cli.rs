@@ -1,8 +1,15 @@
+use std::path::PathBuf;
 use std::time::Duration;
+
+use chrono::{DateTime, Utc};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Options {
     pub exit_after: Option<Duration>,
+    pub logs_dir: Option<PathBuf>,
+    pub settings: Option<PathBuf>,
+    pub now: Option<DateTime<Utc>>,
+    pub dump_snapshot: bool,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -19,6 +26,23 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
                     .map_err(|_| format!("--exit-after: not a number of seconds: {seconds}"))?;
                 options.exit_after = Some(Duration::from_secs(seconds));
             }
+            "--logs-dir" => {
+                let path = arguments.next().ok_or("--logs-dir needs a path")?;
+                options.logs_dir = Some(PathBuf::from(path));
+            }
+            "--settings" => {
+                let path = arguments.next().ok_or("--settings needs a path")?;
+                options.settings = Some(PathBuf::from(path));
+            }
+            "--now" => {
+                let value = arguments
+                    .next()
+                    .ok_or("--now needs an RFC 3339 timestamp")?;
+                let at = DateTime::parse_from_rfc3339(&value)
+                    .map_err(|_| format!("--now: not an RFC 3339 timestamp: {value}"))?;
+                options.now = Some(at.with_timezone(&Utc));
+            }
+            "--dump-snapshot" => options.dump_snapshot = true,
             unknown => {
                 return Err(format!("unknown argument: {unknown}"));
             }
@@ -33,6 +57,12 @@ mod tests {
 
     fn parse_strs(arguments: &[&str]) -> Result<Options, String> {
         parse(arguments.iter().map(|argument| argument.to_string()))
+    }
+
+    fn utc(instant: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(instant)
+            .expect("valid timestamp")
+            .with_timezone(&Utc)
     }
 
     #[test]
@@ -54,5 +84,89 @@ mod tests {
     #[test]
     fn unknown_argument_fails() {
         assert!(parse_strs(&["--expanded"]).is_err());
+    }
+
+    #[test]
+    fn logs_dir_takes_a_path() {
+        let options = parse_strs(&["--logs-dir", "D:\\logs"]).unwrap();
+        assert_eq!(options.logs_dir, Some(PathBuf::from("D:\\logs")));
+    }
+
+    #[test]
+    fn logs_dir_without_value_fails() {
+        assert!(parse_strs(&["--logs-dir"]).is_err());
+    }
+
+    #[test]
+    fn settings_takes_a_path() {
+        let options = parse_strs(&["--settings", "D:\\s.toml"]).unwrap();
+        assert_eq!(options.settings, Some(PathBuf::from("D:\\s.toml")));
+    }
+
+    #[test]
+    fn settings_without_value_fails() {
+        assert!(parse_strs(&["--settings"]).is_err());
+    }
+
+    #[test]
+    fn now_takes_an_rfc_3339_timestamp() {
+        let options = parse_strs(&["--now", "2026-11-25T06:20:00Z"]).unwrap();
+        assert_eq!(options.now, Some(utc("2026-11-25T06:20:00Z")));
+    }
+
+    #[test]
+    fn now_with_an_offset_is_stored_in_utc() {
+        let options = parse_strs(&["--now", "2026-11-25T09:20:00+03:00"]).unwrap();
+        assert_eq!(options.now, Some(utc("2026-11-25T06:20:00Z")));
+    }
+
+    #[test]
+    fn now_with_an_unparsable_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--now", "yesterday"]).unwrap_err();
+        assert!(error.contains("--now"), "{error}");
+    }
+
+    #[test]
+    fn now_without_value_fails() {
+        assert!(parse_strs(&["--now"]).is_err());
+    }
+
+    #[test]
+    fn dump_snapshot_is_a_valueless_flag() {
+        let options = parse_strs(&["--dump-snapshot"]).unwrap();
+        assert!(options.dump_snapshot);
+        assert_eq!(
+            Options {
+                dump_snapshot: true,
+                ..Options::default()
+            },
+            options
+        );
+    }
+
+    #[test]
+    fn every_flag_in_one_run() {
+        let options = parse_strs(&[
+            "--dump-snapshot",
+            "--now",
+            "2026-11-25T06:20:00Z",
+            "--exit-after",
+            "3",
+            "--logs-dir",
+            "D:\\l",
+            "--settings",
+            "D:\\s.toml",
+        ])
+        .unwrap();
+        assert_eq!(
+            options,
+            Options {
+                exit_after: Some(Duration::from_secs(3)),
+                logs_dir: Some(PathBuf::from("D:\\l")),
+                settings: Some(PathBuf::from("D:\\s.toml")),
+                now: Some(utc("2026-11-25T06:20:00Z")),
+                dump_snapshot: true,
+            }
+        );
     }
 }

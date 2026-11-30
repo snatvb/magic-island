@@ -3,6 +3,7 @@ pub mod island;
 pub mod limits;
 pub mod money;
 pub mod pricing;
+pub mod scan;
 pub mod session;
 pub mod settings;
 pub mod store;

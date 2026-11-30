@@ -1,0 +1,353 @@
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+use chrono::{DateTime, SecondsFormat, Utc};
+
+use agent_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow};
+use agent_island_core::limits::{LimitKind, PaceVerdict};
+use agent_island_core::money::format_usd;
+use agent_island_core::session::Provider;
+
+pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
+    let mut text = String::new();
+    match &snapshot.collapsed {
+        Collapsed::Running {
+            providers,
+            total_usd,
+            count,
+        } => {
+            let providers = providers
+                .iter()
+                .map(|provider| provider_name(provider))
+                .collect::<Vec<&str>>()
+                .join(",");
+            let _ = writeln!(
+                text,
+                "collapsed running {providers} count={count} total={}",
+                format_usd(*total_usd)
+            );
+        }
+        Collapsed::Idle { today_usd } => {
+            let _ = writeln!(text, "collapsed idle today={}", format_usd(*today_usd));
+        }
+    }
+    for row in &snapshot.rows {
+        render_row(&mut text, row);
+    }
+    let _ = writeln!(text, "hidden {}", snapshot.hidden_rows);
+    for bar in &snapshot.bars {
+        render_bar(&mut text, bar);
+    }
+    match &snapshot.ring {
+        Some(ring) => render_ring(&mut text, ring),
+        None => {
+            let _ = writeln!(text, "ring -");
+        }
+    }
+    let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
+    let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
+    let _ = writeln!(text, "unpriced {}", join_models(&snapshot.unpriced_models));
+    let _ = writeln!(text, "seen {}", join_models(&snapshot.models_seen));
+    text
+}
+
+fn render_row(text: &mut String, row: &SessionRow) {
+    let state = if row.running_since.is_some() {
+        "running"
+    } else {
+        "idle"
+    };
+    let model = if row.model.is_empty() {
+        "-"
+    } else {
+        row.model.as_str()
+    };
+    let _ = writeln!(
+        text,
+        "row {} {state} since={} last={} cost={} model={model} name={}",
+        provider_name(&row.provider),
+        time_text(row.running_since),
+        time_text(row.last_activity),
+        format_usd(row.cost_usd),
+        row.name,
+    );
+}
+
+fn render_bar(text: &mut String, bar: &LimitBar) {
+    let _ = writeln!(
+        text,
+        "bar {} remaining={:.1} time_left={:.1} pace={} resets={}",
+        kind_name(&bar.kind),
+        bar.remaining_percent,
+        bar.time_left_percent,
+        verdict_name(&bar.verdict),
+        bar.resets_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+    );
+}
+
+fn render_ring(text: &mut String, ring: &LimitRing) {
+    let _ = writeln!(
+        text,
+        "ring {} used={:.1}",
+        kind_name(&ring.kind),
+        ring.used_percent
+    );
+}
+
+fn provider_name(provider: &Provider) -> &'static str {
+    match provider {
+        Provider::Claude => "claude",
+    }
+}
+
+fn kind_name(kind: &LimitKind) -> String {
+    match kind {
+        LimitKind::FiveHour => "five-hour".to_string(),
+        LimitKind::SevenDay => "seven-day".to_string(),
+        LimitKind::SevenDayModel(model) => format!("seven-day:{model}"),
+    }
+}
+
+fn verdict_name(verdict: &PaceVerdict) -> &'static str {
+    match verdict {
+        PaceVerdict::Ahead => "ahead",
+        PaceVerdict::OnTrack => "on-track",
+        PaceVerdict::Under => "under",
+    }
+}
+
+fn time_text(at: Option<DateTime<Utc>>) -> String {
+    match at {
+        Some(at) => at.to_rfc3339_opts(SecondsFormat::Secs, true),
+        None => "-".to_string(),
+    }
+}
+
+fn join_models(models: &BTreeSet<String>) -> String {
+    if models.is_empty() {
+        "-".to_string()
+    } else {
+        models
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<&str>>()
+            .join(",")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_island_core::island::SessionRow;
+    use std::collections::BTreeSet;
+
+    fn utc(instant: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(instant)
+            .expect("valid timestamp")
+            .with_timezone(&Utc)
+    }
+
+    fn row(
+        state_at: Option<&str>,
+        last_at: Option<&str>,
+        cost_usd: f64,
+        model: &str,
+        name: &str,
+    ) -> SessionRow {
+        SessionRow {
+            provider: Provider::Claude,
+            name: name.to_string(),
+            model: model.to_string(),
+            cost_usd,
+            running_since: state_at.map(utc),
+            last_activity: last_at.map(utc),
+        }
+    }
+
+    fn base(rows: Vec<SessionRow>) -> IslandSnapshot {
+        IslandSnapshot {
+            collapsed: Collapsed::Idle { today_usd: 0.0 },
+            rows,
+            hidden_rows: 0,
+            bars: Vec::new(),
+            ring: None,
+            today_usd: 0.0,
+            week_usd: 0.0,
+            unpriced_models: BTreeSet::new(),
+            models_seen: BTreeSet::new(),
+        }
+    }
+
+    fn empty_snapshot() -> IslandSnapshot {
+        base(Vec::new())
+    }
+
+    fn bar(
+        kind: LimitKind,
+        remaining: f64,
+        time_left: f64,
+        verdict: PaceVerdict,
+        resets: &str,
+    ) -> LimitBar {
+        LimitBar {
+            kind,
+            remaining_percent: remaining,
+            time_left_percent: time_left,
+            verdict,
+            resets_at: utc(resets),
+        }
+    }
+
+    #[test]
+    fn an_empty_snapshot_renders_the_idle_skeleton() {
+        assert_eq!(
+            render_snapshot(&empty_snapshot()),
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nunpriced -\nseen -\n"
+        );
+    }
+
+    #[test]
+    fn a_running_collapse_and_row_render_their_values() {
+        let mut snapshot = base(vec![row(
+            Some("2026-11-25T06:05:00Z"),
+            Some("2026-11-25T06:12:00Z"),
+            4.50,
+            "opus",
+            "My thread",
+        )]);
+        snapshot.collapsed = Collapsed::Running {
+            providers: vec![Provider::Claude],
+            total_usd: 4.50,
+            count: 1,
+        };
+        let text = render_snapshot(&snapshot);
+        assert!(
+            text.starts_with("collapsed running claude count=1 total=$4.50\nrow claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_idle_row_prints_dashes_for_missing_values() {
+        let snapshot = base(vec![row(None, None, 0.0, "", "x")]);
+        let text = render_snapshot(&snapshot);
+        assert!(
+            text.contains("row claude idle since=- last=- cost=$0.00 model=- name=x\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn hidden_rows_report_their_count() {
+        let mut snapshot = empty_snapshot();
+        snapshot.hidden_rows = 3;
+        assert!(render_snapshot(&snapshot).contains("hidden 3\n"));
+    }
+
+    #[test]
+    fn bars_render_kind_remaining_time_left_pace_and_reset() {
+        let mut snapshot = empty_snapshot();
+        snapshot.bars = vec![
+            bar(
+                LimitKind::FiveHour,
+                40.0,
+                60.0,
+                PaceVerdict::Under,
+                "2026-11-25T10:00:00Z",
+            ),
+            bar(
+                LimitKind::SevenDay,
+                70.0,
+                50.0,
+                PaceVerdict::Ahead,
+                "2026-11-25T10:00:00Z",
+            ),
+            bar(
+                LimitKind::SevenDayModel("opus".to_string()),
+                20.0,
+                50.0,
+                PaceVerdict::OnTrack,
+                "2026-11-25T10:00:00Z",
+            ),
+        ];
+        let text = render_snapshot(&snapshot);
+        assert!(
+            text.contains("bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("bar seven-day remaining=70.0 time_left=50.0 pace=ahead resets=2026-11-25T10:00:00Z\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("bar seven-day:opus remaining=20.0 time_left=50.0 pace=on-track resets=2026-11-25T10:00:00Z\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_model_ring_renders_its_kind_and_usage() {
+        let mut snapshot = empty_snapshot();
+        snapshot.ring = Some(LimitRing {
+            kind: LimitKind::SevenDayModel("opus".to_string()),
+            used_percent: 82.5,
+        });
+        assert!(render_snapshot(&snapshot).contains("ring seven-day:opus used=82.5\n"));
+    }
+
+    #[test]
+    fn model_sets_join_in_set_order_and_dash_when_empty() {
+        let mut snapshot = empty_snapshot();
+        snapshot.unpriced_models = BTreeSet::from(["b".to_string(), "a".to_string()]);
+        snapshot.models_seen = BTreeSet::from(["c".to_string()]);
+        let text = render_snapshot(&snapshot);
+        assert!(text.contains("unpriced a,b\n"), "{text}");
+        assert!(text.contains("seen c\n"), "{text}");
+    }
+
+    #[test]
+    fn the_full_text_keeps_the_documented_line_order() {
+        let mut snapshot = base(vec![row(
+            Some("2026-11-25T06:05:00Z"),
+            Some("2026-11-25T06:12:00Z"),
+            4.50,
+            "opus",
+            "My thread",
+        )]);
+        snapshot.collapsed = Collapsed::Running {
+            providers: vec![Provider::Claude],
+            total_usd: 4.50,
+            count: 1,
+        };
+        snapshot.hidden_rows = 1;
+        snapshot.bars = vec![bar(
+            LimitKind::FiveHour,
+            40.0,
+            60.0,
+            PaceVerdict::Under,
+            "2026-11-25T10:00:00Z",
+        )];
+        snapshot.ring = Some(LimitRing {
+            kind: LimitKind::FiveHour,
+            used_percent: 60.0,
+        });
+        snapshot.today_usd = 4.50;
+        snapshot.week_usd = 6.50;
+        snapshot.unpriced_models = BTreeSet::from(["qwen".to_string()]);
+        snapshot.models_seen = BTreeSet::from(["claude-opus-5-5".to_string()]);
+        assert_eq!(
+            render_snapshot(&snapshot),
+            concat!(
+                "collapsed running claude count=1 total=$4.50\n",
+                "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n",
+                "hidden 1\n",
+                "bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n",
+                "ring five-hour used=60.0\n",
+                "today $4.50\n",
+                "week $6.50\n",
+                "unpriced qwen\n",
+                "seen claude-opus-5-5\n",
+            )
+        );
+    }
+}
