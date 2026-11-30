@@ -1,0 +1,423 @@
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+
+const PER_MILLION: f64 = 1_000_000.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct ModelPrice {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write_5m: f64,
+    pub cache_write_1h: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct TokenUsage {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write_5m: u64,
+    pub cache_write_1h: u64,
+}
+
+impl TokenUsage {
+    pub fn prompt_tokens(&self) -> u64 {
+        self.input + self.cache_read + self.cache_write_5m + self.cache_write_1h
+    }
+
+    pub fn max_each(self, other: TokenUsage) -> TokenUsage {
+        TokenUsage {
+            input: self.input.max(other.input),
+            output: self.output.max(other.output),
+            cache_read: self.cache_read.max(other.cache_read),
+            cache_write_5m: self.cache_write_5m.max(other.cache_write_5m),
+            cache_write_1h: self.cache_write_1h.max(other.cache_write_1h),
+        }
+    }
+}
+
+impl ModelPrice {
+    fn subtotal(&self, usage: &TokenUsage) -> f64 {
+        (self.input * usage.input as f64
+            + self.output * usage.output as f64
+            + self.cache_read * usage.cache_read as f64
+            + self.cache_write_5m * usage.cache_write_5m as f64
+            + self.cache_write_1h * usage.cache_write_1h as f64)
+            / PER_MILLION
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Speed {
+    #[default]
+    Standard,
+    Fast,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceSource {
+    Override,
+    Exact,
+    Family,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PriceLookup {
+    Priced {
+        price: ModelPrice,
+        source: PriceSource,
+    },
+    Free,
+    Unknown,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    #[serde(flatten)]
+    base: ModelPrice,
+    #[serde(default = "multiplier_one")]
+    fast_multiplier: f64,
+    #[serde(default)]
+    long_context: Option<Tier>,
+}
+
+#[derive(Deserialize)]
+struct Tier {
+    above_prompt_tokens: u64,
+    #[serde(flatten)]
+    price: ModelPrice,
+}
+
+#[derive(Deserialize)]
+struct PriceFile {
+    models: BTreeMap<String, Entry>,
+    families: BTreeMap<String, String>,
+    #[serde(default)]
+    free: Vec<String>,
+}
+
+fn multiplier_one() -> f64 {
+    1.0
+}
+
+impl Entry {
+    fn price_for(&self, usage: &TokenUsage) -> ModelPrice {
+        match &self.long_context {
+            Some(tier) if usage.prompt_tokens() > tier.above_prompt_tokens => tier.price,
+            _ => self.base,
+        }
+    }
+}
+
+pub struct PriceTable {
+    models: BTreeMap<String, Entry>,
+    families: BTreeMap<String, String>,
+    free: Vec<String>,
+    overrides: BTreeMap<String, ModelPrice>,
+}
+
+enum Resolved<'a> {
+    Override {
+        price: &'a ModelPrice,
+    },
+    Free,
+    Table {
+        entry: &'a Entry,
+        source: PriceSource,
+    },
+    Miss,
+}
+
+impl PriceTable {
+    pub fn embedded() -> PriceTable {
+        Self::from_json(include_str!("../prices/claude.json"))
+            .expect("prices/claude.json must be valid")
+    }
+
+    pub fn from_json(json: &str) -> Result<PriceTable, serde_json::Error> {
+        let file: PriceFile = serde_json::from_str(json)?;
+        Ok(PriceTable {
+            models: file.models,
+            families: file.families,
+            free: file.free,
+            overrides: BTreeMap::new(),
+        })
+    }
+
+    pub fn set_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
+        self.overrides = overrides;
+    }
+
+    pub fn lookup(&self, model_id: &str, usage: &TokenUsage) -> PriceLookup {
+        match self.resolve(model_id) {
+            Resolved::Override { price } => PriceLookup::Priced {
+                price: *price,
+                source: PriceSource::Override,
+            },
+            Resolved::Free => PriceLookup::Free,
+            Resolved::Table { entry, source } => PriceLookup::Priced {
+                price: entry.price_for(usage),
+                source,
+            },
+            Resolved::Miss => PriceLookup::Unknown,
+        }
+    }
+
+    pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
+        match self.resolve(model_id) {
+            Resolved::Override { price } => Some(price.subtotal(usage)),
+            Resolved::Free => Some(0.0),
+            Resolved::Table { entry, .. } => {
+                let fast = if speed == Speed::Fast {
+                    entry.fast_multiplier
+                } else {
+                    1.0
+                };
+                Some(entry.price_for(usage).subtotal(usage) * fast)
+            }
+            Resolved::Miss => None,
+        }
+    }
+
+    fn resolve(&self, model_id: &str) -> Resolved<'_> {
+        if let Some(price) = self.overrides.get(model_id) {
+            return Resolved::Override { price };
+        }
+        if self.free.iter().any(|free| free == model_id) {
+            return Resolved::Free;
+        }
+        if let Some(entry) = self.models.get(model_id) {
+            return Resolved::Table {
+                entry,
+                source: PriceSource::Exact,
+            };
+        }
+        let lowered = model_id.to_lowercase();
+        for (family, target) in &self.families {
+            if lowered.contains(family.as_str())
+                && let Some(entry) = self.models.get(target)
+            {
+                return Resolved::Table {
+                    entry,
+                    source: PriceSource::Family,
+                };
+            }
+        }
+        Resolved::Miss
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn usage(
+        input: u64,
+        output: u64,
+        cache_read: u64,
+        cache_write_5m: u64,
+        cache_write_1h: u64,
+    ) -> TokenUsage {
+        TokenUsage {
+            input,
+            output,
+            cache_read,
+            cache_write_5m,
+            cache_write_1h,
+        }
+    }
+
+    fn priced(lookup: PriceLookup) -> (ModelPrice, PriceSource) {
+        match lookup {
+            PriceLookup::Priced { price, source } => (price, source),
+            other => panic!("expected a priced lookup, got {other:?}"),
+        }
+    }
+
+    fn flat(id: &str, input: f64) -> BTreeMap<String, ModelPrice> {
+        BTreeMap::from([(
+            id.to_string(),
+            ModelPrice {
+                input,
+                ..ModelPrice::default()
+            },
+        )])
+    }
+
+    fn within(cost: Option<f64>, expected: f64) -> bool {
+        cost.is_some_and(|cost| (cost - expected).abs() < 1e-9)
+    }
+
+    #[test]
+    fn opus_input_one_million_standard() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-opus-5-5",
+            &usage(1_000_000, 0, 0, 0, 0),
+            Speed::Standard,
+        );
+        assert_eq!(cost, Some(4.0));
+    }
+
+    #[test]
+    fn opus_output_one_million_fast_doubles() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-opus-5-5",
+            &usage(0, 1_000_000, 0, 0, 0),
+            Speed::Fast,
+        );
+        assert_eq!(cost, Some(40.0));
+    }
+
+    #[test]
+    fn opus_all_fields_sum_to_base_rates() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-opus-5-5",
+            &usage(1_000_000, 1_000_000, 1_000_000, 1_000_000, 1_000_000),
+            Speed::Standard,
+        );
+        assert!(within(cost, 37.2), "{cost:?}");
+    }
+
+    #[test]
+    fn haiku_at_threshold_uses_base_price() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-haiku-5-5",
+            &usage(100_000, 0, 0, 0, 0),
+            Speed::Standard,
+        );
+        assert!(within(cost, 0.01), "{cost:?}");
+    }
+
+    #[test]
+    fn haiku_above_threshold_uses_tier_price() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-haiku-5-5",
+            &usage(100_001, 0, 0, 0, 0),
+            Speed::Standard,
+        );
+        assert!(within(cost, 100_001.0 * 0.50 / 1_000_000.0), "{cost:?}");
+    }
+
+    #[test]
+    fn haiku_tier_triggers_on_prompt_tokens_across_fields() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-haiku-5-5",
+            &usage(60_000, 0, 60_000, 0, 0),
+            Speed::Standard,
+        );
+        assert!(within(cost, 0.033), "{cost:?}");
+    }
+
+    #[test]
+    fn unknown_suffix_resolves_to_family() {
+        let table = PriceTable::embedded();
+        let (price, source) = priced(table.lookup("claude-opus-5-5[1m]", &usage(0, 0, 0, 0, 0)));
+        assert_eq!(source, PriceSource::Family);
+        assert_eq!(price.input, 4.0);
+    }
+
+    #[test]
+    fn family_match_is_case_insensitive() {
+        let table = PriceTable::embedded();
+        let (price, source) = priced(table.lookup("CLAUDE-SONNET-9", &usage(0, 0, 0, 0, 0)));
+        assert_eq!(source, PriceSource::Family);
+        assert_eq!(price.input, 2.0);
+        assert_eq!(price.output, 10.0);
+    }
+
+    #[test]
+    fn synthetic_is_free() {
+        let table = PriceTable::embedded();
+        assert_eq!(
+            table.lookup("<synthetic>", &TokenUsage::default()),
+            PriceLookup::Free
+        );
+        assert_eq!(
+            table.cost_usd("<synthetic>", &TokenUsage::default(), Speed::Standard),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn unlisted_model_is_unknown() {
+        let table = PriceTable::embedded();
+        assert_eq!(
+            table.lookup("qwen3.8-flash-next", &TokenUsage::default()),
+            PriceLookup::Unknown
+        );
+        assert_eq!(
+            table.cost_usd(
+                "qwen3.8-flash-next",
+                &TokenUsage::default(),
+                Speed::Standard
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn override_priced_unlisted_model() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(flat("qwen3.8-flash-next", 1.0));
+        let (price, source) =
+            priced(table.lookup("qwen3.8-flash-next", &usage(1_000_000, 0, 0, 0, 0)));
+        assert_eq!(source, PriceSource::Override);
+        assert_eq!(price.input, 1.0);
+        assert_eq!(
+            table.cost_usd(
+                "qwen3.8-flash-next",
+                &usage(1_000_000, 0, 0, 0, 0),
+                Speed::Standard
+            ),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn override_beats_table_and_fast_multiplier() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(flat("claude-opus-5-5", 1.0));
+        let cost = table.cost_usd(
+            "claude-opus-5-5",
+            &usage(1_000_000, 0, 0, 0, 0),
+            Speed::Fast,
+        );
+        assert_eq!(cost, Some(1.0));
+    }
+
+    #[test]
+    fn empty_overrides_clear_previous_ones() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(flat("claude-opus-5-5", 1.0));
+        table.set_overrides(BTreeMap::new());
+        let (_, source) = priced(table.lookup("claude-opus-5-5", &TokenUsage::default()));
+        assert_eq!(source, PriceSource::Exact);
+    }
+
+    #[test]
+    fn malformed_json_is_rejected() {
+        assert!(PriceTable::from_json("{").is_err());
+    }
+
+    #[test]
+    fn embedded_table_has_fable_exact() {
+        let table = PriceTable::embedded();
+        let (_, source) = priced(table.lookup("claude-fable-5-2", &TokenUsage::default()));
+        assert_eq!(source, PriceSource::Exact);
+    }
+
+    #[test]
+    fn max_each_takes_field_wise_maximum() {
+        let left = usage(1, 5, 0, 0, 0);
+        let right = usage(3, 2, 0, 0, 0);
+        assert_eq!(left.max_each(right), usage(3, 5, 0, 0, 0));
+    }
+}
