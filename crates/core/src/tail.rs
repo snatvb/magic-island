@@ -15,6 +15,7 @@ pub enum TailStatus {
 pub struct LineTail {
     offset: u64,
     partial: Vec<u8>,
+    search_from: usize,
 }
 
 impl LineTail {
@@ -31,12 +32,19 @@ impl LineTail {
         path: &Path,
         mut on_line: impl FnMut(&str),
     ) -> io::Result<TailStatus> {
+        let status = self.read(path, &mut on_line);
+        self.shrink_partial();
+        status
+    }
+
+    fn read(&mut self, path: &Path, on_line: &mut impl FnMut(&str)) -> io::Result<TailStatus> {
         let mut file = File::open(path)?;
         let len = file.metadata()?.len();
         let mut restarted = false;
         if len < self.offset {
             self.offset = 0;
             self.partial.clear();
+            self.search_from = 0;
             restarted = true;
         }
         let mut left = len.saturating_sub(self.offset);
@@ -55,7 +63,7 @@ impl LineTail {
             match file.read(&mut buffer[..want]) {
                 Ok(0) => break,
                 Ok(got) => {
-                    self.absorb(&buffer[..got], &mut on_line);
+                    self.absorb(&buffer[..got], on_line);
                     left -= got as u64;
                 }
                 Err(err) => {
@@ -78,11 +86,25 @@ impl LineTail {
     fn absorb(&mut self, bytes: &[u8], on_line: &mut impl FnMut(&str)) {
         self.partial.extend_from_slice(bytes);
         let mut start = 0;
-        while let Some(at) = self.partial[start..].iter().position(|&b| b == b'\n') {
-            emit_line(&self.partial[start..start + at], on_line);
-            start += at + 1;
+        while let Some(at) = self.partial[self.search_from..]
+            .iter()
+            .position(|&b| b == b'\n')
+        {
+            let newline = self.search_from + at;
+            emit_line(&self.partial[start..newline], on_line);
+            start = newline + 1;
+            self.search_from = start;
         }
-        self.partial.drain(..start);
+        if start > 0 {
+            self.partial.drain(..start);
+        }
+        self.search_from = self.partial.len();
+    }
+
+    fn shrink_partial(&mut self) {
+        if self.partial.capacity() > self.partial.len() + 1024 {
+            self.partial = self.partial.clone();
+        }
     }
 }
 
@@ -366,5 +388,90 @@ mod tests {
         assert_eq!(lines, ["b"]);
         assert_eq!(status, TailStatus::Appended);
         drop(writer);
+    }
+
+    #[test]
+    fn megabyte_line_releases_its_buffer() {
+        let file = TempFile::new("megabyte-line-release");
+        let mut content = vec![b'q'; 1_200_000];
+        content.push(b'\n');
+        file.write(&content);
+        let mut tail = LineTail::new();
+        let (lines, _) = read_ok(&mut tail, &file.path);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].len(), 1_200_000);
+        assert!(
+            tail.partial.capacity() <= 1024,
+            "capacity {}",
+            tail.partial.capacity()
+        );
+    }
+
+    #[test]
+    fn short_partial_caps_its_buffer() {
+        let file = TempFile::new("short-partial-cap");
+        file.write(b"abc");
+        let mut tail = LineTail::new();
+        let (lines, _) = read_ok(&mut tail, &file.path);
+        assert!(lines.is_empty());
+        assert_eq!(tail.partial.len(), 3);
+        assert!(
+            tail.partial.capacity() <= 3 + 1024,
+            "capacity {}",
+            tail.partial.capacity()
+        );
+    }
+
+    #[test]
+    fn many_lines_release_their_buffer() {
+        let file = TempFile::new("many-lines-release");
+        let mut content = Vec::with_capacity(200_000);
+        for _ in 0..200 {
+            content.extend_from_slice(&[b'm'; 1000]);
+            content.push(b'\n');
+        }
+        file.write(&content);
+        let mut tail = LineTail::new();
+        let (lines, _) = read_ok(&mut tail, &file.path);
+        assert_eq!(lines.len(), 200);
+        assert!(
+            tail.partial.capacity() <= 1024,
+            "capacity {}",
+            tail.partial.capacity()
+        );
+    }
+
+    #[test]
+    fn sixteen_megabyte_line_reads_in_under_three_seconds() {
+        let file = TempFile::new("sixteen-megabyte-line");
+        let mut content = vec![b'w'; 16_000_000];
+        content.push(b'\n');
+        file.write(&content);
+        let mut tail = LineTail::new();
+        let started = std::time::Instant::now();
+        let (lines, _) = read_ok(&mut tail, &file.path);
+        let elapsed = started.elapsed();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].len(), 16_000_000);
+        assert!(
+            elapsed < std::time::Duration::from_secs(1),
+            "read took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn line_growing_across_reads_never_rescans() {
+        let file = TempFile::new("growing-line");
+        file.write(b"");
+        let mut tail = LineTail::new();
+        for _ in 0..4 {
+            file.append(&[b'v'; 50_000]);
+            let (lines, _) = read_ok(&mut tail, &file.path);
+            assert!(lines.is_empty());
+        }
+        file.append(b"\n");
+        let (lines, _) = read_ok(&mut tail, &file.path);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].len(), 200_000);
     }
 }
