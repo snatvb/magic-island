@@ -2,6 +2,7 @@
 
 slint::include_modules!();
 
+mod bridge;
 mod cli;
 mod config;
 mod data;
@@ -19,9 +20,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     select_backend()?;
 
+    let source = config::source_from_options(&options)?;
     let island = IslandWindow::new()?;
     island.set_amount(format_usd(0.0).into());
     placement::place_once_created(&island)?;
+
+    let weak = island.as_weak();
+    let _data_events = data::spawn_data_thread(source, move |snapshot| {
+        let weak = weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                let amount = format_usd(bridge::collapsed_amount(&snapshot.collapsed));
+                window.set_amount(amount.into());
+            }
+        });
+    })?;
 
     if let Some(delay) = options.exit_after {
         Timer::single_shot(delay, || {
@@ -36,17 +49,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
     let mut source = config::source_from_options(options)?;
     source.set_limits(Vec::new());
-    match source.cold_scan() {
-        Ok(report) => eprintln!(
-            "cold scan: {} files, {} ms",
-            report.files,
-            report.elapsed.as_millis()
-        ),
-        Err(error) => eprintln!(
-            "logs folder not readable: {}: {error}",
-            source.root().display()
-        ),
-    }
+    let report = source.cold_scan();
+    eprintln!("{}", data::cold_scan_message(source.root(), &report));
     print!("{}", dump::render_snapshot(&source.snapshot()));
     Ok(())
 }

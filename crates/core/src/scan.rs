@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -62,6 +63,25 @@ pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Ve
         .chain(others)
         .map(|(_, path)| path)
         .collect())
+}
+
+pub fn ingest_order(root: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut mains: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut others: BTreeSet<PathBuf> = BTreeSet::new();
+    for path in paths {
+        if matches!(
+            classify_path(root, &path, &[]),
+            LogFile::Session {
+                stream: Stream::Main,
+                ..
+            }
+        ) {
+            mains.insert(path);
+        } else {
+            others.insert(path);
+        }
+    }
+    mains.into_iter().chain(others).collect()
 }
 
 #[cfg(test)]
@@ -232,5 +252,64 @@ mod tests {
             std::env::temp_dir().join(format!("agent-island-scan-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&missing);
         assert!(cold_scan_paths(&missing, at(0)).is_err());
+    }
+
+    fn order(names: &[&str]) -> Vec<String> {
+        let root = PathBuf::from("R");
+        let paths: Vec<PathBuf> = names.iter().map(|name| root.join(name)).collect();
+        ingest_order(&root, paths)
+            .into_iter()
+            .map(|path| {
+                path.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_main_file_comes_before_its_subagent_even_when_listed_second() {
+        assert_eq!(
+            order(&["p/s1/subagents/x.jsonl", "p/s1.jsonl"]),
+            ["p/s1.jsonl", "p/s1/subagents/x.jsonl"]
+        );
+    }
+
+    #[test]
+    fn main_files_are_ordered_by_path() {
+        assert_eq!(
+            order(&["q/b.jsonl", "p/a.jsonl"]),
+            ["p/a.jsonl", "q/b.jsonl"]
+        );
+    }
+
+    #[test]
+    fn a_repeated_path_appears_once() {
+        assert_eq!(
+            order(&["p/a.jsonl", "p/a.jsonl", "p/a.jsonl"]),
+            ["p/a.jsonl"]
+        );
+    }
+
+    #[test]
+    fn subagent_files_are_ordered_by_path_between_themselves() {
+        assert_eq!(
+            order(&["p/s1/subagents/y.jsonl", "p/s1/subagents/x.jsonl"]),
+            ["p/s1/subagents/x.jsonl", "p/s1/subagents/y.jsonl"]
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_not_a_log_comes_after_every_log() {
+        assert_eq!(
+            order(&["other/place/notes.jsonl", "p/a.jsonl"]),
+            ["p/a.jsonl", "other/place/notes.jsonl"]
+        );
+    }
+
+    #[test]
+    fn no_paths_gives_no_paths() {
+        assert!(order(&[]).is_empty());
     }
 }
