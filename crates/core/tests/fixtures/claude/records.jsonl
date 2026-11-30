@@ -1,0 +1,13 @@
+{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","cwd":"J:\\proj\\demo","sessionId":"s1","isMeta":false,"message":{"role":"user","content":"Fix the build"}}
+{"type":"assistant","timestamp":"2026-11-30T10:00:05.000Z","cwd":"J:\\proj\\demo","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40,"cache_creation":{"ephemeral_5m_input_tokens":30,"ephemeral_1h_input_tokens":10},"speed":"standard"},"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}
+{"type":"user","timestamp":"2026-11-30T10:00:06.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}
+{"type":"assistant","timestamp":"2026-11-30T10:00:09.000Z","requestId":"req_2","message":{"id":"msg_2","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":7,"cache_creation_input_tokens":11,"speed":"fast"}}}
+{"type":"custom-title","customTitle":"Demo thread","sessionId":"s1"}
+{"type":"user","timestamp":"2026-11-30T10:01:00.000Z","isMeta":true,"message":{"role":"user","content":"<system-reminder>x</system-reminder>"}}
+{"type":"user","timestamp":"2026-11-30T10:01:01.000Z","message":{"role":"user","content":"<local-command-stdout>done</local-command-stdout>"}}
+{"type":"user","timestamp":"2026-11-30T10:01:02.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"x"},{"type":"text","text":"[Request interrupted by user for tool use]"}]}}
+{"type":"user","timestamp":"2026-11-30T10:01:03.000Z","message":{"role":"user","content":[{"type":"text","text":"<task-notification>job finished</task-notification>"}]}}
+{"type":"attachment","timestamp":"2026-11-30T10:01:04.000Z","attachment":{}}
+{"type":"assistant","timestamp":"2026-11-30T10:01:05.000Z","message":{"model":"<synthetic>","stop_reason":"stop_sequence"}}
+
+{"type":"summary"
