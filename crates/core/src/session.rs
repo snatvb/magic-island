@@ -1,0 +1,773 @@
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use chrono::{DateTime, Utc};
+
+use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
+use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
+use crate::turn::{TurnEvent, TurnState};
+
+const DEDUP_WINDOW: usize = 16;
+const SYNTHETIC_MODEL: &str = "<synthetic>";
+const ID_NAME_PREFIX: usize = 8;
+const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "refusal"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Provider {
+    Claude,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Stream {
+    Main,
+    Subagent(String),
+}
+
+impl Stream {
+    fn key(&self) -> Option<String> {
+        match self {
+            Stream::Main => None,
+            Stream::Subagent(name) => Some(name.clone()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct StoredMessage {
+    at: i64,
+    model: u32,
+    speed: Speed,
+    usage: TokenUsage,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct WindowEntry {
+    message_id: String,
+    request_id: String,
+    index: usize,
+}
+
+impl WindowEntry {
+    fn same_key(&self, message_id: &str, request_id: &str) -> bool {
+        self.message_id == message_id && self.request_id == request_id
+    }
+}
+
+#[derive(Debug, Default)]
+struct StreamState {
+    messages: Vec<StoredMessage>,
+    window: VecDeque<WindowEntry>,
+}
+
+#[derive(Debug)]
+pub struct Session {
+    provider: Provider,
+    id: String,
+    title: Option<String>,
+    cwd: Option<String>,
+    model: Option<String>,
+    turn: TurnState,
+    streams: BTreeMap<Option<String>, StreamState>,
+    model_ids: Vec<String>,
+    model_indexes: BTreeMap<String, u32>,
+}
+
+impl Session {
+    pub fn new(provider: Provider, id: String) -> Session {
+        Session {
+            provider,
+            id,
+            title: None,
+            cwd: None,
+            model: None,
+            turn: TurnState::default(),
+            streams: BTreeMap::new(),
+            model_ids: Vec::new(),
+            model_indexes: BTreeMap::new(),
+        }
+    }
+
+    pub fn apply(&mut self, stream: &Stream, line: ClaudeLine) {
+        match stream {
+            Stream::Main => self.apply_main(line),
+            Stream::Subagent(_) => self.apply_subagent(stream, line),
+        }
+    }
+
+    pub fn provider(&self) -> Provider {
+        self.provider
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn name(&self) -> String {
+        if let Some(title) = &self.title {
+            return title.clone();
+        }
+        if let Some(leaf) = self.cwd.as_deref().and_then(last_path_component) {
+            return leaf.to_string();
+        }
+        self.id.chars().take(ID_NAME_PREFIX).collect()
+    }
+
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
+
+    pub fn turn(&self) -> &TurnState {
+        &self.turn
+    }
+
+    pub fn cost_total(&self, prices: &PriceTable) -> f64 {
+        self.cost(prices, |_| true)
+    }
+
+    pub fn cost_between(&self, prices: &PriceTable, from: DateTime<Utc>, to: DateTime<Utc>) -> f64 {
+        let (from, to) = (from.timestamp(), to.timestamp());
+        self.cost(prices, |at| at >= from && at < to)
+    }
+
+    pub fn models_seen(&self) -> BTreeSet<String> {
+        self.stored_messages()
+            .map(|message| self.model_ids[message.model as usize].clone())
+            .collect()
+    }
+
+    pub fn unpriced_models(&self, prices: &PriceTable) -> BTreeSet<String> {
+        self.models_seen()
+            .into_iter()
+            .filter(|model| prices.lookup(model, &TokenUsage::default()) == PriceLookup::Unknown)
+            .collect()
+    }
+
+    pub fn message_count(&self) -> usize {
+        self.stored_messages().count()
+    }
+
+    pub fn reset_stream(&mut self, stream: &Stream) {
+        self.streams.remove(&stream.key());
+        if stream == &Stream::Main {
+            self.title = None;
+            self.cwd = None;
+            self.model = None;
+            self.turn = TurnState::default();
+        }
+    }
+
+    fn apply_main(&mut self, line: ClaudeLine) {
+        if self.cwd.is_none()
+            && let Some(cwd) = line.cwd.filter(|cwd| !cwd.is_empty())
+        {
+            self.cwd = Some(cwd);
+        }
+        match line.record {
+            ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
+                self.turn.apply(TurnEvent::Open(at));
+            }
+            ClaudeRecord::Interrupt { at } => {
+                self.turn.apply(TurnEvent::Close(at));
+            }
+            ClaudeRecord::Assistant(message) => {
+                let closing = TURN_CLOSERS
+                    .iter()
+                    .any(|reason| message.stop_reason.as_deref() == Some(reason));
+                let model = message.model.clone();
+                self.count_message(&Stream::Main, &message);
+                let event = if closing {
+                    TurnEvent::Close(message.at)
+                } else {
+                    TurnEvent::Open(message.at)
+                };
+                self.turn.apply(event);
+                if model != SYNTHETIC_MODEL {
+                    self.model = Some(model);
+                }
+            }
+            ClaudeRecord::Title(title) => {
+                self.title = Some(title);
+            }
+            ClaudeRecord::Ignored { at } => {
+                if let Some(at) = at {
+                    self.turn.apply(TurnEvent::Touch(at));
+                }
+            }
+        }
+    }
+
+    fn apply_subagent(&mut self, stream: &Stream, line: ClaudeLine) {
+        if let ClaudeRecord::Assistant(message) = &line.record {
+            self.count_message(stream, message);
+        }
+        if let Some(at) = record_time(&line.record) {
+            self.turn.apply(TurnEvent::Touch(at));
+        }
+    }
+
+    fn count_message(&mut self, stream: &Stream, message: &AssistantMessage) {
+        let model = self.remember_model(&message.model);
+        let stored = StoredMessage {
+            at: message.at.timestamp(),
+            model,
+            speed: message.speed,
+            usage: message.usage,
+        };
+        let state = self.streams.entry(stream.key()).or_default();
+        let position = state.window.iter().position(|entry| {
+            entry.same_key(
+                &message.message_id,
+                message.request_id.as_deref().unwrap_or_default(),
+            )
+        });
+        if let Some(position) = position {
+            let entry = state
+                .window
+                .remove(position)
+                .expect("position comes from the same window");
+            let existing = &mut state.messages[entry.index];
+            existing.usage = existing.usage.max_each(message.usage);
+            state.window.push_front(entry);
+            return;
+        }
+        let index = state.messages.len();
+        state.messages.push(stored);
+        state.window.push_front(WindowEntry {
+            message_id: message.message_id.clone(),
+            request_id: message.request_id.clone().unwrap_or_default(),
+            index,
+        });
+        if state.window.len() > DEDUP_WINDOW {
+            state.window.pop_back();
+        }
+    }
+
+    fn remember_model(&mut self, model: &str) -> u32 {
+        if let Some(index) = self.model_indexes.get(model) {
+            return *index;
+        }
+        let index = self.model_ids.len() as u32;
+        self.model_ids.push(model.to_string());
+        self.model_indexes.insert(model.to_string(), index);
+        index
+    }
+
+    fn stored_messages(&self) -> impl Iterator<Item = &StoredMessage> {
+        self.streams.values().flat_map(|state| &state.messages)
+    }
+
+    fn cost(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
+        self.stored_messages()
+            .filter(|message| within(message.at))
+            .map(|message| {
+                prices
+                    .cost_usd(
+                        &self.model_ids[message.model as usize],
+                        &message.usage,
+                        message.speed,
+                    )
+                    .unwrap_or_default()
+            })
+            .sum()
+    }
+}
+
+fn last_path_component(cwd: &str) -> Option<&str> {
+    cwd.split(['\\', '/']).rfind(|part| !part.is_empty())
+}
+
+fn record_time(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
+    match record {
+        ClaudeRecord::Prompt { at }
+        | ClaudeRecord::ToolResult { at }
+        | ClaudeRecord::Interrupt { at } => Some(*at),
+        ClaudeRecord::Assistant(message) => Some(message.at),
+        ClaudeRecord::Title(_) => None,
+        ClaudeRecord::Ignored { at } => *at,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "abcdef0123456789";
+    const OPUS: &str = "claude-opus-5-5";
+
+    fn at(hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(&format!(
+            "2026-11-30T{hour:02}:{minute:02}:{second:02}.000Z"
+        ))
+        .expect("valid timestamp")
+        .with_timezone(&Utc)
+    }
+
+    fn new_session() -> Session {
+        Session::new(Provider::Claude, ID.to_string())
+    }
+
+    fn line(record: ClaudeRecord) -> ClaudeLine {
+        ClaudeLine { cwd: None, record }
+    }
+
+    fn apply_main(session: &mut Session, records: impl IntoIterator<Item = ClaudeRecord>) {
+        for record in records {
+            session.apply(&Stream::Main, line(record));
+        }
+    }
+
+    fn apply_subagent(
+        session: &mut Session,
+        name: &str,
+        records: impl IntoIterator<Item = ClaudeRecord>,
+    ) {
+        let stream = Stream::Subagent(name.to_string());
+        for record in records {
+            session.apply(&stream, line(record));
+        }
+    }
+
+    fn usage(input: u64, output: u64) -> TokenUsage {
+        TokenUsage {
+            input,
+            output,
+            cache_read: 0,
+            cache_write_5m: 0,
+            cache_write_1h: 0,
+        }
+    }
+
+    fn assistant(
+        at: DateTime<Utc>,
+        message_id: &str,
+        request_id: Option<&str>,
+        model: &str,
+        stop_reason: Option<&str>,
+        tokens: TokenUsage,
+    ) -> ClaudeRecord {
+        ClaudeRecord::Assistant(AssistantMessage {
+            at,
+            message_id: message_id.to_string(),
+            request_id: request_id.map(str::to_string),
+            model: model.to_string(),
+            stop_reason: stop_reason.map(str::to_string),
+            usage: tokens,
+            speed: Speed::Standard,
+        })
+    }
+
+    fn plain(at: DateTime<Utc>, message_id: &str) -> ClaudeRecord {
+        assistant(at, message_id, Some("req_1"), OPUS, None, usage(0, 0))
+    }
+
+    fn table() -> PriceTable {
+        PriceTable::from_json(
+            r#"{"models":{"test-model":{"input":1.0,"output":1.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{}}"#,
+        )
+        .expect("valid price table")
+    }
+
+    fn within(cost: f64, expected: f64) -> bool {
+        (cost - expected).abs() < 1e-9
+    }
+
+    #[test]
+    fn same_message_id_with_another_request_id_is_a_new_message() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1, 0),
+                ),
+                assistant(
+                    at(10, 0, 1),
+                    "msg_1",
+                    Some("req_2"),
+                    OPUS,
+                    None,
+                    usage(1, 0),
+                ),
+            ],
+        );
+        assert_eq!(session.message_count(), 2);
+    }
+
+    #[test]
+    fn every_final_stop_reason_closes_the_turn() {
+        for reason in ["end_turn", "stop_sequence", "max_tokens", "refusal"] {
+            let mut session = new_session();
+            apply_main(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                    assistant(at(10, 0, 1), "msg_1", None, OPUS, Some(reason), usage(0, 0)),
+                ],
+            );
+            assert_eq!(session.turn().running_since(at(10, 0, 2)), None, "{reason}");
+        }
+    }
+
+    #[test]
+    fn tool_use_and_tool_result_turn_closes_on_end_turn() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 5),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("tool_use"),
+                    usage(0, 0),
+                ),
+                ClaudeRecord::ToolResult { at: at(10, 0, 6) },
+                assistant(
+                    at(10, 0, 9),
+                    "msg_2",
+                    Some("req_1"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 0),
+                ),
+            ],
+        );
+        assert_eq!(session.message_count(), 2);
+        assert_eq!(session.turn().running_since(at(10, 0, 10)), None);
+    }
+
+    #[test]
+    fn turn_stays_open_without_closing_assistant() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 5),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("tool_use"),
+                    usage(0, 0),
+                ),
+                ClaudeRecord::ToolResult { at: at(10, 0, 6) },
+            ],
+        );
+        assert_eq!(
+            session.turn().running_since(at(10, 0, 10)),
+            Some(at(10, 0, 0))
+        );
+    }
+
+    #[test]
+    fn repeated_streaming_record_merges_usage() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    "test-model",
+                    None,
+                    usage(0, 5),
+                ),
+                assistant(
+                    at(10, 0, 1),
+                    "msg_1",
+                    Some("req_1"),
+                    "test-model",
+                    None,
+                    usage(0, 9),
+                ),
+            ],
+        );
+        assert_eq!(session.message_count(), 1);
+        assert!(
+            within(session.cost_total(&table()), 9.0e-6),
+            "{:?}",
+            session.cost_total(&table())
+        );
+    }
+
+    #[test]
+    fn key_evicted_from_window_counts_as_new_message() {
+        let mut session = new_session();
+        let mut records: Vec<ClaudeRecord> = vec![plain(at(10, 0, 0), "msg_1")];
+        records.extend((2..=17).map(|number| plain(at(10, 0, 0), &format!("msg_{number}"))));
+        records.push(plain(at(10, 1, 0), "msg_1"));
+        apply_main(&mut session, records);
+        assert_eq!(session.message_count(), 18);
+    }
+
+    #[test]
+    fn key_still_in_window_merges() {
+        let mut session = new_session();
+        let mut records: Vec<ClaudeRecord> = vec![plain(at(10, 0, 0), "msg_1")];
+        records.extend((2..=16).map(|number| plain(at(10, 0, 0), &format!("msg_{number}"))));
+        records.push(plain(at(10, 1, 0), "msg_1"));
+        apply_main(&mut session, records);
+        assert_eq!(session.message_count(), 16);
+    }
+
+    #[test]
+    fn same_key_in_two_streams_counts_twice() {
+        let mut session = new_session();
+        apply_main(&mut session, [plain(at(10, 0, 0), "msg_1")]);
+        apply_subagent(&mut session, "a", [plain(at(10, 0, 0), "msg_1")]);
+        assert_eq!(session.message_count(), 2);
+    }
+
+    #[test]
+    fn subagent_closing_message_does_not_close_main_turn() {
+        let mut session = new_session();
+        apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 0) }]);
+        apply_subagent(
+            &mut session,
+            "a",
+            [assistant(
+                at(10, 0, 30),
+                "msg_1",
+                Some("req_1"),
+                OPUS,
+                Some("end_turn"),
+                usage(0, 1),
+            )],
+        );
+        assert_eq!(
+            session.turn().running_since(at(10, 0, 40)),
+            Some(at(10, 0, 0))
+        );
+        assert_eq!(session.turn().last_activity(), Some(at(10, 0, 30)));
+    }
+
+    #[test]
+    fn subagent_prompt_does_not_open_main_turn() {
+        let mut session = new_session();
+        apply_subagent(
+            &mut session,
+            "a",
+            [ClaudeRecord::Prompt { at: at(10, 5, 0) }],
+        );
+        assert_eq!(session.turn().running_since(at(10, 6, 0)), None);
+    }
+
+    #[test]
+    fn last_title_wins() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Title("A".to_string()),
+                ClaudeRecord::Title("B".to_string()),
+            ],
+        );
+        assert_eq!(session.name(), "B");
+    }
+
+    #[test]
+    fn name_comes_from_last_cwd_component() {
+        let mut session = new_session();
+        let mut with_cwd = line(ClaudeRecord::Ignored { at: None });
+        with_cwd.cwd = Some("J:\\proj\\demo\\".to_string());
+        session.apply(&Stream::Main, with_cwd);
+        assert_eq!(session.name(), "demo");
+    }
+
+    #[test]
+    fn name_falls_back_to_id_prefix() {
+        assert_eq!(new_session().name(), "abcdef01");
+    }
+
+    #[test]
+    fn synthetic_message_keeps_model_but_shows_in_models_seen() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 0),
+                ),
+                assistant(
+                    at(10, 0, 1),
+                    "msg_2",
+                    Some("req_1"),
+                    "<synthetic>",
+                    None,
+                    usage(0, 0),
+                ),
+            ],
+        );
+        assert_eq!(session.model(), Some(OPUS));
+        assert_eq!(
+            session.models_seen(),
+            BTreeSet::from([OPUS.to_string(), "<synthetic>".to_string()])
+        );
+    }
+
+    #[test]
+    fn unpriced_model_is_listed_and_costs_nothing() {
+        let prices = PriceTable::embedded();
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    "qwen3.8-flash-next",
+                    None,
+                    usage(0, 100),
+                ),
+                assistant(
+                    at(10, 0, 1),
+                    "msg_2",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000, 0),
+                ),
+            ],
+        );
+        assert_eq!(
+            session.unpriced_models(&prices),
+            BTreeSet::from(["qwen3.8-flash-next".to_string()])
+        );
+        assert!(
+            within(session.cost_total(&prices), 1_000.0 * 4.0 / 1e6),
+            "{:?}",
+            session.cost_total(&prices)
+        );
+    }
+
+    #[test]
+    fn cost_between_selects_by_second() {
+        let prices = PriceTable::embedded();
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(9, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000_000, 0),
+                ),
+                assistant(
+                    at(11, 0, 0),
+                    "msg_2",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000_000, 0),
+                ),
+            ],
+        );
+        assert!(
+            within(session.cost_total(&prices), 8.0),
+            "{:?}",
+            session.cost_total(&prices)
+        );
+        let cost = session.cost_between(&prices, at(10, 0, 0), at(12, 0, 0));
+        assert!(within(cost, 4.0), "{cost:?}");
+    }
+
+    #[test]
+    fn cost_between_includes_from_and_excludes_to() {
+        let prices = PriceTable::embedded();
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000_000, 0),
+                ),
+                assistant(
+                    at(11, 0, 0),
+                    "msg_2",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000_000, 0),
+                ),
+            ],
+        );
+        let cost = session.cost_between(&prices, at(10, 0, 0), at(11, 0, 0));
+        assert!(within(cost, 4.0), "{cost:?}");
+    }
+
+    #[test]
+    fn reset_main_keeps_subagent_messages() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Title("A".to_string()),
+                plain(at(10, 0, 0), "msg_1"),
+            ],
+        );
+        apply_subagent(&mut session, "a", [plain(at(10, 0, 0), "msg_2")]);
+        session.reset_stream(&Stream::Main);
+        assert_eq!(session.message_count(), 1);
+        assert_eq!(session.name(), "abcdef01");
+        assert_eq!(session.model(), None);
+        assert_eq!(session.turn().last_activity(), None);
+    }
+
+    #[test]
+    fn reset_subagent_keeps_main_messages() {
+        let mut session = new_session();
+        apply_main(&mut session, [plain(at(10, 0, 0), "msg_1")]);
+        apply_subagent(
+            &mut session,
+            "a",
+            [plain(at(10, 0, 0), "msg_2"), plain(at(10, 0, 1), "msg_3")],
+        );
+        session.reset_stream(&Stream::Subagent("a".to_string()));
+        assert_eq!(session.message_count(), 1);
+    }
+
+    #[test]
+    fn ignored_without_time_never_touches_turn() {
+        let mut session = new_session();
+        apply_main(&mut session, [ClaudeRecord::Ignored { at: None }]);
+        assert_eq!(session.turn().last_activity(), None);
+    }
+
+    #[test]
+    fn stored_message_stays_small() {
+        assert!(
+            std::mem::size_of::<StoredMessage>() <= 64,
+            "{}",
+            std::mem::size_of::<StoredMessage>()
+        );
+    }
+
+    #[test]
+    fn provider_and_id_are_reported() {
+        let session = new_session();
+        assert_eq!(session.provider(), Provider::Claude);
+        assert_eq!(session.id(), ID);
+    }
+}
