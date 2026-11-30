@@ -1,0 +1,12 @@
+[package]
+name = "agent-island"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+agent-island-core.workspace = true
+agent-island-win.workspace = true
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "1.19.1"

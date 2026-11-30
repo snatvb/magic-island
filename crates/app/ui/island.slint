@@ -1,0 +1,24 @@
+export component IslandWindow inherits Window {
+    in property <string> amount;
+
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    title: "Agent Island";
+    width: 220px;
+    height: 36px;
+
+    Rectangle {
+        border-radius: 18px;
+        background: #14161a;
+
+        Text {
+            x: 16px;
+            text: root.amount;
+            color: #ffffff;
+            font-size: 15px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
