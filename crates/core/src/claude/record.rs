@@ -61,6 +61,8 @@ struct Raw {
     cwd: Option<String>,
     #[serde(default, rename = "isMeta")]
     is_meta: bool,
+    #[serde(default, rename = "isCompactSummary")]
+    is_compact_summary: bool,
     #[serde(default, rename = "customTitle")]
     custom_title: Option<String>,
     #[serde(default, rename = "requestId")]
@@ -113,6 +115,7 @@ struct UserContent<'a> {
 }
 
 pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
+    let line = line.strip_prefix('\u{feff}').unwrap_or(line);
     if line.trim().is_empty() {
         return Ok(ClaudeLine {
             cwd: None,
@@ -186,7 +189,7 @@ fn user(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
     let Some(at) = at else {
         return ClaudeRecord::Ignored { at: None };
     };
-    if raw.is_meta {
+    if raw.is_meta || raw.is_compact_summary {
         return ClaudeRecord::Ignored { at: Some(at) };
     }
     let content_value = raw.message.and_then(|message| message.content);
@@ -429,6 +432,56 @@ mod tests {
                 r#"{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","message":{"role":"user","content":"[Request interrupted by user]"}}"#
             ),
             ClaudeRecord::Interrupt { at: at(0, 0) }
+        );
+    }
+
+    #[test]
+    fn compact_summary_line_is_ignored() {
+        assert_eq!(
+            parse(
+                r#"{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued"}}"#
+            ),
+            ClaudeRecord::Ignored { at: Some(at(0, 0)) }
+        );
+    }
+
+    #[test]
+    fn line_with_utf8_bom_is_parsed() {
+        assert_eq!(
+            parse(
+                "\u{feff}{\"type\":\"user\",\"timestamp\":\"2026-11-30T10:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}"
+            ),
+            ClaudeRecord::Prompt { at: at(0, 0) }
+        );
+    }
+
+    #[test]
+    fn interrupt_in_a_later_text_block_is_interrupt() {
+        assert_eq!(
+            parse(
+                r#"{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"hello"},{"type":"text","text":"[Request interrupted by user]"}]}}"#
+            ),
+            ClaudeRecord::Interrupt { at: at(0, 0) }
+        );
+    }
+
+    #[test]
+    fn command_prefix_in_a_later_text_block_is_prompt() {
+        assert_eq!(
+            parse(
+                r#"{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"hello"},{"type":"text","text":"<command-name>x</command-name>"}]}}"#
+            ),
+            ClaudeRecord::Prompt { at: at(0, 0) }
+        );
+    }
+
+    #[test]
+    fn tool_result_beside_text_is_tool_result() {
+        assert_eq!(
+            parse(
+                r#"{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"out"},{"type":"text","text":"note"}]}}"#
+            ),
+            ClaudeRecord::ToolResult { at: at(0, 0) }
         );
     }
 

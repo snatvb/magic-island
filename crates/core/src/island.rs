@@ -63,14 +63,10 @@ struct Candidate {
     running: bool,
 }
 
-pub fn short_model(model_id: &str) -> String {
-    let lowered = model_id.to_lowercase();
-    for family in ["fable", "opus", "sonnet", "haiku"] {
-        if lowered.contains(family) {
-            return family.to_string();
-        }
-    }
-    model_id.to_string()
+pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
+    prices
+        .family_of(model_id)
+        .map_or_else(|| model_id.to_string(), |family| family.to_string())
 }
 
 pub fn build_snapshot<'a, Tz: TimeZone>(
@@ -109,7 +105,9 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             row: SessionRow {
                 provider: session.provider(),
                 name: session.name(),
-                model: session.model().map_or_else(String::new, short_model),
+                model: session
+                    .model()
+                    .map_or_else(String::new, |model| short_model(prices, model)),
                 cost_usd: session.cost_total(prices),
                 running_since,
                 last_activity,
@@ -233,7 +231,7 @@ mod tests {
 
     fn prices() -> PriceTable {
         PriceTable::from_json(
-            r#"{"models":{"claude-opus-5-5":{"input":1.0,"output":0.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{}}"#,
+            r#"{"models":{"claude-opus-5-5":{"input":1.0,"output":0.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{"opus":"claude-opus-5-5"}}"#,
         )
         .expect("valid price table")
     }
@@ -669,16 +667,21 @@ mod tests {
 
     #[test]
     fn short_model_names_the_known_families() {
-        assert_eq!(short_model("claude-opus-5-5"), "opus");
-        assert_eq!(short_model("claude-fable-5-2"), "fable");
-        assert_eq!(short_model("qwen3.8-flash-next"), "qwen3.8-flash-next");
+        let prices = PriceTable::embedded();
+        assert_eq!(short_model(&prices, "claude-opus-5-5"), "opus");
+        assert_eq!(short_model(&prices, "claude-fable-5-2"), "fable");
+        assert_eq!(
+            short_model(&prices, "qwen3.8-flash-next"),
+            "qwen3.8-flash-next"
+        );
     }
 
     #[test]
     fn short_model_checks_fable_first_and_ignores_case() {
-        assert_eq!(short_model("claude-sonnet-5-5"), "sonnet");
-        assert_eq!(short_model("claude-haiku-5-5"), "haiku");
-        assert_eq!(short_model("CLAUDE-OPUS-9"), "opus");
-        assert_eq!(short_model("fable-opus-mix"), "fable");
+        let prices = PriceTable::embedded();
+        assert_eq!(short_model(&prices, "claude-sonnet-5-5"), "sonnet");
+        assert_eq!(short_model(&prices, "claude-haiku-5-5"), "haiku");
+        assert_eq!(short_model(&prices, "CLAUDE-OPUS-9"), "opus");
+        assert_eq!(short_model(&prices, "fable-opus-mix"), "fable");
     }
 }

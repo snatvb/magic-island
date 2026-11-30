@@ -173,9 +173,11 @@ impl Session {
                     .iter()
                     .any(|reason| message.stop_reason.as_deref() == Some(reason));
                 let model = message.model.clone();
-                self.count_message(&Stream::Main, &message);
+                let merged = self.count_message(&Stream::Main, &message);
                 let event = if closing {
                     TurnEvent::Close(message.at)
+                } else if merged {
+                    TurnEvent::Touch(message.at)
                 } else {
                     TurnEvent::Open(message.at)
                 };
@@ -204,7 +206,7 @@ impl Session {
         }
     }
 
-    fn count_message(&mut self, stream: &Stream, message: &AssistantMessage) {
+    fn count_message(&mut self, stream: &Stream, message: &AssistantMessage) -> bool {
         let model = self.remember_model(&message.model);
         let stored = StoredMessage {
             at: message.at.timestamp(),
@@ -227,7 +229,7 @@ impl Session {
             let existing = &mut state.messages[entry.index];
             existing.usage = existing.usage.max_each(message.usage);
             state.window.push_front(entry);
-            return;
+            return true;
         }
         let index = state.messages.len();
         state.messages.push(stored);
@@ -239,6 +241,7 @@ impl Session {
         if state.window.len() > DEDUP_WINDOW {
             state.window.pop_back();
         }
+        false
     }
 
     fn remember_model(&mut self, model: &str) -> u32 {
@@ -496,6 +499,137 @@ mod tests {
             "{:?}",
             session.cost_total(&table())
         );
+    }
+
+    #[test]
+    fn late_duplicate_of_closed_message_does_not_reopen_turn() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 5),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 0),
+                ),
+                assistant(
+                    at(10, 0, 6),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 0),
+                ),
+            ],
+        );
+        assert_eq!(session.turn().running_since(at(10, 0, 7)), None);
+        assert_eq!(session.message_count(), 1);
+    }
+
+    #[test]
+    fn streaming_duplicates_close_on_the_final_record() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 1),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 0),
+                ),
+                assistant(
+                    at(10, 0, 2),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("tool_use"),
+                    usage(0, 0),
+                ),
+                assistant(
+                    at(10, 0, 3),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 0),
+                ),
+            ],
+        );
+        assert_eq!(session.turn().running_since(at(10, 0, 4)), None);
+        assert_eq!(session.message_count(), 1);
+    }
+
+    #[test]
+    fn reset_one_subagent_keeps_the_other() {
+        let mut session = new_session();
+        apply_subagent(&mut session, "a", [plain(at(10, 0, 0), "msg_1")]);
+        apply_subagent(&mut session, "b", [plain(at(10, 0, 0), "msg_1")]);
+        assert_eq!(session.message_count(), 2);
+        session.reset_stream(&Stream::Subagent("a".to_string()));
+        assert_eq!(session.message_count(), 1);
+    }
+
+    #[test]
+    fn merge_keeps_the_maximum_usage() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    "test-model",
+                    None,
+                    usage(0, 9),
+                ),
+                assistant(
+                    at(10, 0, 1),
+                    "msg_1",
+                    Some("req_1"),
+                    "test-model",
+                    None,
+                    usage(0, 5),
+                ),
+            ],
+        );
+        assert_eq!(session.message_count(), 1);
+        assert!(
+            within(session.cost_total(&table()), 9.0e-6),
+            "{:?}",
+            session.cost_total(&table())
+        );
+    }
+
+    #[test]
+    fn window_hit_moves_the_key_to_the_front() {
+        let mut session = new_session();
+        let mut records: Vec<ClaudeRecord> = vec![plain(at(10, 0, 0), "msg_1")];
+        records.extend((2..=16).map(|number| plain(at(10, 0, 0), &format!("msg_{number}"))));
+        records.push(plain(at(10, 1, 0), "msg_1"));
+        records.push(plain(at(10, 1, 1), "msg_17"));
+        records.push(plain(at(10, 1, 2), "msg_1"));
+        apply_main(&mut session, records);
+        assert_eq!(session.message_count(), 17);
+    }
+
+    #[test]
+    fn name_keeps_the_first_cwd() {
+        let mut session = new_session();
+        for cwd in ["J:\\a", "J:\\b"] {
+            let mut with_cwd = line(ClaudeRecord::Ignored { at: None });
+            with_cwd.cwd = Some(cwd.to_string());
+            session.apply(&Stream::Main, with_cwd);
+        }
+        assert_eq!(session.name(), "a");
     }
 
     #[test]

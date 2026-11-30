@@ -182,6 +182,22 @@ impl PriceTable {
         }
     }
 
+    pub fn family_of(&self, model_id: &str) -> Option<&str> {
+        self.family_match(model_id).map(|(family, _entry)| family)
+    }
+
+    fn family_match(&self, model_id: &str) -> Option<(&str, &Entry)> {
+        let lowered = model_id.to_lowercase();
+        self.families
+            .iter()
+            .filter(|(family, _target)| lowered.contains(family.as_str()))
+            .find_map(|(family, target)| {
+                self.models
+                    .get(target)
+                    .map(|entry| (family.as_str(), entry))
+            })
+    }
+
     fn resolve(&self, model_id: &str) -> Resolved<'_> {
         if let Some(price) = self.overrides.get(model_id) {
             return Resolved::Override { price };
@@ -195,18 +211,13 @@ impl PriceTable {
                 source: PriceSource::Exact,
             };
         }
-        let lowered = model_id.to_lowercase();
-        for (family, target) in &self.families {
-            if lowered.contains(family.as_str())
-                && let Some(entry) = self.models.get(target)
-            {
-                return Resolved::Table {
-                    entry,
-                    source: PriceSource::Family,
-                };
-            }
+        match self.family_match(model_id) {
+            Some((_family, entry)) => Resolved::Table {
+                entry,
+                source: PriceSource::Family,
+            },
+            None => Resolved::Miss,
         }
-        Resolved::Miss
     }
 }
 
@@ -315,6 +326,36 @@ mod tests {
             Speed::Standard,
         );
         assert!(within(cost, 0.033), "{cost:?}");
+    }
+
+    #[test]
+    fn haiku_cache_writes_count_toward_the_tier() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_usd(
+            "claude-haiku-5-5",
+            &usage(50_000, 0, 0, 30_000, 30_000),
+            Speed::Standard,
+        );
+        assert!(
+            within(
+                cost,
+                (50_000.0 * 0.50 + 30_000.0 * 0.625 + 30_000.0 * 1.0) / 1_000_000.0
+            ),
+            "{cost:?}"
+        );
+    }
+
+    #[test]
+    fn family_of_agrees_with_lookup_and_short_model() {
+        let table = PriceTable::embedded();
+        assert_eq!(table.family_of("claude-opus-haiku-x"), Some("haiku"));
+        assert_eq!(
+            crate::island::short_model(&table, "claude-opus-haiku-x"),
+            "haiku"
+        );
+        let (price, source) = priced(table.lookup("claude-opus-haiku-x", &usage(0, 0, 0, 0, 0)));
+        assert_eq!(source, PriceSource::Family);
+        assert_eq!(price.input, 0.10);
     }
 
     #[test]

@@ -133,7 +133,7 @@ pub fn parse_claude_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
         if let Some(display_name) = item.display_name {
             push(
                 &mut windows,
-                LimitKind::SevenDayModel(display_name),
+                LimitKind::SevenDayModel(display_name.to_lowercase()),
                 SEVEN_DAY_MINUTES,
                 Some(RawWindow {
                     utilization: item.utilization,
@@ -277,7 +277,7 @@ mod tests {
                 five_hour(23.0, "2026-11-30T23:49:59.848929+00:00"),
                 seven_day(18.5, "2026-12-06T00:59:59.848947+00:00"),
                 window(
-                    LimitKind::SevenDayModel("Fable".to_string()),
+                    LimitKind::SevenDayModel("fable".to_string()),
                     0.0,
                     SEVEN_DAY_MINUTES,
                     "2026-12-06T01:00:00+00:00",
@@ -359,6 +359,21 @@ mod tests {
             windows,
             vec![window(opus(), 12.0, SEVEN_DAY_MINUTES, RESETS_OK)]
         );
+    }
+
+    #[test]
+    fn model_scoped_name_case_collapses_with_the_named_window() {
+        let body = format!(
+            r#"{{"seven_day_opus":{},"model_scoped":[{{"display_name":"Opus","utilization":99,"resets_at":"{RESETS_OK}"}}]}}"#,
+            window_json("12")
+        );
+        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
+        let opus_windows: Vec<&LimitWindow> = windows
+            .iter()
+            .filter(|window| window.kind == opus())
+            .collect();
+        assert_eq!(opus_windows.len(), 1);
+        assert_eq!(opus_windows[0].used_percent, 12.0);
     }
 
     #[test]

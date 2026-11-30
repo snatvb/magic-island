@@ -104,6 +104,7 @@ impl SessionStore {
             LogFile::Session { session_id, stream } => (session_id, stream),
             LogFile::Filtered | LogFile::NotALog => return Ok(false),
         };
+        let size = std::fs::metadata(path)?.len();
         self.sessions
             .entry(session_id.clone())
             .or_insert_with(|| Session::new(Provider::Claude, session_id.clone()));
@@ -114,7 +115,6 @@ impl SessionStore {
             ..
         } = self;
         let key = path.to_path_buf();
-        let size = std::fs::metadata(path)?.len();
         let restarted = {
             let entry = files.entry(key.clone()).or_insert_with(|| TrackedFile {
                 session_id: session_id.clone(),
@@ -483,6 +483,34 @@ mod tests {
         let path = root.write("p1/s1.jsonl", &joined(&[PROMPT]));
         assert!(ingest(&mut store, &path));
         assert_eq!(main_session(&store, "s1").message_count(), 0);
+    }
+
+    #[test]
+    fn missing_file_creates_no_session() {
+        let root = TempRoot::new("ingest-missing-nosession");
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        let missing = root.path.join("p1/s1.jsonl");
+        assert!(store.ingest(&missing).is_err());
+        assert_eq!(store.sessions().count(), 0);
+    }
+
+    #[test]
+    fn main_restart_does_not_reread_other_sessions() {
+        let root = TempRoot::new("ingest-restart-isolation");
+        let s1_main = root.write("p1/s1.jsonl", &joined(&[PROMPT, TOOL_USE]));
+        let s1_sub = root.write("p1/s1/subagents/a1.jsonl", &joined(&[SUB_ASSISTANT]));
+        let s2_main = root.write("p2/s2.jsonl", &joined(&[PROMPT, TOOL_USE]));
+        let s2_sub = root.write("p2/s2/subagents/b1.jsonl", &joined(&[SUB_ASSISTANT]));
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &s1_main);
+        ingest(&mut store, &s1_sub);
+        ingest(&mut store, &s2_main);
+        ingest(&mut store, &s2_sub);
+        root.write("p1/s1.jsonl", &joined(&[PROMPT]));
+        ingest(&mut store, &s1_main);
+        let before = store.stats().lines;
+        assert!(!ingest(&mut store, &s2_sub));
+        assert_eq!(store.stats().lines, before);
     }
 
     #[test]
