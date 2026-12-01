@@ -16,6 +16,19 @@ use crate::position::{dragged_origin, dropped, pill_screen_rect};
 
 const SNAP_THRESHOLD: f64 = 32.0;
 
+pub fn drag_accepted(ctrl: bool) -> bool {
+    ctrl
+}
+
+pub fn moved_spot(start: Spot, press_origin: (i32, i32), origin: (i32, i32)) -> Spot {
+    Spot {
+        x: start.x + (origin.0 - press_origin.0),
+        y: start.y + (origin.1 - press_origin.1),
+        horizontal: start.horizontal,
+        vertical: start.vertical,
+    }
+}
+
 pub fn wire_drag(
     island: &IslandWindow,
     placed: Rc<Cell<Option<Placed>>>,
@@ -27,7 +40,7 @@ pub fn wire_drag(
     let press_placed = placed.clone();
     let press_dragging = dragging.clone();
     island.on_drag_pressed(move || {
-        if !ctrl_pressed() {
+        if !drag_accepted(ctrl_pressed()) {
             return;
         }
         let Some(placed) = press_placed.get() else {
@@ -90,12 +103,7 @@ pub fn wire_drag(
         };
         let margin = (SNAP_MARGIN * scale).round() as i32;
         let threshold = (SNAP_THRESHOLD * scale).round() as i32;
-        let moved = Spot {
-            x: start_spot.x + (origin.0 - press_origin.0),
-            y: start_spot.y + (origin.1 - press_origin.1),
-            horizontal: start_spot.horizontal,
-            vertical: start_spot.vertical,
-        };
+        let moved = moved_spot(start_spot, press_origin, origin);
         let (spot, position) = dropped(pill, &monitor, margin, threshold, moved);
         place_at(&island, &placed, spot, monitor.work_area, scale);
         settings.borrow_mut().position = position.clone();
@@ -105,4 +113,48 @@ pub fn wire_drag(
             eprintln!("settings {}: {error}", path.display());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_island_win::{HorizontalAnchor, VerticalAnchor};
+
+    use HorizontalAnchor::{Center, Left};
+    use VerticalAnchor::Top;
+
+    fn spot(x: i32, y: i32, horizontal: HorizontalAnchor, vertical: VerticalAnchor) -> Spot {
+        Spot {
+            x,
+            y,
+            horizontal,
+            vertical,
+        }
+    }
+
+    #[test]
+    fn drag_accepted_accepts_a_ctrl_press() {
+        assert!(drag_accepted(true));
+    }
+
+    #[test]
+    fn drag_accepted_rejects_a_plain_click() {
+        assert!(!drag_accepted(false));
+    }
+
+    #[test]
+    fn moved_spot_shifts_by_the_window_displacement() {
+        assert_eq!(
+            moved_spot(spot(917, 300, Center, Top), (700, 8), (650, 400)),
+            spot(867, 692, Center, Top)
+        );
+    }
+
+    #[test]
+    fn moved_spot_shifts_on_a_negative_side_monitor() {
+        assert_eq!(
+            moved_spot(spot(-1873, 300, Left, Top), (-2000, 0), (-1990, -5)),
+            spot(-1863, 295, Left, Top)
+        );
+    }
 }
