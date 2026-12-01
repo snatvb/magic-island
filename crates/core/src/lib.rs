@@ -1,7 +1,9 @@
 pub mod claude;
+pub mod hover;
 pub mod island;
 pub mod limits;
 pub mod money;
+pub mod motion;
 pub mod pricing;
 pub mod scan;
 pub mod session;
