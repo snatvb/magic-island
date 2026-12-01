@@ -5,8 +5,8 @@ use agent_island_core::motion::{LogicalSize, frame_size};
 use agent_island_core::settings::Position;
 use agent_island_win::{
     HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, WindowHandle, anchored_rect,
-    make_layered, make_non_activating, monitors, primary_work_area, set_click_through,
-    set_window_rect, snap_spot,
+    colorref, make_layered, make_non_activating, monitors, paint_title_bar, primary_work_area,
+    set_click_through, set_window_rect, snap_spot,
 };
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
@@ -179,6 +179,29 @@ fn place_frame(handle: WindowHandle, scale: f64, frame: LogicalSize, position: R
         position.work_area,
     );
     let _ = set_window_rect(handle, rect);
+}
+
+pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
+    component: &C,
+    caption: slint::Color,
+    text: slint::Color,
+) {
+    let weak = component.as_weak();
+    let _ = slint::spawn_local(async move {
+        let Some(component) = weak.upgrade() else {
+            return;
+        };
+        let Ok(winit_window) = component.window().winit_window().await else {
+            return;
+        };
+        if let Some(handle) = win32_handle(&winit_window) {
+            paint_title_bar(handle, rgb(caption), rgb(text));
+        }
+    });
+}
+
+fn rgb(color: slint::Color) -> u32 {
+    colorref(color.red(), color.green(), color.blue())
 }
 
 fn win32_handle(winit_window: &WinitWindow) -> Option<WindowHandle> {

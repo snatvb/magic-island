@@ -1,6 +1,6 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
 
-global Theme {
+export global Theme {
     out property <color> ground: #000000;
     out property <color> card: #1c1c1e;
     out property <color> fill: #2c2c2e;
@@ -486,22 +486,29 @@ export component IslandTray inherits SystemTrayIcon {
 
 export component AboutWindow inherits Window {
     title: "About Agent Island";
+    icon: @image-url("assets/tray.png");
     default-font-family: "Bahnschrift";
+    background: Theme.ground;
     in property <string> version;
     preferred-width: 340px;
     preferred-height: 220px;
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
     VerticalLayout {
         padding: 16px;
         spacing: 8px;
         alignment: center;
         Text {
             text: "Agent Island";
+            color: Theme.label;
             horizontal-alignment: center;
             font-size: 16px;
             font-weight: 600;
         }
         Text {
             text: "Version " + root.version;
+            color: Theme.secondary;
             horizontal-alignment: center;
             font-size: 12px;
         }
@@ -701,6 +708,7 @@ component SectionHeader inherits Text {
 
 export component SettingsWindow inherits Window {
     title: "Agent Island — Settings";
+    icon: @image-url("assets/tray.png");
     default-font-family: "Bahnschrift";
     background: Theme.ground;
     preferred-width: 720px;

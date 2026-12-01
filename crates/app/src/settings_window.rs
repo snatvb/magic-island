@@ -18,8 +18,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 use crate::NORMAL_WINDOW;
 use crate::config;
 use crate::data::DataEvent;
-use crate::placement::{Placed, replace_from_settings};
-use crate::{IslandWindow, PriceRowView, SettingsWindow};
+use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
+use crate::{IslandWindow, PriceRowView, SettingsWindow, Theme};
 
 pub const FIELDS: usize = 5;
 pub const SAVE_AFTER: Duration = Duration::from_millis(500);
@@ -231,6 +231,8 @@ impl SettingsPanel {
             match created {
                 Ok(window) => {
                     self.attach(&window);
+                    let theme = window.global::<Theme>();
+                    paint_title_bar_once_created(&window, theme.get_ground(), theme.get_label());
                     *slot.borrow_mut() = Some(window);
                 }
                 Err(error) => {

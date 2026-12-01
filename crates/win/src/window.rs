@@ -1,6 +1,10 @@
 use std::num::NonZeroIsize;
 
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE, DWMWA_TEXT_COLOR,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
@@ -139,5 +143,27 @@ fn rect_from(rect: RECT) -> ScreenRect {
         top: rect.top,
         right: rect.right,
         bottom: rect.bottom,
+    }
+}
+
+pub fn colorref(red: u8, green: u8, blue: u8) -> u32 {
+    u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16)
+}
+
+pub fn paint_title_bar(window: WindowHandle, caption: u32, text: u32) {
+    set_dword_attribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+    set_dword_attribute(window, DWMWA_CAPTION_COLOR, caption);
+    set_dword_attribute(window, DWMWA_TEXT_COLOR, text);
+    set_dword_attribute(window, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+}
+
+fn set_dword_attribute(window: WindowHandle, attribute: DWMWINDOWATTRIBUTE, value: u32) {
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            window.0,
+            attribute,
+            (&value as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
     }
 }

@@ -16,7 +16,7 @@ pub use input::{ctrl_pressed, cursor_position};
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
 pub use spot::{Spot, free_spot, nearest_snap, snap_spot, spot_from_point};
 pub use window::{
-    WindowHandle, make_layered, make_non_activating, move_window, primary_top_center_anchor,
-    primary_work_area, set_click_through, set_window_rect, set_window_shown, window_origin,
-    window_shown,
+    WindowHandle, colorref, make_layered, make_non_activating, move_window, paint_title_bar,
+    primary_top_center_anchor, primary_work_area, set_click_through, set_window_rect,
+    set_window_shown, window_origin, window_shown,
 };

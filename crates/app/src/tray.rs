@@ -10,8 +10,8 @@ use agent_island_win::{
 use slint::ComponentHandle;
 
 use crate::NORMAL_WINDOW;
-use crate::placement::Placed;
-use crate::{AboutWindow, IslandTray};
+use crate::placement::{Placed, paint_title_bar_once_created};
+use crate::{AboutWindow, IslandTray, Theme};
 
 pub const AUTOSTART_NAME: &str = "agent-island";
 
@@ -86,6 +86,8 @@ fn show_about(slot: &RefCell<Option<AboutWindow>>) {
         match created {
             Ok(window) => {
                 window.set_version(env!("CARGO_PKG_VERSION").into());
+                let theme = window.global::<Theme>();
+                paint_title_bar_once_created(&window, theme.get_ground(), theme.get_label());
                 *slot = Some(window);
             }
             Err(error) => {
