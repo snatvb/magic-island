@@ -6,7 +6,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use agent_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow};
 use agent_island_core::limits::{LimitKind, PaceVerdict};
 use agent_island_core::money::format_usd;
-use agent_island_core::session::Provider;
+
+use crate::bridge;
 
 pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
     let mut text = String::new();
@@ -18,7 +19,7 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
         } => {
             let providers = providers
                 .iter()
-                .map(|provider| provider_name(provider))
+                .map(|provider| bridge::provider_key(*provider))
                 .collect::<Vec<&str>>()
                 .join(",");
             let _ = writeln!(
@@ -65,7 +66,7 @@ fn render_row(text: &mut String, row: &SessionRow) {
     let _ = writeln!(
         text,
         "row {} {state} since={} last={} cost={} model={model} name={}",
-        provider_name(&row.provider),
+        bridge::provider_key(row.provider),
         time_text(row.running_since),
         time_text(row.last_activity),
         format_usd(row.cost_usd),
@@ -92,12 +93,6 @@ fn render_ring(text: &mut String, ring: &LimitRing) {
         kind_name(&ring.kind),
         ring.used_percent
     );
-}
-
-fn provider_name(provider: &Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "claude",
-    }
 }
 
 fn kind_name(kind: &LimitKind) -> String {
@@ -139,6 +134,7 @@ fn join_models(models: &BTreeSet<String>) -> String {
 mod tests {
     use super::*;
     use agent_island_core::island::SessionRow;
+    use agent_island_core::session::Provider;
     use std::collections::BTreeSet;
 
     fn utc(instant: &str) -> DateTime<Utc> {

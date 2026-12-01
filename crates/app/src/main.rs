@@ -10,7 +10,6 @@ mod dump;
 mod limits;
 mod placement;
 
-use agent_island_core::money::format_usd;
 use chrono::Local;
 use data::{DataEvent, DataSource};
 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
@@ -25,16 +24,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let source = config::source_from_options(&options)?;
     let island = IslandWindow::new()?;
-    island.set_amount(format_usd(0.0).into());
     placement::place_once_created(&island)?;
+    let resized = island.as_weak();
+    island.on_content_width_changed(move || {
+        if let Some(window) = resized.upgrade() {
+            placement::fit_width_keeping_center(&window);
+        }
+    });
 
     let weak = island.as_weak();
     let data_events = data::spawn_data_thread(source, move |snapshot| {
+        let view = bridge::collapsed_view(&snapshot);
         let weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
-                let amount = format_usd(bridge::collapsed_amount(&snapshot.collapsed));
-                window.set_amount(amount.into());
+                bridge::show_collapsed(&window, &view);
             }
         });
     })?;

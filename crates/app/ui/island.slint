@@ -1,24 +1,120 @@
-export component IslandWindow inherits Window {
-    in property <string> amount;
+component Ring inherits Rectangle {
+    in property <bool> known;
+    in property <float> used;
+    width: 18px;
+    height: 18px;
+    property <float> fraction: clamp(root.used / 100, 0, 0.9999);
+    property <angle> sweep: root.fraction * 360deg;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        stroke: #3a3e46;
+        stroke-width: 3px;
+        MoveTo { x: 9; y: 1.5; }
+        ArcTo { x: 9; y: 16.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
+        ArcTo { x: 9; y: 1.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
+    }
+    if root.known && root.used > 0 : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        stroke: root.used >= 90 ? #ff6b5b : root.used >= 70 ? #f0b44c : #e6e6e6;
+        stroke-width: 3px;
+        MoveTo { x: 9; y: 1.5; }
+        ArcTo {
+            x: 9 + 7.5 * Math.sin(root.sweep);
+            y: 9 - 7.5 * Math.cos(root.sweep);
+            radius-x: 7.5;
+            radius-y: 7.5;
+            sweep: true;
+            large-arc: root.fraction > 0.5;
+        }
+    }
+}
 
+component Spinner inherits Rectangle {
+    width: 16px;
+    height: 16px;
+    property <angle> start: mod(animation-tick() / 1ms, 900) / 900 * 360deg;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: #c8ccd4;
+        stroke-width: 2px;
+        MoveTo { x: 8 + 6 * Math.sin(root.start); y: 8 - 6 * Math.cos(root.start); }
+        ArcTo {
+            x: 8 + 6 * Math.sin(root.start + 100deg);
+            y: 8 - 6 * Math.cos(root.start + 100deg);
+            radius-x: 6;
+            radius-y: 6;
+            sweep: true;
+        }
+    }
+}
+
+export component IslandWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
     title: "Agent Island";
-    width: 220px;
+    in property <bool> loading: true;
+    in property <bool> running;
+    in property <string> amount;
+    in property <int> count;
+    in property <[string]> providers;
+    in property <bool> ring-known;
+    in property <float> ring-used;
+    out property <length> content-width: layout.preferred-width;
+    callback content-width-changed();
+    changed content-width => {
+        root.content-width-changed();
+    }
     height: 36px;
-
     Rectangle {
         border-radius: 18px;
         background: #14161a;
-
-        Text {
-            x: 16px;
-            text: root.amount;
-            color: #ffffff;
-            font-size: 15px;
-            font-weight: 700;
-            vertical-alignment: center;
+        layout := HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: start;
+            if root.loading : VerticalLayout {
+                alignment: center;
+                Spinner { }
+            }
+            if !root.loading && root.running : HorizontalLayout {
+                spacing: 4px;
+                for provider in root.providers : VerticalLayout {
+                    alignment: center;
+                    Image {
+                        width: 16px;
+                        height: 16px;
+                        source: @image-url("assets/claude.svg");
+                    }
+                }
+            }
+            if !root.loading : Text {
+                text: root.amount;
+                color: root.running ? #ffffff : #8a8f98;
+                font-size: 15px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            if !root.loading && root.running : Text {
+                text: "×\{root.count}";
+                color: #8a8f98;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Ring { known: root.ring-known; used: root.ring-used; }
+            }
         }
     }
 }
