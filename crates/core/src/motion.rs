@@ -97,6 +97,16 @@ mod tests {
     }
 
     #[test]
+    fn expand_at_599_ms_is_not_exactly_one() {
+        assert_ne!(spring_progress(ms(599), Side::Expanded), 1.0);
+    }
+
+    #[test]
+    fn settle_is_six_hundred_milliseconds() {
+        assert_eq!(SETTLE, Duration::from_millis(600));
+    }
+
+    #[test]
     fn expand_at_600_ms_is_exactly_one() {
         assert_eq!(spring_progress(ms(600), Side::Expanded), 1.0);
     }

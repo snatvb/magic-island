@@ -485,6 +485,26 @@ mod tests {
     }
 
     #[test]
+    fn save_position_removes_the_temporary_file_when_the_rename_fails() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = TempDir::new("save-rename-fail");
+        let file = dir.write("settings.toml", "session_filters = []\n");
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&file)
+            .unwrap();
+        let error = save_position(&file, &moved_position()).expect_err("the rename must fail");
+        drop(held);
+        assert!(!error.to_string().is_empty(), "the error must say why");
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{:?}",
+            tmp_files(&dir.path)
+        );
+    }
+
+    #[test]
     fn write_atomically_writes_the_given_text_verbatim() {
         let dir = TempDir::new("write-atomically");
         let file = dir.path.join("settings.toml");

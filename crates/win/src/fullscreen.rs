@@ -27,6 +27,11 @@ pub fn is_fullscreen(window: &WindowFacts, monitor_bounds: ScreenRect) -> bool {
         && !DESKTOP_CLASSES.contains(&window.class_name.as_str())
 }
 
+fn has_caption(style: isize) -> bool {
+    let caption_bits = WS_CAPTION.0 as isize;
+    style & caption_bits == caption_bits
+}
+
 pub fn foreground_window_facts() -> Option<WindowFacts> {
     let window = unsafe { GetForegroundWindow() };
     if window.is_invalid() {
@@ -43,7 +48,6 @@ pub fn foreground_window_facts() -> Option<WindowFacts> {
     if length <= 0 {
         return None;
     }
-    let caption_bits = WS_CAPTION.0 as isize;
     Some(WindowFacts {
         rect: ScreenRect {
             left: rect.left,
@@ -51,7 +55,7 @@ pub fn foreground_window_facts() -> Option<WindowFacts> {
             right: rect.right,
             bottom: rect.bottom,
         },
-        has_caption: style & caption_bits == caption_bits,
+        has_caption: has_caption(style),
         maximized: unsafe { IsZoomed(window) }.as_bool(),
         class_name: String::from_utf16_lossy(&class[..length as usize]),
     })
@@ -60,6 +64,7 @@ pub fn foreground_window_facts() -> Option<WindowFacts> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{WS_BORDER, WS_DLGFRAME, WS_VISIBLE};
 
     const MONITOR: ScreenRect = ScreenRect {
         left: 0,
@@ -191,5 +196,25 @@ mod tests {
             &facts(-1920, 0, 0, 1080),
             rect(-1920, 0, 0, 1080)
         ));
+    }
+
+    #[test]
+    fn ws_border_alone_is_not_a_caption() {
+        assert!(!has_caption(WS_BORDER.0 as isize));
+    }
+
+    #[test]
+    fn ws_dlgframe_alone_is_not_a_caption() {
+        assert!(!has_caption(WS_DLGFRAME.0 as isize));
+    }
+
+    #[test]
+    fn border_and_dlgframe_together_are_a_caption() {
+        assert!(has_caption((WS_BORDER.0 | WS_DLGFRAME.0) as isize));
+    }
+
+    #[test]
+    fn a_style_without_caption_bits_is_not_a_caption() {
+        assert!(!has_caption(WS_VISIBLE.0 as isize));
     }
 }

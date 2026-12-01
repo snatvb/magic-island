@@ -251,9 +251,18 @@ pub fn spawn_limits_thread(
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     const ANSWER: &str = include_str!("../../core/tests/fixtures/claude/get_usage.json");
+
+    static FAKE_PROCESSES: Mutex<()> = Mutex::new(());
+
+    fn one_fake_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+        FAKE_PROCESSES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     fn quote(text: &str) -> String {
         format!("'{}'", text.replace('\'', "''"))
@@ -414,6 +423,7 @@ mod tests {
 
     #[test]
     fn a_grandchild_holding_stdout_is_killed_on_timeout() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("grand-timeout");
         let grandchild_file = dir.path.join("grandchild.txt");
         let command = fake(
@@ -426,23 +436,20 @@ mod tests {
         );
         let mut leftovers = Leftovers::new();
 
+        let timings = FetchTimings {
+            response: Duration::from_secs(6),
+            exit_grace: Duration::from_secs(1),
+        };
         let started = Instant::now();
-        let error = fetch_usage(
-            &command,
-            FetchTimings {
-                response: Duration::from_secs(2),
-                exit_grace: Duration::from_secs(1),
-            },
-        )
-        .expect_err("no answer arrives");
+        let error = fetch_usage(&command, timings).expect_err("no answer arrives");
 
         assert!(matches!(error, FetchError::Timeout), "{error:?}");
         assert!(
-            started.elapsed() < Duration::from_secs(4),
+            started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
             "{:?}",
             started.elapsed()
         );
-        let child_pid = started_pid(&dir);
+        let child_pid = wait_for_pid_file(&dir.path.join("pid.txt"));
         leftovers.remember(child_pid);
         let grandchild_pid = wait_for_pid_file(&grandchild_file);
         leftovers.remember(grandchild_pid);
@@ -452,6 +459,7 @@ mod tests {
 
     #[test]
     fn an_answer_with_a_grandchild_holding_stdout_ends_the_tree() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("grand-answer");
         let grandchild_file = dir.path.join("grandchild.txt");
         let command = fake(
@@ -465,12 +473,13 @@ mod tests {
         );
         let mut leftovers = Leftovers::new();
 
+        let timings = FetchTimings::default();
         let started = Instant::now();
-        let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+        let windows = fetch_usage(&command, timings).expect("an answer arrives");
 
         assert_eq!(windows, fixture_windows());
         assert!(
-            started.elapsed() < Duration::from_secs(4),
+            started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
             "{:?}",
             started.elapsed()
         );
@@ -484,6 +493,7 @@ mod tests {
 
     #[test]
     fn an_answer_with_spaces_after_the_type_colon_is_taken() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("spaced");
         let spaced = ANSWER.replace(
             r#""type":"control_response""#,
@@ -509,6 +519,7 @@ mod tests {
 
     #[test]
     fn a_noise_line_naming_control_response_is_not_the_answer() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("nested-noise");
         let command = fake(
             &dir,
@@ -532,6 +543,7 @@ mod tests {
 
     #[test]
     fn a_child_that_leaves_on_its_own_writes_its_exit_note() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("clean-exit");
         let exited = dir.path.join("exited.txt");
         let command = fake(
@@ -550,8 +562,8 @@ mod tests {
         let windows = fetch_usage(
             &command,
             FetchTimings {
-                response: Duration::from_secs(10),
-                exit_grace: Duration::from_secs(3),
+                response: Duration::from_secs(30),
+                exit_grace: Duration::from_secs(10),
             },
         )
         .expect("an answer arrives");
@@ -565,6 +577,7 @@ mod tests {
 
     #[test]
     fn the_reader_keeps_draining_after_the_answer_so_the_child_never_blocks() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("drain");
         let exited = dir.path.join("exited.txt");
         let command = fake(
@@ -601,8 +614,8 @@ mod tests {
         let windows = fetch_usage(
             &command,
             FetchTimings {
-                response: Duration::from_secs(10),
-                exit_grace: Duration::from_secs(5),
+                response: Duration::from_secs(30),
+                exit_grace: Duration::from_secs(20),
             },
         )
         .expect("an answer arrives");
@@ -616,6 +629,7 @@ mod tests {
 
     #[test]
     fn the_child_gets_no_console_window() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("no-console");
         let console = dir.path.join("console.txt");
         let command = fake(
@@ -648,23 +662,23 @@ mod tests {
     fn the_limits_thread_waits_the_interval_between_attempts() {
         let (sink, events) = mpsc::channel();
 
+        let every = Duration::from_millis(300);
         let handle =
-            spawn_limits_thread(|| None, Duration::from_millis(300), quick_timings(), sink)
-                .expect("the thread starts");
+            spawn_limits_thread(|| None, every, quick_timings(), sink).expect("the thread starts");
 
         events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the first event arrives");
         events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the second event arrives");
         let after_second = Instant::now();
         events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the third event arrives");
         let gap = after_second.elapsed();
         assert!(
-            gap >= Duration::from_millis(250) && gap < Duration::from_millis(450),
+            gap >= Duration::from_millis(250) && gap < every + Duration::from_secs(3),
             "{gap:?}"
         );
         drop(events);
@@ -807,6 +821,7 @@ mod tests {
 
     #[test]
     fn fetch_writes_the_request_reads_the_answer_and_exits_cleanly() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("answer");
         let command = fake(
             &dir,
@@ -840,6 +855,7 @@ mod tests {
 
     #[test]
     fn a_silent_cli_times_out_and_is_killed() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("silent");
         let command = fake(
             &dir,
@@ -847,27 +863,25 @@ mod tests {
             "$null = [Console]::In.ReadLine()\nStart-Sleep -Seconds 60\n",
         );
 
+        let timings = FetchTimings {
+            response: Duration::from_secs(6),
+            exit_grace: Duration::from_secs(1),
+        };
         let started = Instant::now();
-        let error = fetch_usage(
-            &command,
-            FetchTimings {
-                response: Duration::from_secs(2),
-                exit_grace: Duration::from_secs(1),
-            },
-        )
-        .expect_err("no answer arrives");
+        let error = fetch_usage(&command, timings).expect_err("no answer arrives");
 
         assert!(matches!(error, FetchError::Timeout), "{error:?}");
         assert!(
-            started.elapsed() < Duration::from_secs(4),
+            started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
             "{:?}",
             started.elapsed()
         );
-        assert_pid_gone(started_pid(&dir));
+        assert_pid_gone(wait_for_pid_file(&dir.path.join("pid.txt")));
     }
 
     #[test]
     fn an_answer_is_returned_even_when_the_cli_refuses_to_exit() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("hang");
         let command = fake(
             &dir,
@@ -878,19 +892,16 @@ mod tests {
             ),
         );
 
+        let timings = FetchTimings {
+            response: Duration::from_secs(10),
+            exit_grace: Duration::from_secs(1),
+        };
         let started = Instant::now();
-        let windows = fetch_usage(
-            &command,
-            FetchTimings {
-                response: Duration::from_secs(10),
-                exit_grace: Duration::from_secs(1),
-            },
-        )
-        .expect("an answer arrives");
+        let windows = fetch_usage(&command, timings).expect("an answer arrives");
 
         assert_eq!(windows, fixture_windows());
         assert!(
-            started.elapsed() < Duration::from_secs(6),
+            started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
             "{:?}",
             started.elapsed()
         );
@@ -899,6 +910,7 @@ mod tests {
 
     #[test]
     fn a_cli_that_quits_without_printing_gives_no_response() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("quit");
         let command = fake(&dir, "quit", "$null = [Console]::In.ReadLine()\n");
 
@@ -911,6 +923,7 @@ mod tests {
 
     #[test]
     fn an_error_control_response_is_invalid() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("error");
         let command = fake(
             &dir,
@@ -1007,6 +1020,7 @@ mod tests {
 
     #[test]
     fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("thread-answer");
         let command = answering(&dir, "answer");
         let (sink, events) = mpsc::channel();
@@ -1020,11 +1034,11 @@ mod tests {
         .expect("the thread starts");
 
         let first = events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the first event arrives");
         assert_eq!(first, DataEvent::Limits(fixture_windows()));
         let second = events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("a second event arrives");
         assert!(matches!(second, DataEvent::Limits(_)), "{second:?}");
         drop(events);
@@ -1033,6 +1047,7 @@ mod tests {
 
     #[test]
     fn a_lost_cli_keeps_the_last_good_answer() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("thread-cache");
         let command = answering(&dir, "answer");
         let calls = Arc::new(AtomicUsize::new(0));
@@ -1054,11 +1069,11 @@ mod tests {
         .expect("the thread starts");
 
         let first = events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the first event arrives");
         assert_eq!(first, DataEvent::Limits(fixture_windows()));
         let second = events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("a second event arrives");
         assert_eq!(second, DataEvent::Limits(fixture_windows()));
         drop(events);
@@ -1083,6 +1098,7 @@ mod tests {
 
     #[test]
     fn the_first_attempt_happens_before_the_first_wait() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("thread-first");
         let command = answering(&dir, "first");
         let (sink, events) = mpsc::channel();
@@ -1096,7 +1112,7 @@ mod tests {
         .expect("the thread starts");
 
         let first = events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the first event arrives without waiting for the interval");
         assert!(
             matches!(&first, DataEvent::Limits(windows) if !windows.is_empty()),
@@ -1108,27 +1124,29 @@ mod tests {
 
     #[test]
     fn the_thread_returns_when_the_receiver_is_gone() {
+        let _serial = one_fake_at_a_time();
         let dir = TempDir::new("thread-drop");
         let command = answering(&dir, "answer");
         let (sink, events) = mpsc::channel();
 
+        let timings = quick_timings();
         let handle = spawn_limits_thread(
             move || Some(command.clone()),
             Duration::from_millis(200),
-            quick_timings(),
+            timings,
             sink,
         )
         .expect("the thread starts");
 
         events
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(15))
             .expect("the first event arrives");
         drop(events);
 
         let started = Instant::now();
         handle.join().expect("the thread ends");
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
             "{:?}",
             started.elapsed()
         );

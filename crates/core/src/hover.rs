@@ -217,6 +217,20 @@ mod tests {
     }
 
     #[test]
+    fn entry_animation_runs_the_full_spring_before_settling() {
+        let t0 = Instant::now();
+        let mut motion = hovering_in(t0);
+        motion.advance(at(t0, 300));
+        let at_four_fifty = spring_progress(Duration::from_millis(450), Side::Expanded);
+        let actual = motion.advance(at(t0, 750));
+        assert!(
+            (actual - at_four_fifty).abs() < 1e-6,
+            "{actual} vs {at_four_fifty}"
+        );
+        assert_ne!(motion.advance(at(t0, 899)), 1.0);
+    }
+
+    #[test]
     fn exit_settles_to_zero() {
         let t0 = Instant::now();
         let mut motion = HoverMotion::new(Side::Expanded);

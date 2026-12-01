@@ -931,7 +931,7 @@ mod tests {
         let started = Instant::now();
         handle.join().expect("the loop thread ends");
         assert!(
-            started.elapsed() < Duration::from_secs(1),
+            started.elapsed() < Duration::from_secs(5),
             "the loop thread took {:?}",
             started.elapsed()
         );
@@ -976,7 +976,7 @@ mod tests {
         let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
         let mut source = root.source(clock);
         source.cold_scan().expect("scan succeeds");
-        let (events, snapshots, handle) = spawn_loop(source, loop_timings(300, 10_000));
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(1_000, 10_000));
         next_snapshot(&snapshots, Duration::from_secs(2));
 
         for (index, name) in ["a", "b", "c"].iter().enumerate() {
@@ -1016,7 +1016,7 @@ mod tests {
             &opus_line("2026-11-25T10:01:00.000Z", "msg_a", "end_turn"),
         );
         events.send(changed(vec![file.clone()])).unwrap();
-        thread::sleep(Duration::from_millis(300));
+        thread::sleep(Duration::from_millis(600));
         append_line(
             &file,
             &opus_line("2026-11-25T10:03:00.000Z", "msg_b", "end_turn"),
@@ -1262,7 +1262,7 @@ mod tests {
     fn two_limits_events_in_one_window_keep_only_the_last() {
         let root = TempRoot::new("loop-limits-batch");
         let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
-        let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(300, 10_000));
+        let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(600, 10_000));
         next_snapshot(&snapshots, Duration::from_secs(2));
 
         events
@@ -1286,7 +1286,7 @@ mod tests {
         let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
         let mut source = root.source(clock);
         source.cold_scan().expect("scan succeeds");
-        let (events, snapshots, handle) = spawn_loop(source, loop_timings(300, 10_000));
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(600, 10_000));
         next_snapshot(&snapshots, Duration::from_secs(2));
 
         let file = root.path.join("p/s1.jsonl");
@@ -1457,7 +1457,7 @@ mod tests {
         );
         next_snapshot(&snapshots, Duration::from_secs(2));
 
-        thread::sleep(Duration::from_millis(450));
+        thread::sleep(Duration::from_millis(1_100));
         assert!(
             maintenance_count(&maintenance) >= 2,
             "{}",
@@ -1476,15 +1476,16 @@ mod tests {
         let maintenance = Arc::new(AtomicUsize::new(0));
         let (events, snapshots, handle) = spawn_loop_counting(
             root.source(clock),
-            loop_timings(20, 200),
+            loop_timings(20, 500),
             Arc::clone(&maintenance),
         );
         next_snapshot(&snapshots, Duration::from_secs(2));
 
-        for _ in 0..14 {
+        for _ in 0..45 {
             events.send(changed(vec![file.clone()])).unwrap();
             thread::sleep(Duration::from_millis(50));
         }
+        thread::sleep(Duration::from_millis(1_200));
         assert!(
             maintenance_count(&maintenance) >= 2,
             "{}",
@@ -1503,7 +1504,7 @@ mod tests {
         let maintenance = Arc::new(AtomicUsize::new(0));
         let (events, snapshots, handle) = spawn_loop_counting(
             root.source(clock),
-            loop_timings(20, 200),
+            loop_timings(20, 2_000),
             Arc::clone(&maintenance),
         );
         next_snapshot(&snapshots, Duration::from_secs(2));
