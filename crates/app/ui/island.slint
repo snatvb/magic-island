@@ -198,6 +198,9 @@ export component IslandWindow inherits Window {
     out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
     out property <length> pill-y: (root.height - root.pill-height) * root.v-align;
     callback expanded-height-changed();
+    callback drag-pressed();
+    callback drag-moved();
+    callback drag-released();
     changed expanded-height => {
         root.expanded-height-changed();
     }
@@ -290,6 +293,22 @@ export component IslandWindow inherits Window {
                     Text { text: "Week"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
                     Text { text: root.week; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                 }
+            }
+        }
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.cancel {
+                    root.drag-released();
+                } else if event.button == PointerEventButton.left {
+                    if event.kind == PointerEventKind.down {
+                        root.drag-pressed();
+                    } else if event.kind == PointerEventKind.up {
+                        root.drag-released();
+                    }
+                }
+            }
+            moved => {
+                root.drag-moved();
             }
         }
     }

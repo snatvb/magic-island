@@ -6,13 +6,14 @@ mod bridge;
 mod cli;
 mod config;
 mod data;
+mod drag;
 mod dump;
 mod hover_driver;
 mod limits;
 mod placement;
 mod position;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -42,6 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let island = IslandWindow::new()?;
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.position.clone(), placed.clone())?;
+
+    let save_to = config::save_target(config::settings_file(&options), &loaded);
+    let settings = Rc::new(RefCell::new(loaded.settings.clone()));
+    drag::wire_drag(&island, placed.clone(), settings, save_to);
 
     let grow_island = island.as_weak();
     let grow_placed = placed.clone();

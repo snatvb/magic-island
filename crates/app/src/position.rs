@@ -1,6 +1,8 @@
+use agent_island_core::hover::PillRect;
 use agent_island_core::settings::{Anchor, Placement, Position};
 use agent_island_win::{
-    HorizontalAnchor, Monitor, ScreenRect, Spot, VerticalAnchor, snap_spot, spot_from_point,
+    HorizontalAnchor, Monitor, ScreenRect, Spot, VerticalAnchor, free_spot, nearest_snap,
+    snap_spot, spot_from_point,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +72,74 @@ pub fn vertical_align(vertical: VerticalAnchor) -> f32 {
     }
 }
 
+pub fn anchor_for(horizontal: HorizontalAnchor, vertical: VerticalAnchor) -> Anchor {
+    match (horizontal, vertical) {
+        (HorizontalAnchor::Left, VerticalAnchor::Top) => Anchor::TopLeft,
+        (HorizontalAnchor::Center, VerticalAnchor::Top) => Anchor::TopCenter,
+        (HorizontalAnchor::Right, VerticalAnchor::Top) => Anchor::TopRight,
+        (HorizontalAnchor::Left, VerticalAnchor::Bottom) => Anchor::BottomLeft,
+        (HorizontalAnchor::Center, VerticalAnchor::Bottom) => Anchor::BottomCenter,
+        (HorizontalAnchor::Right, VerticalAnchor::Bottom) => Anchor::BottomRight,
+    }
+}
+
+pub fn pill_screen_rect(window_origin: (i32, i32), pill: PillRect, scale: f64) -> ScreenRect {
+    let left = window_origin.0 + (f64::from(pill.x) * scale).round() as i32;
+    let top = window_origin.1 + (f64::from(pill.y) * scale).round() as i32;
+    let width = (f64::from(pill.width) * scale).round() as i32;
+    let height = (f64::from(pill.height) * scale).round() as i32;
+    ScreenRect {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
+}
+
+pub fn dragged_origin(
+    start_cursor: (i32, i32),
+    start_origin: (i32, i32),
+    cursor: (i32, i32),
+) -> (i32, i32) {
+    (
+        start_origin.0 + (cursor.0 - start_cursor.0),
+        start_origin.1 + (cursor.1 - start_cursor.1),
+    )
+}
+
+pub fn dropped(
+    pill: ScreenRect,
+    monitor: &Monitor,
+    margin: i32,
+    threshold: i32,
+) -> (Spot, Position) {
+    let (spot, placement) = match nearest_snap(pill, monitor.work_area, margin, threshold) {
+        Some(snap) => (
+            snap,
+            Placement::Snapped {
+                anchor: anchor_for(snap.horizontal, snap.vertical),
+            },
+        ),
+        None => {
+            let spot = free_spot(pill, monitor.work_area);
+            (
+                spot,
+                Placement::Free {
+                    x: spot.x - monitor.work_area.left,
+                    y: spot.y - monitor.work_area.top,
+                },
+            )
+        }
+    };
+    (
+        spot,
+        Position {
+            monitor: Some(monitor.name.clone()),
+            placement,
+        },
+    )
+}
+
 fn primary_monitor(monitors: &[Monitor]) -> Option<&Monitor> {
     monitors
         .iter()
@@ -82,6 +152,7 @@ mod tests {
     use super::*;
 
     const MARGIN: i32 = 8;
+    const THRESHOLD: i32 = 32;
 
     fn work(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
         ScreenRect {
@@ -329,5 +400,240 @@ mod tests {
                 first().work_area
             ))
         );
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
+        ScreenRect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn pill(x: f32, y: f32, width: f32, height: f32) -> PillRect {
+        PillRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn anchor_for_maps_left_top() {
+        assert_eq!(
+            anchor_for(HorizontalAnchor::Left, VerticalAnchor::Top),
+            Anchor::TopLeft
+        );
+    }
+
+    #[test]
+    fn anchor_for_maps_center_top() {
+        assert_eq!(
+            anchor_for(HorizontalAnchor::Center, VerticalAnchor::Top),
+            Anchor::TopCenter
+        );
+    }
+
+    #[test]
+    fn anchor_for_maps_right_top() {
+        assert_eq!(
+            anchor_for(HorizontalAnchor::Right, VerticalAnchor::Top),
+            Anchor::TopRight
+        );
+    }
+
+    #[test]
+    fn anchor_for_maps_left_bottom() {
+        assert_eq!(
+            anchor_for(HorizontalAnchor::Left, VerticalAnchor::Bottom),
+            Anchor::BottomLeft
+        );
+    }
+
+    #[test]
+    fn anchor_for_maps_center_bottom() {
+        assert_eq!(
+            anchor_for(HorizontalAnchor::Center, VerticalAnchor::Bottom),
+            Anchor::BottomCenter
+        );
+    }
+
+    #[test]
+    fn anchor_for_maps_right_bottom() {
+        assert_eq!(
+            anchor_for(HorizontalAnchor::Right, VerticalAnchor::Bottom),
+            Anchor::BottomRight
+        );
+    }
+
+    #[test]
+    fn anchor_for_inverts_anchor_alignment() {
+        let anchors = [
+            Anchor::TopLeft,
+            Anchor::TopCenter,
+            Anchor::TopRight,
+            Anchor::BottomLeft,
+            Anchor::BottomCenter,
+            Anchor::BottomRight,
+        ];
+        for anchor in anchors {
+            let (horizontal, vertical) = anchor_alignment(anchor);
+            assert_eq!(anchor_for(horizontal, vertical), anchor);
+        }
+    }
+
+    #[test]
+    fn pill_screen_rect_follows_the_window_origin() {
+        assert_eq!(
+            pill_screen_rect((1707, 8), pill(140.0, 0.0, 146.0, 36.0), 1.0),
+            rect(1847, 8, 1993, 44)
+        );
+    }
+
+    #[test]
+    fn pill_screen_rect_scales_and_rounds_half_away_from_zero() {
+        assert_eq!(
+            pill_screen_rect((0, 0), pill(10.4, 0.0, 100.0, 36.0), 1.5),
+            rect(16, 0, 166, 54)
+        );
+    }
+
+    #[test]
+    fn pill_screen_rect_rounds_on_a_negative_side_monitor() {
+        assert_eq!(
+            pill_screen_rect((-1920, 100), pill(0.0, 0.0, 146.0, 36.0), 1.25),
+            rect(-1920, 100, -1737, 145)
+        );
+    }
+
+    #[test]
+    fn dragged_origin_follows_the_cursor_offset() {
+        assert_eq!(dragged_origin((500, 20), (100, 8), (530, 10)), (130, -2));
+    }
+
+    #[test]
+    fn dragged_origin_stays_when_the_cursor_does_not_move() {
+        assert_eq!(dragged_origin((500, 20), (100, 8), (500, 20)), (100, 8));
+    }
+
+    #[test]
+    fn dragged_origin_handles_negative_coordinates() {
+        assert_eq!(
+            dragged_origin((-10, 5), (-400, 0), (-900, 300)),
+            (-1290, 295)
+        );
+    }
+
+    #[test]
+    fn dropped_snaps_a_pill_near_top_center() {
+        let (landed, saved) = dropped(rect(887, 8, 1033, 44), &first(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY1"), snapped(Anchor::TopCenter))
+        );
+    }
+
+    #[test]
+    fn dropped_snaps_at_exactly_the_threshold() {
+        let (landed, saved) = dropped(rect(40, 8, 186, 44), &first(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(8, 8, HorizontalAnchor::Left, VerticalAnchor::Top)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY1"), snapped(Anchor::TopLeft))
+        );
+    }
+
+    #[test]
+    fn dropped_keeps_a_pill_one_pixel_beyond_the_threshold() {
+        let (landed, saved) = dropped(rect(41, 8, 187, 44), &first(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(41, 8, HorizontalAnchor::Left, VerticalAnchor::Top)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY1"), Placement::Free { x: 41, y: 8 })
+        );
+    }
+
+    #[test]
+    fn dropped_places_a_pill_dropped_in_the_open() {
+        let (landed, saved) = dropped(rect(100, 300, 246, 336), &first(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(100, 300, HorizontalAnchor::Left, VerticalAnchor::Top)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY1"), Placement::Free { x: 100, y: 300 })
+        );
+    }
+
+    #[test]
+    fn dropped_measures_a_free_point_from_the_pill_edges() {
+        let (landed, saved) = dropped(rect(1207, 600, 1353, 636), &first(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(1353, 636, HorizontalAnchor::Right, VerticalAnchor::Bottom)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY1"), Placement::Free { x: 1353, y: 636 })
+        );
+    }
+
+    #[test]
+    fn dropped_stores_a_free_point_relative_to_the_monitor_work_area() {
+        let (landed, saved) = dropped(rect(2020, 600, 2166, 636), &second(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(2020, 600, HorizontalAnchor::Left, VerticalAnchor::Top)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY2"), Placement::Free { x: 100, y: 600 })
+        );
+    }
+
+    #[test]
+    fn dropped_snaps_a_pill_near_the_far_bottom_right() {
+        let (landed, saved) = dropped(rect(4326, 1356, 4472, 1392), &second(), MARGIN, THRESHOLD);
+        assert_eq!(
+            landed,
+            spot(4472, 1392, HorizontalAnchor::Right, VerticalAnchor::Bottom)
+        );
+        assert_eq!(
+            saved,
+            position(Some("\\\\.\\DISPLAY2"), snapped(Anchor::BottomRight))
+        );
+    }
+
+    #[test]
+    fn every_dropped_position_resolves_back_to_its_spot() {
+        let monitors = [first(), second()];
+        let drops = [
+            (rect(887, 8, 1033, 44), first()),
+            (rect(40, 8, 186, 44), first()),
+            (rect(41, 8, 187, 44), first()),
+            (rect(100, 300, 246, 336), first()),
+            (rect(1207, 600, 1353, 636), first()),
+            (rect(2020, 600, 2166, 636), second()),
+            (rect(4326, 1356, 4472, 1392), second()),
+        ];
+        for (pill, monitor) in drops {
+            let (landed, saved) = dropped(pill, &monitor, MARGIN, THRESHOLD);
+            let placed = resolve(&saved, &monitors, MARGIN).expect("two monitors");
+            assert_eq!(placed.spot, landed, "pill {pill:?} on {}", monitor.name);
+            assert_eq!(placed.work_area, monitor.work_area);
+        }
     }
 }

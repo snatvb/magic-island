@@ -16,7 +16,7 @@ use slint::winit_030::winit::window::Window as WinitWindow;
 use crate::IslandWindow;
 use crate::position::{Resolved, horizontal_align, resolve, vertical_align};
 
-const SNAP_MARGIN: f64 = 8.0;
+pub const SNAP_MARGIN: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Placed {
@@ -61,6 +61,32 @@ pub fn place_once_created(
         }));
     })?;
     Ok(())
+}
+
+pub fn place_at(
+    island: &IslandWindow,
+    placed: &Cell<Option<Placed>>,
+    spot: Spot,
+    work_area: ScreenRect,
+) {
+    let Some(previous) = placed.get() else {
+        return;
+    };
+    island.set_h_align(horizontal_align(spot.horizontal));
+    island.set_v_align(vertical_align(spot.vertical));
+    place_frame(
+        previous.handle,
+        previous.scale,
+        previous.frame,
+        Resolved { spot, work_area },
+    );
+    placed.set(Some(Placed {
+        handle: previous.handle,
+        scale: previous.scale,
+        frame: previous.frame,
+        spot,
+        work_area,
+    }));
 }
 
 pub fn grow_frame(island: &IslandWindow, placed: &Cell<Option<Placed>>) {

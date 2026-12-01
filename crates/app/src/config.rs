@@ -31,6 +31,10 @@ pub fn settings_path(
     Some(app_data.join("agent-island").join("settings.toml"))
 }
 
+pub fn settings_file(options: &Options) -> Option<PathBuf> {
+    settings_path(options.settings.as_deref(), environment)
+}
+
 #[derive(Debug)]
 pub struct LoadedSettings {
     pub settings: Settings,
@@ -61,7 +65,37 @@ pub fn load_settings(path: Option<&Path>) -> LoadedSettings {
 }
 
 pub fn settings_from_options(options: &Options) -> LoadedSettings {
-    load_settings(settings_path(options.settings.as_deref(), environment).as_deref())
+    load_settings(settings_file(options).as_deref())
+}
+
+pub fn save_target(path: Option<PathBuf>, loaded: &LoadedSettings) -> Option<PathBuf> {
+    match loaded.warning {
+        Some(_) => None,
+        None => path,
+    }
+}
+
+pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    let temporary = temporary_sibling(path);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if let Err(error) = std::fs::write(&temporary, settings.to_toml()) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    std::fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
+}
+
+fn temporary_sibling(path: &Path) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(OsString::from)
+        .unwrap_or_else(|| OsString::from("settings.toml"));
+    name.push(".tmp");
+    path.with_file_name(name)
 }
 
 pub fn clock_from_options(options: &Options) -> Clock {
@@ -289,6 +323,95 @@ mod tests {
                 placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
             }
         );
+    }
+
+    #[test]
+    fn settings_file_prefers_the_flag() {
+        let options = Options {
+            settings: Some(path("D:\\s.toml")),
+            ..Options::default()
+        };
+        assert_eq!(settings_file(&options), Some(path("D:\\s.toml")));
+    }
+
+    fn loaded_with(warning: Option<&str>) -> LoadedSettings {
+        LoadedSettings {
+            settings: Settings::default(),
+            warning: warning.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn save_target_keeps_the_path_without_a_warning() {
+        let target = save_target(Some(path("D:\\s.toml")), &loaded_with(None));
+        assert_eq!(target, Some(path("D:\\s.toml")));
+    }
+
+    #[test]
+    fn save_target_refuses_to_overwrite_an_unreadable_file() {
+        let warning = "settings D:\\s.toml: broken; using defaults";
+        let target = save_target(Some(path("D:\\s.toml")), &loaded_with(Some(warning)));
+        assert_eq!(target, None);
+    }
+
+    #[test]
+    fn save_target_without_a_path_is_none() {
+        assert_eq!(save_target(None, &loaded_with(None)), None);
+    }
+
+    fn moved_position() -> Settings {
+        Settings {
+            position: agent_island_core::settings::Position {
+                monitor: Some("\\\\.\\DISPLAY2".to_string()),
+                placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
+            },
+            ..Settings::default()
+        }
+    }
+
+    fn read_back(path: &Path) -> Settings {
+        let text = fs::read_to_string(path).unwrap();
+        Settings::from_toml(&text).unwrap()
+    }
+
+    #[test]
+    fn save_settings_writes_a_file_that_reads_back() {
+        let dir = TempDir::new("save-new");
+        let file = dir.path.join("settings.toml");
+        save_settings(&file, &moved_position()).unwrap();
+        assert_eq!(read_back(&file), moved_position());
+    }
+
+    #[test]
+    fn save_settings_replaces_the_whole_previous_content() {
+        let dir = TempDir::new("save-replace");
+        let file = dir.write("settings.toml", "session_filters = [\"keep-me\"]");
+        save_settings(&file, &Settings::default()).unwrap();
+        assert_eq!(read_back(&file), Settings::default());
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("keep-me"), "{text}");
+    }
+
+    #[test]
+    fn save_settings_creates_a_missing_parent_directory() {
+        let dir = TempDir::new("save-missing-dir");
+        let file = dir.path.join("nested").join("deeper").join("settings.toml");
+        save_settings(&file, &moved_position()).unwrap();
+        assert_eq!(read_back(&file), moved_position());
+    }
+
+    #[test]
+    fn save_settings_leaves_no_temporary_file_behind() {
+        let dir = TempDir::new("save-temp");
+        let file = dir.path.join("settings.toml");
+        save_settings(&file, &Settings::default()).unwrap();
+        let leftovers: Vec<String> = fs::read_dir(&dir.path)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
     }
 
     #[test]
