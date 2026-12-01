@@ -8,6 +8,7 @@ pub mod pricing;
 pub mod scan;
 pub mod session;
 pub mod settings;
+pub mod spring;
 pub mod store;
 pub mod tail;
 pub mod turn;

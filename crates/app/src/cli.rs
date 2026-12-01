@@ -13,6 +13,7 @@ pub struct Options {
     pub no_limits: bool,
     pub fake_limits: Option<PathBuf>,
     pub expanded: bool,
+    pub demo_width: bool,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -48,6 +49,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--dump-snapshot" => options.dump_snapshot = true,
             "--no-limits" => options.no_limits = true,
             "--expanded" => options.expanded = true,
+            "--demo-width" => options.demo_width = true,
             "--fake-limits" => {
                 let path = arguments.next().ok_or("--fake-limits needs a path")?;
                 options.fake_limits = Some(PathBuf::from(path));
@@ -181,6 +183,7 @@ mod tests {
                 no_limits: false,
                 fake_limits: None,
                 expanded: false,
+                demo_width: false,
             }
         );
     }
@@ -209,6 +212,17 @@ mod tests {
         let error = parse_strs(&["--no-limits", "--fake-limits", "D:\\u.json"]).unwrap_err();
         assert!(error.contains("--no-limits"), "{error}");
         assert!(error.contains("--fake-limits"), "{error}");
+    }
+
+    #[test]
+    fn demo_width_is_a_valueless_flag() {
+        assert_eq!(
+            parse_strs(&["--demo-width"]).unwrap(),
+            Options {
+                demo_width: true,
+                ..Options::default()
+            }
+        );
     }
 
     #[test]

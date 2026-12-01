@@ -13,6 +13,7 @@ mod hover_driver;
 mod limits;
 mod placement;
 mod position;
+mod presence_driver;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -28,6 +29,7 @@ use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 const TURN_TICK_EVERY: Duration = Duration::from_secs(1);
+const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = cli::parse(std::env::args().skip(1))?;
@@ -64,9 +66,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Side::Collapsed
     };
     let driver = Rc::new(HoverDriver::start(&island, initial, placed));
+    let _presence_driver = presence_driver::PresenceDriver::start(&island);
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
 
+    let demo_width = options.demo_width;
     let clock_options = options.clone();
     let weak = island.as_weak();
     let latest_for_data = latest.clone();
@@ -80,11 +84,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
-                bridge::show_collapsed(&window, &collapsed);
+                if !demo_width {
+                    bridge::show_collapsed(&window, &collapsed);
+                }
                 bridge::show_expanded(&window, &expanded);
             }
         });
     })?;
+
+    let demo_timer = Timer::default();
+    if demo_width {
+        let demo_island = island.as_weak();
+        let demo_step = Cell::new(0u32);
+        demo_timer.start(TimerMode::Repeated, DEMO_STEP_EVERY, move || {
+            if let Some(island) = demo_island.upgrade() {
+                bridge::show_collapsed(&island, &bridge::demo_view(demo_step.get()));
+                demo_step.set(demo_step.get() + 1);
+            }
+        });
+    }
 
     let clock = config::clock_from_options(&options);
     let tick_island = island.as_weak();

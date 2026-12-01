@@ -92,17 +92,37 @@ pub fn collapsed_view(snapshot: &IslandSnapshot) -> CollapsedView {
     }
 }
 
+const DEMO_RING_STEP: f64 = 12.5;
+
+pub fn demo_view(step: u32) -> CollapsedView {
+    let running = step.is_multiple_of(2);
+    let used_percent = (f64::from(step) * DEMO_RING_STEP) % 100.0;
+    CollapsedView {
+        running,
+        amount: "$46.18".to_string(),
+        count: if running { 2 } else { 0 },
+        providers: if running {
+            vec![provider_key(Provider::Claude).to_string()]
+        } else {
+            Vec::new()
+        },
+        ring: Some(ring_view(used_percent)),
+    }
+}
+
 pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
     island.set_loading(false);
     island.set_running(view.running);
     island.set_amount(view.amount.as_str().into());
-    island.set_count(view.count);
-    let providers: Vec<SharedString> = view
-        .providers
-        .iter()
-        .map(|provider| SharedString::from(provider.as_str()))
-        .collect();
-    island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
+    if view.running {
+        island.set_count(view.count);
+        let providers: Vec<SharedString> = view
+            .providers
+            .iter()
+            .map(|provider| SharedString::from(provider.as_str()))
+            .collect();
+        island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
+    }
     island.set_ring_known(view.ring.is_some());
     if let Some(ring) = view.ring {
         island.set_ring_left(ring.left_percent as f32);
@@ -315,6 +335,27 @@ mod tests {
     #[test]
     fn a_negative_reading_still_fills_the_ring_at_most_once() {
         assert_eq!(ring_at(-5.0), (100.0, RingTone::Calm));
+    }
+
+    #[test]
+    fn the_demo_alternates_running_and_idle() {
+        assert!(demo_view(0).running);
+        assert_eq!(demo_view(0).providers, vec!["claude".to_string()]);
+        assert_eq!(demo_view(0).count, 2);
+        assert!(!demo_view(1).running);
+        assert!(demo_view(1).providers.is_empty());
+        assert_eq!(demo_view(1).count, 0);
+    }
+
+    #[test]
+    fn the_demo_ring_empties_step_by_step_then_refills() {
+        let left: Vec<f64> = (0..9)
+            .filter_map(|step| demo_view(step).ring.map(|ring| ring.left_percent))
+            .collect();
+        assert_eq!(
+            left,
+            vec![100.0, 87.5, 75.0, 62.5, 50.0, 37.5, 25.0, 12.5, 100.0]
+        );
     }
 
     #[test]

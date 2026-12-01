@@ -5,7 +5,7 @@ component Ring inherits Rectangle {
     width: 18px;
     height: 18px;
     property <float> fraction: clamp(root.left / 100, 0, 0.9999);
-    property <angle> sweep: root.fraction * 360deg;
+    property <angle> spent: (1 - root.fraction) * 360deg;
     Path {
         width: 100%;
         height: 100%;
@@ -24,10 +24,13 @@ component Ring inherits Rectangle {
         viewbox-height: 18;
         stroke: root.tone == 2 ? #ff6b5b : root.tone == 1 ? #f0b44c : #e6e6e6;
         stroke-width: 3px;
-        MoveTo { x: 9; y: 1.5; }
+        MoveTo {
+            x: 9 + 7.5 * Math.sin(root.spent);
+            y: 9 - 7.5 * Math.cos(root.spent);
+        }
         ArcTo {
-            x: 9 + 7.5 * Math.sin(root.sweep);
-            y: 9 - 7.5 * Math.cos(root.sweep);
+            x: 9;
+            y: 1.5;
             radius-x: 7.5;
             radius-y: 7.5;
             sweep: true;
@@ -195,16 +198,21 @@ export component IslandWindow inherits Window {
     out property <length> expanded-width: 380px;
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: panel.preferred-height;
+    in property <float> running-presence;
     out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
     out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
     out property <length> pill-y: (root.height - root.pill-height) * root.v-align;
     callback expanded-height-changed();
+    callback running-changed();
     callback drag-pressed();
     callback drag-moved();
     callback drag-released();
     changed expanded-height => {
         root.expanded-height-changed();
+    }
+    changed running => {
+        root.running-changed();
     }
     Rectangle {
         x: root.pill-x;
@@ -223,37 +231,55 @@ export component IslandWindow inherits Window {
             visible: root.expansion < 0.5;
             padding-left: 14px;
             padding-right: 10px;
-            spacing: 8px;
             alignment: start;
             if root.loading : VerticalLayout {
                 alignment: center;
                 Spinner { }
             }
-            if !root.loading && root.running : HorizontalLayout {
-                spacing: 4px;
-                for provider in root.providers : VerticalLayout {
-                    alignment: center;
-                    Image {
-                        width: 16px;
-                        height: 16px;
-                        source: @image-url("assets/claude.svg");
+            if !root.loading : Rectangle {
+                width: marks.preferred-width * max(root.running-presence, 0);
+                opacity: clamp(root.running-presence, 0, 1);
+                clip: true;
+                marks := HorizontalLayout {
+                    x: parent.width - self.width;
+                    width: self.preferred-width;
+                    padding-right: 8px;
+                    spacing: 4px;
+                    for provider in root.providers : VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 16px;
+                            height: 16px;
+                            source: @image-url("assets/claude.svg");
+                        }
                     }
                 }
             }
             if !root.loading : Text {
                 text: root.amount;
-                color: root.running ? #ffffff : #8a8f98;
+                color: #ffffff.mix(#8a8f98, clamp(root.running-presence, 0, 1));
                 font-size: 15px;
                 font-weight: 700;
                 vertical-alignment: center;
             }
-            if !root.loading && root.running : Text {
-                text: "×\{root.count}";
-                color: #8a8f98;
-                font-size: 13px;
-                vertical-alignment: center;
+            if !root.loading : Rectangle {
+                width: tally.preferred-width * max(root.running-presence, 0);
+                opacity: clamp(root.running-presence, 0, 1);
+                clip: true;
+                tally := HorizontalLayout {
+                    x: 0;
+                    width: self.preferred-width;
+                    padding-left: 8px;
+                    Text {
+                        text: "×\{root.count}";
+                        color: #8a8f98;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
             }
             VerticalLayout {
+                padding-left: 8px;
                 alignment: center;
                 Ring { known: root.ring-known; left: root.ring-left; tone: root.ring-tone; }
             }
