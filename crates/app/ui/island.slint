@@ -1,4 +1,22 @@
-import { AboutSlint, Button, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { AboutSlint, Button, LineEdit, Palette, ScrollView, Switch } from "std-widgets.slint";
+
+global Theme {
+    out property <color> ground: #000000;
+    out property <color> card: #1c1c1e;
+    out property <color> fill: #2c2c2e;
+    out property <color> separator: #38383a;
+    out property <color> label: #ffffff;
+    out property <color> secondary: #98989f;
+    out property <color> tertiary: #636366;
+    out property <color> spinner: #ebebf5;
+    out property <color> orange: #ff9f0a;
+    out property <color> purple: #bf5af2;
+    out property <color> purple-light: #da8fff;
+    out property <color> red: #ff453a;
+    out property <color> yellow: #ffd60a;
+    out property <color> green: #30d158;
+    out property <color> blue: #0a84ff;
+}
 
 component Ring inherits Rectangle {
     in property <bool> known;
@@ -15,7 +33,7 @@ component Ring inherits Rectangle {
         height: 100%;
         viewbox-width: 18;
         viewbox-height: 18;
-        stroke: #3a3e46;
+        stroke: Theme.fill;
         stroke-width: 3px;
         MoveTo { x: 9; y: 1.5; }
         ArcTo { x: 9; y: 16.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
@@ -26,7 +44,7 @@ component Ring inherits Rectangle {
         height: 100%;
         viewbox-width: 18;
         viewbox-height: 18;
-        stroke: root.tone == 2 ? #ff6b5b : root.tone == 1 ? #f0b44c : #e6e6e6;
+        stroke: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : Theme.label;
         stroke-width: 3px;
         MoveTo {
             x: 9 + 7.5 * Math.sin(root.spent);
@@ -46,7 +64,7 @@ component Ring inherits Rectangle {
         height: 100%;
         viewbox-width: 18;
         viewbox-height: 18;
-        stroke: #c8ccd4;
+        stroke: Theme.spinner;
         stroke-width: 3px;
         MoveTo {
             x: 9 + 7.5 * Math.sin(root.spin);
@@ -71,7 +89,7 @@ component Spinner inherits Rectangle {
         height: 100%;
         viewbox-width: 16;
         viewbox-height: 16;
-        stroke: #c8ccd4;
+        stroke: Theme.spinner;
         stroke-width: 2px;
         MoveTo { x: 8 + 6 * Math.sin(root.start); y: 8 - 6 * Math.cos(root.start); }
         ArcTo {
@@ -128,14 +146,14 @@ component BarText inherits HorizontalLayout {
 component LimitBar inherits Rectangle {
     in property <BarView> bar;
     height: 16px;
-    property <color> fill-color: root.bar.low ? #d9473b : root.bar.kind == 0 ? #c25f3c : root.bar.kind == 1 ? #7462d6 : #9184e0;
+    property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 ? Theme.purple : Theme.purple-light;
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
     HorizontalLayout {
         spacing: 8px;
         Rectangle {
             horizontal-stretch: 1;
             border-radius: 8px;
-            background: #2a2d34;
+            background: Theme.fill;
             clip: true;
             Rectangle {
                 x: 0;
@@ -157,22 +175,22 @@ component LimitBar inherits Rectangle {
             Rectangle {
                 x: clamp(Math.round(parent.width * root.bar.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
                 width: 4px;
-                background: #14161a;
+                background: Theme.ground;
                 Rectangle {
                     x: 1px;
                     width: 2px;
-                    background: #ffffff;
+                    background: Theme.label;
                 }
             }
             BarText {
                 bar: root.bar;
-                ink: #ffffff;
+                ink: Theme.label;
             }
         }
         Text {
             width: 48px;
             text: root.bar.resets;
-            color: #8a8f98;
+            color: Theme.secondary;
             font-size: 12px;
             horizontal-alignment: right;
             vertical-alignment: center;
@@ -191,13 +209,13 @@ component SessionRow inherits Rectangle {
                 width: 6px;
                 height: 6px;
                 border-radius: 3px;
-                background: root.session.running ? #5bd17a : #4a4e57;
+                background: root.session.running ? Theme.green : Theme.tertiary;
             }
         }
         Text {
             horizontal-stretch: 1;
             text: root.session.name;
-            color: #e6e6e6;
+            color: Theme.label;
             font-size: 13px;
             overflow: elide;
             vertical-alignment: center;
@@ -205,14 +223,14 @@ component SessionRow inherits Rectangle {
         Text {
             width: 48px;
             text: root.session.model;
-            color: #8a8f98;
+            color: Theme.secondary;
             font-size: 12px;
             vertical-alignment: center;
         }
         Text {
             width: 44px;
             text: root.session.timer;
-            color: #8a8f98;
+            color: Theme.secondary;
             font-size: 12px;
             horizontal-alignment: right;
             vertical-alignment: center;
@@ -220,7 +238,7 @@ component SessionRow inherits Rectangle {
         Text {
             width: 64px;
             text: root.session.cost;
-            color: #ffffff;
+            color: Theme.label;
             font-size: 13px;
             font-weight: 600;
             horizontal-alignment: right;
@@ -278,7 +296,7 @@ export component IslandWindow inherits Window {
         width: root.pill-width;
         height: root.pill-height;
         border-radius: 18px;
-        background: #14161a;
+        background: Theme.ground;
         clip: true;
         collapsed := HorizontalLayout {
             x: (parent.width - self.preferred-width) * root.h-align;
@@ -317,7 +335,7 @@ export component IslandWindow inherits Window {
                 padding-top: root.text-drop * 2;
                 Text {
                     text: root.amount;
-                    color: #ffffff.mix(#8a8f98, clamp(root.running-presence, 0, 1));
+                    color: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
                     font-size: 15px;
                     font-weight: 700;
                     vertical-alignment: center;
@@ -334,7 +352,7 @@ export component IslandWindow inherits Window {
                     padding-top: root.text-drop * 2;
                     Text {
                         text: "×\{root.count}";
-                        color: #8a8f98;
+                        color: Theme.secondary;
                         font-size: 13px;
                         vertical-alignment: center;
                     }
@@ -359,29 +377,29 @@ export component IslandWindow inherits Window {
                 for row in root.rows : SessionRow { session: row; }
                 if root.hidden > 0 : Text {
                     text: "+\{root.hidden} more";
-                    color: #8a8f98;
+                    color: Theme.secondary;
                     font-size: 12px;
                 }
                 if root.rows.length == 0 : Text {
                     text: "No sessions today";
-                    color: #8a8f98;
+                    color: Theme.secondary;
                     font-size: 13px;
                 }
-                Rectangle { height: 1px; background: #2a2d34; }
+                Rectangle { height: 1px; background: Theme.fill; }
                 for bar in root.bars : LimitBar { bar: bar; }
                 if root.bars.length == 0 : Text {
                     text: "Limits unavailable";
-                    color: #8a8f98;
+                    color: Theme.secondary;
                     font-size: 12px;
                 }
-                Rectangle { height: 1px; background: #2a2d34; }
+                Rectangle { height: 1px; background: Theme.fill; }
                 HorizontalLayout {
                     spacing: 6px;
-                    Text { text: "Today"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
-                    Text { text: root.today; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: "Today"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
+                    Text { text: root.today; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
-                    Text { text: "Week"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
-                    Text { text: root.week; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: "Week"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
+                    Text { text: root.week; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                 }
             }
         }
@@ -495,86 +513,169 @@ export struct PriceRowView {
     model: string,
     builtin: string,
     unpriced: bool,
-    placeholders: [string],
+    custom: bool,
     fields: [string],
     error: string,
 }
 
-global PriceColumns {
-    out property <length> model-min-width: 120px;
-    out property <length> builtin-width: 112px;
-    out property <length> field-width: 78px;
-    out property <length> reset-width: 64px;
-    out property <length> gap: 6px;
+global Look {
+    out property <color> page: #202020;
+    out property <color> card: #2b2b2b;
+    out property <color> text: #ffffff;
+    out property <color> muted: #a0a0a0;
+    out property <color> amber: #f0b44c;
+    out property <color> danger: #ff6b5b;
+    out property <color> good: #5bd17a;
+    out property <length> card-padding: 16px;
+    out property <length> body: 14px;
+    out property <length> note: 13px;
+    out property <length> small: 12px;
+    out property <length> title: 15px;
 }
 
-component PriceHeader inherits Rectangle {
-    height: header.preferred-height;
-    header := HorizontalLayout {
-        spacing: PriceColumns.gap;
-        Text {
-            horizontal-stretch: 1;
-            min-width: PriceColumns.model-min-width;
-            text: "Model";
-            color: #8a8f98;
-            font-size: 11px;
-            font-weight: 600;
-            vertical-alignment: center;
+component Card inherits Rectangle {
+    background: Look.card;
+    border-radius: 6px;
+}
+
+component SectionTitle inherits Text {
+    color: Look.text;
+    font-size: Look.title;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+component Note inherits Text {
+    color: Look.muted;
+    font-size: Look.note;
+    wrap: word-wrap;
+}
+
+component PriceField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    callback edited(string);
+    spacing: 4px;
+    horizontal-stretch: 1;
+    preferred-width: 100px;
+    Text {
+        text: root.label;
+        color: Look.muted;
+        font-size: Look.small;
+        overflow: elide;
+    }
+    LineEdit {
+        min-width: 48px;
+        text: root.value;
+        font-size: Look.body;
+        edited(text) => {
+            root.edited(text);
         }
-        Text {
-            width: PriceColumns.builtin-width;
-            text: "Built-in";
-            color: #8a8f98;
-            font-size: 11px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        Text { width: PriceColumns.field-width; text: "Input"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-        Text { width: PriceColumns.field-width; text: "Output"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-        Text { width: PriceColumns.field-width; text: "Cache read"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-        Text { width: PriceColumns.field-width; text: "Cache write 5m"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-        Text { width: PriceColumns.field-width; text: "Cache write 1h"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
-        Rectangle { width: PriceColumns.reset-width; }
     }
 }
 
-component PriceRowLine inherits Rectangle {
+component PriceCard inherits Card {
     in property <PriceRowView> view;
-    callback edit(int, string);
-    callback reset();
-    height: stack.preferred-height;
-    stack := VerticalLayout {
-        spacing: 2px;
-        line := HorizontalLayout {
-            spacing: PriceColumns.gap;
-            Text {
+    in property <int> index;
+    callback field-edited(int, int, string);
+    callback custom-toggled(int, bool);
+    VerticalLayout {
+        padding: Look.card-padding;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 2px;
+                alignment: center;
                 horizontal-stretch: 1;
-                min-width: PriceColumns.model-min-width;
-                text: root.view.model;
-                color: #e6e6e6;
-                font-size: 12px;
-                overflow: elide;
-                vertical-alignment: center;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    SectionTitle {
+                        text: root.view.model;
+                        overflow: elide;
+                    }
+                    if root.view.unpriced : Rectangle {
+                        background: Look.amber;
+                        border-radius: 4px;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            Text {
+                                text: "No price";
+                                color: #1c1c1c;
+                                font-size: Look.small;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                Note {
+                    text: root.view.builtin;
+                }
             }
-            Text {
-                width: PriceColumns.builtin-width;
-                text: root.view.builtin;
-                color: root.view.unpriced ? #f0b44c : #8a8f98;
-                font-size: 12px;
-                overflow: elide;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    text: "My price";
+                    color: Look.text;
+                    font-size: Look.body;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        checked: root.view.custom;
+                        toggled => {
+                            root.custom-toggled(root.index, self.checked);
+                        }
+                    }
+                }
             }
-            LineEdit { width: PriceColumns.field-width; text: root.view.fields[0]; placeholder-text: root.view.placeholders[0]; edited => { root.edit(0, self.text); } }
-            LineEdit { width: PriceColumns.field-width; text: root.view.fields[1]; placeholder-text: root.view.placeholders[1]; edited => { root.edit(1, self.text); } }
-            LineEdit { width: PriceColumns.field-width; text: root.view.fields[2]; placeholder-text: root.view.placeholders[2]; edited => { root.edit(2, self.text); } }
-            LineEdit { width: PriceColumns.field-width; text: root.view.fields[3]; placeholder-text: root.view.placeholders[3]; edited => { root.edit(3, self.text); } }
-            LineEdit { width: PriceColumns.field-width; text: root.view.fields[4]; placeholder-text: root.view.placeholders[4]; edited => { root.edit(4, self.text); } }
-            Button { width: PriceColumns.reset-width; text: "Reset"; clicked => { root.reset(); } }
+        }
+        if root.view.custom : HorizontalLayout {
+            spacing: 10px;
+            PriceField {
+                label: "Input";
+                value: root.view.fields[0];
+                edited(text) => {
+                    root.field-edited(root.index, 0, text);
+                }
+            }
+            PriceField {
+                label: "Output";
+                value: root.view.fields[1];
+                edited(text) => {
+                    root.field-edited(root.index, 1, text);
+                }
+            }
+            PriceField {
+                label: "Cache read";
+                value: root.view.fields[2];
+                edited(text) => {
+                    root.field-edited(root.index, 2, text);
+                }
+            }
+            PriceField {
+                label: "Cache write 5m";
+                value: root.view.fields[3];
+                edited(text) => {
+                    root.field-edited(root.index, 3, text);
+                }
+            }
+            PriceField {
+                label: "Cache write 1h";
+                value: root.view.fields[4];
+                edited(text) => {
+                    root.field-edited(root.index, 4, text);
+                }
+            }
         }
         if root.view.error != "" : Text {
             text: root.view.error;
-            color: #ff6b5b;
-            font-size: 11px;
+            color: Look.danger;
+            font-size: Look.small;
         }
     }
 }
@@ -582,85 +683,92 @@ component PriceRowLine inherits Rectangle {
 export component SettingsWindow inherits Window {
     title: "Agent Island — Settings";
     default-font-family: "Bahnschrift";
-    background: #14161a;
-    preferred-width: 760px;
-    preferred-height: 520px;
+    background: Look.page;
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 560px;
+    min-height: 360px;
     in property <[PriceRowView]> rows;
     in property <string> status;
+    in property <bool> status-ok: true;
     callback field-edited(int, int, string);
-    callback reset-row(int);
-    callback save();
+    callback custom-toggled(int, bool);
     callback reset-position();
-    callback dismiss();
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
-    VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        Text {
-            text: "Prices, $ per 1M tokens";
-            color: #e6e6e6;
-            font-size: 15px;
-            font-weight: 600;
-        }
-        PriceHeader { }
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                spacing: 4px;
-                for row-view[index] in root.rows : PriceRowLine {
-                    view: row-view;
-                    edit(field, text) => {
-                        root.field-edited(index, field, text);
-                    }
-                    reset() => {
-                        root.reset-row(index);
-                    }
-                }
-            }
-        }
-        Text {
-            text: "Empty fields use the built-in price. A row with any value uses your price; empty fields in it count as 0.";
-            color: #8a8f98;
-            font-size: 11px;
-        }
-        Rectangle { height: 1px; background: #2a2d34; }
-        Text {
-            text: "Position";
-            color: #e6e6e6;
-            font-size: 15px;
-            font-weight: 600;
-        }
-        HorizontalLayout {
-            Button {
-                text: "Move the island to the top center of the main monitor";
-                clicked => {
-                    root.reset-position();
-                }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        Rectangle { height: 1px; background: #2a2d34; }
-        HorizontalLayout {
-            spacing: 8px;
+    scroll := ScrollView {
+        VerticalLayout {
+            width: scroll.visible-width;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 24px;
+            spacing: 4px;
             Text {
-                text: root.status;
-                color: #8a8f98;
-                font-size: 12px;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
+                text: "Settings";
+                color: Look.text;
+                font-size: 26px;
+                font-weight: 600;
             }
-            Button {
-                text: "Save";
-                clicked => {
-                    root.save();
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                SectionTitle { text: "Prices"; }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.status;
+                    color: root.status-ok ? Look.good : Look.danger;
+                    font-size: Look.small;
+                    vertical-alignment: center;
                 }
             }
-            Button {
-                text: "Close";
-                clicked => {
-                    root.dismiss();
+            Note {
+                text: "Dollars per 1 million tokens. Turn on My price for a model to use your price instead of the built-in one. Changes are saved automatically.";
+            }
+            Rectangle { height: 6px; }
+            for row-view[index] in root.rows : PriceCard {
+                view: row-view;
+                index: index;
+                field-edited(row, field, text) => {
+                    root.field-edited(row, field, text);
+                }
+                custom-toggled(row, on) => {
+                    root.custom-toggled(row, on);
+                }
+            }
+            if root.rows.length == 0 : Card {
+                VerticalLayout {
+                    padding: Look.card-padding;
+                    Note { text: "No models in this week's logs yet."; }
+                }
+            }
+            Rectangle { height: 16px; }
+            SectionTitle { text: "Island position"; }
+            Rectangle { height: 4px; }
+            Card {
+                HorizontalLayout {
+                    padding: Look.card-padding;
+                    spacing: 12px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: "Lost the island?";
+                            color: Look.text;
+                            font-size: Look.title;
+                        }
+                        Note { text: "Put it back at the top center of the main monitor"; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            text: "Reset position";
+                            clicked => {
+                                root.reset-position();
+                            }
+                        }
+                    }
                 }
             }
         }

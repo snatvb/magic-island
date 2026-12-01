@@ -172,14 +172,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island_tray.set_can_refresh(real_limits_running);
     island_tray.set_autostart(tray::read_autostart());
     let about: Rc<RefCell<Option<AboutWindow>>> = Rc::new(RefCell::new(None));
-    let settings_panel = Rc::new(settings_window::SettingsPanel::new(
+    let settings_panel = settings_window::SettingsPanel::new(
         island.as_weak(),
         placed.clone(),
         settings.clone(),
         save_to.clone(),
         data_events.clone(),
         latest.clone(),
-    ));
+    );
     let settings_slot: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
     let open_panel = Rc::clone(&settings_panel);
     let open_slot = Rc::clone(&settings_slot);
