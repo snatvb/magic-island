@@ -1,11 +1,13 @@
 mod geometry;
+mod input;
 pub mod job;
 mod window;
 
 pub use geometry::{
     HorizontalAnchor, PhysicalSize, ScreenRect, VerticalAnchor, anchored_rect, top_center_origin,
 };
+pub use input::{ctrl_pressed, cursor_position};
 pub use window::{
-    WindowHandle, make_non_activating, primary_top_center_anchor, primary_work_area,
-    set_window_rect,
+    WindowHandle, make_layered, make_non_activating, primary_top_center_anchor, primary_work_area,
+    set_click_through, set_window_rect, window_origin,
 };

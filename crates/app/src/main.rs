@@ -7,13 +7,24 @@ mod cli;
 mod config;
 mod data;
 mod dump;
+mod hover_driver;
 mod limits;
 mod placement;
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use agent_island_core::island::IslandSnapshot;
+use agent_island_core::motion::Side;
 use chrono::Local;
 use data::{DataEvent, DataSource};
+use hover_driver::HoverDriver;
 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
-use slint::{ComponentHandle, Timer};
+use slint::{ComponentHandle, Timer, TimerMode};
+
+const TURN_TICK_EVERY: Duration = Duration::from_secs(1);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = cli::parse(std::env::args().skip(1))?;
@@ -24,21 +35,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let source = config::source_from_options(&options)?;
     let island = IslandWindow::new()?;
-    island.set_expanded(options.expanded);
-    placement::place_once_created(&island)?;
-    let resized = island.as_weak();
-    island.on_content_size_changed(move || {
-        if let Some(window) = resized.upgrade() {
-            placement::fit_to_content(&window);
+    let placed = Rc::new(Cell::new(None));
+    placement::place_once_created(&island, placed.clone())?;
+
+    let grow_island = island.as_weak();
+    let grow_placed = placed.clone();
+    island.on_expanded_height_changed(move || {
+        if let Some(island) = grow_island.upgrade() {
+            placement::grow_frame(&island, &grow_placed);
         }
     });
 
+    let initial = if options.expanded {
+        Side::Expanded
+    } else {
+        Side::Collapsed
+    };
+    let driver = Rc::new(HoverDriver::start(&island, initial, placed));
+
+    let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
+
     let clock_options = options.clone();
     let weak = island.as_weak();
+    let latest_for_data = latest.clone();
     let data_events = data::spawn_data_thread(source, move |snapshot| {
         let collapsed = bridge::collapsed_view(&snapshot);
         let clock = config::clock_from_options(&clock_options);
         let expanded = bridge::expanded_view(&snapshot, clock());
+        if let Ok(mut guard) = latest_for_data.lock() {
+            *guard = Some(snapshot.clone());
+        }
         let weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
@@ -47,6 +73,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     })?;
+
+    let clock = config::clock_from_options(&options);
+    let tick_island = island.as_weak();
+    let tick_latest = latest.clone();
+    let tick_driver = driver.clone();
+    let turn_timer = Timer::default();
+    turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
+        let Ok(guard) = tick_latest.lock() else {
+            return;
+        };
+        let Some(snapshot) = guard.as_ref() else {
+            return;
+        };
+        let Some(island) = tick_island.upgrade() else {
+            return;
+        };
+        if bridge::needs_turn_tick(tick_driver.side(), snapshot) {
+            bridge::show_expanded(&island, &bridge::expanded_view(snapshot, clock()));
+        }
+    });
 
     if !options.no_limits {
         match &options.fake_limits {

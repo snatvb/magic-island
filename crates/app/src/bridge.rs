@@ -3,6 +3,7 @@ use std::rc::Rc;
 use agent_island_core::island::{Collapsed, IslandSnapshot};
 use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
+use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ModelRc, SharedString, VecModel};
@@ -152,6 +153,10 @@ pub fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
     island.set_bars(ModelRc::from(Rc::new(VecModel::from(view.bars.clone()))));
     island.set_today(view.today.as_str().into());
     island.set_week(view.week.as_str().into());
+}
+
+pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
+    side == Side::Expanded && snapshot.rows.iter().any(|row| row.running_since.is_some())
 }
 
 #[cfg(test)]
@@ -490,5 +495,55 @@ mod tests {
         let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"));
         assert_eq!(view.today, "$34.00");
         assert_eq!(view.week, "$219.53");
+    }
+
+    fn snapshot_with_rows(rows: Vec<SessionRow>) -> IslandSnapshot {
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        snapshot.rows = rows;
+        snapshot
+    }
+
+    fn running_row(name: &str) -> SessionRow {
+        session_row(
+            name,
+            "opus",
+            1.0,
+            Some(utc("2026-11-25T06:16:19Z")),
+            Some(utc("2026-11-25T06:19:58Z")),
+        )
+    }
+
+    fn idle_row(name: &str) -> SessionRow {
+        session_row(name, "sonnet", 1.0, None, Some(utc("2026-11-25T05:00:00Z")))
+    }
+
+    #[test]
+    fn an_expanded_island_with_a_running_row_needs_a_tick() {
+        let snapshot = snapshot_with_rows(vec![running_row("agent-island")]);
+        assert!(needs_turn_tick(Side::Expanded, &snapshot));
+    }
+
+    #[test]
+    fn an_expanded_island_mixing_running_and_idle_rows_needs_a_tick() {
+        let snapshot = snapshot_with_rows(vec![idle_row("old"), running_row("live")]);
+        assert!(needs_turn_tick(Side::Expanded, &snapshot));
+    }
+
+    #[test]
+    fn an_expanded_island_without_running_rows_needs_no_tick() {
+        let snapshot = snapshot_with_rows(vec![idle_row("old"), idle_row("older")]);
+        assert!(!needs_turn_tick(Side::Expanded, &snapshot));
+    }
+
+    #[test]
+    fn an_expanded_island_without_rows_needs_no_tick() {
+        let snapshot = snapshot_with_rows(Vec::new());
+        assert!(!needs_turn_tick(Side::Expanded, &snapshot));
+    }
+
+    #[test]
+    fn a_collapsed_island_with_a_running_row_needs_no_tick() {
+        let snapshot = snapshot_with_rows(vec![running_row("agent-island")]);
+        assert!(!needs_turn_tick(Side::Collapsed, &snapshot));
     }
 }

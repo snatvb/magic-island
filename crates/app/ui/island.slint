@@ -182,27 +182,40 @@ export component IslandWindow inherits Window {
     in property <[string]> providers;
     in property <bool> ring-known;
     in property <float> ring-used;
-    in property <bool> expanded;
     in property <[RowView]> rows;
     in property <int> hidden;
     in property <[BarView]> bars;
     in property <string> today;
     in property <string> week;
-    out property <length> content-width: root.expanded ? 380px : collapsed.preferred-width;
-    property <length> panel-height;
-    out property <length> content-height: root.expanded ? root.panel-height : 36px;
-    callback content-size-changed();
-    changed content-width => {
-        root.content-size-changed();
-    }
-    changed content-height => {
-        root.content-size-changed();
+    in property <float> expansion: 0;
+    in property <float> h-align: 0.5;
+    in property <float> v-align: 0;
+    out property <length> expanded-width: 380px;
+    out property <length> collapsed-height: 36px;
+    out property <length> expanded-height: panel.preferred-height;
+    out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
+    out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
+    out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
+    out property <length> pill-y: (root.height - root.pill-height) * root.v-align;
+    callback expanded-height-changed();
+    changed expanded-height => {
+        root.expanded-height-changed();
     }
     Rectangle {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-width;
+        height: root.pill-height;
         border-radius: 18px;
         background: #14161a;
+        clip: true;
         collapsed := HorizontalLayout {
-            visible: !root.expanded;
+            x: (parent.width - self.preferred-width) * root.h-align;
+            y: (parent.height - root.collapsed-height) * root.v-align;
+            width: self.preferred-width;
+            height: root.collapsed-height;
+            opacity: clamp(1 - root.expansion * 2, 0, 1);
+            visible: root.expansion < 0.5;
             padding-left: 14px;
             padding-right: 10px;
             spacing: 8px;
@@ -240,41 +253,43 @@ export component IslandWindow inherits Window {
                 Ring { known: root.ring-known; used: root.ring-used; }
             }
         }
-        if root.expanded : VerticalLayout {
-            init => {
-                root.panel-height = self.preferred-height;
-            }
-            changed preferred-height => {
-                root.panel-height = self.preferred-height;
-            }
-            padding: 14px;
-            spacing: 6px;
-            for row in root.rows : SessionRow { session: row; }
-            if root.hidden > 0 : Text {
-                text: "+\{root.hidden} more";
-                color: #8a8f98;
-                font-size: 12px;
-            }
-            if root.rows.length == 0 : Text {
-                text: "No sessions today";
-                color: #8a8f98;
-                font-size: 13px;
-            }
-            Rectangle { height: 1px; background: #2a2d34; }
-            for bar in root.bars : LimitBar { bar: bar; }
-            if root.bars.length == 0 : Text {
-                text: "Limits unavailable";
-                color: #8a8f98;
-                font-size: 12px;
-            }
-            Rectangle { height: 1px; background: #2a2d34; }
-            HorizontalLayout {
+        Rectangle {
+            x: (parent.width - root.expanded-width) * root.h-align;
+            y: (parent.height - self.height) * root.v-align;
+            width: root.expanded-width;
+            height: panel.preferred-height;
+            visible: root.expansion > 0.3;
+            opacity: clamp((root.expansion - 0.3) / 0.7, 0, 1);
+            panel := VerticalLayout {
+                padding: 14px;
                 spacing: 6px;
-                Text { text: "Today"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
-                Text { text: root.today; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
-                Rectangle { horizontal-stretch: 1; }
-                Text { text: "Week"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
-                Text { text: root.week; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                for row in root.rows : SessionRow { session: row; }
+                if root.hidden > 0 : Text {
+                    text: "+\{root.hidden} more";
+                    color: #8a8f98;
+                    font-size: 12px;
+                }
+                if root.rows.length == 0 : Text {
+                    text: "No sessions today";
+                    color: #8a8f98;
+                    font-size: 13px;
+                }
+                Rectangle { height: 1px; background: #2a2d34; }
+                for bar in root.bars : LimitBar { bar: bar; }
+                if root.bars.length == 0 : Text {
+                    text: "Limits unavailable";
+                    color: #8a8f98;
+                    font-size: 12px;
+                }
+                Rectangle { height: 1px; background: #2a2d34; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: "Today"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
+                    Text { text: root.today; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: "Week"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
+                    Text { text: root.week; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                }
             }
         }
     }

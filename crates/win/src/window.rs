@@ -1,12 +1,13 @@
 use std::num::NonZeroIsize;
 
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
-    SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
+    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+    SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
 
 use crate::geometry::ScreenRect;
@@ -29,6 +30,35 @@ pub fn make_non_activating(window: WindowHandle) {
             extended_style | WS_EX_NOACTIVATE.0 as isize,
         );
     }
+}
+
+pub fn make_layered(window: WindowHandle) {
+    unsafe {
+        let extended_style = GetWindowLongPtrW(window.0, GWL_EXSTYLE);
+        SetWindowLongPtrW(
+            window.0,
+            GWL_EXSTYLE,
+            extended_style | WS_EX_LAYERED.0 as isize,
+        );
+        let _ = SetLayeredWindowAttributes(window.0, COLORREF(0), 255, LWA_ALPHA);
+    }
+}
+
+pub fn set_click_through(window: WindowHandle, through: bool) {
+    unsafe {
+        let extended_style = GetWindowLongPtrW(window.0, GWL_EXSTYLE);
+        let updated = if through {
+            extended_style | WS_EX_TRANSPARENT.0 as isize
+        } else {
+            extended_style & !(WS_EX_TRANSPARENT.0 as isize)
+        };
+        SetWindowLongPtrW(window.0, GWL_EXSTYLE, updated);
+    }
+}
+
+pub fn window_origin(window: WindowHandle) -> Option<(i32, i32)> {
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(window.0, &mut rect).ok() }.map(|_| (rect.left, rect.top))
 }
 
 pub fn primary_top_center_anchor(top_margin: i32) -> ScreenRect {
