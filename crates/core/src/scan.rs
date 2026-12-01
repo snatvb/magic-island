@@ -312,4 +312,47 @@ mod tests {
     fn no_paths_gives_no_paths() {
         assert!(order(&[]).is_empty());
     }
+
+    struct DenyRead {
+        path: PathBuf,
+    }
+
+    impl DenyRead {
+        fn new(path: &Path) -> DenyRead {
+            icacls(path, &["/deny", "*S-1-1-0:(OI)(CI)(RX)"]);
+            DenyRead {
+                path: path.to_path_buf(),
+            }
+        }
+    }
+
+    impl Drop for DenyRead {
+        fn drop(&mut self) {
+            icacls(&self.path, &["/remove:d", "*S-1-1-0"]);
+        }
+    }
+
+    fn icacls(path: &Path, args: &[&str]) {
+        let mut command = std::process::Command::new("icacls");
+        command.arg(path);
+        command.args(args);
+        let output = command.output().expect("icacls runs");
+        assert!(
+            output.status.success(),
+            "icacls {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+
+    #[test]
+    fn an_unreadable_subfolder_is_skipped_and_the_scan_goes_on() {
+        let root = TempRoot::new("locked-subfolder");
+        written(&root, &[("p/a.jsonl", 0)]);
+        let locked = root.path.join("locked");
+        fs::create_dir_all(&locked).unwrap();
+        fs::write(locked.join("b.jsonl"), "{}\n").unwrap();
+        let _denied = DenyRead::new(&locked);
+        assert_eq!(root.relative(&root.scan(at(0)).unwrap()), ["p/a.jsonl"]);
+    }
 }

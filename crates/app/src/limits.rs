@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -10,7 +11,10 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 
-use agent_island_core::limits::{LimitWindow, LimitsCache, LimitsError, parse_claude_usage};
+use agent_island_core::limits::{
+    LimitWindow, LimitsCache, LimitsError, is_control_response, parse_claude_usage,
+};
+use agent_island_win::job::KillOnCloseJob;
 
 use crate::data::DataEvent;
 
@@ -19,7 +23,6 @@ pub const USAGE_REQUEST: &str =
     r#"{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}"#;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const CONTROL_RESPONSE_MARKER: &str = "\"type\":\"control_response\"";
 const EXIT_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,6 +125,7 @@ pub fn fetch_usage(
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(FetchError::Spawn)?;
+    let job = join_kill_job(&child);
     let mut stdin = child.stdin.take().expect("stdin is piped at spawn");
     let stdout = child.stdout.take().expect("stdout is piped at spawn");
     let (sender, receiver) = mpsc::channel();
@@ -131,29 +135,62 @@ pub fn fetch_usage(
     let outcome = match receiver.recv_timeout(timings.response) {
         Ok(line) => {
             drop(stdin);
-            wait_for_exit(&mut child, timings.exit_grace);
+            wait_for_exit(&mut child, timings.exit_grace, job.as_ref());
             parse_claude_usage(&line).map_err(FetchError::Invalid)
         }
         Err(mpsc::RecvTimeoutError::Timeout) => {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_tree_and_wait(&mut child, job.as_ref());
             Err(FetchError::Timeout)
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             drop(stdin);
-            wait_for_exit(&mut child, timings.exit_grace);
+            wait_for_exit(&mut child, timings.exit_grace, job.as_ref());
             Err(FetchError::NoResponse)
         }
     };
-    let _ = reader.join();
+    end_the_tree(job.as_ref(), reader);
     outcome
+}
+
+fn join_kill_job(child: &Child) -> Option<KillOnCloseJob> {
+    let job = KillOnCloseJob::new().ok()?;
+    job.assign(child.as_raw_handle()).ok()?;
+    Some(job)
+}
+
+fn kill_tree(child: &mut Child, job: Option<&KillOnCloseJob>) {
+    match job {
+        Some(job) => {
+            let _ = job.terminate();
+        }
+        None => {
+            let _ = child.kill();
+        }
+    }
+}
+
+fn kill_tree_and_wait(child: &mut Child, job: Option<&KillOnCloseJob>) {
+    kill_tree(child, job);
+    let _ = child.wait();
+}
+
+fn end_the_tree(job: Option<&KillOnCloseJob>, reader: JoinHandle<()>) {
+    match job {
+        Some(job) => {
+            let _ = job.terminate();
+            let _ = reader.join();
+        }
+        None => {
+            drop(reader);
+        }
+    }
 }
 
 fn drain_stdout(stdout: ChildStdout, sender: Sender<String>) {
     let mut answered = false;
     for line in BufReader::new(stdout).lines() {
         let Ok(line) = line else { return };
-        if answered || !line.contains(CONTROL_RESPONSE_MARKER) {
+        if answered || !is_control_response(&line) {
             continue;
         }
         answered = true;
@@ -163,7 +200,7 @@ fn drain_stdout(stdout: ChildStdout, sender: Sender<String>) {
     }
 }
 
-fn wait_for_exit(child: &mut Child, grace: Duration) {
+fn wait_for_exit(child: &mut Child, grace: Duration, job: Option<&KillOnCloseJob>) {
     let deadline = Instant::now() + grace;
     loop {
         if let Ok(Some(_)) = child.try_wait() {
@@ -174,8 +211,7 @@ fn wait_for_exit(child: &mut Child, grace: Duration) {
         }
         thread::sleep(EXIT_POLL);
     }
-    let _ = child.kill();
-    let _ = child.wait();
+    kill_tree_and_wait(child, job);
 }
 
 pub fn read_fake_limits(path: &Path) -> Result<Vec<LimitWindow>, String> {
@@ -298,7 +334,7 @@ mod tests {
             .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
             .output()
             .expect("tasklist runs");
-        let listing = String::from_utf8(output.stdout).expect("tasklist prints utf-8");
+        let listing = String::from_utf8_lossy(&output.stdout);
         assert!(
             !listing.contains(&format!("\"{pid}\"")),
             "process {pid} is alive: {listing}"
@@ -307,6 +343,332 @@ mod tests {
 
     fn fixture_windows() -> Vec<LimitWindow> {
         parse_claude_usage(ANSWER).expect("the fixture parses")
+    }
+
+    fn pid_alive(pid: u32) -> bool {
+        let output = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output()
+            .expect("tasklist runs");
+        String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
+    }
+
+    fn assert_gone(pid: u32) {
+        assert!(!pid_alive(pid), "process {pid} is alive");
+    }
+
+    struct Leftovers {
+        pids: Vec<u32>,
+    }
+
+    impl Leftovers {
+        fn new() -> Leftovers {
+            Leftovers { pids: Vec::new() }
+        }
+
+        fn remember(&mut self, pid: u32) {
+            self.pids.push(pid);
+        }
+    }
+
+    impl Drop for Leftovers {
+        fn drop(&mut self) {
+            for pid in self.pids.iter().copied().filter(|pid| pid_alive(*pid)) {
+                let _ = Command::new("taskkill")
+                    .args(["/F", "/PID", &pid.to_string()])
+                    .output();
+            }
+        }
+    }
+
+    fn grandchild_launcher(pid_file: &Path) -> String {
+        let file = pid_file.display().to_string();
+        format!(
+            "$info = New-Object System.Diagnostics.ProcessStartInfo 'powershell.exe', \
+             '-NoProfile -NonInteractive -Command \"Set-Content -Path ''{file}'' -Value $PID; \
+             Start-Sleep 60\"'\n\
+             $info.UseShellExecute = $false\n\
+             $gc = [System.Diagnostics.Process]::Start($info)\n\
+             Set-Content -Path {quoted} -Value $gc.Id\n",
+            quoted = quote(&file),
+        )
+    }
+
+    fn wait_for_pid_file(path: &Path) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            if let Ok(text) = fs::read_to_string(path)
+                && let Ok(pid) = text.trim().parse::<u32>()
+                && pid > 0
+            {
+                return pid;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} never held a pid",
+                path.display()
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn a_grandchild_holding_stdout_is_killed_on_timeout() {
+        let dir = TempDir::new("grand-timeout");
+        let grandchild_file = dir.path.join("grandchild.txt");
+        let command = fake(
+            &dir,
+            "grand-timeout",
+            &format!(
+                "$null = [Console]::In.ReadLine()\n{}\nStart-Sleep -Seconds 60\n",
+                grandchild_launcher(&grandchild_file),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let started = Instant::now();
+        let error = fetch_usage(
+            &command,
+            FetchTimings {
+                response: Duration::from_secs(2),
+                exit_grace: Duration::from_secs(1),
+            },
+        )
+        .expect_err("no answer arrives");
+
+        assert!(matches!(error, FetchError::Timeout), "{error:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            started.elapsed()
+        );
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        let grandchild_pid = wait_for_pid_file(&grandchild_file);
+        leftovers.remember(grandchild_pid);
+        assert_gone(child_pid);
+        assert_gone(grandchild_pid);
+    }
+
+    #[test]
+    fn an_answer_with_a_grandchild_holding_stdout_ends_the_tree() {
+        let dir = TempDir::new("grand-answer");
+        let grandchild_file = dir.path.join("grandchild.txt");
+        let command = fake(
+            &dir,
+            "grand-answer",
+            &format!(
+                "$null = [Console]::In.ReadLine()\n{}\nWrite-Output {}\n",
+                grandchild_launcher(&grandchild_file),
+                quote(ANSWER),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let started = Instant::now();
+        let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+
+        assert_eq!(windows, fixture_windows());
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "{:?}",
+            started.elapsed()
+        );
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        let grandchild_pid = wait_for_pid_file(&grandchild_file);
+        leftovers.remember(grandchild_pid);
+        assert_gone(child_pid);
+        assert_gone(grandchild_pid);
+    }
+
+    #[test]
+    fn an_answer_with_spaces_after_the_type_colon_is_taken() {
+        let dir = TempDir::new("spaced");
+        let spaced = ANSWER.replace(
+            r#""type":"control_response""#,
+            r#""type": "control_response""#,
+        );
+        let command = fake(
+            &dir,
+            "spaced",
+            &format!(
+                "Write-Output {}\n$null = [Console]::In.ReadToEnd()\n",
+                quote(&spaced),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+
+        assert_eq!(windows, fixture_windows());
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        assert_gone(child_pid);
+    }
+
+    #[test]
+    fn a_noise_line_naming_control_response_is_not_the_answer() {
+        let dir = TempDir::new("nested-noise");
+        let command = fake(
+            &dir,
+            "nested-noise",
+            &format!(
+                "Write-Output '{{\"type\":\"assistant\",\"x\":{{\"type\":\"control_response\"}}}}'\n\
+                 Write-Output {}\n\
+                 $null = [Console]::In.ReadToEnd()\n",
+                quote(ANSWER),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+
+        assert_eq!(windows, fixture_windows());
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        assert_gone(child_pid);
+    }
+
+    #[test]
+    fn a_child_that_leaves_on_its_own_writes_its_exit_note() {
+        let dir = TempDir::new("clean-exit");
+        let exited = dir.path.join("exited.txt");
+        let command = fake(
+            &dir,
+            "clean-exit",
+            &format!(
+                "Write-Output {}\n\
+                 $null = [Console]::In.ReadToEnd()\n\
+                 Set-Content -Path {} -Value 'left'\n",
+                quote(ANSWER),
+                quote(&exited.display().to_string()),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let windows = fetch_usage(
+            &command,
+            FetchTimings {
+                response: Duration::from_secs(10),
+                exit_grace: Duration::from_secs(3),
+            },
+        )
+        .expect("an answer arrives");
+
+        assert_eq!(windows, fixture_windows());
+        assert!(exited.exists(), "the child left on its own");
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        assert_gone(child_pid);
+    }
+
+    #[test]
+    fn the_reader_keeps_draining_after_the_answer_so_the_child_never_blocks() {
+        let dir = TempDir::new("drain");
+        let exited = dir.path.join("exited.txt");
+        let command = fake(
+            &dir,
+            "drain",
+            &format!(
+                "$answer = {}\n\
+                 $ans = [System.Text.Encoding]::ASCII.GetBytes($answer + [Environment]::NewLine)\n\
+                 $bytes = [System.Text.Encoding]::ASCII.GetBytes(('x' * 100) + [Environment]::NewLine)\n\
+                 $null = Add-Type -MemberDefinition \
+                 '[DllImport(\"kernel32.dll\", SetLastError=true)] public static extern bool \
+                 WriteFile(IntPtr h, byte[] data, int n, out int written, IntPtr overlapped); \
+                 [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n);' \
+                 -Name Wf -Namespace Pin -PassThru\n\
+                 $stdout = [Pin.Wf]::GetStdHandle(-11)\n\
+                 $written = 0\n\
+                 $null = [Console]::In.ReadLine()\n\
+                 foreach ($payload in @($ans, $bytes)) {{\n\
+                 $ok = [Pin.Wf]::WriteFile($stdout, $payload, $payload.Length, [ref]$written, [IntPtr]::Zero)\n\
+                 if (-not $ok) {{ exit 7 }}\n\
+                 }}\n\
+                 for ($i = 0; $i -lt 19998; $i++) {{\n\
+                 $ok = [Pin.Wf]::WriteFile($stdout, $bytes, $bytes.Length, [ref]$written, [IntPtr]::Zero)\n\
+                 if (-not $ok) {{ exit 7 }}\n\
+                 }}\n\
+                 $null = [Console]::In.ReadToEnd()\n\
+                 Set-Content -Path {} -Value 'left'\n",
+                quote(ANSWER),
+                quote(&exited.display().to_string()),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let windows = fetch_usage(
+            &command,
+            FetchTimings {
+                response: Duration::from_secs(10),
+                exit_grace: Duration::from_secs(5),
+            },
+        )
+        .expect("an answer arrives");
+
+        assert_eq!(windows, fixture_windows());
+        assert!(exited.exists(), "the child was never blocked by the reader");
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        assert_gone(child_pid);
+    }
+
+    #[test]
+    fn the_child_gets_no_console_window() {
+        let dir = TempDir::new("no-console");
+        let console = dir.path.join("console.txt");
+        let command = fake(
+            &dir,
+            "no-console",
+            &format!(
+                "$null = Add-Type -MemberDefinition \
+                 '[DllImport(\"kernel32.dll\")] public static extern System.IntPtr \
+                 GetConsoleWindow();' -Name W -Namespace K -PassThru\n\
+                 Set-Content -Path {} -Value ([K.W]::GetConsoleWindow())\n\
+                 Write-Output {}\n\
+                 $null = [Console]::In.ReadToEnd()\n",
+                quote(&console.display().to_string()),
+                quote(ANSWER),
+            ),
+        );
+        let mut leftovers = Leftovers::new();
+
+        let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+
+        assert_eq!(windows, fixture_windows());
+        let reported = fs::read_to_string(&console).expect("the child reported its console");
+        assert_eq!(reported.trim(), "0", "console window handle: {reported}");
+        let child_pid = started_pid(&dir);
+        leftovers.remember(child_pid);
+        assert_gone(child_pid);
+    }
+
+    #[test]
+    fn the_limits_thread_waits_the_interval_between_attempts() {
+        let (sink, events) = mpsc::channel();
+
+        let handle =
+            spawn_limits_thread(|| None, Duration::from_millis(300), quick_timings(), sink)
+                .expect("the thread starts");
+
+        events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the first event arrives");
+        events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the second event arrives");
+        let after_second = Instant::now();
+        events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the third event arrives");
+        let gap = after_second.elapsed();
+        assert!(
+            gap >= Duration::from_millis(250) && gap < Duration::from_millis(450),
+            "{gap:?}"
+        );
+        drop(events);
+        handle.join().expect("the thread ends");
     }
 
     #[test]

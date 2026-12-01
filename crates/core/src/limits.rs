@@ -87,6 +87,14 @@ struct RawScoped {
     resets_at: Option<String>,
 }
 
+pub fn is_control_response(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|value| {
+        value
+            .get("type")
+            .is_some_and(|kind| kind.as_str() == Some("control_response"))
+    })
+}
+
 pub fn parse_claude_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
     let raw: Raw =
         serde_json::from_str(line).map_err(|err| LimitsError(format!("not valid json: {err}")))?;
@@ -629,5 +637,48 @@ mod tests {
             cache.current(cache_at() + TimeDelta::minutes(50)),
             vec![cache_window(70.0)]
         );
+    }
+
+    #[test]
+    fn a_clock_far_behind_the_answer_keeps_it() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        assert_eq!(
+            cache.current(cache_at() - TimeDelta::minutes(31)),
+            vec![cache_window(60.0)]
+        );
+    }
+
+    #[test]
+    fn the_fixture_line_is_a_control_response() {
+        let line = include_str!("../tests/fixtures/claude/get_usage.json");
+        assert!(is_control_response(line));
+    }
+
+    #[test]
+    fn spaces_inside_the_json_do_not_hide_a_control_response() {
+        assert!(is_control_response(
+            r#"{"type": "control_response", "response": {}}"#
+        ));
+    }
+
+    #[test]
+    fn a_control_response_type_only_nested_deeper_is_not_a_control_response() {
+        assert!(!is_control_response(
+            r#"{"type":"assistant","x":{"type":"control_response"}}"#
+        ));
+    }
+
+    #[test]
+    fn a_control_request_is_not_a_control_response() {
+        assert!(!is_control_response(r#"{"type":"control_request"}"#));
+    }
+
+    #[test]
+    fn lines_that_are_not_objects_with_a_string_type_are_rejected() {
+        assert!(!is_control_response("not json"));
+        assert!(!is_control_response(""));
+        assert!(!is_control_response("[]"));
+        assert!(!is_control_response(r#"{"type":5}"#));
     }
 }
