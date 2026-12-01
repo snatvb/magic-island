@@ -14,6 +14,7 @@ mod limits;
 mod placement;
 mod position;
 mod presence_driver;
+mod settings_window;
 mod tray;
 
 use std::cell::{Cell, RefCell};
@@ -55,10 +56,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let save_to = config::save_target(config::settings_file(&options), &loaded);
     let settings = Rc::new(RefCell::new(loaded.settings.clone()));
-    drag::wire_drag(&island, placed.clone(), settings.clone(), save_to);
+    drag::wire_drag(&island, placed.clone(), settings.clone(), save_to.clone());
     let user_hidden = Rc::new(Cell::new(false));
-    let _display_timer =
-        display_watch::watch_display(&island, placed.clone(), settings, user_hidden.clone());
+    let _display_timer = display_watch::watch_display(
+        &island,
+        placed.clone(),
+        settings.clone(),
+        user_hidden.clone(),
+    );
 
     let grow_island = island.as_weak();
     let grow_placed = placed.clone();
@@ -167,12 +172,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island_tray.set_can_refresh(real_limits_running);
     island_tray.set_autostart(tray::read_autostart());
     let about: Rc<RefCell<Option<AboutWindow>>> = Rc::new(RefCell::new(None));
+    let settings_panel = Rc::new(settings_window::SettingsPanel::new(
+        island.as_weak(),
+        placed.clone(),
+        settings.clone(),
+        save_to.clone(),
+        data_events.clone(),
+        latest.clone(),
+    ));
+    let settings_slot: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
+    let open_panel = Rc::clone(&settings_panel);
+    let open_slot = Rc::clone(&settings_slot);
+    let open_settings = Rc::new(move || open_panel.open(&open_slot));
     tray::wire_tray(
         &island_tray,
         placed.clone(),
         user_hidden,
         wake_sender,
         about,
+        open_settings,
     );
 
     if let Some(delay) = options.exit_after {

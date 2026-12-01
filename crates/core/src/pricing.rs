@@ -64,6 +64,43 @@ pub enum PriceSource {
     Family,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PriceInputError {
+    Negative,
+    NotANumber,
+}
+
+pub fn parse_price_input(text: &str) -> Result<f64, PriceInputError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(0.0);
+    }
+    let body = trimmed.strip_prefix('$').unwrap_or(trimmed);
+    if body.matches(['.', ',']).count() > 1 {
+        return Err(PriceInputError::NotANumber);
+    }
+    let value = body
+        .replace(',', ".")
+        .parse::<f64>()
+        .map_err(|_| PriceInputError::NotANumber)?;
+    if !value.is_finite() {
+        return Err(PriceInputError::NotANumber);
+    }
+    if value < 0.0 {
+        return Err(PriceInputError::Negative);
+    }
+    Ok(value + 0.0)
+}
+
+pub fn format_price(value: f64) -> String {
+    let text = format!("{value:.4}");
+    let without_zeros = text.trim_end_matches('0');
+    without_zeros
+        .strip_suffix('.')
+        .unwrap_or(without_zeros)
+        .to_string()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PriceLookup {
     Priced {
@@ -151,6 +188,17 @@ impl PriceTable {
         self.overrides = overrides;
     }
 
+    pub fn builtin_lookup(&self, model_id: &str) -> PriceLookup {
+        match self.resolve_table(model_id) {
+            Resolved::Free => PriceLookup::Free,
+            Resolved::Table { entry, source } => PriceLookup::Priced {
+                price: entry.price_for(&TokenUsage::default()),
+                source,
+            },
+            _ => PriceLookup::Unknown,
+        }
+    }
+
     pub fn lookup(&self, model_id: &str, usage: &TokenUsage) -> PriceLookup {
         match self.resolve(model_id) {
             Resolved::Override { price } => PriceLookup::Priced {
@@ -199,9 +247,13 @@ impl PriceTable {
     }
 
     fn resolve(&self, model_id: &str) -> Resolved<'_> {
-        if let Some(price) = self.overrides.get(model_id) {
-            return Resolved::Override { price };
+        match self.overrides.get(model_id) {
+            Some(price) => Resolved::Override { price },
+            None => self.resolve_table(model_id),
         }
+    }
+
+    fn resolve_table(&self, model_id: &str) -> Resolved<'_> {
         if self.free.iter().any(|free| free == model_id) {
             return Resolved::Free;
         }
@@ -461,5 +513,80 @@ mod tests {
         let left = usage(1, 5, 0, 0, 0);
         let right = usage(3, 2, 0, 0, 0);
         assert_eq!(left.max_each(right), usage(3, 5, 0, 0, 0));
+    }
+
+    #[test]
+    fn price_input_parses_the_documented_forms() {
+        for (text, expected) in [
+            ("", 0.0),
+            ("   ", 0.0),
+            ("3", 3.0),
+            (" 3 ", 3.0),
+            ("$3", 3.0),
+            ("1.25", 1.25),
+            ("1,25", 1.25),
+            ("0", 0.0),
+            ("-0", 0.0),
+        ] {
+            assert_eq!(parse_price_input(text), Ok(expected), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn price_input_rejects_negative_values() {
+        assert_eq!(parse_price_input("-1"), Err(PriceInputError::Negative));
+        assert_eq!(parse_price_input("-0.5"), Err(PriceInputError::Negative));
+    }
+
+    #[test]
+    fn price_input_rejects_everything_that_is_not_a_finite_number() {
+        for text in ["abc", "1,2,3", "1.2,3", "1e999", "inf", "NaN", "$"] {
+            assert_eq!(
+                parse_price_input(text),
+                Err(PriceInputError::NotANumber),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn format_price_keeps_at_most_four_decimals_without_trailing_zeros() {
+        assert_eq!(format_price(5.0), "5");
+        assert_eq!(format_price(0.5), "0.5");
+        assert_eq!(format_price(6.25), "6.25");
+        assert_eq!(format_price(0.30000001), "0.3");
+        assert_eq!(format_price(0.0), "0");
+        assert_eq!(format_price(1.23456), "1.2346");
+    }
+
+    #[test]
+    fn builtin_lookup_ignores_the_override_on_an_exact_model() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(flat("claude-opus-5", 9.0));
+        let (price, source) = priced(table.builtin_lookup("claude-opus-5"));
+        assert_eq!(source, PriceSource::Exact);
+        assert_eq!(price.input, 5.0);
+        let (override_price, override_source) =
+            priced(table.lookup("claude-opus-5", &TokenUsage::default()));
+        assert_eq!(override_source, PriceSource::Override);
+        assert_eq!(override_price.input, 9.0);
+    }
+
+    #[test]
+    fn builtin_lookup_reports_a_family_match() {
+        let table = PriceTable::embedded();
+        let (price, source) = priced(table.builtin_lookup("claude-opus-9-test"));
+        assert_eq!(source, PriceSource::Family);
+        assert_eq!(price.input, 4.0);
+    }
+
+    #[test]
+    fn builtin_lookup_reports_free_and_unknown() {
+        let table = PriceTable::embedded();
+        assert_eq!(table.builtin_lookup("<synthetic>"), PriceLookup::Free);
+        assert_eq!(
+            table.builtin_lookup("qwen3.8-flash-next"),
+            PriceLookup::Unknown
+        );
     }
 }

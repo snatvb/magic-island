@@ -34,6 +34,7 @@ pub fn wire_tray(
     user_hidden: Rc<Cell<bool>>,
     wake: Sender<()>,
     about: Rc<RefCell<Option<AboutWindow>>>,
+    open_settings: Rc<dyn Fn()>,
 ) {
     tray.on_toggle_island(move |shown| {
         user_hidden.set(!shown);
@@ -65,6 +66,10 @@ pub fn wire_tray(
 
     tray.on_open_about(move || {
         show_about(&about);
+    });
+
+    tray.on_open_settings(move || {
+        open_settings();
     });
 
     tray.on_quit(|| {

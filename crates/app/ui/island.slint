@@ -1,4 +1,4 @@
-import { AboutSlint } from "std-widgets.slint";
+import { AboutSlint, Button, LineEdit, Palette, ScrollView } from "std-widgets.slint";
 
 component Ring inherits Rectangle {
     in property <bool> known;
@@ -256,6 +256,7 @@ export component IslandWindow inherits Window {
     out property <length> expanded-height: panel.preferred-height;
     in property <float> running-presence;
     default-font-family: "Bahnschrift";
+    property <length> text-drop: 1px;
     out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
     out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
@@ -312,12 +313,15 @@ export component IslandWindow inherits Window {
                     }
                 }
             }
-            if !root.loading : Text {
-                text: root.amount;
-                color: #ffffff.mix(#8a8f98, clamp(root.running-presence, 0, 1));
-                font-size: 15px;
-                font-weight: 700;
-                vertical-alignment: center;
+            if !root.loading : VerticalLayout {
+                padding-top: root.text-drop * 2;
+                Text {
+                    text: root.amount;
+                    color: #ffffff.mix(#8a8f98, clamp(root.running-presence, 0, 1));
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
             }
             if !root.loading : Rectangle {
                 width: tally.preferred-width * max(root.running-presence, 0);
@@ -327,6 +331,7 @@ export component IslandWindow inherits Window {
                     x: 0;
                     width: self.preferred-width;
                     padding-left: 8px;
+                    padding-top: root.text-drop * 2;
                     Text {
                         text: "×\{root.count}";
                         color: #8a8f98;
@@ -405,6 +410,7 @@ export component IslandTray inherits SystemTrayIcon {
     in-out property <bool> can-refresh;
     callback toggle-island(bool);
     callback refresh-limits();
+    callback open-settings();
     callback toggle-autostart(bool);
     callback open-about();
     callback quit();
@@ -428,6 +434,12 @@ export component IslandTray inherits SystemTrayIcon {
             enabled: root.can-refresh;
             activated => {
                 root.refresh-limits();
+            }
+        }
+        MenuItem {
+            title: "Settings…";
+            activated => {
+                root.open-settings();
             }
         }
         MenuItem {
@@ -476,5 +488,181 @@ export component AboutWindow inherits Window {
             font-size: 12px;
         }
         AboutSlint { }
+    }
+}
+
+export struct PriceRowView {
+    model: string,
+    builtin: string,
+    unpriced: bool,
+    placeholders: [string],
+    fields: [string],
+    error: string,
+}
+
+global PriceColumns {
+    out property <length> model-min-width: 120px;
+    out property <length> builtin-width: 112px;
+    out property <length> field-width: 78px;
+    out property <length> reset-width: 64px;
+    out property <length> gap: 6px;
+}
+
+component PriceHeader inherits Rectangle {
+    height: header.preferred-height;
+    header := HorizontalLayout {
+        spacing: PriceColumns.gap;
+        Text {
+            horizontal-stretch: 1;
+            min-width: PriceColumns.model-min-width;
+            text: "Model";
+            color: #8a8f98;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            width: PriceColumns.builtin-width;
+            text: "Built-in";
+            color: #8a8f98;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text { width: PriceColumns.field-width; text: "Input"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+        Text { width: PriceColumns.field-width; text: "Output"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+        Text { width: PriceColumns.field-width; text: "Cache read"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+        Text { width: PriceColumns.field-width; text: "Cache write 5m"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+        Text { width: PriceColumns.field-width; text: "Cache write 1h"; color: #8a8f98; font-size: 11px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+        Rectangle { width: PriceColumns.reset-width; }
+    }
+}
+
+component PriceRowLine inherits Rectangle {
+    in property <PriceRowView> view;
+    callback edit(int, string);
+    callback reset();
+    height: stack.preferred-height;
+    stack := VerticalLayout {
+        spacing: 2px;
+        line := HorizontalLayout {
+            spacing: PriceColumns.gap;
+            Text {
+                horizontal-stretch: 1;
+                min-width: PriceColumns.model-min-width;
+                text: root.view.model;
+                color: #e6e6e6;
+                font-size: 12px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                width: PriceColumns.builtin-width;
+                text: root.view.builtin;
+                color: root.view.unpriced ? #f0b44c : #8a8f98;
+                font-size: 12px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            LineEdit { width: PriceColumns.field-width; text: root.view.fields[0]; placeholder-text: root.view.placeholders[0]; edited => { root.edit(0, self.text); } }
+            LineEdit { width: PriceColumns.field-width; text: root.view.fields[1]; placeholder-text: root.view.placeholders[1]; edited => { root.edit(1, self.text); } }
+            LineEdit { width: PriceColumns.field-width; text: root.view.fields[2]; placeholder-text: root.view.placeholders[2]; edited => { root.edit(2, self.text); } }
+            LineEdit { width: PriceColumns.field-width; text: root.view.fields[3]; placeholder-text: root.view.placeholders[3]; edited => { root.edit(3, self.text); } }
+            LineEdit { width: PriceColumns.field-width; text: root.view.fields[4]; placeholder-text: root.view.placeholders[4]; edited => { root.edit(4, self.text); } }
+            Button { width: PriceColumns.reset-width; text: "Reset"; clicked => { root.reset(); } }
+        }
+        if root.view.error != "" : Text {
+            text: root.view.error;
+            color: #ff6b5b;
+            font-size: 11px;
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Agent Island — Settings";
+    default-font-family: "Bahnschrift";
+    background: #14161a;
+    preferred-width: 760px;
+    preferred-height: 520px;
+    in property <[PriceRowView]> rows;
+    in property <string> status;
+    callback field-edited(int, int, string);
+    callback reset-row(int);
+    callback save();
+    callback reset-position();
+    callback dismiss();
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        Text {
+            text: "Prices, $ per 1M tokens";
+            color: #e6e6e6;
+            font-size: 15px;
+            font-weight: 600;
+        }
+        PriceHeader { }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 4px;
+                for row-view[index] in root.rows : PriceRowLine {
+                    view: row-view;
+                    edit(field, text) => {
+                        root.field-edited(index, field, text);
+                    }
+                    reset() => {
+                        root.reset-row(index);
+                    }
+                }
+            }
+        }
+        Text {
+            text: "Empty fields use the built-in price. A row with any value uses your price; empty fields in it count as 0.";
+            color: #8a8f98;
+            font-size: 11px;
+        }
+        Rectangle { height: 1px; background: #2a2d34; }
+        Text {
+            text: "Position";
+            color: #e6e6e6;
+            font-size: 15px;
+            font-weight: 600;
+        }
+        HorizontalLayout {
+            Button {
+                text: "Move the island to the top center of the main monitor";
+                clicked => {
+                    root.reset-position();
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Rectangle { height: 1px; background: #2a2d34; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.status;
+                color: #8a8f98;
+                font-size: 12px;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Button {
+                text: "Save";
+                clicked => {
+                    root.save();
+                }
+            }
+            Button {
+                text: "Close";
+                clicked => {
+                    root.dismiss();
+                }
+            }
+        }
     }
 }

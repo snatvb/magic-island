@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use agent_island_core::pricing::PriceTable;
-use agent_island_core::settings::{Position, Settings, with_position};
+use agent_island_core::pricing::{ModelPrice, PriceTable};
+use agent_island_core::settings::{Position, Settings, with_position, with_prices};
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
 
@@ -85,6 +86,24 @@ pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
         })?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
             position: position.clone(),
+            ..Settings::default()
+        }
+        .to_toml(),
+        Err(error) => return Err(error),
+    };
+    write_atomically(path, &text)
+}
+
+pub fn save_prices(path: &Path, prices: &BTreeMap<String, ModelPrice>) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => with_prices(&text, prices).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "settings file is not valid TOML; the prices were not saved",
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
+            prices: prices.clone(),
             ..Settings::default()
         }
         .to_toml(),
@@ -497,6 +516,61 @@ mod tests {
         let error = save_position(&file, &moved_position()).expect_err("the rename must fail");
         drop(held);
         assert!(!error.to_string().is_empty(), "the error must say why");
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{:?}",
+            tmp_files(&dir.path)
+        );
+    }
+
+    fn qwen_prices() -> BTreeMap<String, agent_island_core::pricing::ModelPrice> {
+        BTreeMap::from([(
+            "qwen3.8-flash-next".to_string(),
+            agent_island_core::pricing::ModelPrice {
+                input: 0.5,
+                output: 2.0,
+                cache_read: 0.05,
+                cache_write_5m: 0.0,
+                cache_write_1h: 0.0,
+            },
+        )])
+    }
+
+    #[test]
+    fn save_prices_creates_a_file_with_defaults_when_it_is_missing() {
+        let dir = TempDir::new("save-prices-new");
+        let file = dir.path.join("settings.toml");
+        save_prices(&file, &qwen_prices()).unwrap();
+        let settings = read_back(&file);
+        assert_eq!(settings.prices, qwen_prices());
+        assert_eq!(settings.position, Position::default());
+    }
+
+    #[test]
+    fn save_prices_keeps_the_saved_position() {
+        let dir = TempDir::new("save-prices-position");
+        let file = dir.write(
+            "settings.toml",
+            "[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[position.placement]\nmode = \"free\"\nx = 40\ny = 20\n",
+        );
+        save_prices(&file, &qwen_prices()).unwrap();
+        let settings = read_back(&file);
+        assert_eq!(settings.position, moved_position());
+        assert_eq!(settings.prices, qwen_prices());
+    }
+
+    #[test]
+    fn save_prices_refuses_a_half_typed_file_without_touching_it() {
+        let dir = TempDir::new("save-prices-half-typed");
+        let half_typed = "session_filters = []\n[prices.other\n".to_string();
+        let file = dir.write("settings.toml", &half_typed);
+        let error = save_prices(&file, &qwen_prices()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("the prices were not saved"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
         assert!(
             tmp_files(&dir.path).is_empty(),
             "{:?}",

@@ -104,6 +104,16 @@ pub fn with_position(text: &str, position: &Position) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
+pub fn with_prices(text: &str, prices: &BTreeMap<String, ModelPrice>) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.remove("prices");
+    if !prices.is_empty() {
+        table.insert("prices".to_string(), toml::Value::try_from(prices).ok()?);
+    }
+    toml::to_string(&table).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,5 +427,64 @@ monitor = "\\\\.\\DISPLAY1""#,
     #[test]
     fn with_position_refuses_a_position_of_the_wrong_type() {
         assert_eq!(with_position("position = 5", &moved()), None);
+    }
+
+    fn one_price() -> BTreeMap<String, ModelPrice> {
+        BTreeMap::from([("my-model".to_string(), price(1.0, 2.0, 0.1, 0.0, 0.0))])
+    }
+
+    #[test]
+    fn with_prices_on_empty_text_writes_the_price() {
+        let text = with_prices("", &one_price()).expect("empty text is valid");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    }
+
+    #[test]
+    fn with_prices_keeps_the_position_and_keys_this_version_does_not_know() {
+        let text = with_prices(
+            "[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\nstart_hidden = true\n",
+            &one_price(),
+        )
+        .expect("a valid file has a rewrite");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(
+            settings.position,
+            Position {
+                monitor: Some("\\\\.\\DISPLAY2".to_string()),
+                placement: Placement::Snapped {
+                    anchor: Anchor::TopCenter
+                },
+            }
+        );
+        assert!(text.contains("start_hidden = true"), "{text}");
+        assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    }
+
+    #[test]
+    fn with_prices_replaces_every_previous_price() {
+        let text = with_prices(
+            "[prices.\"a\"]\ninput = 1.0\n[prices.\"b\"]\ninput = 2.0\n",
+            &one_price(),
+        )
+        .expect("a valid file has a rewrite");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.prices.keys().collect::<Vec<_>>(), vec!["my-model"]);
+    }
+
+    #[test]
+    fn with_prices_with_an_empty_map_removes_the_prices_key() {
+        let text = with_prices(
+            "session_filters = [\"-x-\"]\n[prices.\"a\"]\ninput = 1.0\n",
+            &BTreeMap::new(),
+        )
+        .expect("a valid file has a rewrite");
+        assert!(!text.contains("prices"), "{text}");
+        assert!(text.contains("session_filters"), "{text}");
+    }
+
+    #[test]
+    fn with_prices_refuses_a_half_typed_file() {
+        assert_eq!(with_prices("[prices.x\n", &one_price()), None);
     }
 }

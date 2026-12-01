@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use notify::Watcher;
 
 use agent_island_core::island::{IslandSnapshot, build_snapshot, week_start};
 use agent_island_core::limits::LimitWindow;
-use agent_island_core::pricing::PriceTable;
+use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::store::SessionStore;
 
@@ -71,6 +71,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.limits = limits;
     }
 
+    pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
+        self.prices.set_overrides(overrides);
+    }
+
     pub fn forget_old(&mut self) -> usize {
         let now = (self.clock)();
         self.store.forget_inactive(week_start(now, &self.tz), now)
@@ -91,6 +95,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
 pub enum DataEvent {
     FilesChanged(Vec<PathBuf>),
     Limits(Vec<LimitWindow>),
+    Prices(BTreeMap<String, ModelPrice>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +154,12 @@ fn remember_limits(latest: &mut Option<Vec<LimitWindow>>, event: &DataEvent) {
     }
 }
 
+fn remember_prices(latest: &mut Option<BTreeMap<String, ModelPrice>>, event: &DataEvent) {
+    if let DataEvent::Prices(overrides) = event {
+        *latest = Some(overrides.clone());
+    }
+}
+
 fn maintenance_if_due<Tz: TimeZone>(
     source: &mut DataSource<Tz>,
     on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
@@ -196,8 +207,10 @@ pub fn run_loop<Tz: TimeZone>(
         let deadline = started + timings.batch;
         let mut paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut latest_limits: Option<Vec<LimitWindow>> = None;
+        let mut latest_prices: Option<BTreeMap<String, ModelPrice>> = None;
         add_event_paths(&mut paths, &first);
         remember_limits(&mut latest_limits, &first);
+        remember_prices(&mut latest_prices, &first);
         let mut disconnected = false;
         loop {
             let now = Instant::now();
@@ -208,6 +221,7 @@ pub fn run_loop<Tz: TimeZone>(
                 Ok(event) => {
                     add_event_paths(&mut paths, &event);
                     remember_limits(&mut latest_limits, &event);
+                    remember_prices(&mut latest_prices, &event);
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -218,6 +232,9 @@ pub fn run_loop<Tz: TimeZone>(
         }
         if let Some(windows) = latest_limits {
             source.set_limits(windows);
+        }
+        if let Some(overrides) = latest_prices {
+            source.set_price_overrides(overrides);
         }
         let count = source.ingest_changed(paths);
         maintenance_if_due(
@@ -1570,5 +1587,73 @@ mod tests {
         let updated = next_snapshot(&snapshots, Duration::from_secs(3));
         assert!(within(updated.today_usd, 8.0), "{:?}", updated.today_usd);
         drop(events);
+    }
+
+    fn qwen_session(root: &TempRoot, name: &str) {
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-11-25T10:00:00.000Z"),
+            assistant(
+                "2026-11-25T10:01:00.000Z",
+                "msg_q",
+                "qwen3.8-flash-next",
+                "end_turn",
+                1_000_000,
+                0,
+            )
+        );
+        root.write(name, &content, None);
+    }
+
+    fn qwen_price(input: f64) -> BTreeMap<String, ModelPrice> {
+        BTreeMap::from([(
+            "qwen3.8-flash-next".to_string(),
+            ModelPrice {
+                input,
+                output: 0.0,
+                cache_read: 0.0,
+                cache_write_5m: 0.0,
+                cache_write_1h: 0.0,
+            },
+        )])
+    }
+
+    #[test]
+    fn a_prices_event_repries_a_session_model_in_the_snapshot() {
+        let root = TempRoot::new("loop-prices");
+        qwen_session(&root, "p/s1.jsonl");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(initial.today_usd, 0.0), "{:?}", initial.today_usd);
+
+        events.send(DataEvent::Prices(qwen_price(1.0))).unwrap();
+
+        let repriced = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(repriced.today_usd, 1.0), "{:?}", repriced.today_usd);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn two_prices_events_in_one_window_keep_only_the_last() {
+        let root = TempRoot::new("loop-prices-batch");
+        qwen_session(&root, "p/s1.jsonl");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(600, 10_000));
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        events.send(DataEvent::Prices(qwen_price(1.0))).unwrap();
+        events.send(DataEvent::Prices(qwen_price(2.0))).unwrap();
+
+        let batched = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(batched.today_usd, 2.0), "{:?}", batched.today_usd);
+        expect_no_snapshot(&snapshots, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
     }
 }
