@@ -120,14 +120,24 @@ impl Fixture {
     }
 
     fn dump(&self, logs_dir: &Path, settings: &Path) -> (String, String, Option<i32>) {
-        let output = Command::new(env!("CARGO_BIN_EXE_agent-island"))
+        self.dump_with(logs_dir, settings, &["--no-limits"])
+    }
+
+    fn dump_with(
+        &self,
+        logs_dir: &Path,
+        settings: &Path,
+        extra: &[&str],
+    ) -> (String, String, Option<i32>) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_agent-island"));
+        command
             .args(["--dump-snapshot", "--logs-dir"])
             .arg(logs_dir)
             .arg("--settings")
             .arg(settings)
             .args(["--now", "2026-11-25T06:20:00Z"])
-            .output()
-            .expect("the binary runs");
+            .args(extra);
+        let output = command.output().expect("the binary runs");
         (
             String::from_utf8(output.stdout).expect("stdout is utf-8"),
             String::from_utf8(output.stderr).expect("stderr is utf-8"),
@@ -257,5 +267,77 @@ fn unknown_flag_fails() {
     assert!(
         !output.status.success(),
         "an unknown flag must exit non-zero"
+    );
+}
+
+#[test]
+fn fake_limits_show_bars_and_ring() {
+    let fixture = Fixture::new("fake-limits");
+    fixture.write_all_logs();
+    let settings = fixture.root.join("none.toml");
+    let usage = fixture.write(
+        "usage.json",
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"u1","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":60,"resets_at":"2026-11-25T08:50:00+00:00"},"seven_day":{"utilization":20,"resets_at":"2026-11-28T06:20:00+00:00"},"seven_day_opus":null,"seven_day_sonnet":null,"model_scoped":[{"display_name":"Fable","utilization":0,"resets_at":"2026-11-28T06:20:00+00:00"}]}}}}"#,
+    );
+    let usage_path = usage.display().to_string();
+
+    let (stdout, _, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &["--fake-limits", &usage_path],
+    );
+
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        stdout,
+        concat!(
+            "collapsed running claude count=1 total=$4.50\n",
+            "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=Alpha\n",
+            "row claude idle since=- last=2026-11-25T06:01:00Z cost=$1.00 model=sonnet name=beta\n",
+            "hidden 0\n",
+            "bar five-hour remaining=40.0 time_left=50.0 pace=ahead resets=2026-11-25T08:50:00Z\n",
+            "bar seven-day remaining=80.0 time_left=42.9 pace=under resets=2026-11-28T06:20:00Z\n",
+            "ring five-hour used=60.0\n",
+            "today $5.50\n",
+            "week $7.50\n",
+            "unpriced qwen3.8-flash-next\n",
+            "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
+        )
+    );
+}
+
+#[test]
+fn fake_limits_bad_file_shows_no_limits() {
+    let fixture = Fixture::new("fake-limits-bad");
+    fixture.write_all_logs();
+    let settings = fixture.root.join("none.toml");
+    let usage = fixture.write("usage.json", "not json");
+    let usage_path = usage.display().to_string();
+
+    let (stdout, stderr, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &["--fake-limits", &usage_path],
+    );
+
+    assert_eq!(stdout, DEFAULT_OUTPUT);
+    assert_eq!(code, Some(0));
+    assert!(stderr.contains("limits: "), "{stderr}");
+}
+
+#[test]
+fn no_limits_and_fake_limits_together_fail() {
+    let output = Command::new(env!("CARGO_BIN_EXE_agent-island"))
+        .args([
+            "--dump-snapshot",
+            "--no-limits",
+            "--fake-limits",
+            "D:\\u.json",
+        ])
+        .output()
+        .expect("the binary runs");
+    assert!(
+        !output.status.success(),
+        "conflicting flags must exit non-zero"
     );
 }

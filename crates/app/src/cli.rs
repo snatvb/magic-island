@@ -10,6 +10,8 @@ pub struct Options {
     pub settings: Option<PathBuf>,
     pub now: Option<DateTime<Utc>>,
     pub dump_snapshot: bool,
+    pub no_limits: bool,
+    pub fake_limits: Option<PathBuf>,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -43,10 +45,18 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
                 options.now = Some(at.with_timezone(&Utc));
             }
             "--dump-snapshot" => options.dump_snapshot = true,
+            "--no-limits" => options.no_limits = true,
+            "--fake-limits" => {
+                let path = arguments.next().ok_or("--fake-limits needs a path")?;
+                options.fake_limits = Some(PathBuf::from(path));
+            }
             unknown => {
                 return Err(format!("unknown argument: {unknown}"));
             }
         }
+    }
+    if options.no_limits && options.fake_limits.is_some() {
+        return Err("--no-limits and --fake-limits cannot be used together".to_string());
     }
     Ok(options)
 }
@@ -166,7 +176,35 @@ mod tests {
                 settings: Some(PathBuf::from("D:\\s.toml")),
                 now: Some(utc("2026-11-25T06:20:00Z")),
                 dump_snapshot: true,
+                no_limits: false,
+                fake_limits: None,
             }
         );
+    }
+
+    #[test]
+    fn no_limits_is_a_valueless_flag() {
+        let options = parse_strs(&["--no-limits"]).unwrap();
+        assert!(options.no_limits);
+        assert_eq!(options.fake_limits, None);
+    }
+
+    #[test]
+    fn fake_limits_takes_a_path() {
+        let options = parse_strs(&["--fake-limits", "D:\\u.json"]).unwrap();
+        assert!(!options.no_limits);
+        assert_eq!(options.fake_limits, Some(PathBuf::from("D:\\u.json")));
+    }
+
+    #[test]
+    fn fake_limits_without_value_fails() {
+        assert!(parse_strs(&["--fake-limits"]).is_err());
+    }
+
+    #[test]
+    fn no_limits_with_fake_limits_fails_naming_both_flags() {
+        let error = parse_strs(&["--no-limits", "--fake-limits", "D:\\u.json"]).unwrap_err();
+        assert!(error.contains("--no-limits"), "{error}");
+        assert!(error.contains("--fake-limits"), "{error}");
     }
 }

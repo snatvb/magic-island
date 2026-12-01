@@ -7,9 +7,12 @@ mod cli;
 mod config;
 mod data;
 mod dump;
+mod limits;
 mod placement;
 
 use agent_island_core::money::format_usd;
+use chrono::Local;
+use data::{DataEvent, DataSource};
 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
 use slint::{ComponentHandle, Timer};
 
@@ -26,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     placement::place_once_created(&island)?;
 
     let weak = island.as_weak();
-    let _data_events = data::spawn_data_thread(source, move |snapshot| {
+    let data_events = data::spawn_data_thread(source, move |snapshot| {
         let weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
@@ -36,6 +39,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     })?;
 
+    if !options.no_limits {
+        match &options.fake_limits {
+            Some(path) => match limits::read_fake_limits(path) {
+                Ok(windows) => {
+                    let _ = data_events.send(DataEvent::Limits(windows));
+                }
+                Err(error) => eprintln!("limits: {error}"),
+            },
+            None => {
+                let _limits_thread = limits::spawn_limits_thread(
+                    find_claude_from_environment,
+                    limits::REFRESH_EVERY,
+                    limits::FetchTimings::default(),
+                    data_events.clone(),
+                )?;
+            }
+        }
+    }
+
     if let Some(delay) = options.exit_after {
         Timer::single_shot(delay, || {
             let _ = slint::quit_event_loop();
@@ -43,16 +65,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     island.run()?;
+    drop(data_events);
     Ok(())
 }
 
 fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
     let mut source = config::source_from_options(options)?;
-    source.set_limits(Vec::new());
     let report = source.cold_scan();
     eprintln!("{}", data::cold_scan_message(source.root(), &report));
+    apply_dump_limits(options, &mut source);
     print!("{}", dump::render_snapshot(&source.snapshot()));
     Ok(())
+}
+
+fn apply_dump_limits(options: &cli::Options, source: &mut DataSource<Local>) {
+    if options.no_limits {
+        return;
+    }
+    if let Some(path) = &options.fake_limits {
+        match limits::read_fake_limits(path) {
+            Ok(windows) => source.set_limits(windows),
+            Err(error) => eprintln!("limits: {error}"),
+        }
+        return;
+    }
+    match find_claude_from_environment() {
+        Some(command) => match limits::fetch_usage(&command, limits::FetchTimings::default()) {
+            Ok(windows) => source.set_limits(windows),
+            Err(error) => eprintln!("limits: {error}"),
+        },
+        None => eprintln!("limits: {}", limits::FetchError::NotFound),
+    }
+}
+
+fn find_claude_from_environment() -> Option<limits::UsageCommand> {
+    let program = limits::find_claude(
+        std::env::var_os("PATH"),
+        std::env::var_os("USERPROFILE"),
+        |path| path.is_file(),
+    )?;
+    Some(limits::UsageCommand::claude(program, std::env::temp_dir()))
 }
 
 fn select_backend() -> Result<(), slint::PlatformError> {

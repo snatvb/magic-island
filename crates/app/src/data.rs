@@ -82,9 +82,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DataEvent {
     FilesChanged(Vec<PathBuf>),
+    Limits(Vec<LimitWindow>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,8 +133,15 @@ pub fn update_message(files: usize, elapsed: Duration) -> String {
 }
 
 fn add_event_paths(set: &mut BTreeSet<PathBuf>, event: &DataEvent) {
-    let DataEvent::FilesChanged(paths) = event;
-    set.extend(paths.iter().cloned());
+    if let DataEvent::FilesChanged(paths) = event {
+        set.extend(paths.iter().cloned());
+    }
+}
+
+fn remember_limits(latest: &mut Option<Vec<LimitWindow>>, event: &DataEvent) {
+    if let DataEvent::Limits(windows) = event {
+        *latest = Some(windows.clone());
+    }
 }
 
 pub fn run_loop<Tz: TimeZone>(
@@ -160,7 +168,9 @@ pub fn run_loop<Tz: TimeZone>(
         let started = Instant::now();
         let deadline = started + timings.batch;
         let mut paths: BTreeSet<PathBuf> = BTreeSet::new();
+        let mut latest_limits: Option<Vec<LimitWindow>> = None;
         add_event_paths(&mut paths, &first);
+        remember_limits(&mut latest_limits, &first);
         let mut disconnected = false;
         loop {
             let now = Instant::now();
@@ -168,13 +178,19 @@ pub fn run_loop<Tz: TimeZone>(
                 break;
             }
             match events.recv_timeout(deadline - now) {
-                Ok(event) => add_event_paths(&mut paths, &event),
+                Ok(event) => {
+                    add_event_paths(&mut paths, &event);
+                    remember_limits(&mut latest_limits, &event);
+                }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
                     disconnected = true;
                     break;
                 }
             }
+        }
+        if let Some(windows) = latest_limits {
+            source.set_limits(windows);
         }
         let count = source.ingest_changed(paths);
         let snapshot = source.snapshot();
@@ -1096,5 +1112,92 @@ mod tests {
             .expect("a name arrives");
         assert_eq!(name, "data");
         drop(events);
+    }
+
+    fn five_hour_used(used_percent: f64) -> LimitWindow {
+        LimitWindow {
+            kind: LimitKind::FiveHour,
+            used_percent,
+            window_minutes: 300,
+            resets_at: utc("2026-11-25T11:00:00Z"),
+        }
+    }
+
+    fn ring_used(snapshot: &IslandSnapshot) -> Option<f64> {
+        snapshot.ring.as_ref().map(|ring| ring.used_percent)
+    }
+
+    #[test]
+    fn a_limits_event_delivers_a_ring() {
+        let root = TempRoot::new("loop-limits");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
+        let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(50, 10_000));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(initial.ring, None);
+
+        events
+            .send(DataEvent::Limits(vec![five_hour_used(60.0)]))
+            .unwrap();
+
+        let updated = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(
+            updated.ring,
+            Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            })
+        );
+        assert_eq!(updated.bars.len(), 1);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn two_limits_events_in_one_window_keep_only_the_last() {
+        let root = TempRoot::new("loop-limits-batch");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
+        let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(300, 10_000));
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        events
+            .send(DataEvent::Limits(vec![five_hour_used(60.0)]))
+            .unwrap();
+        events
+            .send(DataEvent::Limits(vec![five_hour_used(70.0)]))
+            .unwrap();
+
+        let batched = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(ring_used(&batched).unwrap_or_default(), 70.0));
+        expect_no_snapshot(&snapshots, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_file_event_and_a_limits_event_in_one_window_share_one_snapshot() {
+        let root = TempRoot::new("loop-limits-with-file");
+        root.write("p/s1.jsonl", &prompt("2026-11-25T10:00:00.000Z"), None);
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(300, 10_000));
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        let file = root.path.join("p/s1.jsonl");
+        append_line(
+            &file,
+            &opus_line("2026-11-25T10:02:00.000Z", "msg_a", "end_turn"),
+        );
+        events.send(changed(vec![file])).unwrap();
+        events
+            .send(DataEvent::Limits(vec![five_hour_used(60.0)]))
+            .unwrap();
+
+        let batched = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(batched.today_usd, 4.0), "{:?}", batched.today_usd);
+        assert!(within(ring_used(&batched).unwrap_or_default(), 60.0));
+        expect_no_snapshot(&snapshots, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
     }
 }

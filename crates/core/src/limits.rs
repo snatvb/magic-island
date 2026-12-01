@@ -1,9 +1,11 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::Deserialize;
 use std::cmp::Ordering;
 
 const FIVE_HOUR_MINUTES: u32 = 300;
 const SEVEN_DAY_MINUTES: u32 = 10080;
+
+pub const KEEP_LAST_GOOD: TimeDelta = TimeDelta::minutes(30);
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LimitKind {
@@ -196,6 +198,24 @@ pub fn most_spent(windows: &[LimitWindow]) -> Option<&LimitWindow> {
             .unwrap_or(Ordering::Equal)
             .then_with(|| b.kind.cmp(&a.kind))
     })
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LimitsCache {
+    last_good: Option<(DateTime<Utc>, Vec<LimitWindow>)>,
+}
+
+impl LimitsCache {
+    pub fn record_success(&mut self, at: DateTime<Utc>, windows: Vec<LimitWindow>) {
+        self.last_good = Some((at, windows));
+    }
+
+    pub fn current(&self, now: DateTime<Utc>) -> Vec<LimitWindow> {
+        match &self.last_good {
+            Some((at, windows)) if now - *at < KEEP_LAST_GOOD => windows.clone(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -528,5 +548,86 @@ mod tests {
     #[test]
     fn most_spent_of_nothing_is_none() {
         assert_eq!(most_spent(&[]), None);
+    }
+
+    fn cache_at() -> DateTime<Utc> {
+        utc("2026-11-25T06:00:00+00:00")
+    }
+
+    fn cache_window(used_percent: f64) -> LimitWindow {
+        five_hour(used_percent, "2026-11-25T08:50:00+00:00")
+    }
+
+    #[test]
+    fn the_cache_window_is_thirty_minutes() {
+        assert_eq!(KEEP_LAST_GOOD, TimeDelta::minutes(30));
+    }
+
+    #[test]
+    fn an_empty_cache_has_nothing_to_show() {
+        assert_eq!(
+            LimitsCache::default().current(cache_at()),
+            Vec::<LimitWindow>::new()
+        );
+    }
+
+    #[test]
+    fn the_answer_is_held_from_the_moment_it_arrives() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        assert_eq!(cache.current(cache_at()), vec![cache_window(60.0)]);
+    }
+
+    #[test]
+    fn the_answer_is_held_until_the_last_second() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        let last_second = cache_at() + TimeDelta::minutes(29) + TimeDelta::seconds(59);
+        assert_eq!(cache.current(last_second), vec![cache_window(60.0)]);
+    }
+
+    #[test]
+    fn the_answer_is_dropped_at_thirty_minutes() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        assert_eq!(
+            cache.current(cache_at() + TimeDelta::minutes(30)),
+            Vec::<LimitWindow>::new()
+        );
+    }
+
+    #[test]
+    fn a_clock_behind_the_answer_keeps_it() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        assert_eq!(
+            cache.current(cache_at() - TimeDelta::minutes(1)),
+            vec![cache_window(60.0)]
+        );
+    }
+
+    #[test]
+    fn an_empty_answer_replaces_the_stored_one() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        cache.record_success(cache_at() + TimeDelta::minutes(40), Vec::new());
+        assert_eq!(
+            cache.current(cache_at() + TimeDelta::minutes(41)),
+            Vec::<LimitWindow>::new()
+        );
+    }
+
+    #[test]
+    fn a_new_success_restarts_the_thirty_minutes() {
+        let mut cache = LimitsCache::default();
+        cache.record_success(cache_at(), vec![cache_window(60.0)]);
+        cache.record_success(
+            cache_at() + TimeDelta::minutes(25),
+            vec![cache_window(70.0)],
+        );
+        assert_eq!(
+            cache.current(cache_at() + TimeDelta::minutes(50)),
+            vec![cache_window(70.0)]
+        );
     }
 }
