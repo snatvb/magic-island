@@ -429,14 +429,14 @@ export component IslandTray inherits SystemTrayIcon {
     callback toggle-island(bool);
     callback refresh-limits();
     callback open-settings();
+    callback icon-clicked();
     callback toggle-autostart(bool);
     callback open-about();
     callback quit();
     icon: @image-url("assets/tray.png");
     tooltip: "Agent Island";
     clicked => {
-        root.island-shown = !root.island-shown;
-        root.toggle-island(root.island-shown);
+        root.icon-clicked();
     }
     Menu {
         MenuItem {

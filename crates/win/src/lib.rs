@@ -12,7 +12,7 @@ pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use geometry::{
     HorizontalAnchor, PhysicalSize, ScreenRect, VerticalAnchor, anchored_rect, top_center_origin,
 };
-pub use input::{ctrl_pressed, cursor_position};
+pub use input::{ctrl_pressed, cursor_position, double_click_time};
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
 pub use spot::{Spot, free_spot, nearest_snap, snap_spot, spot_from_point};
 pub use window::{

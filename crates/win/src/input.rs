@@ -1,5 +1,5 @@
 use windows::Win32::Foundation::POINT;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyState, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 pub fn ctrl_pressed() -> bool {
@@ -9,4 +9,8 @@ pub fn ctrl_pressed() -> bool {
 pub fn cursor_position() -> Option<(i32, i32)> {
     let mut point = POINT::default();
     unsafe { GetCursorPos(&mut point).ok() }.map(|_| (point.x, point.y))
+}
+
+pub fn double_click_time() -> std::time::Duration {
+    std::time::Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }))
 }

@@ -3,11 +3,13 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use agent_island_win::{
-    RUN_KEY, autostart_command, disable_autostart, enable_autostart, set_window_shown,
+    RUN_KEY, autostart_command, disable_autostart, double_click_time, enable_autostart,
+    set_window_shown,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::NORMAL_WINDOW;
 use crate::placement::{Placed, paint_title_bar_once_created};
@@ -26,6 +28,60 @@ pub fn autostart_on(stored: Option<&str>, exe: &Path) -> bool {
 pub fn read_autostart() -> bool {
     let stored = autostart_command(RUN_KEY, AUTOSTART_NAME).ok().flatten();
     std::env::current_exe().is_ok_and(|exe| autostart_on(stored.as_deref(), &exe))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IconClick {
+    First,
+    Second,
+}
+
+#[derive(Default)]
+pub struct ClickPairing {
+    first_at: Option<Instant>,
+}
+
+impl ClickPairing {
+    pub fn click(&mut self, now: Instant, window: Duration) -> IconClick {
+        match self.first_at.take() {
+            Some(first) if now.saturating_duration_since(first) <= window => IconClick::Second,
+            _ => {
+                self.first_at = Some(now);
+                IconClick::First
+            }
+        }
+    }
+
+    pub fn expire(&mut self) {
+        self.first_at = None;
+    }
+}
+
+fn wire_icon_clicks(tray: &IslandTray, open_settings: Rc<dyn Fn()>) {
+    let pairing = Rc::new(RefCell::new(ClickPairing::default()));
+    let single = Rc::new(Timer::default());
+    let weak = tray.as_weak();
+    tray.on_icon_clicked(move || {
+        let window = double_click_time();
+        match pairing.borrow_mut().click(Instant::now(), window) {
+            IconClick::Second => {
+                single.stop();
+                open_settings();
+            }
+            IconClick::First => {
+                let weak = weak.clone();
+                let pairing = Rc::clone(&pairing);
+                single.start(TimerMode::SingleShot, window, move || {
+                    pairing.borrow_mut().expire();
+                    if let Some(tray) = weak.upgrade() {
+                        let shown = !tray.get_island_shown();
+                        tray.set_island_shown(shown);
+                        tray.invoke_toggle_island(shown);
+                    }
+                });
+            }
+        }
+    });
 }
 
 pub fn wire_tray(
@@ -68,6 +124,8 @@ pub fn wire_tray(
         show_about(&about);
     });
 
+    wire_icon_clicks(tray, Rc::clone(&open_settings));
+
     tray.on_open_settings(move || {
         open_settings();
     });
@@ -105,6 +163,52 @@ fn show_about(slot: &RefCell<Option<AboutWindow>>) {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    const WINDOW: Duration = Duration::from_millis(500);
+
+    fn after(start: Instant, millis: u64) -> Instant {
+        start + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn a_lone_click_is_a_first_click() {
+        let mut pairing = ClickPairing::default();
+        assert_eq!(pairing.click(Instant::now(), WINDOW), IconClick::First);
+    }
+
+    #[test]
+    fn a_second_click_within_the_double_click_time_pairs() {
+        let start = Instant::now();
+        let mut pairing = ClickPairing::default();
+        pairing.click(start, WINDOW);
+        assert_eq!(pairing.click(after(start, 500), WINDOW), IconClick::Second);
+    }
+
+    #[test]
+    fn a_second_click_after_the_double_click_time_starts_over() {
+        let start = Instant::now();
+        let mut pairing = ClickPairing::default();
+        pairing.click(start, WINDOW);
+        assert_eq!(pairing.click(after(start, 501), WINDOW), IconClick::First);
+    }
+
+    #[test]
+    fn a_third_quick_click_starts_a_new_pair() {
+        let start = Instant::now();
+        let mut pairing = ClickPairing::default();
+        pairing.click(start, WINDOW);
+        pairing.click(after(start, 100), WINDOW);
+        assert_eq!(pairing.click(after(start, 200), WINDOW), IconClick::First);
+    }
+
+    #[test]
+    fn an_expired_first_click_does_not_pair() {
+        let start = Instant::now();
+        let mut pairing = ClickPairing::default();
+        pairing.click(start, WINDOW);
+        pairing.expire();
+        assert_eq!(pairing.click(after(start, 100), WINDOW), IconClick::First);
+    }
 
     fn exe() -> PathBuf {
         PathBuf::from(r"J:\x\agent-island.exe")
