@@ -8,7 +8,7 @@ agent-island-core.workspace = true
 agent-island-win.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 notify = { version = "=9.0.0", default-features = false }
-slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

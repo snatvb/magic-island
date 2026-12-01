@@ -1,3 +1,4 @@
+mod autostart;
 mod fullscreen;
 mod geometry;
 mod input;
@@ -6,6 +7,7 @@ mod monitor;
 mod spot;
 mod window;
 
+pub use autostart::{RUN_KEY, autostart_command, disable_autostart, enable_autostart};
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use geometry::{
     HorizontalAnchor, PhysicalSize, ScreenRect, VerticalAnchor, anchored_rect, top_center_origin,

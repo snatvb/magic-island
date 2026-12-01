@@ -1,0 +1,241 @@
+use std::ffi::c_void;
+use std::io;
+
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW,
+    RegSetValueExW,
+};
+use windows::core::PCWSTR;
+
+pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+const VALUE_CAPACITY: usize = 32_768;
+
+pub fn autostart_command(key: &str, name: &str) -> io::Result<Option<String>> {
+    let key_buffer = wide(key);
+    unsafe {
+        let mut opened = HKEY::default();
+        let status = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            Some(&PCWSTR(key_buffer.as_ptr())),
+            None,
+            KEY_READ,
+            &mut opened,
+        );
+        if key_missing(status) {
+            return Ok(None);
+        }
+        outcome(status)?;
+        let value = read_string(opened, name);
+        let _ = RegCloseKey(opened);
+        value
+    }
+}
+
+pub fn enable_autostart(key: &str, name: &str, command: &str) -> io::Result<()> {
+    let key_buffer = wide(key);
+    let name_buffer = wide(name);
+    let value = wide(command);
+    unsafe {
+        let mut opened = HKEY::default();
+        outcome(RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            Some(&PCWSTR(key_buffer.as_ptr())),
+            None,
+            None::<&PCWSTR>,
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut opened,
+            None,
+        ))?;
+        let status = RegSetValueExW(
+            opened,
+            Some(&PCWSTR(name_buffer.as_ptr())),
+            None,
+            REG_SZ,
+            Some(u16_bytes(&value)),
+        );
+        let outcome = outcome(status);
+        let _ = RegCloseKey(opened);
+        outcome
+    }
+}
+
+pub fn disable_autostart(key: &str, name: &str) -> io::Result<()> {
+    let key_buffer = wide(key);
+    let name_buffer = wide(name);
+    unsafe {
+        let mut opened = HKEY::default();
+        let status = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            Some(&PCWSTR(key_buffer.as_ptr())),
+            None,
+            KEY_SET_VALUE,
+            &mut opened,
+        );
+        if key_missing(status) {
+            return Ok(());
+        }
+        outcome(status)?;
+        let deleted = RegDeleteValueW(opened, Some(&PCWSTR(name_buffer.as_ptr())));
+        let _ = RegCloseKey(opened);
+        if deleted == ERROR_FILE_NOT_FOUND {
+            return Ok(());
+        }
+        outcome(deleted)
+    }
+}
+
+fn read_string(key: HKEY, name: &str) -> io::Result<Option<String>> {
+    let name_buffer = wide(name);
+    let mut value = vec![0u16; VALUE_CAPACITY];
+    let mut size = (value.len() * 2) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            key,
+            None::<&PCWSTR>,
+            Some(&PCWSTR(name_buffer.as_ptr())),
+            RRF_RT_REG_SZ,
+            None,
+            Some(value.as_mut_ptr() as *mut c_void),
+            Some(&mut size),
+        )
+    };
+    if status == ERROR_FILE_NOT_FOUND {
+        return Ok(None);
+    }
+    outcome(status)?;
+    let units = without_terminator(&value[..size as usize / 2]);
+    String::from_utf16(units)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn without_terminator(units: &[u16]) -> &[u16] {
+    if units.last() == Some(&0) {
+        return &units[..units.len() - 1];
+    }
+    units
+}
+
+fn key_missing(status: WIN32_ERROR) -> bool {
+    status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND
+}
+
+fn outcome(status: WIN32_ERROR) -> io::Result<()> {
+    if status == WIN32_ERROR(0) {
+        return Ok(());
+    }
+    Err(io::Error::from_raw_os_error(status.0 as i32))
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn u16_bytes(units: &[u16]) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(units.as_ptr() as *const u8, units.len() * 2) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Registry::RegDeleteTreeW;
+
+    const NAME: &str = "agent-island";
+
+    struct TestKey {
+        tree: String,
+    }
+
+    impl TestKey {
+        fn new(test: &str) -> TestKey {
+            TestKey {
+                tree: format!(r"Software\agent-island-test-{}-{test}", std::process::id()),
+            }
+        }
+
+        fn run(&self) -> String {
+            format!(r"{}\Run", self.tree)
+        }
+    }
+
+    impl Drop for TestKey {
+        fn drop(&mut self) {
+            let tree = wide(&self.tree);
+            unsafe {
+                let _ = RegDeleteTreeW(HKEY_CURRENT_USER, Some(&PCWSTR(tree.as_ptr())));
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_key_reads_no_command() {
+        let key = TestKey::new("missing-key");
+        assert_eq!(autostart_command(&key.run(), NAME).unwrap(), None);
+    }
+
+    #[test]
+    fn a_missing_value_in_an_existing_key_reads_no_command() {
+        let key = TestKey::new("missing-value");
+        enable_autostart(&key.run(), NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        assert_eq!(autostart_command(&key.run(), "other").unwrap(), None);
+    }
+
+    #[test]
+    fn a_written_command_round_trips_with_its_space() {
+        let key = TestKey::new("round-trip");
+        let command = "\"C:\\a b\\agent-island.exe\"";
+        enable_autostart(&key.run(), NAME, command).unwrap();
+        assert_eq!(
+            autostart_command(&key.run(), NAME).unwrap(),
+            Some(command.to_string())
+        );
+    }
+
+    #[test]
+    fn the_second_write_replaces_the_first() {
+        let key = TestKey::new("second-write");
+        enable_autostart(&key.run(), NAME, "\"C:\\first\\agent-island.exe\"").unwrap();
+        enable_autostart(&key.run(), NAME, "\"C:\\second\\agent-island.exe\"").unwrap();
+        assert_eq!(
+            autostart_command(&key.run(), NAME).unwrap(),
+            Some("\"C:\\second\\agent-island.exe\"".to_string())
+        );
+    }
+
+    #[test]
+    fn a_deleted_command_reads_no_command() {
+        let key = TestKey::new("delete-read");
+        enable_autostart(&key.run(), NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        disable_autostart(&key.run(), NAME).unwrap();
+        assert_eq!(autostart_command(&key.run(), NAME).unwrap(), None);
+    }
+
+    #[test]
+    fn deleting_under_a_missing_key_is_ok() {
+        let key = TestKey::new("delete-missing-key");
+        disable_autostart(&key.run(), NAME).unwrap();
+    }
+
+    #[test]
+    fn deleting_a_missing_value_is_ok() {
+        let key = TestKey::new("delete-missing-value");
+        enable_autostart(&key.run(), NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        disable_autostart(&key.run(), "other").unwrap();
+    }
+
+    #[test]
+    fn a_non_ascii_command_round_trips() {
+        let key = TestKey::new("non-ascii");
+        let command = "C:\\Пользователи\\agent-island.exe";
+        enable_autostart(&key.run(), NAME, command).unwrap();
+        assert_eq!(
+            autostart_command(&key.run(), NAME).unwrap(),
+            Some(command.to_string())
+        );
+    }
+}

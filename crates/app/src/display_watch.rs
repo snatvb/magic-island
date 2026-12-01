@@ -27,8 +27,8 @@ pub fn needs_replace(
     display_changed || scale_changed
 }
 
-pub fn shown_change(shown: bool, full_screen: bool) -> Option<bool> {
-    let wanted = !full_screen;
+pub fn shown_change(shown: bool, full_screen: bool, user_hidden: bool) -> Option<bool> {
+    let wanted = !full_screen && !user_hidden;
     (shown != wanted).then_some(wanted)
 }
 
@@ -36,6 +36,7 @@ pub fn watch_display(
     island: &IslandWindow,
     placed: Rc<Cell<Option<Placed>>>,
     settings: Rc<RefCell<Settings>>,
+    user_hidden: Rc<Cell<bool>>,
 ) -> Timer {
     let weak = island.as_weak();
     let mut seen: Option<Vec<Monitor>> = None;
@@ -63,7 +64,11 @@ pub fn watch_display(
         };
         let full_screen =
             foreground_window_facts().is_some_and(|facts| is_fullscreen(&facts, bounds));
-        if let Some(wanted) = shown_change(window_shown(on_screen.handle), full_screen) {
+        if let Some(wanted) = shown_change(
+            window_shown(on_screen.handle),
+            full_screen,
+            user_hidden.get(),
+        ) {
             set_window_shown(on_screen.handle, wanted);
         }
     });
@@ -150,21 +155,41 @@ mod tests {
 
     #[test]
     fn shown_change_keeps_a_shown_island_when_not_full_screen() {
-        assert_eq!(shown_change(true, false), None);
+        assert_eq!(shown_change(true, false, false), None);
     }
 
     #[test]
     fn shown_change_hides_the_island_on_full_screen() {
-        assert_eq!(shown_change(true, true), Some(false));
+        assert_eq!(shown_change(true, true, false), Some(false));
     }
 
     #[test]
     fn shown_change_keeps_a_hidden_island_during_full_screen() {
-        assert_eq!(shown_change(false, true), None);
+        assert_eq!(shown_change(false, true, false), None);
     }
 
     #[test]
     fn shown_change_shows_the_island_when_full_screen_ends() {
-        assert_eq!(shown_change(false, false), Some(true));
+        assert_eq!(shown_change(false, false, false), Some(true));
+    }
+
+    #[test]
+    fn shown_change_hides_a_shown_island_the_user_hidden() {
+        assert_eq!(shown_change(true, false, true), Some(false));
+    }
+
+    #[test]
+    fn shown_change_keeps_a_hidden_island_the_user_hidden() {
+        assert_eq!(shown_change(false, false, true), None);
+    }
+
+    #[test]
+    fn shown_change_hides_a_shown_island_the_user_hidden_on_full_screen() {
+        assert_eq!(shown_change(true, true, true), Some(false));
+    }
+
+    #[test]
+    fn shown_change_keeps_a_hidden_island_the_user_hidden_on_full_screen() {
+        assert_eq!(shown_change(false, true, true), None);
     }
 }

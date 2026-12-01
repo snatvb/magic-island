@@ -14,9 +14,12 @@ mod limits;
 mod placement;
 mod position;
 mod presence_driver;
+mod tray;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,10 +29,13 @@ use chrono::Local;
 use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
 use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
+use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 const TURN_TICK_EVERY: Duration = Duration::from_secs(1);
 const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
+
+pub(crate) static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = cli::parse(std::env::args().skip(1))?;
@@ -50,7 +56,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let save_to = config::save_target(config::settings_file(&options), &loaded);
     let settings = Rc::new(RefCell::new(loaded.settings.clone()));
     drag::wire_drag(&island, placed.clone(), settings.clone(), save_to);
-    let _display_timer = display_watch::watch_display(&island, placed.clone(), settings);
+    let user_hidden = Rc::new(Cell::new(false));
+    let _display_timer =
+        display_watch::watch_display(&island, placed.clone(), settings, user_hidden.clone());
 
     let grow_island = island.as_weak();
     let grow_placed = placed.clone();
@@ -65,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Side::Collapsed
     };
-    let driver = Rc::new(HoverDriver::start(&island, initial, placed));
+    let driver = Rc::new(HoverDriver::start(&island, initial, placed.clone()));
     let _presence_driver = presence_driver::PresenceDriver::start(&island);
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
@@ -124,6 +132,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    let (wake_sender, wake_receiver) = mpsc::channel();
+    let real_limits_running = !options.no_limits && options.fake_limits.is_none();
     if !options.no_limits {
         match &options.fake_limits {
             Some(path) => match limits::read_fake_limits(path) {
@@ -138,10 +148,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     limits::REFRESH_EVERY,
                     limits::FetchTimings::default(),
                     data_events.clone(),
+                    wake_receiver,
                 )?;
             }
         }
     }
+
+    let island_tray = IslandTray::new()?;
+    island_tray.set_can_refresh(real_limits_running);
+    island_tray.set_autostart(tray::read_autostart());
+    let about: Rc<RefCell<Option<AboutWindow>>> = Rc::new(RefCell::new(None));
+    tray::wire_tray(
+        &island_tray,
+        placed.clone(),
+        user_hidden,
+        wake_sender,
+        about,
+    );
 
     if let Some(delay) = options.exit_after {
         Timer::single_shot(delay, || {
@@ -149,7 +172,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    island.run()?;
+    island.show()?;
+    slint::run_event_loop_until_quit()?;
+    drop(island_tray);
     drop(data_events);
     Ok(())
 }
@@ -201,10 +226,17 @@ fn select_backend() -> Result<(), slint::PlatformError> {
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|attributes| {
-            attributes
-                .with_skip_taskbar(true)
-                .with_transparent(true)
-                .with_active(false)
+            island_attributes(attributes, NORMAL_WINDOW.load(Ordering::Relaxed))
         })
         .select()
+}
+
+fn island_attributes(attributes: WindowAttributes, normal: bool) -> WindowAttributes {
+    if normal {
+        return attributes;
+    }
+    attributes
+        .with_skip_taskbar(true)
+        .with_transparent(true)
+        .with_active(false)
 }

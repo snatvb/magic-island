@@ -5,7 +5,7 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -224,6 +224,7 @@ pub fn spawn_limits_thread(
     every: Duration,
     timings: FetchTimings,
     sink: Sender<DataEvent>,
+    wake: Receiver<()>,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("limits".to_string())
@@ -242,9 +243,20 @@ pub fn spawn_limits_thread(
                 if sink.send(DataEvent::Limits(cache.current(now))).is_err() {
                     return;
                 }
-                thread::sleep(every);
+                wait_for_wake(&wake, every);
             }
         })
+}
+
+pub fn wait_for_wake(wake: &Receiver<()>, every: Duration) {
+    let started = Instant::now();
+    match wake.recv_timeout(every) {
+        Ok(()) => while wake.try_recv().is_ok() {},
+        Err(mpsc::RecvTimeoutError::Timeout) => {}
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            thread::sleep(every.saturating_sub(started.elapsed()));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -661,10 +673,11 @@ mod tests {
     #[test]
     fn the_limits_thread_waits_the_interval_between_attempts() {
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
         let every = Duration::from_millis(300);
-        let handle =
-            spawn_limits_thread(|| None, every, quick_timings(), sink).expect("the thread starts");
+        let handle = spawn_limits_thread(|| None, every, quick_timings(), sink, wake)
+            .expect("the thread starts");
 
         events
             .recv_timeout(Duration::from_secs(15))
@@ -1024,12 +1037,14 @@ mod tests {
         let dir = TempDir::new("thread-answer");
         let command = answering(&dir, "answer");
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
         let handle = spawn_limits_thread(
             move || Some(command.clone()),
             Duration::from_millis(200),
             quick_timings(),
             sink,
+            wake,
         )
         .expect("the thread starts");
 
@@ -1053,6 +1068,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&calls);
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
         let handle = spawn_limits_thread(
             move || {
@@ -1065,6 +1081,7 @@ mod tests {
             Duration::from_millis(200),
             quick_timings(),
             sink,
+            wake,
         )
         .expect("the thread starts");
 
@@ -1083,10 +1100,16 @@ mod tests {
     #[test]
     fn a_thread_without_a_cli_sends_empty_limits() {
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
-        let handle =
-            spawn_limits_thread(|| None, Duration::from_millis(200), quick_timings(), sink)
-                .expect("the thread starts");
+        let handle = spawn_limits_thread(
+            || None,
+            Duration::from_millis(200),
+            quick_timings(),
+            sink,
+            wake,
+        )
+        .expect("the thread starts");
 
         let first = events
             .recv_timeout(Duration::from_secs(5))
@@ -1102,12 +1125,14 @@ mod tests {
         let dir = TempDir::new("thread-first");
         let command = answering(&dir, "first");
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
         let handle = spawn_limits_thread(
             move || Some(command.clone()),
             Duration::from_secs(60),
             quick_timings(),
             sink,
+            wake,
         )
         .expect("the thread starts");
 
@@ -1128,6 +1153,7 @@ mod tests {
         let dir = TempDir::new("thread-drop");
         let command = answering(&dir, "answer");
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
         let timings = quick_timings();
         let handle = spawn_limits_thread(
@@ -1135,6 +1161,7 @@ mod tests {
             Duration::from_millis(200),
             timings,
             sink,
+            wake,
         )
         .expect("the thread starts");
 
@@ -1156,6 +1183,7 @@ mod tests {
     fn the_limits_thread_is_named_limits() {
         let (names, names_rx) = mpsc::channel();
         let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
 
         let handle = spawn_limits_thread(
             move || {
@@ -1165,6 +1193,7 @@ mod tests {
             Duration::from_millis(200),
             quick_timings(),
             sink,
+            wake,
         )
         .expect("the thread starts");
 
@@ -1174,5 +1203,85 @@ mod tests {
         assert_eq!(name, "limits");
         drop(events);
         handle.join().expect("the thread ends");
+    }
+
+    #[test]
+    fn a_queued_wake_returns_the_wait_immediately() {
+        let (sender, wake) = mpsc::channel();
+        sender.send(()).expect("the receiver is alive");
+
+        let started = Instant::now();
+        wait_for_wake(&wake, Duration::from_secs(2));
+
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn five_queued_wakes_return_one_wait() {
+        let (sender, wake) = mpsc::channel();
+        for _ in 0..5 {
+            sender.send(()).expect("the receiver is alive");
+        }
+
+        let started = Instant::now();
+        wait_for_wake(&wake, Duration::from_secs(2));
+        let elapsed = started.elapsed();
+
+        assert!(elapsed < Duration::from_millis(200), "{elapsed:?}");
+        assert!(
+            matches!(wake.try_recv(), Err(mpsc::TryRecvError::Empty)),
+            "the queue still holds wakes"
+        );
+    }
+
+    #[test]
+    fn an_absent_wake_waits_the_full_interval() {
+        let (_sender, wake) = mpsc::channel();
+
+        let started = Instant::now();
+        wait_for_wake(&wake, Duration::from_millis(300));
+
+        assert!(
+            started.elapsed() >= Duration::from_millis(300),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_wake_from_another_thread_ends_the_wait() {
+        let (sender, wake) = mpsc::channel();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            let _ = sender.send(());
+        });
+
+        let started = Instant::now();
+        wait_for_wake(&wake, Duration::from_secs(5));
+
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_gone_sender_still_waits_the_interval() {
+        let (sender, wake) = mpsc::channel();
+        drop(sender);
+
+        let started = Instant::now();
+        wait_for_wake(&wake, Duration::from_millis(300));
+
+        assert!(
+            started.elapsed() >= Duration::from_millis(300),
+            "{:?}",
+            started.elapsed()
+        );
     }
 }

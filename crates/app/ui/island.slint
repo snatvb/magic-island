@@ -1,3 +1,5 @@
+import { AboutSlint } from "std-widgets.slint";
+
 component Ring inherits Rectangle {
     in property <bool> known;
     in property <float> left;
@@ -339,5 +341,84 @@ export component IslandWindow inherits Window {
                 root.drag-moved();
             }
         }
+    }
+}
+
+export component IslandTray inherits SystemTrayIcon {
+    in-out property <bool> island-shown: true;
+    in-out property <bool> autostart;
+    in-out property <bool> can-refresh;
+    callback toggle-island(bool);
+    callback refresh-limits();
+    callback toggle-autostart(bool);
+    callback open-about();
+    callback quit();
+    icon: @image-url("assets/tray.png");
+    tooltip: "Agent Island";
+    clicked => {
+        root.island-shown = !root.island-shown;
+        root.toggle-island(root.island-shown);
+    }
+    Menu {
+        MenuItem {
+            title: "Show island";
+            checkable: true;
+            checked <=> root.island-shown;
+            activated => {
+                root.toggle-island(self.checked);
+            }
+        }
+        MenuItem {
+            title: "Refresh limits";
+            enabled: root.can-refresh;
+            activated => {
+                root.refresh-limits();
+            }
+        }
+        MenuItem {
+            title: "Start with Windows";
+            checkable: true;
+            checked <=> root.autostart;
+            activated => {
+                root.toggle-autostart(self.checked);
+            }
+        }
+        MenuItem {
+            title: "About";
+            activated => {
+                root.open-about();
+            }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit";
+            activated => {
+                root.quit();
+            }
+        }
+    }
+}
+
+export component AboutWindow inherits Window {
+    title: "About Agent Island";
+    in property <string> version;
+    preferred-width: 340px;
+    preferred-height: 220px;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        alignment: center;
+        Text {
+            text: "Agent Island";
+            horizontal-alignment: center;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        Text {
+            text: "Version " + root.version;
+            horizontal-alignment: center;
+            font-size: 12px;
+        }
+        AboutSlint { }
     }
 }
