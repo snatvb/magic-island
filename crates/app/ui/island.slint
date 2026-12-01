@@ -4,10 +4,12 @@ component Ring inherits Rectangle {
     in property <bool> known;
     in property <float> left;
     in property <int> tone;
+    in property <bool> refreshing;
     width: 18px;
     height: 18px;
     property <float> fraction: clamp(root.left / 100, 0, 0.9999);
     property <angle> spent: (1 - root.fraction) * 360deg;
+    property <angle> spin: root.refreshing ? mod(animation-tick() / 1ms, 900) / 900 * 360deg : 0deg;
     Path {
         width: 100%;
         height: 100%;
@@ -19,7 +21,7 @@ component Ring inherits Rectangle {
         ArcTo { x: 9; y: 16.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
         ArcTo { x: 9; y: 1.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
     }
-    if root.known && root.left > 0 : Path {
+    if root.known && root.left > 0 && !root.refreshing : Path {
         width: 100%;
         height: 100%;
         viewbox-width: 18;
@@ -37,6 +39,25 @@ component Ring inherits Rectangle {
             radius-y: 7.5;
             sweep: true;
             large-arc: root.fraction > 0.5;
+        }
+    }
+    if root.refreshing : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        stroke: #c8ccd4;
+        stroke-width: 3px;
+        MoveTo {
+            x: 9 + 7.5 * Math.sin(root.spin);
+            y: 9 - 7.5 * Math.cos(root.spin);
+        }
+        ArcTo {
+            x: 9 + 7.5 * Math.sin(root.spin + 100deg);
+            y: 9 - 7.5 * Math.cos(root.spin + 100deg);
+            radius-x: 7.5;
+            radius-y: 7.5;
+            sweep: true;
         }
     }
 }
@@ -73,51 +94,83 @@ export struct RowView {
 
 export struct BarView {
     label: string,
+    left: string,
+    kind: int,
+    low: bool,
     remaining: float,
     time-left: float,
     behind: bool,
     resets: string,
 }
 
+component BarText inherits HorizontalLayout {
+    in property <BarView> bar;
+    in property <color> ink;
+    padding-left: 8px;
+    padding-right: 8px;
+    Text {
+        text: root.bar.label;
+        color: root.ink;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+    Text {
+        text: root.bar.left;
+        color: root.ink;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
 component LimitBar inherits Rectangle {
     in property <BarView> bar;
     height: 16px;
+    property <color> fill-color: root.bar.low ? #d9473b : root.bar.kind == 0 ? #c25f3c : root.bar.kind == 1 ? #7462d6 : #9184e0;
+    property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
     HorizontalLayout {
         spacing: 8px;
-        Text {
-            width: 22px;
-            text: root.bar.label;
-            color: #8a8f98;
-            font-size: 12px;
-            vertical-alignment: center;
-        }
         Rectangle {
             horizontal-stretch: 1;
-            Rectangle {
-                y: (parent.height - 6px) / 2;
-                height: 6px;
-                border-radius: 3px;
-                background: #2a2d34;
-            }
+            border-radius: 8px;
+            background: #2a2d34;
+            clip: true;
             Rectangle {
                 x: 0;
-                y: (parent.height - 6px) / 2;
-                height: 6px;
-                width: parent.width * clamp(root.bar.remaining / 100, 0, 1);
-                border-radius: 3px;
-                background: root.bar.behind ? #ff6b5b : #e6e6e6;
+                width: parent.width * root.filled;
+                background: root.fill-color;
             }
             Rectangle {
-                x: clamp(parent.width * root.bar.time-left / 100, 3px, parent.width - 3px) - 1px;
-                y: (parent.height - 12px) / 2;
-                width: 2px;
-                height: 12px;
-                border-radius: 1px;
-                background: #8bb8ff;
+                x: parent.width * root.filled;
+                width: parent.width * max(clamp(root.bar.time-left / 100, 0, 1) - root.filled, 0);
+                clip: true;
+                Image {
+                    width: 400px;
+                    height: parent.height;
+                    source: @image-url("assets/overrun.png");
+                    horizontal-tiling: repeat;
+                    vertical-tiling: repeat;
+                }
+            }
+            Rectangle {
+                x: clamp(Math.round(parent.width * root.bar.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
+                width: 4px;
+                background: #14161a;
+                Rectangle {
+                    x: 1px;
+                    width: 2px;
+                    background: #ffffff;
+                }
+            }
+            BarText {
+                bar: root.bar;
+                ink: #ffffff;
             }
         }
         Text {
-            width: 56px;
+            width: 48px;
             text: root.bar.resets;
             color: #8a8f98;
             font-size: 12px;
@@ -157,19 +210,19 @@ component SessionRow inherits Rectangle {
             vertical-alignment: center;
         }
         Text {
+            width: 44px;
+            text: root.session.timer;
+            color: #8a8f98;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
             width: 64px;
             text: root.session.cost;
             color: #ffffff;
             font-size: 13px;
             font-weight: 600;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-        }
-        Text {
-            width: 44px;
-            text: root.session.timer;
-            color: #8a8f98;
-            font-size: 12px;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
@@ -189,6 +242,7 @@ export component IslandWindow inherits Window {
     in property <bool> ring-known;
     in property <float> ring-left;
     in property <int> ring-tone;
+    in property <bool> ring-refreshing;
     in property <[RowView]> rows;
     in property <int> hidden;
     in property <[BarView]> bars;
@@ -201,6 +255,7 @@ export component IslandWindow inherits Window {
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: panel.preferred-height;
     in property <float> running-presence;
+    default-font-family: "Bahnschrift";
     out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
     out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
@@ -283,7 +338,7 @@ export component IslandWindow inherits Window {
             VerticalLayout {
                 padding-left: 8px;
                 alignment: center;
-                Ring { known: root.ring-known; left: root.ring-left; tone: root.ring-tone; }
+                Ring { known: root.ring-known; left: root.ring-left; tone: root.ring-tone; refreshing: root.ring-refreshing; }
             }
         }
         Rectangle {
@@ -401,6 +456,7 @@ export component IslandTray inherits SystemTrayIcon {
 
 export component AboutWindow inherits Window {
     title: "About Agent Island";
+    default-font-family: "Bahnschrift";
     in property <string> version;
     preferred-width: 340px;
     preferred-height: 220px;

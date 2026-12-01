@@ -225,6 +225,7 @@ pub fn spawn_limits_thread(
     timings: FetchTimings,
     sink: Sender<DataEvent>,
     wake: Receiver<()>,
+    fetching: impl Fn(bool) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("limits".to_string())
@@ -232,10 +233,12 @@ pub fn spawn_limits_thread(
             let mut cache = LimitsCache::default();
             loop {
                 let now = Utc::now();
+                fetching(true);
                 let outcome = locate().map_or_else(
                     || Err(FetchError::NotFound),
                     |command| fetch_usage(&command, timings),
                 );
+                fetching(false);
                 match outcome {
                     Ok(windows) => cache.record_success(now, windows),
                     Err(error) => eprintln!("limits: {error}"),
@@ -676,7 +679,7 @@ mod tests {
         let (_wake_sender, wake) = mpsc::channel();
 
         let every = Duration::from_millis(300);
-        let handle = spawn_limits_thread(|| None, every, quick_timings(), sink, wake)
+        let handle = spawn_limits_thread(|| None, every, quick_timings(), sink, wake, |_| {})
             .expect("the thread starts");
 
         events
@@ -1045,6 +1048,7 @@ mod tests {
             quick_timings(),
             sink,
             wake,
+            |_| {},
         )
         .expect("the thread starts");
 
@@ -1082,6 +1086,7 @@ mod tests {
             quick_timings(),
             sink,
             wake,
+            |_| {},
         )
         .expect("the thread starts");
 
@@ -1108,6 +1113,7 @@ mod tests {
             quick_timings(),
             sink,
             wake,
+            |_| {},
         )
         .expect("the thread starts");
 
@@ -1115,6 +1121,38 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("an event arrives");
         assert_eq!(first, DataEvent::Limits(Vec::new()));
+        drop(events);
+        handle.join().expect("the thread ends");
+    }
+
+    #[test]
+    fn the_thread_reports_each_fetch_before_sending_its_result() {
+        let (sink, events) = mpsc::channel();
+        let (_wake_sender, wake) = mpsc::channel();
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let seen = reports.clone();
+
+        let handle = spawn_limits_thread(
+            || None,
+            Duration::from_millis(200),
+            quick_timings(),
+            sink,
+            wake,
+            move |busy| {
+                if let Ok(mut seen) = seen.lock() {
+                    seen.push(busy);
+                }
+            },
+        )
+        .expect("the thread starts");
+
+        events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("an event arrives");
+        assert!(
+            reports.lock().expect("reports").starts_with(&[true, false]),
+            "a fetch is reported as started and finished before its result is sent"
+        );
         drop(events);
         handle.join().expect("the thread ends");
     }
@@ -1133,6 +1171,7 @@ mod tests {
             quick_timings(),
             sink,
             wake,
+            |_| {},
         )
         .expect("the thread starts");
 
@@ -1162,6 +1201,7 @@ mod tests {
             timings,
             sink,
             wake,
+            |_| {},
         )
         .expect("the thread starts");
 
@@ -1194,6 +1234,7 @@ mod tests {
             quick_timings(),
             sink,
             wake,
+            |_| {},
         )
         .expect("the thread starts");
 

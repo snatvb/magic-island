@@ -143,12 +143,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(error) => eprintln!("limits: {error}"),
             },
             None => {
+                let refreshing_island = island.as_weak();
                 let _limits_thread = limits::spawn_limits_thread(
                     find_claude_from_environment,
                     limits::REFRESH_EVERY,
                     limits::FetchTimings::default(),
                     data_events.clone(),
                     wake_receiver,
+                    move |busy| {
+                        let island = refreshing_island.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(island) = island.upgrade() {
+                                island.set_ring_refreshing(busy);
+                            }
+                        });
+                    },
                 )?;
             }
         }

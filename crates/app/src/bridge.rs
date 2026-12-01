@@ -174,6 +174,16 @@ pub fn limit_label(kind: &LimitKind) -> &'static str {
     }
 }
 
+const LOW_LEFT: f64 = 10.0;
+
+pub fn bar_kind(kind: &LimitKind) -> i32 {
+    match kind {
+        LimitKind::FiveHour => 0,
+        LimitKind::SevenDay => 1,
+        LimitKind::SevenDayModel(_) => 2,
+    }
+}
+
 pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
     let rows = snapshot
         .rows
@@ -195,7 +205,10 @@ pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedV
         .bars
         .iter()
         .map(|bar| BarView {
-            label: limit_label(&bar.kind).into(),
+            label: format!("Claude {}", limit_label(&bar.kind)).into(),
+            left: format!("{}% left", bar.remaining_percent.round()).into(),
+            kind: bar_kind(&bar.kind),
+            low: bar.remaining_percent <= LOW_LEFT,
             remaining: bar.remaining_percent as f32,
             time_left: bar.time_left_percent as f32,
             behind: bar.remaining_percent < bar.time_left_percent,
@@ -556,7 +569,10 @@ mod tests {
         assert_eq!(
             bars,
             vec![BarView {
-                label: "5h".into(),
+                label: "Claude 5h".into(),
+                left: "38% left".into(),
+                kind: 0,
+                low: false,
                 remaining: 38.0,
                 time_left: 55.0,
                 behind: true,
@@ -581,13 +597,51 @@ mod tests {
         assert_eq!(
             bars,
             vec![BarView {
-                label: "7d".into(),
+                label: "Claude 7d".into(),
+                left: "77% left".into(),
+                kind: 1,
+                low: false,
                 remaining: 77.0,
                 time_left: 67.3,
                 behind: false,
                 resets: "4d 18h".into(),
             }]
         );
+    }
+
+    fn bar_with_remaining(remaining: f64) -> BarView {
+        expanded(
+            Vec::new(),
+            0,
+            vec![limit_bar(
+                LimitKind::FiveHour,
+                remaining,
+                50.0,
+                "2026-11-25T09:05:00Z",
+            )],
+        )
+        .bars
+        .remove(0)
+    }
+
+    #[test]
+    fn a_bar_names_what_is_left_in_whole_percent() {
+        assert_eq!(bar_with_remaining(62.6).left, "63% left");
+        assert_eq!(bar_with_remaining(0.0).left, "0% left");
+    }
+
+    #[test]
+    fn a_bar_turns_red_from_ten_percent_left() {
+        assert!(!bar_with_remaining(10.1).low);
+        assert!(bar_with_remaining(10.0).low);
+        assert!(bar_with_remaining(0.0).low);
+    }
+
+    #[test]
+    fn each_limit_window_has_its_own_colour_slot() {
+        assert_eq!(bar_kind(&LimitKind::FiveHour), 0);
+        assert_eq!(bar_kind(&LimitKind::SevenDay), 1);
+        assert_eq!(bar_kind(&LimitKind::SevenDayModel("opus".to_string())), 2);
     }
 
     #[test]
