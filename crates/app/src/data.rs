@@ -71,6 +71,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.limits = limits;
     }
 
+    pub fn forget_old(&mut self) -> usize {
+        let now = (self.clock)();
+        self.store.forget_inactive(week_start(now, &self.tz), now)
+    }
+
     pub fn snapshot(&self) -> IslandSnapshot {
         build_snapshot(
             self.store.sessions(),
@@ -144,19 +149,41 @@ fn remember_limits(latest: &mut Option<Vec<LimitWindow>>, event: &DataEvent) {
     }
 }
 
+fn maintenance_if_due<Tz: TimeZone>(
+    source: &mut DataSource<Tz>,
+    on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
+    last_maintenance: &mut Instant,
+    timings: LoopTimings,
+) {
+    if last_maintenance.elapsed() < timings.idle_rebuild {
+        return;
+    }
+    source.forget_old();
+    on_maintenance(source);
+    *last_maintenance = Instant::now();
+}
+
 pub fn run_loop<Tz: TimeZone>(
     mut source: DataSource<Tz>,
     events: Receiver<DataEvent>,
     timings: LoopTimings,
+    mut on_maintenance: impl FnMut(&mut DataSource<Tz>),
     mut on_snapshot: impl FnMut(IslandSnapshot),
 ) {
     let mut last = source.snapshot();
     on_snapshot(last.clone());
+    let mut last_maintenance = Instant::now();
     loop {
         let first = match events.recv_timeout(timings.idle_rebuild) {
             Ok(event) => event,
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
+                maintenance_if_due(
+                    &mut source,
+                    &mut on_maintenance,
+                    &mut last_maintenance,
+                    timings,
+                );
                 let snapshot = source.snapshot();
                 if snapshot != last {
                     on_snapshot(snapshot.clone());
@@ -193,6 +220,12 @@ pub fn run_loop<Tz: TimeZone>(
             source.set_limits(windows);
         }
         let count = source.ingest_changed(paths);
+        maintenance_if_due(
+            &mut source,
+            &mut on_maintenance,
+            &mut last_maintenance,
+            timings,
+        );
         let snapshot = source.snapshot();
         eprintln!("{}", update_message(count, started.elapsed()));
         if snapshot != last {
@@ -228,20 +261,76 @@ fn attach_watcher(root: &Path, events: Sender<DataEvent>) -> Option<notify::Reco
     }
 }
 
+fn folder_birth(root: &Path) -> Option<SystemTime> {
+    root.metadata()
+        .ok()
+        .and_then(|metadata| metadata.created().ok())
+}
+
+struct LogsWatch {
+    root: PathBuf,
+    sender: Sender<DataEvent>,
+    watcher: Option<notify::RecommendedWatcher>,
+    birth: Option<SystemTime>,
+}
+
+impl LogsWatch {
+    fn new(root: PathBuf, sender: Sender<DataEvent>) -> LogsWatch {
+        let watcher = attach_watcher(&root, sender.clone());
+        let birth = watcher.as_ref().and_then(|_| folder_birth(&root));
+        LogsWatch {
+            root,
+            sender,
+            watcher,
+            birth,
+        }
+    }
+
+    fn gone(&self) -> bool {
+        match folder_birth(&self.root) {
+            Some(now) => Some(now) != self.birth,
+            None => !self.root.is_dir(),
+        }
+    }
+
+    fn refresh<Tz: TimeZone>(&mut self, source: &mut DataSource<Tz>) {
+        if self.watcher.is_some() && self.gone() {
+            eprintln!("logs folder gone: {}", self.root.display());
+            self.watcher = None;
+            self.birth = None;
+        }
+        if self.watcher.is_none() && self.root.is_dir() {
+            self.watcher = attach_watcher(&self.root, self.sender.clone());
+            self.birth = self.watcher.as_ref().and_then(|_| folder_birth(&self.root));
+            if self.watcher.is_some() {
+                eprintln!("{}", cold_scan_message(&self.root, &source.cold_scan()));
+            }
+        }
+    }
+}
+
 fn run_data_thread<Tz: TimeZone>(
     mut source: DataSource<Tz>,
     root: PathBuf,
     events: Receiver<DataEvent>,
     watcher_events: Sender<DataEvent>,
+    timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot),
 ) {
-    let _watcher = attach_watcher(&root, watcher_events);
+    let mut watch = LogsWatch::new(root.clone(), watcher_events);
     eprintln!("{}", cold_scan_message(&root, &source.cold_scan()));
-    run_loop(source, events, LoopTimings::default(), on_snapshot);
+    run_loop(
+        source,
+        events,
+        timings,
+        move |source| watch.refresh(source),
+        on_snapshot,
+    );
 }
 
-pub fn spawn_data_thread<Tz>(
+pub fn spawn_data_thread_with<Tz>(
     source: DataSource<Tz>,
+    timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
 ) -> io::Result<Sender<DataEvent>>
 where
@@ -254,9 +343,20 @@ where
     std::thread::Builder::new()
         .name("data".to_string())
         .spawn(move || {
-            run_data_thread(source, root, receiver, watcher_events, on_snapshot);
+            run_data_thread(source, root, receiver, watcher_events, timings, on_snapshot);
         })?;
     Ok(sender)
+}
+
+pub fn spawn_data_thread<Tz>(
+    source: DataSource<Tz>,
+    on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
+) -> io::Result<Sender<DataEvent>>
+where
+    Tz: TimeZone + Send + 'static,
+    Tz::Offset: Send,
+{
+    spawn_data_thread_with(source, LoopTimings::default(), on_snapshot)
 }
 
 #[cfg(test)]
@@ -268,7 +368,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
     use std::time::UNIX_EPOCH;
 
     struct TempRoot {
@@ -543,9 +643,15 @@ mod tests {
         let (events, receiver) = mpsc::channel();
         let (snapshots, snapshots_rx) = mpsc::channel();
         let handle = thread::spawn(move || {
-            run_loop(source, receiver, timings, move |snapshot| {
-                let _ = snapshots.send(snapshot);
-            });
+            run_loop(
+                source,
+                receiver,
+                timings,
+                |_| {},
+                move |snapshot| {
+                    let _ = snapshots.send(snapshot);
+                },
+            );
         });
         (events, snapshots_rx, handle)
     }
@@ -1199,5 +1305,269 @@ mod tests {
         expect_no_snapshot(&snapshots, Duration::from_millis(500));
         drop(events);
         handle.join().expect("the loop thread ends");
+    }
+
+    fn spawn_loop_counting(
+        source: DataSource<Utc>,
+        timings: LoopTimings,
+        maintenance: Arc<AtomicUsize>,
+    ) -> (
+        Sender<DataEvent>,
+        Receiver<IslandSnapshot>,
+        thread::JoinHandle<()>,
+    ) {
+        let (events, receiver) = mpsc::channel();
+        let (snapshots, snapshots_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            run_loop(
+                source,
+                receiver,
+                timings,
+                move |_| {
+                    maintenance.fetch_add(1, Ordering::SeqCst);
+                },
+                move |snapshot| {
+                    let _ = snapshots.send(snapshot);
+                },
+            )
+        });
+        (events, snapshots_rx, handle)
+    }
+
+    fn maintenance_count(maintenance: &Arc<AtomicUsize>) -> usize {
+        maintenance.load(Ordering::SeqCst)
+    }
+
+    fn spawned_source_with(
+        root: &TempRoot,
+        instant: &str,
+        timings: LoopTimings,
+    ) -> (Sender<DataEvent>, Receiver<IslandSnapshot>) {
+        let (_, clock) = movable_clock(utc(instant));
+        let (snapshots, snapshots_rx) = mpsc::channel();
+        let events = spawn_data_thread_with(root.source(clock), timings, move |snapshot| {
+            let _ = snapshots.send(snapshot);
+        })
+        .expect("the data thread starts");
+        (events, snapshots_rx)
+    }
+
+    fn recreate_folder(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while fs::create_dir_all(path).is_err() {
+            if Instant::now() >= deadline {
+                panic!("the logs folder stays not recreatable");
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn forget_old_drops_past_week_sessions_and_keeps_the_current_row() {
+        let root = TempRoot::new("forget-old");
+        let old = format!(
+            "{}\n{}",
+            prompt("2026-11-20T10:00:00.000Z"),
+            opus_line("2026-11-20T10:01:00.000Z", "msg_old", "end_turn")
+        );
+        let current = format!(
+            "{}\n{}",
+            prompt("2026-11-25T06:00:00.000Z"),
+            opus_line("2026-11-25T06:05:00.000Z", "msg_now", "end_turn")
+        );
+        root.write("p/old.jsonl", &old, None);
+        root.write("p/current.jsonl", &current, None);
+        let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("scan succeeds");
+
+        let before = source.snapshot();
+        assert!(within(before.today_usd, 4.0), "{:?}", before.today_usd);
+        assert_eq!(before.rows.len(), 1);
+
+        assert_eq!(source.forget_old(), 1);
+
+        let after = source.snapshot();
+        assert_eq!(after.rows, before.rows);
+        assert!(within(after.today_usd, before.today_usd));
+        assert!(within(after.week_usd, before.week_usd));
+    }
+
+    #[test]
+    fn maintenance_forgets_past_week_sessions_before_calling_back() {
+        let root = TempRoot::new("maintenance-forgets");
+        let old = format!(
+            "{}\n{}",
+            prompt("2026-11-20T10:00:00.000Z"),
+            opus_line("2026-11-20T10:01:00.000Z", "msg_old", "end_turn")
+        );
+        root.write("p/old.jsonl", &old, None);
+        let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("scan succeeds");
+        let (events, receiver) = mpsc::channel::<DataEvent>();
+        let (left_over, left_over_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            run_loop(
+                source,
+                receiver,
+                loop_timings(20, 50),
+                move |source| {
+                    let _ = left_over.send(source.forget_old());
+                },
+                |_| {},
+            )
+        });
+
+        let first = left_over_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("maintenance runs");
+        assert_eq!(first, 0, "run_loop must forget the old session itself");
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn maintenance_waits_for_the_idle_rebuild() {
+        let root = TempRoot::new("maintenance-early");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
+        let maintenance = Arc::new(AtomicUsize::new(0));
+        let (events, snapshots, handle) = spawn_loop_counting(
+            root.source(clock),
+            loop_timings(50, 10_000),
+            Arc::clone(&maintenance),
+        );
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(maintenance_count(&maintenance), 0);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn maintenance_runs_on_idle_timeouts() {
+        let root = TempRoot::new("maintenance-timeouts");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
+        let maintenance = Arc::new(AtomicUsize::new(0));
+        let (events, snapshots, handle) = spawn_loop_counting(
+            root.source(clock),
+            loop_timings(50, 100),
+            Arc::clone(&maintenance),
+        );
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        thread::sleep(Duration::from_millis(450));
+        assert!(
+            maintenance_count(&maintenance) >= 2,
+            "{}",
+            maintenance_count(&maintenance)
+        );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn maintenance_runs_between_events_too() {
+        let root = TempRoot::new("maintenance-events");
+        root.write("p/s1.jsonl", &prompt("2026-11-25T10:00:00.000Z"), None);
+        let file = root.path.join("p/s1.jsonl");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let maintenance = Arc::new(AtomicUsize::new(0));
+        let (events, snapshots, handle) = spawn_loop_counting(
+            root.source(clock),
+            loop_timings(20, 200),
+            Arc::clone(&maintenance),
+        );
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        for _ in 0..14 {
+            events.send(changed(vec![file.clone()])).unwrap();
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            maintenance_count(&maintenance) >= 2,
+            "{}",
+            maintenance_count(&maintenance)
+        );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn maintenance_holds_back_while_events_keep_coming() {
+        let root = TempRoot::new("maintenance-hold");
+        root.write("p/s1.jsonl", &prompt("2026-11-25T10:00:00.000Z"), None);
+        let file = root.path.join("p/s1.jsonl");
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let maintenance = Arc::new(AtomicUsize::new(0));
+        let (events, snapshots, handle) = spawn_loop_counting(
+            root.source(clock),
+            loop_timings(20, 200),
+            Arc::clone(&maintenance),
+        );
+        next_snapshot(&snapshots, Duration::from_secs(2));
+
+        for _ in 0..3 {
+            events.send(changed(vec![file.clone()])).unwrap();
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(maintenance_count(&maintenance), 0);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn the_data_thread_watches_a_logs_folder_created_after_start() {
+        let root = TempRoot::missing("watch-appear");
+        let (events, snapshots) =
+            spawned_source_with(&root, "2026-11-25T10:05:00Z", loop_timings(50, 200));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(initial.today_usd, 0.0), "{:?}", initial.today_usd);
+
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-11-25T10:03:00.000Z"),
+            opus_line("2026-11-25T10:04:00.000Z", "msg_w1", "end_turn")
+        );
+        root.write("p/s1.jsonl", &content, None);
+        let scanned = next_snapshot(&snapshots, Duration::from_secs(3));
+        assert!(within(scanned.today_usd, 4.0), "{:?}", scanned.today_usd);
+
+        append_line(
+            &root.path.join("p/s1.jsonl"),
+            &opus_line("2026-11-25T10:05:00.000Z", "msg_w2", "end_turn"),
+        );
+        let appended = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(appended.today_usd, 8.0), "{:?}", appended.today_usd);
+        drop(events);
+    }
+
+    #[test]
+    fn the_data_thread_rewatches_a_logs_folder_created_after_deletion() {
+        let root = TempRoot::new("watch-recreate");
+        let first = format!(
+            "{}\n{}",
+            prompt("2026-11-25T10:00:00.000Z"),
+            opus_line("2026-11-25T10:01:00.000Z", "msg_d1", "end_turn")
+        );
+        root.write("p/s1.jsonl", &first, None);
+        let (events, snapshots) =
+            spawned_source_with(&root, "2026-11-25T10:05:00Z", loop_timings(50, 200));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(initial.today_usd, 4.0), "{:?}", initial.today_usd);
+
+        fs::remove_dir_all(&root.path).expect("the root is deletable");
+        recreate_folder(&root.path);
+
+        let second = format!(
+            "{}\n{}",
+            prompt("2026-11-25T10:02:00.000Z"),
+            opus_line("2026-11-25T10:03:00.000Z", "msg_d2", "end_turn")
+        );
+        root.write("p/s2.jsonl", &second, None);
+        let updated = next_snapshot(&snapshots, Duration::from_secs(3));
+        assert!(within(updated.today_usd, 8.0), "{:?}", updated.today_usd);
+        drop(events);
     }
 }
