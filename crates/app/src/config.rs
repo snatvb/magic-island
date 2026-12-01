@@ -60,6 +60,13 @@ pub fn load_settings(path: Option<&Path>) -> LoadedSettings {
     }
 }
 
+pub fn clock_from_options(options: &Options) -> Clock {
+    match options.now {
+        Some(at) => Box::new(move || at),
+        None => Box::new(Utc::now),
+    }
+}
+
 pub fn source_from_options(options: &Options) -> Result<DataSource<Local>, String> {
     let root = logs_root(options.logs_dir.as_deref(), environment)
         .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
@@ -70,10 +77,7 @@ pub fn source_from_options(options: &Options) -> Result<DataSource<Local>, Strin
     let mut prices = PriceTable::embedded();
     prices.set_overrides(loaded.settings.prices);
     let store = SessionStore::new(root, loaded.settings.session_filters);
-    let clock: Clock = match options.now {
-        Some(at) => Box::new(move || at),
-        None => Box::new(Utc::now),
-    };
+    let clock = clock_from_options(options);
     Ok(DataSource::new(store, prices, clock, Local))
 }
 
@@ -244,5 +248,36 @@ mod tests {
         assert!(warning.starts_with("settings "), "{warning}");
         assert!(warning.contains(&path.display().to_string()), "{warning}");
         assert!(warning.contains("using defaults"), "{warning}");
+    }
+
+    #[test]
+    fn a_fixed_now_makes_the_clock_repeat_that_instant() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-11-25T06:20:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let options = Options {
+            now: Some(at),
+            ..Options::default()
+        };
+        let clock = clock_from_options(&options);
+        assert_eq!(clock(), at);
+        assert_eq!(clock(), at);
+    }
+
+    #[test]
+    fn a_live_clock_never_goes_backwards_and_tracks_the_world() {
+        let clock = clock_from_options(&Options::default());
+        let first = clock();
+        let second = clock();
+        assert!(second >= first, "{second:?} before {first:?}");
+        let now = Utc::now();
+        assert!(
+            (now - first).num_seconds().abs() < 5,
+            "{first:?} vs {now:?}"
+        );
+        assert!(
+            (now - second).num_seconds().abs() < 5,
+            "{second:?} vs {now:?}"
+        );
     }
 }

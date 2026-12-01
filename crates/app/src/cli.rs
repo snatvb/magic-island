@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Options {
     pub exit_after: Option<Duration>,
     pub logs_dir: Option<PathBuf>,
@@ -12,6 +12,7 @@ pub struct Options {
     pub dump_snapshot: bool,
     pub no_limits: bool,
     pub fake_limits: Option<PathBuf>,
+    pub expanded: bool,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -46,6 +47,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             }
             "--dump-snapshot" => options.dump_snapshot = true,
             "--no-limits" => options.no_limits = true,
+            "--expanded" => options.expanded = true,
             "--fake-limits" => {
                 let path = arguments.next().ok_or("--fake-limits needs a path")?;
                 options.fake_limits = Some(PathBuf::from(path));
@@ -93,7 +95,7 @@ mod tests {
 
     #[test]
     fn unknown_argument_fails() {
-        assert!(parse_strs(&["--expanded"]).is_err());
+        assert!(parse_strs(&["--frobnicate"]).is_err());
     }
 
     #[test]
@@ -178,6 +180,7 @@ mod tests {
                 dump_snapshot: true,
                 no_limits: false,
                 fake_limits: None,
+                expanded: false,
             }
         );
     }
@@ -206,5 +209,19 @@ mod tests {
         let error = parse_strs(&["--no-limits", "--fake-limits", "D:\\u.json"]).unwrap_err();
         assert!(error.contains("--no-limits"), "{error}");
         assert!(error.contains("--fake-limits"), "{error}");
+    }
+
+    #[test]
+    fn expanded_is_a_valueless_flag() {
+        let options = parse_strs(&["--expanded"]).unwrap();
+        assert!(options.expanded);
+        assert_eq!(
+            Options {
+                expanded: true,
+                ..Options::default()
+            },
+            options
+        );
+        assert!(!parse_strs(&[]).unwrap().expanded);
     }
 }

@@ -1,11 +1,13 @@
 use std::rc::Rc;
 
 use agent_island_core::island::{Collapsed, IslandSnapshot};
+use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::session::Provider;
+use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::IslandWindow;
+use crate::{BarView, IslandWindow, RowView};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollapsedView {
@@ -63,11 +65,100 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
     island.set_ring_used(view.ring_used.unwrap_or(0.0) as f32);
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExpandedView {
+    pub rows: Vec<RowView>,
+    pub hidden: i32,
+    pub bars: Vec<BarView>,
+    pub today: String,
+    pub week: String,
+}
+
+pub fn format_turn(elapsed: TimeDelta) -> String {
+    let seconds = elapsed.num_seconds().max(0);
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let seconds = seconds % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+pub fn format_reset(left: TimeDelta) -> String {
+    if left <= TimeDelta::zero() {
+        return "now".to_string();
+    }
+    let seconds = left.num_seconds();
+    if seconds < 3600 {
+        let started_minutes = (left.num_milliseconds() + 59_999) / 60_000;
+        return format!("{started_minutes}m");
+    }
+    let hours = seconds / 3600;
+    if hours < 24 {
+        return format!("{hours}h {}m", (seconds % 3600) / 60);
+    }
+    format!("{}d {}h", hours / 24, hours % 24)
+}
+
+pub fn limit_label(kind: &LimitKind) -> &'static str {
+    match kind {
+        LimitKind::FiveHour => "5h",
+        LimitKind::SevenDay | LimitKind::SevenDayModel(_) => "7d",
+    }
+}
+
+pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
+    let rows = snapshot
+        .rows
+        .iter()
+        .map(|row| {
+            let timer = row
+                .running_since
+                .map_or_else(String::new, |since| format_turn(now - since));
+            RowView {
+                name: row.name.as_str().into(),
+                model: row.model.as_str().into(),
+                cost: format_usd(row.cost_usd).as_str().into(),
+                timer: timer.as_str().into(),
+                running: row.running_since.is_some(),
+            }
+        })
+        .collect();
+    let bars = snapshot
+        .bars
+        .iter()
+        .map(|bar| BarView {
+            label: limit_label(&bar.kind).into(),
+            remaining: bar.remaining_percent as f32,
+            time_left: bar.time_left_percent as f32,
+            behind: bar.remaining_percent < bar.time_left_percent,
+            resets: format_reset(bar.resets_at - now).as_str().into(),
+        })
+        .collect();
+    ExpandedView {
+        rows,
+        hidden: snapshot.hidden_rows as i32,
+        bars,
+        today: format_usd(snapshot.today_usd),
+        week: format_usd(snapshot.week_usd),
+    }
+}
+
+pub fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
+    island.set_rows(ModelRc::from(Rc::new(VecModel::from(view.rows.clone()))));
+    island.set_hidden(view.hidden);
+    island.set_bars(ModelRc::from(Rc::new(VecModel::from(view.bars.clone()))));
+    island.set_today(view.today.as_str().into());
+    island.set_week(view.week.as_str().into());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_core::island::LimitRing;
-    use agent_island_core::limits::LimitKind;
+    use agent_island_core::island::{LimitBar, LimitRing, SessionRow};
+    use agent_island_core::limits::{LimitKind, PaceVerdict};
     use std::collections::BTreeSet;
 
     fn snapshot(collapsed: Collapsed, ring: Option<LimitRing>) -> IslandSnapshot {
@@ -146,5 +237,258 @@ mod tests {
     #[test]
     fn provider_key_names_claude() {
         assert_eq!(provider_key(Provider::Claude), "claude");
+    }
+
+    fn utc(instant: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(instant)
+            .expect("valid timestamp")
+            .with_timezone(&Utc)
+    }
+
+    fn session_row(
+        name: &str,
+        model: &str,
+        cost_usd: f64,
+        running_since: Option<DateTime<Utc>>,
+        last_activity: Option<DateTime<Utc>>,
+    ) -> SessionRow {
+        SessionRow {
+            provider: Provider::Claude,
+            name: name.to_string(),
+            model: model.to_string(),
+            cost_usd,
+            running_since,
+            last_activity,
+        }
+    }
+
+    fn limit_bar(
+        kind: LimitKind,
+        remaining_percent: f64,
+        time_left_percent: f64,
+        resets_at: &str,
+    ) -> LimitBar {
+        LimitBar {
+            kind,
+            remaining_percent,
+            time_left_percent,
+            verdict: PaceVerdict::OnTrack,
+            resets_at: utc(resets_at),
+        }
+    }
+
+    fn expanded(rows: Vec<SessionRow>, hidden_rows: usize, bars: Vec<LimitBar>) -> ExpandedView {
+        let snapshot = IslandSnapshot {
+            collapsed: Collapsed::Idle { today_usd: 0.0 },
+            rows,
+            hidden_rows,
+            bars,
+            ring: None,
+            today_usd: 0.0,
+            week_usd: 0.0,
+            unpriced_models: BTreeSet::new(),
+            models_seen: BTreeSet::new(),
+        };
+        expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"))
+    }
+
+    #[test]
+    fn a_turn_at_or_before_now_shows_zeroed_minutes_and_seconds() {
+        assert_eq!(format_turn(TimeDelta::seconds(-5)), "00:00");
+        assert_eq!(format_turn(TimeDelta::zero()), "00:00");
+    }
+
+    #[test]
+    fn a_turn_under_an_hour_shows_padded_minutes_and_seconds() {
+        assert_eq!(format_turn(TimeDelta::seconds(59)), "00:59");
+        assert_eq!(format_turn(TimeDelta::seconds(61)), "01:01");
+        let almost = TimeDelta::minutes(59) + TimeDelta::seconds(59);
+        assert_eq!(format_turn(almost), "59:59");
+    }
+
+    #[test]
+    fn a_turn_from_an_hour_shows_hours_without_padding() {
+        assert_eq!(format_turn(TimeDelta::hours(1)), "1:00:00");
+        let offset = TimeDelta::hours(1) + TimeDelta::minutes(2) + TimeDelta::seconds(3);
+        assert_eq!(format_turn(offset), "1:02:03");
+        let long = TimeDelta::hours(12) + TimeDelta::seconds(5);
+        assert_eq!(format_turn(long), "12:00:05");
+    }
+
+    #[test]
+    fn a_reset_at_or_before_now_shows_now() {
+        assert_eq!(format_reset(TimeDelta::seconds(-1)), "now");
+        assert_eq!(format_reset(TimeDelta::zero()), "now");
+    }
+
+    #[test]
+    fn minutes_left_round_up_to_the_whole_minute() {
+        assert_eq!(format_reset(TimeDelta::seconds(30)), "1m");
+        assert_eq!(format_reset(TimeDelta::seconds(60)), "1m");
+        assert_eq!(format_reset(TimeDelta::seconds(61)), "2m");
+        let almost = TimeDelta::minutes(59) + TimeDelta::seconds(59);
+        assert_eq!(format_reset(almost), "60m");
+    }
+
+    #[test]
+    fn under_a_second_left_is_still_one_started_minute() {
+        assert_eq!(format_reset(TimeDelta::milliseconds(500)), "1m");
+    }
+
+    #[test]
+    fn hours_left_show_minutes_rounded_down() {
+        assert_eq!(format_reset(TimeDelta::hours(1)), "1h 0m");
+        let offset = TimeDelta::hours(2) + TimeDelta::minutes(45) + TimeDelta::seconds(30);
+        assert_eq!(format_reset(offset), "2h 45m");
+        let almost = TimeDelta::hours(23) + TimeDelta::minutes(59) + TimeDelta::seconds(59);
+        assert_eq!(format_reset(almost), "23h 59m");
+    }
+
+    #[test]
+    fn a_day_or_more_shows_days_and_hours_rounded_down() {
+        assert_eq!(format_reset(TimeDelta::hours(24)), "1d 0h");
+        let long = TimeDelta::days(4) + TimeDelta::hours(18) + TimeDelta::minutes(59);
+        assert_eq!(format_reset(long), "4d 18h");
+    }
+
+    #[test]
+    fn limit_labels_name_the_windows_short() {
+        assert_eq!(limit_label(&LimitKind::FiveHour), "5h");
+        assert_eq!(limit_label(&LimitKind::SevenDay), "7d");
+        assert_eq!(
+            limit_label(&LimitKind::SevenDayModel("opus".to_string())),
+            "7d"
+        );
+    }
+
+    #[test]
+    fn a_running_row_shows_name_model_dollars_and_the_turn_timer() {
+        let running = session_row(
+            "agent-island",
+            "opus",
+            29.994,
+            Some(utc("2026-11-25T06:16:19Z")),
+            Some(utc("2026-11-25T06:19:58Z")),
+        );
+        assert_eq!(
+            expanded(vec![running], 0, Vec::new()).rows,
+            vec![RowView {
+                name: "agent-island".into(),
+                model: "opus".into(),
+                cost: "$29.99".into(),
+                timer: "03:41".into(),
+                running: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn a_row_that_stopped_earlier_shows_no_timer_and_no_running_mark() {
+        let idle = session_row(
+            "old",
+            "sonnet",
+            1.0,
+            None,
+            Some(utc("2026-11-25T05:00:00Z")),
+        );
+        assert_eq!(
+            expanded(vec![idle], 0, Vec::new()).rows,
+            vec![RowView {
+                name: "old".into(),
+                model: "sonnet".into(),
+                cost: "$1.00".into(),
+                timer: "".into(),
+                running: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn hidden_rows_become_the_hidden_count() {
+        assert_eq!(expanded(Vec::new(), 2, Vec::new()).hidden, 2);
+    }
+
+    #[test]
+    fn a_bar_behind_the_pace_is_flagged_and_names_its_reset() {
+        let bars = expanded(
+            Vec::new(),
+            0,
+            vec![limit_bar(
+                LimitKind::FiveHour,
+                38.0,
+                55.0,
+                "2026-11-25T09:05:00Z",
+            )],
+        )
+        .bars;
+        assert_eq!(
+            bars,
+            vec![BarView {
+                label: "5h".into(),
+                remaining: 38.0,
+                time_left: 55.0,
+                behind: true,
+                resets: "2h 45m".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_bar_ahead_of_the_pace_is_not_flagged() {
+        let bars = expanded(
+            Vec::new(),
+            0,
+            vec![limit_bar(
+                LimitKind::SevenDay,
+                77.0,
+                67.3,
+                "2026-11-30T00:59:59Z",
+            )],
+        )
+        .bars;
+        assert_eq!(
+            bars,
+            vec![BarView {
+                label: "7d".into(),
+                remaining: 77.0,
+                time_left: 67.3,
+                behind: false,
+                resets: "4d 18h".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_bar_exactly_on_the_pace_is_not_behind() {
+        let bars = expanded(
+            Vec::new(),
+            0,
+            vec![limit_bar(
+                LimitKind::FiveHour,
+                50.0,
+                50.0,
+                "2026-11-25T09:05:00Z",
+            )],
+        )
+        .bars;
+        assert!(!bars[0].behind);
+    }
+
+    #[test]
+    fn a_snapshot_without_rows_or_bars_expands_to_nothing() {
+        let view = expanded(Vec::new(), 0, Vec::new());
+        assert_eq!(view.rows, Vec::new());
+        assert_eq!(view.bars, Vec::new());
+        assert_eq!(view.hidden, 0);
+    }
+
+    #[test]
+    fn the_today_and_week_totals_are_formatted_as_dollars() {
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
+        snapshot.today_usd = 34.0;
+        snapshot.week_usd = 219.53;
+        let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"));
+        assert_eq!(view.today, "$34.00");
+        assert_eq!(view.week, "$219.53");
     }
 }

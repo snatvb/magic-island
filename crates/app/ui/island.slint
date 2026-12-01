@@ -57,6 +57,119 @@ component Spinner inherits Rectangle {
     }
 }
 
+export struct RowView {
+    name: string,
+    model: string,
+    cost: string,
+    timer: string,
+    running: bool,
+}
+
+export struct BarView {
+    label: string,
+    remaining: float,
+    time-left: float,
+    behind: bool,
+    resets: string,
+}
+
+component LimitBar inherits Rectangle {
+    in property <BarView> bar;
+    height: 16px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 22px;
+            text: root.bar.label;
+            color: #8a8f98;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - 6px) / 2;
+                height: 6px;
+                border-radius: 3px;
+                background: #2a2d34;
+            }
+            Rectangle {
+                x: 0;
+                y: (parent.height - 6px) / 2;
+                height: 6px;
+                width: parent.width * clamp(root.bar.remaining / 100, 0, 1);
+                border-radius: 3px;
+                background: root.bar.behind ? #ff6b5b : #e6e6e6;
+            }
+            Rectangle {
+                x: clamp(parent.width * root.bar.time-left / 100, 3px, parent.width - 3px) - 1px;
+                y: (parent.height - 12px) / 2;
+                width: 2px;
+                height: 12px;
+                border-radius: 1px;
+                background: #8bb8ff;
+            }
+        }
+        Text {
+            width: 56px;
+            text: root.bar.resets;
+            color: #8a8f98;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SessionRow inherits Rectangle {
+    in property <RowView> session;
+    height: 22px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.session.running ? #5bd17a : #4a4e57;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.session.name;
+            color: #e6e6e6;
+            font-size: 13px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 48px;
+            text: root.session.model;
+            color: #8a8f98;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 64px;
+            text: root.session.cost;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 44px;
+            text: root.session.timer;
+            color: #8a8f98;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component IslandWindow inherits Window {
     no-frame: true;
     always-on-top: true;
@@ -69,16 +182,27 @@ export component IslandWindow inherits Window {
     in property <[string]> providers;
     in property <bool> ring-known;
     in property <float> ring-used;
-    out property <length> content-width: layout.preferred-width;
-    callback content-width-changed();
+    in property <bool> expanded;
+    in property <[RowView]> rows;
+    in property <int> hidden;
+    in property <[BarView]> bars;
+    in property <string> today;
+    in property <string> week;
+    out property <length> content-width: root.expanded ? 380px : collapsed.preferred-width;
+    property <length> panel-height;
+    out property <length> content-height: root.expanded ? root.panel-height : 36px;
+    callback content-size-changed();
     changed content-width => {
-        root.content-width-changed();
+        root.content-size-changed();
     }
-    height: 36px;
+    changed content-height => {
+        root.content-size-changed();
+    }
     Rectangle {
         border-radius: 18px;
         background: #14161a;
-        layout := HorizontalLayout {
+        collapsed := HorizontalLayout {
+            visible: !root.expanded;
             padding-left: 14px;
             padding-right: 10px;
             spacing: 8px;
@@ -114,6 +238,43 @@ export component IslandWindow inherits Window {
             VerticalLayout {
                 alignment: center;
                 Ring { known: root.ring-known; used: root.ring-used; }
+            }
+        }
+        if root.expanded : VerticalLayout {
+            init => {
+                root.panel-height = self.preferred-height;
+            }
+            changed preferred-height => {
+                root.panel-height = self.preferred-height;
+            }
+            padding: 14px;
+            spacing: 6px;
+            for row in root.rows : SessionRow { session: row; }
+            if root.hidden > 0 : Text {
+                text: "+\{root.hidden} more";
+                color: #8a8f98;
+                font-size: 12px;
+            }
+            if root.rows.length == 0 : Text {
+                text: "No sessions today";
+                color: #8a8f98;
+                font-size: 13px;
+            }
+            Rectangle { height: 1px; background: #2a2d34; }
+            for bar in root.bars : LimitBar { bar: bar; }
+            if root.bars.length == 0 : Text {
+                text: "Limits unavailable";
+                color: #8a8f98;
+                font-size: 12px;
+            }
+            Rectangle { height: 1px; background: #2a2d34; }
+            HorizontalLayout {
+                spacing: 6px;
+                Text { text: "Today"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
+                Text { text: root.today; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "Week"; color: #8a8f98; font-size: 12px; vertical-alignment: center; }
+                Text { text: root.week; color: #ffffff; font-size: 13px; font-weight: 600; vertical-alignment: center; }
             }
         }
     }

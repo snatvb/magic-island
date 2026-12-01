@@ -1,6 +1,6 @@
 use std::num::NonZeroIsize;
 
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
@@ -9,7 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
 };
 
-use crate::geometry::{PhysicalSize, ScreenRect, top_center_origin};
+use crate::geometry::ScreenRect;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WindowHandle(HWND);
@@ -31,27 +31,41 @@ pub fn make_non_activating(window: WindowHandle) {
     }
 }
 
-pub fn move_to_top_center_of_primary_monitor(
-    window: WindowHandle,
-    size: PhysicalSize,
-    top_margin: i32,
-) -> windows::core::Result<()> {
+pub fn primary_top_center_anchor(top_margin: i32) -> ScreenRect {
     let monitor = primary_monitor_rect();
-    let (x, y) = top_center_origin(monitor, size, top_margin);
+    let center_x = (monitor.left + monitor.right).div_euclid(2);
+    let top = monitor.top + top_margin;
+    ScreenRect {
+        left: center_x,
+        right: center_x,
+        top,
+        bottom: top,
+    }
+}
+
+pub fn primary_work_area() -> ScreenRect {
+    rect_from(primary_monitor_info().rcWork)
+}
+
+pub fn set_window_rect(window: WindowHandle, rect: ScreenRect) -> windows::core::Result<()> {
     unsafe {
         SetWindowPos(
             window.0,
             None,
-            x,
-            y,
-            size.width,
-            size.height,
+            rect.left,
+            rect.top,
+            rect.width(),
+            rect.bottom - rect.top,
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
         )
     }
 }
 
 fn primary_monitor_rect() -> ScreenRect {
+    rect_from(primary_monitor_info().rcMonitor)
+}
+
+fn primary_monitor_info() -> MONITORINFO {
     let mut info = MONITORINFO {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..Default::default()
@@ -60,7 +74,10 @@ fn primary_monitor_rect() -> ScreenRect {
         let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         let _ = GetMonitorInfoW(monitor, &mut info);
     }
-    let rect = info.rcMonitor;
+    info
+}
+
+fn rect_from(rect: RECT) -> ScreenRect {
     ScreenRect {
         left: rect.left,
         top: rect.top,

@@ -24,21 +24,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let source = config::source_from_options(&options)?;
     let island = IslandWindow::new()?;
+    island.set_expanded(options.expanded);
     placement::place_once_created(&island)?;
     let resized = island.as_weak();
-    island.on_content_width_changed(move || {
+    island.on_content_size_changed(move || {
         if let Some(window) = resized.upgrade() {
-            placement::fit_width_keeping_center(&window);
+            placement::fit_to_content(&window);
         }
     });
 
+    let clock_options = options.clone();
     let weak = island.as_weak();
     let data_events = data::spawn_data_thread(source, move |snapshot| {
-        let view = bridge::collapsed_view(&snapshot);
+        let collapsed = bridge::collapsed_view(&snapshot);
+        let clock = config::clock_from_options(&clock_options);
+        let expanded = bridge::expanded_view(&snapshot, clock());
         let weak = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
-                bridge::show_collapsed(&window, &view);
+                bridge::show_collapsed(&window, &collapsed);
+                bridge::show_expanded(&window, &expanded);
             }
         });
     })?;
