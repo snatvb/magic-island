@@ -4,11 +4,13 @@ use std::rc::Rc;
 
 use agent_island_core::hover::PillRect;
 use agent_island_core::settings::Settings;
-use agent_island_win::{ctrl_pressed, cursor_position, monitor_at, move_window, window_origin};
+use agent_island_win::{
+    Spot, ctrl_pressed, cursor_position, monitor_at, move_window, window_origin,
+};
 use slint::ComponentHandle;
 
 use crate::IslandWindow;
-use crate::config::save_settings;
+use crate::config::save_position;
 use crate::placement::{Placed, SNAP_MARGIN, place_at};
 use crate::position::{dragged_origin, dropped, pill_screen_rect};
 
@@ -37,13 +39,13 @@ pub fn wire_drag(
         let Some(origin) = window_origin(placed.handle) else {
             return;
         };
-        press_dragging.set(Some((cursor, origin)));
+        press_dragging.set(Some((cursor, origin, placed.spot)));
     });
 
     let moved_placed = placed.clone();
     let moved_dragging = dragging.clone();
     island.on_drag_moved(move || {
-        let Some((start_cursor, start_origin)) = moved_dragging.get() else {
+        let Some((start_cursor, start_origin, _)) = moved_dragging.get() else {
             return;
         };
         let Some(placed) = moved_placed.get() else {
@@ -58,9 +60,9 @@ pub fn wire_drag(
 
     let weak = island.as_weak();
     island.on_drag_released(move || {
-        if dragging.take().is_none() {
+        let Some((_, press_origin, start_spot)) = dragging.take() else {
             return;
-        }
+        };
         let Some(on_screen) = placed.get() else {
             return;
         };
@@ -70,6 +72,7 @@ pub fn wire_drag(
         let Some(origin) = window_origin(on_screen.handle) else {
             return;
         };
+        let scale = island.window().scale_factor() as f64;
         let pill = pill_screen_rect(
             origin,
             PillRect {
@@ -78,20 +81,26 @@ pub fn wire_drag(
                 width: island.get_pill_width(),
                 height: island.get_pill_height(),
             },
-            on_screen.scale,
+            scale,
         );
         let center_x = (pill.left + pill.right).div_euclid(2);
         let center_y = (pill.top + pill.bottom).div_euclid(2);
         let Some(monitor) = monitor_at(center_x, center_y) else {
             return;
         };
-        let margin = (SNAP_MARGIN * on_screen.scale).round() as i32;
-        let threshold = (SNAP_THRESHOLD * on_screen.scale).round() as i32;
-        let (spot, position) = dropped(pill, &monitor, margin, threshold);
-        place_at(&island, &placed, spot, monitor.work_area);
-        settings.borrow_mut().position = position;
+        let margin = (SNAP_MARGIN * scale).round() as i32;
+        let threshold = (SNAP_THRESHOLD * scale).round() as i32;
+        let moved = Spot {
+            x: start_spot.x + (origin.0 - press_origin.0),
+            y: start_spot.y + (origin.1 - press_origin.1),
+            horizontal: start_spot.horizontal,
+            vertical: start_spot.vertical,
+        };
+        let (spot, position) = dropped(pill, &monitor, margin, threshold, moved);
+        place_at(&island, &placed, spot, monitor.work_area, scale);
+        settings.borrow_mut().position = position.clone();
         if let Some(path) = &save_to
-            && let Err(error) = save_settings(path, &settings.borrow())
+            && let Err(error) = save_position(path, &position)
         {
             eprintln!("settings {}: {error}", path.display());
         }

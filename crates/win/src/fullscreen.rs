@@ -1,6 +1,7 @@
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, WS_CAPTION,
+    GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsZoomed,
+    WS_CAPTION,
 };
 
 use crate::geometry::ScreenRect;
@@ -11,6 +12,7 @@ const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 pub struct WindowFacts {
     pub rect: ScreenRect,
     pub has_caption: bool,
+    pub maximized: bool,
     pub class_name: String,
 }
 
@@ -19,7 +21,10 @@ pub fn is_fullscreen(window: &WindowFacts, monitor_bounds: ScreenRect) -> bool {
         && window.rect.top <= monitor_bounds.top
         && window.rect.right >= monitor_bounds.right
         && window.rect.bottom >= monitor_bounds.bottom;
-    covers_monitor && !window.has_caption && !DESKTOP_CLASSES.contains(&window.class_name.as_str())
+    covers_monitor
+        && !window.has_caption
+        && !window.maximized
+        && !DESKTOP_CLASSES.contains(&window.class_name.as_str())
 }
 
 pub fn foreground_window_facts() -> Option<WindowFacts> {
@@ -47,6 +52,7 @@ pub fn foreground_window_facts() -> Option<WindowFacts> {
             bottom: rect.bottom,
         },
         has_caption: style & caption_bits == caption_bits,
+        maximized: unsafe { IsZoomed(window) }.as_bool(),
         class_name: String::from_utf16_lossy(&class[..length as usize]),
     })
 }
@@ -71,11 +77,20 @@ mod tests {
         }
     }
 
-    fn covers(left: i32, top: i32, right: i32, bottom: i32, caption: bool, class: &str) -> bool {
+    fn covers(
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+        caption: bool,
+        maximized: bool,
+        class: &str,
+    ) -> bool {
         is_fullscreen(
             &WindowFacts {
                 rect: rect(left, top, right, bottom),
                 has_caption: caption,
+                maximized,
                 class_name: class.to_string(),
             },
             MONITOR,
@@ -86,53 +101,80 @@ mod tests {
         WindowFacts {
             rect: rect(left, top, right, bottom),
             has_caption: false,
+            maximized: false,
             class_name: "X".to_string(),
         }
     }
 
     #[test]
     fn a_borderless_window_covering_the_monitor_is_full_screen() {
-        assert!(covers(0, 0, 3840, 1600, false, "Chrome_WidgetWin_1"));
+        assert!(covers(0, 0, 3840, 1600, false, false, "Chrome_WidgetWin_1"));
     }
 
     #[test]
     fn a_window_larger_than_the_monitor_still_covers_it() {
-        assert!(covers(-8, -8, 3848, 1608, false, "UnityWndClass"));
+        assert!(covers(-8, -8, 3848, 1608, false, false, "UnityWndClass"));
     }
 
     #[test]
     fn a_maximized_window_with_the_taskbar_visible_is_not_full_screen() {
-        assert!(!covers(-8, -8, 3848, 1560, true, "Chrome_WidgetWin_1"));
+        assert!(!covers(
+            -8,
+            -8,
+            3848,
+            1560,
+            true,
+            false,
+            "Chrome_WidgetWin_1"
+        ));
     }
 
     #[test]
     fn a_maximized_window_with_an_auto_hiding_taskbar_is_not_full_screen() {
-        assert!(!covers(-8, -8, 3848, 1608, true, "Notepad"));
+        assert!(!covers(-8, -8, 3848, 1608, true, false, "Notepad"));
+    }
+
+    #[test]
+    fn a_frameless_maximized_window_under_an_auto_hiding_taskbar_is_not_full_screen() {
+        assert!(!covers(
+            -8,
+            -8,
+            3848,
+            1608,
+            false,
+            true,
+            "MozillaWindowClass"
+        ));
+    }
+
+    #[test]
+    fn a_frameless_unmaximized_window_in_the_same_class_is_full_screen() {
+        assert!(covers(0, 0, 3840, 1600, false, false, "MozillaWindowClass"));
     }
 
     #[test]
     fn a_window_one_pixel_short_at_the_bottom_is_not_full_screen() {
-        assert!(!covers(0, 0, 3840, 1599, false, "X"));
+        assert!(!covers(0, 0, 3840, 1599, false, false, "X"));
     }
 
     #[test]
     fn a_window_one_pixel_short_at_the_left_is_not_full_screen() {
-        assert!(!covers(1, 0, 3840, 1600, false, "X"));
+        assert!(!covers(1, 0, 3840, 1600, false, false, "X"));
     }
 
     #[test]
     fn the_progman_desktop_is_not_full_screen() {
-        assert!(!covers(0, 0, 3840, 1600, false, "Progman"));
+        assert!(!covers(0, 0, 3840, 1600, false, false, "Progman"));
     }
 
     #[test]
     fn the_workerw_desktop_is_not_full_screen() {
-        assert!(!covers(0, 0, 3840, 1600, false, "WorkerW"));
+        assert!(!covers(0, 0, 3840, 1600, false, false, "WorkerW"));
     }
 
     #[test]
     fn a_window_full_screen_on_another_monitor_does_not_cover_this_one() {
-        assert!(!covers(3840, 0, 5760, 1080, false, "X"));
+        assert!(!covers(3840, 0, 5760, 1080, false, false, "X"));
     }
 
     #[test]

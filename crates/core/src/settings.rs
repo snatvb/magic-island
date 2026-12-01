@@ -94,6 +94,16 @@ impl Settings {
     }
 }
 
+pub fn with_position(text: &str, position: &Position) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert(
+        "position".to_string(),
+        toml::Value::try_from(position).ok()?,
+    );
+    toml::to_string(&table).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,5 +359,63 @@ monitor = "\\\\.\\DISPLAY1""#,
         assert!(text.contains("cache_write_1h = 0.0"), "{text}");
         assert!(text.contains("DISPLAY2"), "{text}");
         assert_eq!(Settings::from_toml(&text).unwrap(), sample());
+    }
+
+    fn moved() -> Position {
+        Position {
+            monitor: Some("\\\\.\\DISPLAY1".to_string()),
+            placement: Placement::Free { x: 40, y: 20 },
+        }
+    }
+
+    #[test]
+    fn with_position_on_empty_text_keeps_only_the_position() {
+        let text = with_position("", &moved()).expect("empty text is valid");
+        assert_eq!(
+            Settings::from_toml(&text).unwrap(),
+            Settings {
+                position: moved(),
+                ..Settings::default()
+            }
+        );
+    }
+
+    #[test]
+    fn with_position_keeps_a_hand_added_price() {
+        let text = with_position(
+            "[prices.\"my-model\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
+            &moved(),
+        )
+        .expect("a valid file has a rewrite");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.position, moved());
+        assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    }
+
+    #[test]
+    fn with_position_keeps_keys_this_version_does_not_know() {
+        let text =
+            with_position("start_hidden = true\n", &moved()).expect("unknown keys load fine");
+        assert!(text.contains("start_hidden = true"), "{text}");
+    }
+
+    #[test]
+    fn with_position_keeps_the_session_filters() {
+        let text = with_position("session_filters = [\"-x-\"]\n", &moved())
+            .expect("a valid file has a rewrite");
+        assert_eq!(
+            Settings::from_toml(&text).unwrap().session_filters,
+            vec!["-x-"]
+        );
+    }
+
+    #[test]
+    fn with_position_refuses_a_half_typed_file() {
+        assert_eq!(with_position("[prices.other\n", &moved()), None);
+    }
+
+    #[test]
+    fn with_position_refuses_a_position_of_the_wrong_type() {
+        assert_eq!(with_position("position = 5", &moved()), None);
     }
 }

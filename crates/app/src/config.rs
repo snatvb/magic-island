@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use agent_island_core::pricing::PriceTable;
-use agent_island_core::settings::Settings;
+use agent_island_core::settings::{Position, Settings, with_position};
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
 
@@ -75,12 +75,30 @@ pub fn save_target(path: Option<PathBuf>, loaded: &LoadedSettings) -> Option<Pat
     }
 }
 
-pub fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
+pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => with_position(&text, position).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "settings file is not valid TOML; the position was not saved",
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
+            position: position.clone(),
+            ..Settings::default()
+        }
+        .to_toml(),
+        Err(error) => return Err(error),
+    };
+    write_atomically(path, &text)
+}
+
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     let temporary = temporary_sibling(path);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if let Err(error) = std::fs::write(&temporary, settings.to_toml()) {
+    if let Err(error) = std::fs::write(&temporary, text) {
         let _ = std::fs::remove_file(&temporary);
         return Err(error);
     }
@@ -359,12 +377,16 @@ mod tests {
         assert_eq!(save_target(None, &loaded_with(None)), None);
     }
 
-    fn moved_position() -> Settings {
+    fn moved_position() -> Position {
+        Position {
+            monitor: Some("\\\\.\\DISPLAY2".to_string()),
+            placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
+        }
+    }
+
+    fn settings_at(position: Position) -> Settings {
         Settings {
-            position: agent_island_core::settings::Position {
-                monitor: Some("\\\\.\\DISPLAY2".to_string()),
-                placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
-            },
+            position,
             ..Settings::default()
         }
     }
@@ -374,44 +396,100 @@ mod tests {
         Settings::from_toml(&text).unwrap()
     }
 
-    #[test]
-    fn save_settings_writes_a_file_that_reads_back() {
-        let dir = TempDir::new("save-new");
-        let file = dir.path.join("settings.toml");
-        save_settings(&file, &moved_position()).unwrap();
-        assert_eq!(read_back(&file), moved_position());
-    }
-
-    #[test]
-    fn save_settings_replaces_the_whole_previous_content() {
-        let dir = TempDir::new("save-replace");
-        let file = dir.write("settings.toml", "session_filters = [\"keep-me\"]");
-        save_settings(&file, &Settings::default()).unwrap();
-        assert_eq!(read_back(&file), Settings::default());
-        let text = fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("keep-me"), "{text}");
-    }
-
-    #[test]
-    fn save_settings_creates_a_missing_parent_directory() {
-        let dir = TempDir::new("save-missing-dir");
-        let file = dir.path.join("nested").join("deeper").join("settings.toml");
-        save_settings(&file, &moved_position()).unwrap();
-        assert_eq!(read_back(&file), moved_position());
-    }
-
-    #[test]
-    fn save_settings_leaves_no_temporary_file_behind() {
-        let dir = TempDir::new("save-temp");
-        let file = dir.path.join("settings.toml");
-        save_settings(&file, &Settings::default()).unwrap();
-        let leftovers: Vec<String> = fs::read_dir(&dir.path)
+    fn tmp_files(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
             .unwrap()
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .filter(|name| name.ends_with(".tmp"))
-            .collect();
-        assert!(leftovers.is_empty(), "{leftovers:?}");
+            .collect()
+    }
+
+    #[test]
+    fn save_position_creates_a_file_with_defaults_when_it_is_missing() {
+        let dir = TempDir::new("save-new");
+        let file = dir.path.join("settings.toml");
+        save_position(&file, &moved_position()).unwrap();
+        assert_eq!(read_back(&file), settings_at(moved_position()));
+    }
+
+    #[test]
+    fn save_position_keeps_a_price_the_user_added_by_hand() {
+        let dir = TempDir::new("save-price");
+        let file = dir.write(
+            "settings.toml",
+            "[prices.\"my-model\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
+        );
+        save_position(&file, &moved_position()).unwrap();
+        let settings = read_back(&file);
+        assert_eq!(settings.position, moved_position());
+        assert_eq!(
+            settings.prices["my-model"],
+            agent_island_core::pricing::ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                cache_read: 0.1,
+                cache_write_5m: 0.0,
+                cache_write_1h: 0.0,
+            }
+        );
+    }
+
+    #[test]
+    fn save_position_keeps_an_unknown_key() {
+        let dir = TempDir::new("save-unknown");
+        let file = dir.write("settings.toml", "start_hidden = true\n");
+        save_position(&file, &moved_position()).unwrap();
+        assert_eq!(read_back(&file), settings_at(moved_position()));
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("start_hidden = true"), "{text}");
+    }
+
+    #[test]
+    fn save_position_refuses_a_half_typed_file_without_touching_it() {
+        let dir = TempDir::new("save-half-typed");
+        let half_typed = "session_filters = []\n[prices.other\n".to_string();
+        let file = dir.write("settings.toml", &half_typed);
+        let error = save_position(&file, &moved_position()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("the position was not saved"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{:?}",
+            tmp_files(&dir.path)
+        );
+    }
+
+    #[test]
+    fn save_position_creates_a_missing_parent_directory() {
+        let dir = TempDir::new("save-missing-dir");
+        let file = dir.path.join("nested").join("deeper").join("settings.toml");
+        save_position(&file, &moved_position()).unwrap();
+        assert_eq!(read_back(&file), settings_at(moved_position()));
+    }
+
+    #[test]
+    fn save_position_leaves_no_temporary_file_behind() {
+        let dir = TempDir::new("save-temp");
+        let file = dir.path.join("settings.toml");
+        save_position(&file, &Position::default()).unwrap();
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{:?}",
+            tmp_files(&dir.path)
+        );
+    }
+
+    #[test]
+    fn write_atomically_writes_the_given_text_verbatim() {
+        let dir = TempDir::new("write-atomically");
+        let file = dir.path.join("settings.toml");
+        write_atomically(&file, "start_hidden = true\n").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "start_hidden = true\n");
     }
 
     #[test]

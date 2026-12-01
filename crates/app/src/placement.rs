@@ -68,6 +68,7 @@ pub fn place_at(
     placed: &Cell<Option<Placed>>,
     spot: Spot,
     work_area: ScreenRect,
+    scale: f64,
 ) {
     let Some(previous) = placed.get() else {
         return;
@@ -76,13 +77,13 @@ pub fn place_at(
     island.set_v_align(vertical_align(spot.vertical));
     place_frame(
         previous.handle,
-        previous.scale,
+        scale,
         previous.frame,
         Resolved { spot, work_area },
     );
     placed.set(Some(Placed {
         handle: previous.handle,
-        scale: previous.scale,
+        scale,
         frame: previous.frame,
         spot,
         work_area,
