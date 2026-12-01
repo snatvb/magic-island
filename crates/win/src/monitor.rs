@@ -31,6 +31,23 @@ pub fn monitor_at(x: i32, y: i32) -> Option<Monitor> {
     monitor_info(monitor)
 }
 
+pub fn monitor_bounds_at(x: i32, y: i32) -> Option<ScreenRect> {
+    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
+        return None;
+    }
+    Some(ScreenRect {
+        left: info.rcMonitor.left,
+        top: info.rcMonitor.top,
+        right: info.rcMonitor.right,
+        bottom: info.rcMonitor.bottom,
+    })
+}
+
 unsafe extern "system" fn collect_monitor(
     monitor: HMONITOR,
     _: HDC,

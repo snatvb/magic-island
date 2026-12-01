@@ -1,3 +1,4 @@
+mod fullscreen;
 mod geometry;
 mod input;
 pub mod job;
@@ -5,13 +6,15 @@ mod monitor;
 mod spot;
 mod window;
 
+pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use geometry::{
     HorizontalAnchor, PhysicalSize, ScreenRect, VerticalAnchor, anchored_rect, top_center_origin,
 };
 pub use input::{ctrl_pressed, cursor_position};
-pub use monitor::{Monitor, monitor_at, monitors};
+pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
 pub use spot::{Spot, free_spot, nearest_snap, snap_spot, spot_from_point};
 pub use window::{
     WindowHandle, make_layered, make_non_activating, move_window, primary_top_center_anchor,
-    primary_work_area, set_click_through, set_window_rect, window_origin,
+    primary_work_area, set_click_through, set_window_rect, set_window_shown, window_origin,
+    window_shown,
 };

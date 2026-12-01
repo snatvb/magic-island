@@ -111,6 +111,28 @@ pub fn grow_frame(island: &IslandWindow, placed: &Cell<Option<Placed>>) {
     }));
 }
 
+pub fn replace_from_settings(
+    island: &IslandWindow,
+    placed: &Cell<Option<Placed>>,
+    position: &Position,
+    scale: f64,
+) {
+    let Some(previous) = placed.get() else {
+        return;
+    };
+    let resolved = resolve_position(position, scale);
+    island.set_h_align(horizontal_align(resolved.spot.horizontal));
+    island.set_v_align(vertical_align(resolved.spot.vertical));
+    place_frame(previous.handle, scale, previous.frame, resolved);
+    placed.set(Some(Placed {
+        handle: previous.handle,
+        scale,
+        frame: previous.frame,
+        spot: resolved.spot,
+        work_area: resolved.work_area,
+    }));
+}
+
 fn frame_of(island: &IslandWindow, previous: Option<LogicalSize>) -> LogicalSize {
     frame_size(
         island.get_collapsed_height(),

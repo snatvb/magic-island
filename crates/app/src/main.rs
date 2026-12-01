@@ -6,6 +6,7 @@ mod bridge;
 mod cli;
 mod config;
 mod data;
+mod display_watch;
 mod drag;
 mod dump;
 mod hover_driver;
@@ -46,7 +47,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let save_to = config::save_target(config::settings_file(&options), &loaded);
     let settings = Rc::new(RefCell::new(loaded.settings.clone()));
-    drag::wire_drag(&island, placed.clone(), settings, save_to);
+    drag::wire_drag(&island, placed.clone(), settings.clone(), save_to);
+    let _display_timer = display_watch::watch_display(&island, placed.clone(), settings);
 
     let grow_island = island.as_weak();
     let grow_placed = placed.clone();

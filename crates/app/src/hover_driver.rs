@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use agent_island_core::hover::{HoverMotion, PillRect, pointer_inside};
 use agent_island_core::motion::Side;
-use agent_island_win::{ctrl_pressed, cursor_position, set_click_through, window_origin};
+use agent_island_win::{
+    ctrl_pressed, cursor_position, set_click_through, window_origin, window_shown,
+};
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
@@ -65,7 +67,8 @@ impl HoverDriver {
                 width: island.get_pill_width(),
                 height: island.get_pill_height(),
             };
-            let inside = pointer_inside(origin, pill, placed.scale, cursor);
+            let inside =
+                window_shown(placed.handle) && pointer_inside(origin, pill, placed.scale, cursor);
             let ctrl = ctrl_pressed();
             if reported.get() == (inside, ctrl) {
                 return;

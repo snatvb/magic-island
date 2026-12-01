@@ -5,9 +5,10 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, LWA_ALPHA, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
 
 use crate::geometry::ScreenRect;
@@ -54,6 +55,17 @@ pub fn set_click_through(window: WindowHandle, through: bool) {
         };
         SetWindowLongPtrW(window.0, GWL_EXSTYLE, updated);
     }
+}
+
+pub fn set_window_shown(window: WindowHandle, shown: bool) {
+    let command = if shown { SW_SHOWNOACTIVATE } else { SW_HIDE };
+    unsafe {
+        let _ = ShowWindow(window.0, command);
+    }
+}
+
+pub fn window_shown(window: WindowHandle) -> bool {
+    unsafe { IsWindowVisible(window.0).as_bool() }
 }
 
 pub fn window_origin(window: WindowHandle) -> Option<(i32, i32)> {
