@@ -16,7 +16,45 @@ pub struct CollapsedView {
     pub amount: String,
     pub count: i32,
     pub providers: Vec<String>,
-    pub ring_used: Option<f64>,
+    pub ring: Option<RingView>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingTone {
+    Calm,
+    Warning,
+    Danger,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RingView {
+    pub left_percent: f64,
+    pub tone: RingTone,
+}
+
+const WARNING_USED: f64 = 70.0;
+const DANGER_USED: f64 = 90.0;
+
+pub fn ring_view(used_percent: f64) -> RingView {
+    let tone = if used_percent >= DANGER_USED {
+        RingTone::Danger
+    } else if used_percent >= WARNING_USED {
+        RingTone::Warning
+    } else {
+        RingTone::Calm
+    };
+    RingView {
+        left_percent: (100.0 - used_percent).clamp(0.0, 100.0),
+        tone,
+    }
+}
+
+fn tone_index(tone: RingTone) -> i32 {
+    match tone {
+        RingTone::Calm => 0,
+        RingTone::Warning => 1,
+        RingTone::Danger => 2,
+    }
 }
 
 pub fn provider_key(provider: Provider) -> &'static str {
@@ -47,7 +85,10 @@ pub fn collapsed_view(snapshot: &IslandSnapshot) -> CollapsedView {
         amount,
         count,
         providers,
-        ring_used: snapshot.ring.as_ref().map(|ring| ring.used_percent),
+        ring: snapshot
+            .ring
+            .as_ref()
+            .map(|ring| ring_view(ring.used_percent)),
     }
 }
 
@@ -62,8 +103,11 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
         .map(|provider| SharedString::from(provider.as_str()))
         .collect();
     island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
-    island.set_ring_known(view.ring_used.is_some());
-    island.set_ring_used(view.ring_used.unwrap_or(0.0) as f32);
+    island.set_ring_known(view.ring.is_some());
+    if let Some(ring) = view.ring {
+        island.set_ring_left(ring.left_percent as f32);
+        island.set_ring_tone(tone_index(ring.tone));
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,7 +249,10 @@ mod tests {
                 amount: "$29.99".to_string(),
                 count: 2,
                 providers: vec!["claude".to_string()],
-                ring_used: Some(62.5),
+                ring: Some(RingView {
+                    left_percent: 37.5,
+                    tone: RingTone::Calm,
+                }),
             }
         );
     }
@@ -220,15 +267,54 @@ mod tests {
                 amount: "$214.73".to_string(),
                 count: 0,
                 providers: Vec::new(),
-                ring_used: None,
+                ring: None,
             }
         );
     }
 
     #[test]
-    fn a_known_ring_at_zero_is_reported_as_known() {
+    fn a_known_ring_at_zero_used_is_full() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, Some(ring(0.0)));
-        assert_eq!(collapsed_view(&snapshot).ring_used, Some(0.0));
+        assert_eq!(
+            collapsed_view(&snapshot).ring,
+            Some(RingView {
+                left_percent: 100.0,
+                tone: RingTone::Calm,
+            })
+        );
+    }
+
+    fn ring_at(used_percent: f64) -> (f64, RingTone) {
+        let view = ring_view(used_percent);
+        (view.left_percent, view.tone)
+    }
+
+    #[test]
+    fn the_ring_shrinks_as_the_limit_is_used() {
+        assert_eq!(ring_at(25.0), (75.0, RingTone::Calm));
+        assert_eq!(ring_at(69.9), (100.0 - 69.9, RingTone::Calm));
+    }
+
+    #[test]
+    fn the_ring_warns_from_seventy_percent_used() {
+        assert_eq!(ring_at(70.0), (30.0, RingTone::Warning));
+        assert_eq!(ring_at(89.9), (100.0 - 89.9, RingTone::Warning));
+    }
+
+    #[test]
+    fn the_ring_turns_red_from_ninety_percent_used() {
+        assert_eq!(ring_at(90.0), (10.0, RingTone::Danger));
+        assert_eq!(ring_at(100.0), (0.0, RingTone::Danger));
+    }
+
+    #[test]
+    fn an_overrun_limit_leaves_an_empty_ring() {
+        assert_eq!(ring_at(130.0), (0.0, RingTone::Danger));
+    }
+
+    #[test]
+    fn a_negative_reading_still_fills_the_ring_at_most_once() {
+        assert_eq!(ring_at(-5.0), (100.0, RingTone::Calm));
     }
 
     #[test]

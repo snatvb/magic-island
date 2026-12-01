@@ -1,9 +1,10 @@
 component Ring inherits Rectangle {
     in property <bool> known;
-    in property <float> used;
+    in property <float> left;
+    in property <int> tone;
     width: 18px;
     height: 18px;
-    property <float> fraction: clamp(root.used / 100, 0, 0.9999);
+    property <float> fraction: clamp(root.left / 100, 0, 0.9999);
     property <angle> sweep: root.fraction * 360deg;
     Path {
         width: 100%;
@@ -16,12 +17,12 @@ component Ring inherits Rectangle {
         ArcTo { x: 9; y: 16.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
         ArcTo { x: 9; y: 1.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
     }
-    if root.known && root.used > 0 : Path {
+    if root.known && root.left > 0 : Path {
         width: 100%;
         height: 100%;
         viewbox-width: 18;
         viewbox-height: 18;
-        stroke: root.used >= 90 ? #ff6b5b : root.used >= 70 ? #f0b44c : #e6e6e6;
+        stroke: root.tone == 2 ? #ff6b5b : root.tone == 1 ? #f0b44c : #e6e6e6;
         stroke-width: 3px;
         MoveTo { x: 9; y: 1.5; }
         ArcTo {
@@ -181,7 +182,8 @@ export component IslandWindow inherits Window {
     in property <int> count;
     in property <[string]> providers;
     in property <bool> ring-known;
-    in property <float> ring-used;
+    in property <float> ring-left;
+    in property <int> ring-tone;
     in property <[RowView]> rows;
     in property <int> hidden;
     in property <[BarView]> bars;
@@ -253,7 +255,7 @@ export component IslandWindow inherits Window {
             }
             VerticalLayout {
                 alignment: center;
-                Ring { known: root.ring-known; used: root.ring-used; }
+                Ring { known: root.ring-known; left: root.ring-left; tone: root.ring-tone; }
             }
         }
         Rectangle {
