@@ -10,6 +10,7 @@ mod dump;
 mod hover_driver;
 mod limits;
 mod placement;
+mod position;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -33,10 +34,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     select_backend()?;
 
-    let source = config::source_from_options(&options)?;
+    let loaded = config::settings_from_options(&options);
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+    let source = config::source_from_options(&options, &loaded.settings)?;
     let island = IslandWindow::new()?;
     let placed = Rc::new(Cell::new(None));
-    placement::place_once_created(&island, placed.clone())?;
+    placement::place_once_created(&island, loaded.settings.position.clone(), placed.clone())?;
 
     let grow_island = island.as_weak();
     let grow_placed = placed.clone();
@@ -125,7 +130,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
-    let mut source = config::source_from_options(options)?;
+    let loaded = config::settings_from_options(options);
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+    let mut source = config::source_from_options(options, &loaded.settings)?;
     let report = source.cold_scan();
     eprintln!("{}", data::cold_scan_message(source.root(), &report));
     apply_dump_limits(options, &mut source);

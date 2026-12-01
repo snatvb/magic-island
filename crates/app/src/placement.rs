@@ -2,10 +2,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use agent_island_core::motion::{LogicalSize, frame_size};
+use agent_island_core::settings::Position;
 use agent_island_win::{
-    HorizontalAnchor, PhysicalSize, VerticalAnchor, WindowHandle, anchored_rect, make_layered,
-    make_non_activating, primary_top_center_anchor, primary_work_area, set_click_through,
-    set_window_rect,
+    HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, WindowHandle, anchored_rect,
+    make_layered, make_non_activating, monitors, primary_work_area, set_click_through,
+    set_window_rect, snap_spot,
 };
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
@@ -13,18 +14,22 @@ use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandl
 use slint::winit_030::winit::window::Window as WinitWindow;
 
 use crate::IslandWindow;
+use crate::position::{Resolved, horizontal_align, resolve, vertical_align};
 
-const TOP_MARGIN: f64 = 8.0;
+const SNAP_MARGIN: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Placed {
     pub handle: WindowHandle,
     pub scale: f64,
     pub frame: LogicalSize,
+    pub spot: Spot,
+    pub work_area: ScreenRect,
 }
 
 pub fn place_once_created(
     island: &IslandWindow,
+    position: Position,
     placed: Rc<Cell<Option<Placed>>>,
 ) -> Result<(), slint::EventLoopError> {
     let island = island.as_weak();
@@ -43,11 +48,16 @@ pub fn place_once_created(
         set_click_through(handle, true);
         let scale = winit_window.scale_factor();
         let frame = frame_of(&island, None);
-        place_frame(handle, scale, frame);
+        let resolved = resolve_position(&position, scale);
+        island.set_h_align(horizontal_align(resolved.spot.horizontal));
+        island.set_v_align(vertical_align(resolved.spot.vertical));
+        place_frame(handle, scale, frame, resolved);
         placed.set(Some(Placed {
             handle,
             scale,
             frame,
+            spot: resolved.spot,
+            work_area: resolved.work_area,
         }));
     })?;
     Ok(())
@@ -61,11 +71,17 @@ pub fn grow_frame(island: &IslandWindow, placed: &Cell<Option<Placed>>) {
     if frame == previous.frame {
         return;
     }
-    place_frame(previous.handle, previous.scale, frame);
+    let position = Resolved {
+        spot: previous.spot,
+        work_area: previous.work_area,
+    };
+    place_frame(previous.handle, previous.scale, frame, position);
     placed.set(Some(Placed {
         handle: previous.handle,
         scale: previous.scale,
         frame,
+        spot: previous.spot,
+        work_area: previous.work_area,
     }));
 }
 
@@ -80,17 +96,38 @@ fn frame_of(island: &IslandWindow, previous: Option<LogicalSize>) -> LogicalSize
     )
 }
 
-fn place_frame(handle: WindowHandle, scale: f64, frame: LogicalSize) {
+fn resolve_position(position: &Position, scale: f64) -> Resolved {
+    let margin = (SNAP_MARGIN * scale).round() as i32;
+    resolve(position, &monitors(), margin).unwrap_or_else(|| {
+        let work_area = primary_work_area();
+        let spot = snap_spot(
+            HorizontalAnchor::Center,
+            VerticalAnchor::Top,
+            work_area,
+            margin,
+        );
+        Resolved { spot, work_area }
+    })
+}
+
+fn place_frame(handle: WindowHandle, scale: f64, frame: LogicalSize, position: Resolved) {
     let size = PhysicalSize {
         width: (f64::from(frame.width) * scale).round() as i32,
         height: (f64::from(frame.height) * scale).round() as i32,
     };
+    let spot = position.spot;
+    let anchor = ScreenRect {
+        left: spot.x,
+        top: spot.y,
+        right: spot.x,
+        bottom: spot.y,
+    };
     let rect = anchored_rect(
-        primary_top_center_anchor((TOP_MARGIN * scale).round() as i32),
+        anchor,
         size,
-        HorizontalAnchor::Center,
-        VerticalAnchor::Top,
-        primary_work_area(),
+        spot.horizontal,
+        spot.vertical,
+        position.work_area,
     );
     let _ = set_window_rect(handle, rect);
 }

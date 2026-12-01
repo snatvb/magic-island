@@ -60,6 +60,10 @@ pub fn load_settings(path: Option<&Path>) -> LoadedSettings {
     }
 }
 
+pub fn settings_from_options(options: &Options) -> LoadedSettings {
+    load_settings(settings_path(options.settings.as_deref(), environment).as_deref())
+}
+
 pub fn clock_from_options(options: &Options) -> Clock {
     match options.now {
         Some(at) => Box::new(move || at),
@@ -67,16 +71,15 @@ pub fn clock_from_options(options: &Options) -> Clock {
     }
 }
 
-pub fn source_from_options(options: &Options) -> Result<DataSource<Local>, String> {
+pub fn source_from_options(
+    options: &Options,
+    settings: &Settings,
+) -> Result<DataSource<Local>, String> {
     let root = logs_root(options.logs_dir.as_deref(), environment)
         .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
-    let loaded = load_settings(settings_path(options.settings.as_deref(), environment).as_deref());
-    if let Some(warning) = &loaded.warning {
-        eprintln!("{warning}");
-    }
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(loaded.settings.prices);
-    let store = SessionStore::new(root, loaded.settings.session_filters);
+    prices.set_overrides(settings.prices.clone());
+    let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
     Ok(DataSource::new(store, prices, clock, Local))
 }
@@ -248,6 +251,44 @@ mod tests {
         assert!(warning.starts_with("settings "), "{warning}");
         assert!(warning.contains(&path.display().to_string()), "{warning}");
         assert!(warning.contains("using defaults"), "{warning}");
+    }
+
+    #[test]
+    fn settings_from_options_warns_on_a_broken_file_and_uses_defaults() {
+        let dir = TempDir::new("options-broken");
+        let path = dir.write("settings.toml", "position = 5");
+        let options = Options {
+            settings: Some(path.clone()),
+            ..Options::default()
+        };
+        let loaded = settings_from_options(&options);
+        assert_eq!(loaded.settings, Settings::default());
+        let warning = loaded.warning.expect("a warning was produced");
+        assert!(warning.starts_with("settings "), "{warning}");
+        assert!(warning.contains(&path.display().to_string()), "{warning}");
+        assert!(warning.contains("using defaults"), "{warning}");
+    }
+
+    #[test]
+    fn settings_from_options_reads_the_position_of_a_valid_file() {
+        let dir = TempDir::new("options-good");
+        let path = dir.write(
+            "settings.toml",
+            "[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[position.placement]\nmode = \"free\"\nx = 40\ny = 20\n",
+        );
+        let options = Options {
+            settings: Some(path),
+            ..Options::default()
+        };
+        let loaded = settings_from_options(&options);
+        assert_eq!(loaded.warning, None);
+        assert_eq!(
+            loaded.settings.position,
+            agent_island_core::settings::Position {
+                monitor: Some("\\\\.\\DISPLAY2".to_string()),
+                placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
+            }
+        );
     }
 
     #[test]
