@@ -14,6 +14,7 @@ pub struct Options {
     pub fake_limits: Option<PathBuf>,
     pub expanded: bool,
     pub demo_width: bool,
+    pub opencode_db: Option<PathBuf>,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -50,6 +51,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--no-limits" => options.no_limits = true,
             "--expanded" => options.expanded = true,
             "--demo-width" => options.demo_width = true,
+            "--opencode-db" => {
+                let path = arguments.next().ok_or("--opencode-db needs a path")?;
+                options.opencode_db = Some(PathBuf::from(path));
+            }
             "--fake-limits" => {
                 let path = arguments.next().ok_or("--fake-limits needs a path")?;
                 options.fake_limits = Some(PathBuf::from(path));
@@ -170,6 +175,8 @@ mod tests {
             "D:\\l",
             "--settings",
             "D:\\s.toml",
+            "--opencode-db",
+            "D:\\oc.db",
         ])
         .unwrap();
         assert_eq!(
@@ -184,8 +191,21 @@ mod tests {
                 fake_limits: None,
                 expanded: false,
                 demo_width: false,
+                opencode_db: Some(PathBuf::from("D:\\oc.db")),
             }
         );
+    }
+
+    #[test]
+    fn opencode_db_takes_a_path() {
+        let options = parse_strs(&["--opencode-db", "D:\\oc.db"]).unwrap();
+        assert_eq!(options.opencode_db, Some(PathBuf::from("D:\\oc.db")));
+    }
+
+    #[test]
+    fn opencode_db_without_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--opencode-db"]).unwrap_err();
+        assert!(error.contains("--opencode-db"), "{error}");
     }
 
     #[test]

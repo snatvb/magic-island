@@ -341,3 +341,85 @@ fn no_limits_and_fake_limits_together_fail() {
         "conflicting flags must exit non-zero"
     );
 }
+
+fn opencode_fixture(name: &str) -> (Fixture, PathBuf) {
+    let fixture = Fixture::new(name);
+    fixture.write_all_logs();
+    let db = fixture.root.join("opencode.db");
+    let connection = rusqlite::Connection::open(&db).expect("the fixture opens");
+    connection
+        .execute_batch(
+            "pragma journal_mode = wal;
+             create table session_v2 (
+                 id text primary key,
+                 parent_id text,
+                 directory text,
+                 title text,
+                 time_busy integer,
+                 time_idle integer,
+                 time_updated integer
+             );
+             create table session_message (
+                 id text primary key,
+                 session_id text,
+                 type text,
+                 time_created integer,
+                 time_updated integer,
+                 data text
+             );
+             create table account (token text);
+             insert into account values ('a token the dump must never read');
+             insert into session_v2 (id, parent_id, directory, title, time_busy, time_idle, time_updated)
+             values ('s1', null, 'J:\\proj\\demo', 'Fix the build',
+                     1795586940000, 1795587060000, 1795587060000);
+             insert into session_message (id, session_id, type, time_created, time_updated, data)
+             values ('m1', 's1', 'assistant', 1795587000000, 1795587060000,
+                     '{\"time\":{\"created\":1795587000000,\"completed\":1795587060000},\"model\":{\"id\":\"claude-opus-5-5\"},\"tokens\":{\"input\":1000000,\"output\":0}}');",
+        )
+        .expect("the fixture rows insert");
+    drop(connection);
+    (fixture, db)
+}
+
+#[test]
+fn opencode_db_fixture_adds_its_session_to_the_dump() {
+    let (fixture, db) = opencode_fixture("opencode-dump");
+    let settings = fixture.root.join("none.toml");
+    let db_path = db.display().to_string();
+
+    let (stdout, stderr, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &["--no-limits", "--opencode-db", &db_path],
+    );
+
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        stdout,
+        concat!(
+            "collapsed running claude count=1 total=$4.50\n",
+            "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=Alpha\n",
+            "row opencode idle since=- last=2026-11-25T06:11:00Z cost=$4.00 model=opus name=Fix the build\n",
+            "row claude idle since=- last=2026-11-25T06:01:00Z cost=$1.00 model=sonnet name=beta\n",
+            "hidden 0\n",
+            "ring -\n",
+            "today $9.50\n",
+            "week $11.50\n",
+            "unpriced qwen3.8-flash-next\n",
+            "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
+        )
+    );
+    assert!(stderr.contains("opencode: 1 sessions"), "{stderr}");
+}
+
+#[test]
+fn logs_dir_without_an_opencode_db_keeps_the_dump_claude_only() {
+    let (fixture, db) = opencode_fixture("opencode-excluded");
+    let settings = fixture.root.join("none.toml");
+    assert!(db.exists());
+
+    let (stdout, _, code) = fixture.dump(&default_logs(&fixture.root), &settings);
+
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, DEFAULT_OUTPUT);
+}

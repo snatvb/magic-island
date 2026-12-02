@@ -21,6 +21,30 @@ pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) ->
     Some(profile.join(".claude").join("projects"))
 }
 
+pub fn opencode_db(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if logs_dir_flag.is_some() {
+        return None;
+    }
+    if let Some(data_home) = non_empty(&env, "XDG_DATA_HOME") {
+        return Some(data_home.join("opencode").join("opencode.db"));
+    }
+    let profile = non_empty(&env, "USERPROFILE")?;
+    Some(
+        profile
+            .join(".local")
+            .join("share")
+            .join("opencode")
+            .join("opencode.db"),
+    )
+}
+
 pub fn settings_path(
     flag: Option<&Path>,
     env: impl Fn(&str) -> Option<OsString>,
@@ -165,7 +189,15 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
-    Ok(DataSource::new(store, prices, clock, Local))
+    let source = DataSource::new(store, prices, clock, Local);
+    match opencode_db(
+        options.opencode_db.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        Some(db) => Ok(source.with_opencode(db)),
+        None => Ok(source),
+    }
 }
 
 fn environment(name: &str) -> Option<OsString> {
@@ -294,6 +326,66 @@ mod tests {
     #[test]
     fn logs_root_without_any_environment_is_none() {
         assert_eq!(logs_root(None, env(&[])), None);
+    }
+
+    #[test]
+    fn opencode_db_prefers_the_flag() {
+        let db = opencode_db(
+            Some(Path::new("D:\\fixture.db")),
+            Some(Path::new("D:\\l")),
+            env(&[("USERPROFILE", "C:\\Users\\u")]),
+        );
+        assert_eq!(db, Some(path("D:\\fixture.db")));
+    }
+
+    #[test]
+    fn opencode_db_without_the_flag_is_none_when_logs_dir_is_given() {
+        let db = opencode_db(
+            None,
+            Some(Path::new("D:\\l")),
+            env(&[("USERPROFILE", "C:\\Users\\u")]),
+        );
+        assert_eq!(db, None);
+    }
+
+    #[test]
+    fn opencode_db_uses_xdg_data_home() {
+        let db = opencode_db(
+            None,
+            None,
+            env(&[
+                ("XDG_DATA_HOME", "D:\\xdg"),
+                ("USERPROFILE", "C:\\Users\\u"),
+            ]),
+        );
+        assert_eq!(db, Some(path("D:\\xdg\\opencode\\opencode.db")));
+    }
+
+    #[test]
+    fn empty_xdg_data_home_falls_to_userprofile() {
+        let db = opencode_db(
+            None,
+            None,
+            env(&[("XDG_DATA_HOME", ""), ("USERPROFILE", "C:\\Users\\u")]),
+        );
+        assert_eq!(
+            db,
+            Some(path("C:\\Users\\u\\.local\\share\\opencode\\opencode.db"))
+        );
+    }
+
+    #[test]
+    fn opencode_db_falls_back_to_userprofile() {
+        let db = opencode_db(None, None, env(&[("USERPROFILE", "C:\\Users\\u")]));
+        assert_eq!(
+            db,
+            Some(path("C:\\Users\\u\\.local\\share\\opencode\\opencode.db"))
+        );
+    }
+
+    #[test]
+    fn opencode_db_without_any_environment_is_none() {
+        assert_eq!(opencode_db(None, None, env(&[])), None);
     }
 
     #[test]

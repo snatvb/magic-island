@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -10,9 +11,12 @@ use notify::Watcher;
 
 use agent_island_core::island::{IslandSnapshot, build_snapshot, week_start};
 use agent_island_core::limits::LimitWindow;
+use agent_island_core::opencode::OpenCodeStore;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::store::SessionStore;
+
+use crate::opencode_source::{OpenCodeReader, is_opencode_change};
 
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
@@ -20,10 +24,24 @@ pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 pub struct ScanReport {
     pub files: usize,
     pub elapsed: Duration,
+    pub opencode_sessions: Option<usize>,
+}
+
+struct OpenCodePart {
+    db: PathBuf,
+    store: OpenCodeStore,
+    reader: Option<OpenCodeReader>,
+    warned: bool,
+}
+
+enum OpencodeRead {
+    Week(DateTime<Utc>),
+    New,
 }
 
 pub struct DataSource<Tz: TimeZone> {
     store: SessionStore,
+    opencode: Option<OpenCodePart>,
     prices: PriceTable,
     limits: Vec<LimitWindow>,
     clock: Clock,
@@ -34,6 +52,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     pub fn new(store: SessionStore, prices: PriceTable, clock: Clock, tz: Tz) -> DataSource<Tz> {
         DataSource {
             store,
+            opencode: None,
             prices,
             limits: Vec::new(),
             clock,
@@ -41,13 +60,31 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
     }
 
+    pub fn with_opencode(self, db: PathBuf) -> DataSource<Tz> {
+        DataSource {
+            opencode: Some(OpenCodePart {
+                db,
+                store: OpenCodeStore::default(),
+                reader: None,
+                warned: false,
+            }),
+            ..self
+        }
+    }
+
     pub fn root(&self) -> &Path {
         self.store.root()
     }
 
+    pub fn opencode_db(&self) -> Option<&Path> {
+        self.opencode.as_ref().map(|part| part.db.as_path())
+    }
+
     pub fn cold_scan(&mut self) -> io::Result<ScanReport> {
         let started = Instant::now();
-        let since = SystemTime::from(week_start((self.clock)(), &self.tz));
+        let week = week_start((self.clock)(), &self.tz);
+        self.read_opencode(OpencodeRead::Week(week));
+        let since = SystemTime::from(week);
         let paths = cold_scan_paths(self.store.root(), since)?;
         for path in &paths {
             let _ = self.store.ingest(path);
@@ -55,7 +92,49 @@ impl<Tz: TimeZone> DataSource<Tz> {
         Ok(ScanReport {
             files: paths.len(),
             elapsed: started.elapsed(),
+            opencode_sessions: self
+                .opencode
+                .as_ref()
+                .map(|part| part.store.sessions().count()),
         })
+    }
+
+    fn read_opencode(&mut self, mode: OpencodeRead) {
+        let Some(part) = self.opencode.as_mut() else {
+            return;
+        };
+        if part.reader.is_none() {
+            if !part.db.is_file() {
+                return;
+            }
+            match OpenCodeReader::open(&part.db) {
+                Ok(reader) => part.reader = Some(reader),
+                Err(error) => {
+                    warn_once(part, &error.to_string());
+                    return;
+                }
+            }
+        }
+        let reader = part.reader.as_mut().expect("the reader was just opened");
+        let outcome = match mode {
+            OpencodeRead::Week(week_start) => reader.read_week(week_start),
+            OpencodeRead::New => reader.read_new(),
+        };
+        match outcome {
+            Ok(rows) => {
+                part.warned = false;
+                for row in rows.sessions {
+                    part.store.apply_session(row);
+                }
+                for answer in rows.answers {
+                    part.store.apply_answer(answer);
+                }
+            }
+            Err(error) => {
+                part.reader = None;
+                warn_once(part, &error.to_string());
+            }
+        }
     }
 
     pub fn ingest_changed(&mut self, paths: impl IntoIterator<Item = PathBuf>) -> usize {
@@ -77,12 +156,21 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub fn forget_old(&mut self) -> usize {
         let now = (self.clock)();
-        self.store.forget_inactive(week_start(now, &self.tz), now)
+        let before = week_start(now, &self.tz);
+        let mut dropped = self.store.forget_inactive(before, now);
+        if let Some(part) = self.opencode.as_mut() {
+            dropped += part.store.forget_inactive(before, now);
+        }
+        dropped
     }
 
     pub fn snapshot(&self) -> IslandSnapshot {
+        let sessions = self
+            .store
+            .sessions()
+            .chain(self.opencode.iter().flat_map(|part| part.store.sessions()));
         build_snapshot(
-            self.store.sessions(),
+            sessions,
             &self.prices,
             &self.limits,
             (self.clock)(),
@@ -91,9 +179,17 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 }
 
+fn warn_once(part: &mut OpenCodePart, error: &str) {
+    if !part.warned {
+        eprintln!("opencode: {error}");
+        part.warned = true;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DataEvent {
     FilesChanged(Vec<PathBuf>),
+    OpenCodeChanged,
     Limits(Vec<LimitWindow>),
     Prices(BTreeMap<String, ModelPrice>),
 }
@@ -128,11 +224,15 @@ pub fn changed_logs(event: &notify::Event) -> Vec<PathBuf> {
 pub fn cold_scan_message(root: &Path, result: &io::Result<ScanReport>) -> String {
     match result {
         Ok(report) => {
-            format!(
+            let mut text = format!(
                 "cold scan: {} files, {} ms",
                 report.files,
                 report.elapsed.as_millis()
-            )
+            );
+            if let Some(sessions) = report.opencode_sessions {
+                let _ = write!(text, "; opencode: {sessions} sessions");
+            }
+            text
         }
         Err(error) => format!("logs folder not readable: {}: {error}", root.display()),
     }
@@ -160,6 +260,12 @@ fn remember_prices(latest: &mut Option<BTreeMap<String, ModelPrice>>, event: &Da
     }
 }
 
+fn remember_opencode(seen: &mut bool, event: &DataEvent) {
+    if matches!(event, DataEvent::OpenCodeChanged) {
+        *seen = true;
+    }
+}
+
 fn maintenance_if_due<Tz: TimeZone>(
     source: &mut DataSource<Tz>,
     on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
@@ -170,6 +276,7 @@ fn maintenance_if_due<Tz: TimeZone>(
         return;
     }
     source.forget_old();
+    source.read_opencode(OpencodeRead::New);
     on_maintenance(source);
     *last_maintenance = Instant::now();
 }
@@ -208,9 +315,11 @@ pub fn run_loop<Tz: TimeZone>(
         let mut paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut latest_limits: Option<Vec<LimitWindow>> = None;
         let mut latest_prices: Option<BTreeMap<String, ModelPrice>> = None;
+        let mut opencode_changed = false;
         add_event_paths(&mut paths, &first);
         remember_limits(&mut latest_limits, &first);
         remember_prices(&mut latest_prices, &first);
+        remember_opencode(&mut opencode_changed, &first);
         let mut disconnected = false;
         loop {
             let now = Instant::now();
@@ -222,6 +331,7 @@ pub fn run_loop<Tz: TimeZone>(
                     add_event_paths(&mut paths, &event);
                     remember_limits(&mut latest_limits, &event);
                     remember_prices(&mut latest_prices, &event);
+                    remember_opencode(&mut opencode_changed, &event);
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -237,6 +347,9 @@ pub fn run_loop<Tz: TimeZone>(
             source.set_price_overrides(overrides);
         }
         let count = source.ingest_changed(paths);
+        if opencode_changed {
+            source.read_opencode(OpencodeRead::New);
+        }
         maintenance_if_due(
             &mut source,
             &mut on_maintenance,
@@ -289,17 +402,51 @@ struct LogsWatch {
     sender: Sender<DataEvent>,
     watcher: Option<notify::RecommendedWatcher>,
     birth: Option<SystemTime>,
+    opencode_db: Option<PathBuf>,
+    opencode_watcher: Option<notify::RecommendedWatcher>,
+}
+
+fn attach_opencode_watcher(
+    db: &Path,
+    events: Sender<DataEvent>,
+) -> Option<notify::RecommendedWatcher> {
+    let folder = db.parent()?;
+    let watch = db.to_path_buf();
+    let outcome = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        if let Ok(event) = result
+            && is_opencode_change(&event, &watch)
+        {
+            let _ = events.send(DataEvent::OpenCodeChanged);
+        }
+    })
+    .and_then(|mut watcher| {
+        watcher
+            .watch(folder, notify::RecursiveMode::NonRecursive)
+            .map(|()| watcher)
+    });
+    match outcome {
+        Ok(watcher) => Some(watcher),
+        Err(error) => {
+            eprintln!("watching opencode db failed: {}: {error}", db.display());
+            None
+        }
+    }
 }
 
 impl LogsWatch {
-    fn new(root: PathBuf, sender: Sender<DataEvent>) -> LogsWatch {
+    fn new(root: PathBuf, opencode_db: Option<PathBuf>, sender: Sender<DataEvent>) -> LogsWatch {
         let watcher = attach_watcher(&root, sender.clone());
         let birth = watcher.as_ref().and_then(|_| folder_birth(&root));
+        let opencode_watcher = opencode_db
+            .as_deref()
+            .and_then(|db| attach_opencode_watcher(db, sender.clone()));
         LogsWatch {
             root,
             sender,
             watcher,
             birth,
+            opencode_db,
+            opencode_watcher,
         }
     }
 
@@ -323,18 +470,33 @@ impl LogsWatch {
                 eprintln!("{}", cold_scan_message(&self.root, &source.cold_scan()));
             }
         }
+        self.refresh_opencode();
+    }
+
+    fn refresh_opencode(&mut self) {
+        if self.opencode_watcher.is_some() {
+            return;
+        }
+        let Some(db) = self.opencode_db.as_deref() else {
+            return;
+        };
+        if !db.parent().is_some_and(|folder| folder.is_dir()) {
+            return;
+        }
+        self.opencode_watcher = attach_opencode_watcher(db, self.sender.clone());
     }
 }
 
 fn run_data_thread<Tz: TimeZone>(
     mut source: DataSource<Tz>,
     root: PathBuf,
+    opencode_db: Option<PathBuf>,
     events: Receiver<DataEvent>,
     watcher_events: Sender<DataEvent>,
     timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot),
 ) {
-    let mut watch = LogsWatch::new(root.clone(), watcher_events);
+    let mut watch = LogsWatch::new(root.clone(), opencode_db, watcher_events);
     eprintln!("{}", cold_scan_message(&root, &source.cold_scan()));
     run_loop(
         source,
@@ -357,10 +519,19 @@ where
     let (sender, receiver) = mpsc::channel();
     let watcher_events = sender.clone();
     let root = source.root().to_path_buf();
+    let opencode_db = source.opencode_db().map(PathBuf::from);
     std::thread::Builder::new()
         .name("data".to_string())
         .spawn(move || {
-            run_data_thread(source, root, receiver, watcher_events, timings, on_snapshot);
+            run_data_thread(
+                source,
+                root,
+                opencode_db,
+                receiver,
+                watcher_events,
+                timings,
+                on_snapshot,
+            );
         })?;
     Ok(sender)
 }
@@ -382,6 +553,7 @@ mod tests {
     use crate::dump::render_snapshot;
     use agent_island_core::island::{Collapsed, LimitRing};
     use agent_island_core::limits::LimitKind;
+    use agent_island_core::session::Provider;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -786,10 +958,24 @@ mod tests {
         let report: io::Result<ScanReport> = Ok(ScanReport {
             files: 6,
             elapsed: Duration::from_millis(1500),
+            opencode_sessions: None,
         });
         assert_eq!(
             cold_scan_message(Path::new("R"), &report),
             "cold scan: 6 files, 1500 ms"
+        );
+    }
+
+    #[test]
+    fn a_cold_scan_message_names_the_opencode_session_count() {
+        let report: io::Result<ScanReport> = Ok(ScanReport {
+            files: 6,
+            elapsed: Duration::from_millis(1500),
+            opencode_sessions: Some(3),
+        });
+        assert_eq!(
+            cold_scan_message(Path::new("R"), &report),
+            "cold scan: 6 files, 1500 ms; opencode: 3 sessions"
         );
     }
 
@@ -1653,6 +1839,146 @@ mod tests {
         let batched = next_snapshot(&snapshots, Duration::from_secs(2));
         assert!(within(batched.today_usd, 2.0), "{:?}", batched.today_usd);
         expect_no_snapshot(&snapshots, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    fn ms(instant: &str) -> i64 {
+        utc(instant).timestamp_millis()
+    }
+
+    fn opencode_db_in(root: &TempRoot) -> PathBuf {
+        root.path.join("opencode.db")
+    }
+
+    fn opencode_source(root: &TempRoot, db: &Path, instant: &str) -> DataSource<Utc> {
+        let (_, clock) = movable_clock(utc(instant));
+        root.source(clock).with_opencode(db.to_path_buf())
+    }
+
+    fn completed_opus_answer(
+        connection: &rusqlite::Connection,
+        id: &str,
+        session: &str,
+        created: &str,
+        updated: &str,
+    ) {
+        crate::opencode_source::fixtures::insert_answer(
+            connection,
+            id,
+            session,
+            "assistant",
+            ms(created),
+            ms(updated),
+            &crate::opencode_source::fixtures::answer_data(
+                ms(created),
+                Some(ms(updated)),
+                "claude-opus-5-5",
+                1_000_000,
+                0,
+            ),
+        );
+    }
+
+    #[test]
+    fn a_cold_scan_reads_an_opencode_database_into_the_snapshot() {
+        let root = TempRoot::new("opencode-scan");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            Some(ms("2026-11-25T10:02:00Z")),
+            ms("2026-11-25T10:05:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:00:00Z",
+            "2026-11-25T10:01:00Z",
+        );
+        drop(connection);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+
+        source.cold_scan().expect("the scan succeeds");
+
+        let snapshot = source.snapshot();
+        let row = snapshot
+            .rows
+            .iter()
+            .find(|row| row.provider == Provider::OpenCode)
+            .expect("the opencode session shows up");
+        assert_eq!(row.name, "Fix the build");
+        assert_eq!(row.running_since, None);
+        assert!(within(row.cost_usd, 4.0), "{:?}", row.cost_usd);
+        assert!(within(snapshot.today_usd, 4.0), "{:?}", snapshot.today_usd);
+    }
+
+    #[test]
+    fn an_opencode_change_event_brings_a_new_answer_into_the_snapshot() {
+        let root = TempRoot::new("opencode-loop");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(initial.rows.is_empty(), "{:?}", initial.rows);
+
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            None,
+            ms("2026-11-25T10:04:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:04:00Z",
+            "2026-11-25T10:04:30Z",
+        );
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+
+        let updated = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(updated.rows.len(), 1, "{:?}", updated.rows);
+        assert_eq!(updated.rows[0].name, "Fix the build");
+        assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn the_maintenance_tick_reads_the_opencode_database_without_events() {
+        let root = TempRoot::new("opencode-maintenance");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 100));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(initial.rows.is_empty(), "{:?}", initial.rows);
+
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            Some(ms("2026-11-25T10:03:00Z")),
+            ms("2026-11-25T10:03:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:03:00Z",
+            "2026-11-25T10:03:30Z",
+        );
+
+        let updated = next_snapshot(&snapshots, Duration::from_secs(3));
+        assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
         drop(events);
         handle.join().expect("the loop thread ends");
     }

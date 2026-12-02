@@ -11,6 +11,7 @@ mod drag;
 mod dump;
 mod hover_driver;
 mod limits;
+mod opencode_source;
 mod placement;
 mod position;
 mod presence_driver;
