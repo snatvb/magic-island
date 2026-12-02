@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io;
@@ -14,6 +14,7 @@ use agent_island_core::limits::LimitWindow;
 use agent_island_core::opencode::OpenCodeStore;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::scan::{cold_scan_paths, ingest_order};
+use agent_island_core::session::{Provider, Session};
 use agent_island_core::store::SessionStore;
 
 use crate::opencode_source::{OpenCodeReader, is_opencode_change};
@@ -204,11 +205,25 @@ impl<Tz: TimeZone> DataSource<Tz> {
         dropped
     }
 
-    pub fn snapshot(&self) -> IslandSnapshot {
-        let sessions = self
-            .store
+    fn sessions(&self) -> impl Iterator<Item = &Session> {
+        self.store
             .sessions()
-            .chain(self.opencode.iter().flat_map(|part| part.store.sessions()));
+            .chain(self.opencode.iter().flat_map(|part| part.store.sessions()))
+    }
+
+    fn session_keys(&self) -> HashSet<(Provider, String)> {
+        self.sessions()
+            .map(|session| (session.provider(), session.id().to_string()))
+            .collect()
+    }
+
+    fn has_session_beyond(&self, known: &HashSet<(Provider, String)>) -> bool {
+        self.sessions()
+            .any(|session| !known.contains(&(session.provider(), session.id().to_string())))
+    }
+
+    pub fn snapshot(&self) -> IslandSnapshot {
+        let sessions = self.sessions();
         let links = self.t3.as_ref().map_or(&[][..], |part| &part.links);
         build_snapshot(
             sessions,
@@ -313,15 +328,16 @@ fn maintenance_if_due<Tz: TimeZone>(
     on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
     last_maintenance: &mut Instant,
     timings: LoopTimings,
-) {
+) -> bool {
     if last_maintenance.elapsed() < timings.idle_rebuild {
-        return;
+        return false;
     }
     source.forget_old();
     source.read_opencode(OpencodeRead::New);
     source.read_t3();
     on_maintenance(source);
     *last_maintenance = Instant::now();
+    true
 }
 
 pub fn run_loop<Tz: TimeZone>(
@@ -389,16 +405,21 @@ pub fn run_loop<Tz: TimeZone>(
         if let Some(overrides) = latest_prices {
             source.set_price_overrides(overrides);
         }
+        let known = source.session_keys();
         let count = source.ingest_changed(paths);
         if opencode_changed {
             source.read_opencode(OpencodeRead::New);
         }
-        maintenance_if_due(
+        let relink = source.has_session_beyond(&known);
+        let maintained = maintenance_if_due(
             &mut source,
             &mut on_maintenance,
             &mut last_maintenance,
             timings,
         );
+        if relink && !maintained {
+            source.read_t3();
+        }
         let snapshot = source.snapshot();
         eprintln!("{}", update_message(count, started.elapsed()));
         if snapshot != last {
@@ -3132,5 +3153,114 @@ mod tests {
         fs::remove_file(&fixture.t3).unwrap();
         source.read_t3();
         assert_eq!(source.snapshot().rows.len(), 2);
+    }
+
+    #[test]
+    fn rereading_the_same_links_does_not_grow_them() {
+        let fixture = linked_fixture("t3-reread");
+        link_qwen_to_parent(&fixture.t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        for _ in 0..5 {
+            source.read_t3();
+        }
+        let kept = source.t3.as_ref().map_or(0, |part| part.links.len());
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
+    fn a_link_updated_before_the_week_start_is_not_used() {
+        use crate::t3_source::fixtures::{Thread, create_t3_db, insert_link};
+        let fixture = linked_fixture("t3-old-link");
+        let connection = create_t3_db(&fixture.t3);
+        insert_link(
+            &connection,
+            &Thread {
+                thread: "t-parent",
+                provider: "claudeAgent",
+                native_id: Some("parent"),
+            },
+            &Thread {
+                thread: "t-qwen",
+                provider: "opencode",
+                native_id: Some("ses_qwen"),
+            },
+            "2026-11-22T23:59:59.999Z",
+        );
+        drop(connection);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        assert_eq!(source.snapshot().rows.len(), 2);
+    }
+
+    fn linked_source_without_the_child(name: &str) -> (LinkedFixture, rusqlite::Connection) {
+        let fixture = linked_fixture(name);
+        fs::remove_file(&fixture.opencode).unwrap();
+        let connection =
+            crate::opencode_source::fixtures::create_fixture_db(&fixture.opencode, true);
+        (fixture, connection)
+    }
+
+    fn add_the_child(connection: &rusqlite::Connection) {
+        crate::opencode_source::fixtures::insert_session(
+            connection,
+            "ses_qwen",
+            ms("2026-11-25T10:02:00Z"),
+            Some(ms("2026-11-25T10:04:00Z")),
+            ms("2026-11-25T10:04:00Z"),
+        );
+        completed_opus_answer(
+            connection,
+            "m1",
+            "ses_qwen",
+            "2026-11-25T10:02:00Z",
+            "2026-11-25T10:03:00Z",
+        );
+    }
+
+    #[test]
+    fn a_new_child_folds_in_the_same_update_that_brings_it() {
+        let (fixture, connection) = linked_source_without_the_child("t3-new-child");
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            1
+        );
+
+        link_qwen_to_parent(&fixture.t3);
+        add_the_child(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+
+        assert_one_folded_row(&next_snapshot(&snapshots, Duration::from_secs(2)));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn an_update_without_a_new_session_does_not_read_the_links() {
+        let fixture = linked_fixture("t3-no-new-session");
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            2
+        );
+
+        link_qwen_to_parent(&fixture.t3);
+        append_line(
+            &fixture.root.path.join("p/parent.jsonl"),
+            &opus_line("2026-11-25T10:04:30.000Z", "msg_q", "end_turn"),
+        );
+        events
+            .send(changed(vec![fixture.root.path.join("p/parent.jsonl")]))
+            .unwrap();
+
+        let after = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(after.rows.len(), 2, "{:?}", after.rows);
+        drop(events);
+        handle.join().expect("the loop thread ends");
     }
 }

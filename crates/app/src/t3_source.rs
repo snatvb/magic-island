@@ -8,7 +8,30 @@ use agent_island_core::session::Provider;
 
 use crate::opencode_source::open_read_only;
 
-const LINKS_SINCE: &str = "select s.provider, json_extract(child.payload_json, '$.nativeThreadRef.nativeId'), parent.provider, json_extract(parent.payload_json, '$.nativeThreadRef.nativeId') from orchestration_v2_projection_subagents s join orchestration_v2_projection_provider_threads child on child.thread_id = s.child_thread_id join orchestration_v2_projection_provider_threads parent on parent.thread_id = s.thread_id where s.updated_at >= ?1 and s.child_thread_id is not null";
+const KNOWN_PROVIDERS: [(&str, Provider); 3] = [
+    ("claudeAgent", Provider::Claude),
+    ("claudeQwen", Provider::Claude),
+    ("opencode", Provider::OpenCode),
+];
+
+fn native_id(thread: &str) -> String {
+    format!(
+        "nullif(case when json_valid({thread}.payload_json) then cast(json_extract({thread}.payload_json, '$.nativeThreadRef.nativeId') as text) end, '')"
+    )
+}
+
+fn links_since_sql() -> String {
+    let known = KNOWN_PROVIDERS
+        .iter()
+        .map(|(name, _)| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "select s.provider, {child_id}, parent.provider, {parent_id} from orchestration_v2_projection_subagents s join orchestration_v2_projection_provider_threads child on child.thread_id = s.child_thread_id join orchestration_v2_projection_provider_threads parent on parent.thread_id = s.thread_id where s.updated_at >= ?1 and s.child_thread_id is not null and s.provider in ({known}) and parent.provider in ({known}) order by s.updated_at, s.thread_id",
+        child_id = native_id("child"),
+        parent_id = native_id("parent"),
+    )
+}
 
 type RawLink = (
     Option<String>,
@@ -19,7 +42,7 @@ type RawLink = (
 
 pub fn read_links(path: &Path, since: DateTime<Utc>) -> rusqlite::Result<Vec<SessionLink>> {
     let connection = open_read_only(path)?;
-    let mut statement = connection.prepare(LINKS_SINCE)?;
+    let mut statement = connection.prepare(&links_since_sql())?;
     let since = since.to_rfc3339_opts(SecondsFormat::Millis, true);
     let rows = statement.query_map(params![since], |row| {
         Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
@@ -42,11 +65,10 @@ fn link_from(raw: RawLink) -> Option<SessionLink> {
 }
 
 fn provider(name: &str) -> Option<Provider> {
-    match name {
-        "claudeAgent" | "claudeQwen" => Some(Provider::Claude),
-        "opencode" => Some(Provider::OpenCode),
-        _ => None,
-    }
+    KNOWN_PROVIDERS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, provider)| *provider)
 }
 
 #[cfg(test)]
@@ -253,6 +275,109 @@ mod tests {
         drop(db);
         let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
         assert!(links.is_empty());
+    }
+
+    const AT: &str = "2026-12-02T10:00:00.000Z";
+
+    fn read_beside_an_odd_codex_thread(name: &str, payload: &str) -> Vec<SessionLink> {
+        let dir = TempDir::new(name);
+        let db = create_t3_db(&dir.db());
+        insert_link(
+            &db,
+            &thread("t-parent", "claudeAgent", Some("parent")),
+            &thread("t-qwen", "opencode", Some("ses_qwen")),
+            AT,
+        );
+        db.execute(
+            "insert into orchestration_v2_projection_provider_threads values ('t-odd', 'codex', 'codex', ?1)",
+            params![payload],
+        )
+        .unwrap();
+        db.execute(
+            "insert into orchestration_v2_projection_subagents values ('t-parent', 't-odd', 'codex', 'app_owned', ?1)",
+            params![AT],
+        )
+        .unwrap();
+        drop(db);
+        read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).expect("one odd thread costs no link")
+    }
+
+    fn only_the_good_link() -> Vec<SessionLink> {
+        vec![link(
+            (Provider::OpenCode, "ses_qwen"),
+            (Provider::Claude, "parent"),
+        )]
+    }
+
+    #[test]
+    fn a_numeric_id_of_an_ignored_provider_keeps_the_good_links() {
+        assert_eq!(
+            read_beside_an_odd_codex_thread(
+                "numeric-id",
+                r#"{"nativeThreadRef":{"nativeId":12345}}"#
+            ),
+            only_the_good_link()
+        );
+    }
+
+    #[test]
+    fn malformed_json_in_an_ignored_thread_keeps_the_good_links() {
+        assert_eq!(
+            read_beside_an_odd_codex_thread("malformed", "not json"),
+            only_the_good_link()
+        );
+    }
+
+    #[test]
+    fn an_empty_native_id_is_not_a_link() {
+        let dir = TempDir::new("empty-id");
+        let db = create_t3_db(&dir.db());
+        insert_link(
+            &db,
+            &thread("t-parent", "claudeAgent", Some("")),
+            &thread("t-qwen", "opencode", Some("ses_qwen")),
+            AT,
+        );
+        insert_link(
+            &db,
+            &thread("t-other", "claudeAgent", Some("other")),
+            &thread("t-blank", "opencode", Some("")),
+            AT,
+        );
+        drop(db);
+        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
+        assert!(links.is_empty(), "{links:?}");
+    }
+
+    fn two_parents(name: &str, newer_first: bool) -> Vec<SessionLink> {
+        let dir = TempDir::new(name);
+        let db = create_t3_db(&dir.db());
+        let child = thread("t-child", "opencode", Some("ses_child"));
+        let older = (thread("t-zz-old", "claudeAgent", Some("old")), AT);
+        let newer = (
+            thread("t-aa-new", "claudeAgent", Some("new")),
+            "2026-12-02T11:00:00.000Z",
+        );
+        let order = if newer_first {
+            [newer, older]
+        } else {
+            [older, newer]
+        };
+        for (parent, at) in &order {
+            insert_link(&db, parent, &child, at);
+        }
+        drop(db);
+        read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap()
+    }
+
+    #[test]
+    fn a_child_under_two_parents_lists_the_latest_updated_parent_last() {
+        let expected = vec![
+            link((Provider::OpenCode, "ses_child"), (Provider::Claude, "old")),
+            link((Provider::OpenCode, "ses_child"), (Provider::Claude, "new")),
+        ];
+        assert_eq!(two_parents("order-a", true), expected);
+        assert_eq!(two_parents("order-b", false), expected);
     }
 
     #[test]

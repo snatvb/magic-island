@@ -77,49 +77,100 @@ fn session_key(session: &Session) -> SessionKey<'_> {
     (session.provider(), session.id())
 }
 
-fn thread_roots<'s>(sessions: &[&'s Session], links: &'s [SessionLink]) -> Vec<usize> {
-    let index: HashMap<SessionKey<'s>, usize> = sessions
-        .iter()
-        .enumerate()
-        .map(|(position, session)| (session_key(session), position))
-        .collect();
-    let parent_of: HashMap<SessionKey<'s>, SessionKey<'s>> = links
-        .iter()
-        .map(|link| {
-            (
-                (link.child.0, link.child.1.as_str()),
-                (link.parent.0, link.parent.1.as_str()),
-            )
-        })
-        .collect();
-    (0..sessions.len())
-        .map(|start| thread_root(start, sessions, &index, &parent_of))
-        .collect()
+struct ThreadGraph<'s> {
+    sessions: &'s [&'s Session],
+    index: HashMap<SessionKey<'s>, usize>,
+    parent_of: HashMap<SessionKey<'s>, SessionKey<'s>>,
+    eligible: Vec<bool>,
+    top: HashMap<SessionKey<'s>, Option<usize>>,
 }
 
-fn thread_root<'s>(
-    start: usize,
-    sessions: &[&'s Session],
-    index: &HashMap<SessionKey<'s>, usize>,
-    parent_of: &HashMap<SessionKey<'s>, SessionKey<'s>>,
-) -> usize {
-    let mut path = vec![start];
-    let mut current = start;
-    while let Some(&parent) = parent_of
-        .get(&session_key(sessions[current]))
-        .and_then(|key| index.get(key))
-    {
-        if let Some(seen) = path.iter().position(|&visited| visited == parent) {
-            return path[seen..]
-                .iter()
-                .copied()
-                .min_by_key(|&member| session_key(sessions[member]))
-                .unwrap_or(parent);
-        }
-        path.push(parent);
-        current = parent;
+impl<'s> ThreadGraph<'s> {
+    fn eligible_at(&self, key: &SessionKey<'s>) -> Option<usize> {
+        self.index
+            .get(key)
+            .copied()
+            .filter(|&position| self.eligible[position])
     }
-    current
+
+    fn cycle_root(&self, cycle: &[SessionKey<'s>]) -> Option<usize> {
+        cycle
+            .iter()
+            .filter_map(|key| self.eligible_at(key))
+            .min_by_key(|&position| session_key(self.sessions[position]))
+    }
+
+    fn topmost_eligible(&mut self, start: SessionKey<'s>) -> Option<usize> {
+        let mut walked: Vec<SessionKey<'s>> = Vec::new();
+        let mut on_walk: HashMap<SessionKey<'s>, usize> = HashMap::new();
+        let mut current = start;
+        let mut above = loop {
+            if let Some(&known) = self.top.get(&current) {
+                break known;
+            }
+            if let Some(&entry) = on_walk.get(&current) {
+                let root = self.cycle_root(&walked[entry..]);
+                for key in walked.drain(entry..) {
+                    self.top.insert(key, root);
+                }
+                break root;
+            }
+            on_walk.insert(current, walked.len());
+            walked.push(current);
+            match self.parent_of.get(&current) {
+                Some(&parent) => current = parent,
+                None => break None,
+            }
+        };
+        for key in walked.into_iter().rev() {
+            above = above.or(self.eligible_at(&key));
+            self.top.insert(key, above);
+        }
+        self.top.get(&start).copied().flatten()
+    }
+}
+
+fn thread_roots<'s>(
+    sessions: &'s [&'s Session],
+    links: &'s [SessionLink],
+    week_start: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> Vec<Option<usize>> {
+    let mut graph = ThreadGraph {
+        sessions,
+        index: sessions
+            .iter()
+            .enumerate()
+            .map(|(position, session)| (session_key(session), position))
+            .collect(),
+        parent_of: links
+            .iter()
+            .map(|link| {
+                (
+                    (link.child.0, link.child.1.as_str()),
+                    (link.parent.0, link.parent.1.as_str()),
+                )
+            })
+            .collect(),
+        eligible: sessions
+            .iter()
+            .map(|session| {
+                session.running_since(now).is_some()
+                    || session.last_activity().is_some_and(|at| at >= week_start)
+            })
+            .collect(),
+        top: HashMap::new(),
+    };
+    (0..sessions.len())
+        .map(|position| {
+            if !graph.eligible[position] {
+                return None;
+            }
+            graph
+                .topmost_eligible(session_key(sessions[position]))
+                .or(Some(position))
+        })
+        .collect()
 }
 
 fn thread_candidate(
@@ -188,15 +239,17 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut reported_models = BTreeSet::new();
 
     let sessions: Vec<&Session> = sessions.into_iter().collect();
-    let roots = thread_roots(&sessions, links);
+    let roots = thread_roots(&sessions, links, week_start, now);
     let mut members: Vec<Vec<&Session>> = vec![Vec::new(); sessions.len()];
-    for (session, &root) in sessions.iter().zip(&roots) {
+    for (session, root) in sessions.iter().zip(roots) {
         today_usd += session.cost_between(prices, day_start, day_end);
         week_usd += session.cost_between(prices, week_start, week_end);
         unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
         reported_models.extend(session.reported_models(week_start));
-        members[root].push(session);
+        if let Some(root) = root {
+            members[root].push(session);
+        }
     }
     for (root, thread) in sessions.iter().zip(&members) {
         if thread.is_empty() {
@@ -1085,6 +1138,159 @@ mod tests {
         assert_eq!(snapshot.rows.len(), MAX_ROWS);
         assert_eq!(snapshot.hidden_rows, 0);
         assert_eq!(snapshot.rows[0].name, "s0");
+    }
+
+    #[test]
+    fn a_chain_with_an_absent_middle_folds_into_the_present_top() {
+        let top = finished("top", OPUS, utc("2026-12-02T11:00:00Z"), 1);
+        let leaf = opencode_finished("ses_leaf", utc("2026-12-02T11:20:00Z"), 4);
+        let links = [
+            link(
+                (Provider::OpenCode, "ses_leaf"),
+                (Provider::Claude, "middle"),
+            ),
+            link((Provider::Claude, "middle"), (Provider::Claude, "top")),
+        ];
+        let snapshot = linked(&[leaf, top], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "top");
+        assert!(within(snapshot.rows[0].cost_usd, 5.0));
+    }
+
+    #[test]
+    fn a_child_under_two_parents_folds_into_the_last_linked_one() {
+        let sessions = || {
+            vec![
+                finished("pa", OPUS, utc("2026-12-02T11:00:00Z"), 1),
+                finished("pb", OPUS, utc("2026-12-02T11:05:00Z"), 2),
+                opencode_finished("ses_c", utc("2026-12-02T11:10:00Z"), 4),
+            ]
+        };
+        let to_a = link((Provider::OpenCode, "ses_c"), (Provider::Claude, "pa"));
+        let to_b = link((Provider::OpenCode, "ses_c"), (Provider::Claude, "pb"));
+        let into_b = linked(
+            &sessions(),
+            &[to_a.clone(), to_b.clone()],
+            "2026-12-02T12:00:00Z",
+        );
+        let into_a = linked(&sessions(), &[to_b, to_a], "2026-12-02T12:00:00Z");
+        let cost_of = |snapshot: &IslandSnapshot, name: &str| {
+            snapshot
+                .rows
+                .iter()
+                .find(|row| row.name == name)
+                .map(|row| row.cost_usd)
+        };
+        assert_eq!(cost_of(&into_b, "pb"), Some(6.0));
+        assert_eq!(cost_of(&into_b, "pa"), Some(1.0));
+        assert_eq!(cost_of(&into_a, "pa"), Some(5.0));
+        assert_eq!(cost_of(&into_a, "pb"), Some(2.0));
+    }
+
+    #[test]
+    fn a_parent_with_only_last_week_activity_lends_nothing_to_the_row() {
+        let sessions = |with_parent: bool| {
+            let mut sessions = vec![opencode_running(
+                "ses_child",
+                utc("2026-12-02T11:58:00Z"),
+                3,
+            )];
+            if with_parent {
+                sessions.push(finished("parent", OPUS, utc("2026-11-29T20:00:00Z"), 50));
+            }
+            sessions
+        };
+        let loaded = linked(&sessions(true), &child_of_parent(), "2026-12-02T12:00:00Z");
+        let forgotten = linked(&sessions(false), &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(loaded.rows.len(), 1);
+        assert_eq!(loaded.rows[0].provider, Provider::OpenCode);
+        assert!(within(loaded.rows[0].cost_usd, 3.0));
+        assert_eq!(loaded.rows, forgotten.rows);
+        assert!(within(loaded.week_usd, 3.0));
+    }
+
+    #[test]
+    fn a_cycle_entered_from_a_lower_key_is_rooted_at_the_cycle_minimum() {
+        let entry = finished("a0", OPUS, utc("2026-12-02T11:00:00Z"), 1);
+        let b = finished("bb", OPUS, utc("2026-12-02T11:10:00Z"), 2);
+        let c = finished("cc", OPUS, utc("2026-12-02T11:20:00Z"), 4);
+        let links = [
+            link((Provider::Claude, "a0"), (Provider::Claude, "bb")),
+            link((Provider::Claude, "bb"), (Provider::Claude, "cc")),
+            link((Provider::Claude, "cc"), (Provider::Claude, "bb")),
+        ];
+        let snapshot = linked(&[entry, b, c], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "bb");
+        assert!(within(snapshot.rows[0].cost_usd, 7.0));
+    }
+
+    #[test]
+    fn a_folded_row_takes_provider_and_model_from_its_root_in_the_middle() {
+        let first = finished("first", "claude-sonnet-x", utc("2026-12-02T11:00:00Z"), 1);
+        let root = opencode_finished("ses_root", utc("2026-12-02T11:05:00Z"), 2);
+        let last = finished("last", "claude-haiku-x", utc("2026-12-02T11:10:00Z"), 1);
+        let links = [
+            link(
+                (Provider::Claude, "first"),
+                (Provider::OpenCode, "ses_root"),
+            ),
+            link((Provider::Claude, "last"), (Provider::OpenCode, "ses_root")),
+        ];
+        let snapshot = linked(&[first, root, last], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "ses_root");
+        assert_eq!(snapshot.rows[0].provider, Provider::OpenCode);
+        assert_eq!(snapshot.rows[0].model, "opus");
+    }
+
+    fn long_chain(length: usize, closed: bool) -> (Vec<Session>, Vec<SessionLink>) {
+        let sessions = (0..length)
+            .map(|n| {
+                finished(
+                    &format!("c{n}"),
+                    OPUS,
+                    utc("2026-12-02T06:00:00Z") + TimeDelta::seconds(n as i64),
+                    1,
+                )
+            })
+            .collect();
+        let mut links: Vec<SessionLink> = (1..length)
+            .map(|n| {
+                link(
+                    (Provider::Claude, &format!("c{n}")),
+                    (Provider::Claude, &format!("c{}", n - 1)),
+                )
+            })
+            .collect();
+        if closed {
+            links.push(link(
+                (Provider::Claude, "c0"),
+                (Provider::Claude, &format!("c{}", length - 1)),
+            ));
+        }
+        (sessions, links)
+    }
+
+    fn timed_single_row(sessions: &[Session], links: &[SessionLink], label: &str) {
+        let started = std::time::Instant::now();
+        let snapshot = linked(sessions, links, "2026-12-02T12:00:00Z");
+        eprintln!("{label}: {:?}", started.elapsed());
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].name, "c0");
+        assert!(within(snapshot.rows[0].cost_usd, sessions.len() as f64));
+    }
+
+    #[test]
+    fn a_ten_thousand_long_chain_builds_one_row() {
+        let (sessions, links) = long_chain(10_000, false);
+        timed_single_row(&sessions, &links, "chain of 10 000");
+    }
+
+    #[test]
+    fn a_ten_thousand_ring_builds_one_row() {
+        let (sessions, links) = long_chain(10_000, true);
+        timed_single_row(&sessions, &links, "ring of 10 000");
     }
 
     #[test]
