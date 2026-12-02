@@ -174,7 +174,10 @@ fn environment(name: &str) -> Option<OsString> {
 
 pub fn instance_name(settings_file: Option<&Path>) -> String {
     let text = match settings_file {
-        Some(path) => path.to_string_lossy().to_lowercase(),
+        Some(path) => std::path::absolute(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .to_lowercase(),
         None => "default".to_string(),
     };
     format!("Local\\agent-island-{:016x}", fnv1a(text.as_bytes()))
@@ -745,6 +748,23 @@ mod tests {
             instance_name(Some(Path::new("D:\\S.Toml"))),
             instance_name(Some(Path::new("d:\\s.toml")))
         );
+    }
+
+    #[test]
+    fn instance_name_is_the_same_for_every_spelling_of_one_file() {
+        let plain = instance_name(Some(Path::new(r"D:\a\settings.toml")));
+        assert_eq!(instance_name(Some(Path::new("D:/a/settings.toml"))), plain);
+        assert_eq!(
+            instance_name(Some(Path::new(r"D:\a\b\..\settings.toml"))),
+            plain
+        );
+    }
+
+    #[test]
+    fn instance_name_of_a_relative_path_depends_on_the_current_folder() {
+        let relative = instance_name(Some(Path::new("settings.toml")));
+        let here = std::env::current_dir().unwrap().join("settings.toml");
+        assert_eq!(relative, instance_name(Some(&here)));
     }
 
     #[test]
