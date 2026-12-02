@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use chrono::{DateTime, Utc};
 
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::opencode::{OpenCodeAnswer, OpenCodeHistory};
+use crate::opencode::{OpenCodeAnswer, SessionTotals};
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
 use crate::turn::{TurnEvent, TurnState};
 
@@ -37,7 +37,6 @@ struct StoredMessage {
 enum Cost {
     Priced,
     Reported(f32),
-    Fixed { usd: f32, agent_priced: bool },
 }
 
 impl Cost {
@@ -49,22 +48,10 @@ impl Cost {
         }
     }
 
-    fn fixed(cost_usd: f64, agent_priced: bool) -> Cost {
-        if cost_usd.is_finite() && cost_usd >= 0.0 {
-            Cost::Fixed {
-                usd: cost_usd as f32,
-                agent_priced,
-            }
-        } else {
-            Cost::Priced
-        }
-    }
-
     fn agent_priced(&self) -> bool {
         match self {
             Cost::Priced => false,
             Cost::Reported(usd) => *usd > 0.0,
-            Cost::Fixed { agent_priced, .. } => *agent_priced,
         }
     }
 }
@@ -86,30 +73,10 @@ impl StoredMessage {
         }
     }
 
-    fn aggregated(
-        at: DateTime<Utc>,
-        model: u32,
-        usage: TokenUsage,
-        cost_usd: f64,
-        agent_priced: bool,
-    ) -> StoredMessage {
-        StoredMessage {
-            at: at.timestamp(),
-            model,
-            speed: Speed::Standard,
-            usage,
-            cost: Cost::fixed(cost_usd, agent_priced),
-        }
-    }
-
     fn reported_cost(&self) -> Option<f64> {
         match self.cost {
             Cost::Reported(usd) => Some(f64::from(usd)),
-            Cost::Fixed {
-                usd,
-                agent_priced: true,
-            } => Some(f64::from(usd)),
-            Cost::Priced | Cost::Fixed { .. } => None,
+            Cost::Priced => None,
         }
     }
 }
@@ -144,7 +111,8 @@ pub struct Session {
     side_turns: BTreeMap<String, TurnState>,
     streams: BTreeMap<Option<String>, StreamState>,
     opencode: BTreeMap<String, StoredMessage>,
-    history_loaded: bool,
+    totals: Option<SessionTotals>,
+    children: BTreeMap<String, SessionTotals>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
 }
@@ -161,7 +129,8 @@ impl Session {
             side_turns: BTreeMap::new(),
             streams: BTreeMap::new(),
             opencode: BTreeMap::new(),
-            history_loaded: false,
+            totals: None,
+            children: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
         }
@@ -222,7 +191,12 @@ impl Session {
     }
 
     pub fn cost_total(&self, prices: &PriceTable) -> f64 {
-        self.cost(prices, |_| true)
+        if self.totals.is_none() && self.children.is_empty() {
+            return self.cost(prices, |_| true);
+        }
+        self.all_totals()
+            .map(|totals| totals_cost(prices, totals))
+            .sum()
     }
 
     pub fn cost_between(&self, prices: &PriceTable, from: DateTime<Utc>, to: DateTime<Utc>) -> f64 {
@@ -233,6 +207,7 @@ impl Session {
     pub fn models_seen(&self) -> BTreeSet<String> {
         self.stored_messages()
             .map(|message| self.model_ids[message.model as usize].clone())
+            .chain(self.all_totals().filter_map(|totals| totals.model.clone()))
             .collect()
     }
 
@@ -241,6 +216,11 @@ impl Session {
             .filter(|message| message.at >= week_start.timestamp())
             .filter(|message| message.cost.agent_priced())
             .map(|message| self.model_ids[message.model as usize].clone())
+            .chain(
+                self.all_totals()
+                    .filter(|totals| totals.reported_cost > 0.0)
+                    .filter_map(|totals| totals.model.clone()),
+            )
             .collect()
     }
 
@@ -262,10 +242,6 @@ impl Session {
 
     pub fn message_count(&self) -> usize {
         self.stored_messages().count()
-    }
-
-    pub fn history_loaded(&self) -> bool {
-        self.history_loaded
     }
 
     pub fn reset_stream(&mut self, stream: &Stream) {
@@ -387,6 +363,10 @@ impl Session {
         index
     }
 
+    fn all_totals(&self) -> impl Iterator<Item = &SessionTotals> {
+        self.totals.iter().chain(self.children.values())
+    }
+
     fn stored_messages(&self) -> impl Iterator<Item = &StoredMessage> {
         self.streams
             .values()
@@ -397,16 +377,15 @@ impl Session {
     fn cost(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
         self.stored_messages()
             .filter(|message| within(message.at))
-            .map(|message| match message.cost {
-                Cost::Fixed { usd, .. } => f64::from(usd),
-                Cost::Priced | Cost::Reported(_) => prices
+            .map(|message| {
+                prices
                     .cost_with_report(
                         &self.model_ids[message.model as usize],
                         &message.usage,
                         message.speed,
                         message.reported_cost(),
                     )
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
             })
             .sum()
     }
@@ -422,19 +401,19 @@ impl Session {
         self.side_turn(child).apply(TurnEvent::Touch(answer.at));
     }
 
-    pub(crate) fn apply_history(&mut self, history: &OpenCodeHistory) {
-        self.history_loaded = true;
-        let model = self.remember_model(&history.model);
-        self.opencode.insert(
-            format!("history:{}:{}", history.session_id, history.model),
-            StoredMessage::aggregated(
-                history.last_at,
-                model,
-                history.usage,
-                history.cost_usd,
-                history.reported_cost > 0.0,
-            ),
-        );
+    pub(crate) fn set_totals(&mut self, totals: Option<SessionTotals>) {
+        self.totals = totals;
+    }
+
+    pub(crate) fn set_child_totals(&mut self, child: &str, totals: Option<SessionTotals>) {
+        match totals {
+            Some(totals) => {
+                self.children.insert(child.to_string(), totals);
+            }
+            None => {
+                self.children.remove(child);
+            }
+        }
     }
 
     fn store_opencode(&mut self, answer: &OpenCodeAnswer) {
@@ -493,6 +472,16 @@ impl Session {
             self.opencode.insert(message_id.clone(), moved);
         }
         self.side_turns.insert(child.id.clone(), child.turn);
+    }
+}
+
+fn totals_cost(prices: &PriceTable, totals: &SessionTotals) -> f64 {
+    let reported = (totals.reported_cost > 0.0).then_some(totals.reported_cost);
+    match &totals.model {
+        Some(model) => prices
+            .cost_with_report(model, &totals.usage, Speed::Standard, reported)
+            .unwrap_or_default(),
+        None => reported.unwrap_or_default(),
     }
 }
 

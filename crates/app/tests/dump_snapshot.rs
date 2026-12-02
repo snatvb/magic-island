@@ -357,8 +357,15 @@ fn opencode_fixture(name: &str) -> (Fixture, PathBuf) {
                  title text,
                  time_busy integer,
                  time_idle integer,
-                 time_updated integer
-             );
+                 time_updated integer,
+                 cost real,
+                 tokens_input integer,
+                 tokens_output integer,
+                 tokens_reasoning integer,
+                 tokens_cache_read integer,
+                 tokens_cache_write integer,
+                 model text
+              );
              create table session_message (
                  id text primary key,
                  session_id text,

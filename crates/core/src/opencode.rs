@@ -19,13 +19,10 @@ pub struct OpenCodeAnswer {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct OpenCodeHistory {
-    pub session_id: String,
-    pub model: String,
+pub struct SessionTotals {
+    pub model: Option<String>,
     pub usage: TokenUsage,
     pub reported_cost: f64,
-    pub cost_usd: f64,
-    pub last_at: DateTime<Utc>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +33,7 @@ pub struct OpenCodeSessionRow {
     pub title: Option<String>,
     pub busy: Option<DateTime<Utc>>,
     pub idle: Option<DateTime<Utc>>,
+    pub totals: Option<SessionTotals>,
 }
 
 fn timestamp(value: Option<&Value>) -> Option<DateTime<Utc>> {
@@ -57,19 +55,31 @@ fn token_count(tokens: Option<&Value>, keys: &[&str]) -> u64 {
     node.as_u64().unwrap_or_default()
 }
 
-pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<OpenCodeAnswer> {
-    let parsed: Value = serde_json::from_str(data).ok()?;
-    let time = parsed.get("time").filter(|time| time.is_object())?;
-    let at = timestamp(time.get("created"))?;
-    let model = parsed.get("model").filter(|model| model.is_object())?;
+fn model_name(model: &Value) -> Option<String> {
+    if !model.is_object() {
+        return None;
+    }
     let model_id = model
         .get("id")
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())?;
-    let name = match model.get("providerID").and_then(Value::as_str) {
-        Some(provider) if !provider.is_empty() => format!("{provider}/{model_id}"),
-        _ => model_id.to_string(),
-    };
+    match model.get("providerID").and_then(Value::as_str) {
+        Some(provider) if !provider.is_empty() => Some(format!("{provider}/{model_id}")),
+        _ => Some(model_id.to_string()),
+    }
+}
+
+pub fn parse_session_model(data: &str) -> Option<String> {
+    serde_json::from_str::<Value>(data)
+        .ok()
+        .and_then(|model| model_name(&model))
+}
+
+pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<OpenCodeAnswer> {
+    let parsed: Value = serde_json::from_str(data).ok()?;
+    let time = parsed.get("time").filter(|time| time.is_object())?;
+    let at = timestamp(time.get("created"))?;
+    let name = model_name(parsed.get("model")?)?;
     let tokens = parsed.get("tokens").filter(|tokens| tokens.is_object());
     let usage = TokenUsage {
         input: token_count(tokens, &["input"]),
@@ -123,6 +133,7 @@ impl OpenCodeStore {
     }
 
     pub fn apply_session(&mut self, row: OpenCodeSessionRow) {
+        let totals = row.totals;
         let parent = row
             .parent_id
             .as_deref()
@@ -136,6 +147,7 @@ impl OpenCodeStore {
                 self.entry(&parent).absorb(&child);
             }
             let session = self.entry(&parent);
+            session.set_child_totals(&row.id, totals);
             if let Some(busy) = row.busy {
                 if restarts {
                     session.restart_side_turn(&row.id, busy);
@@ -150,6 +162,7 @@ impl OpenCodeStore {
             return;
         }
         let session = self.entry(&row.id);
+        session.set_totals(totals);
         if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
             session.set_title(title);
         }
@@ -181,11 +194,6 @@ impl OpenCodeStore {
         } else {
             self.entry(&parent).apply_opencode_child(&id, &answer);
         }
-    }
-
-    pub fn apply_history(&mut self, history: OpenCodeHistory) {
-        let parent = self.resolve_parent(&history.session_id);
-        self.entry(&parent).apply_history(&history);
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
@@ -267,6 +275,18 @@ mod tests {
         busy: Option<DateTime<Utc>>,
         idle: Option<DateTime<Utc>>,
     ) -> OpenCodeSessionRow {
+        row_with_totals(id, parent_id, directory, title, busy, idle, None)
+    }
+
+    fn row_with_totals(
+        id: &str,
+        parent_id: Option<&str>,
+        directory: Option<&str>,
+        title: Option<&str>,
+        busy: Option<DateTime<Utc>>,
+        idle: Option<DateTime<Utc>>,
+        totals: Option<SessionTotals>,
+    ) -> OpenCodeSessionRow {
         OpenCodeSessionRow {
             id: id.to_string(),
             parent_id: parent_id.map(str::to_string),
@@ -274,6 +294,15 @@ mod tests {
             title: title.map(str::to_string),
             busy,
             idle,
+            totals,
+        }
+    }
+
+    fn totals(model: Option<&str>, input: u64, output: u64, reported_cost: f64) -> SessionTotals {
+        SessionTotals {
+            model: model.map(str::to_string),
+            usage: usage(input, output),
+            reported_cost,
         }
     }
 
@@ -937,180 +966,297 @@ mod tests {
         );
     }
 
-    fn history(
-        session_id: &str,
-        model: &str,
-        input: u64,
-        reported: f64,
-        cost_usd: f64,
-    ) -> OpenCodeHistory {
-        history_at(
-            session_id,
-            model,
-            input,
-            reported,
-            cost_usd,
-            stamp("2026-11-23T10:00:00.000Z"),
-        )
-    }
-
-    fn history_at(
-        session_id: &str,
-        model: &str,
-        input: u64,
-        reported: f64,
-        cost_usd: f64,
-        last_at: DateTime<Utc>,
-    ) -> OpenCodeHistory {
-        OpenCodeHistory {
-            session_id: session_id.to_string(),
-            model: model.to_string(),
-            usage: usage(input, 0),
-            reported_cost: reported,
-            cost_usd,
-            last_at,
+    #[test]
+    fn parse_session_model_reads_the_opencode_model_json() {
+        assert_eq!(
+            parse_session_model(
+                r#"{"id":"qwen3.8-flash-next","providerID":"gateway","variant":"max"}"#
+            ),
+            Some("gateway/qwen3.8-flash-next".to_string())
+        );
+        assert_eq!(
+            parse_session_model(r#"{"id":"qwen3.8-flash-next"}"#),
+            Some("qwen3.8-flash-next".to_string())
+        );
+        for broken in [
+            "{",
+            "null",
+            "[1]",
+            r#"{"id":""}"#,
+            r#"{"providerID":"gateway"}"#,
+        ] {
+            assert_eq!(parse_session_model(broken), None, "{broken}");
         }
     }
 
     #[test]
-    fn history_is_one_stored_message_per_model_in_the_session_total_only() {
+    fn the_session_row_totals_cost_the_session_whole_and_not_the_stored_answers() {
         let mut store = OpenCodeStore::default();
-        store.apply_session(row(
+        store.apply_answer(answer(
+            "s1",
+            "m1",
+            "gateway/unknown-x",
+            usage(0, 5_000_000),
+            0.0,
+        ));
+        store.apply_session(row_with_totals(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(Some("gateway/unknown-x"), 0, 0, 8.0)),
+        ));
+        let cost = session(&store, "s1").cost_total(&PriceTable::embedded());
+        assert!(
+            within(cost, 8.0),
+            "the row must cost OpenCode's own whole-session total: {cost:?}"
+        );
+    }
+
+    #[test]
+    fn session_totals_price_with_the_own_price_on_the_session_tokens() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(Some("gateway/qwen3.8-flash-next"), 1_000_000, 0, 5.0)),
+        ));
+        let mut prices = PriceTable::embedded();
+        prices.set_overrides(std::collections::BTreeMap::from([(
+            "gateway/qwen3.8-flash-next".to_string(),
+            crate::pricing::ModelPrice {
+                input: 1.0,
+                ..crate::pricing::ModelPrice::default()
+            },
+        )]));
+        let cost = session(&store, "s1").cost_total(&prices);
+        assert!(
+            within(cost, 1.0),
+            "the own price must be the subtotal of the session's own tokens: {cost:?}"
+        );
+    }
+
+    #[test]
+    fn session_totals_without_a_reported_cost_use_the_builtin_table() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(Some("claude-opus-5-5"), 1_000_000, 0, 0.0)),
+        ));
+        let cost = session(&store, "s1").cost_total(&PriceTable::embedded());
+        assert!(within(cost, 4.0), "{cost:?}");
+    }
+
+    #[test]
+    fn session_totals_without_a_model_use_the_reported_cost_and_never_a_price() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(None, 1_000_000, 0, 3.0)),
+        ));
+        let mut prices = PriceTable::embedded();
+        prices.set_overrides(std::collections::BTreeMap::from([(
+            "claude-opus-5-5".to_string(),
+            crate::pricing::ModelPrice {
+                input: 9.0,
+                ..crate::pricing::ModelPrice::default()
+            },
+        )]));
+        let session = session(&store, "s1");
+        let cost = session.cost_total(&prices);
+        assert!(within(cost, 3.0), "{cost:?}");
+        assert!(
+            session.models_seen().is_empty(),
+            "{:?}",
+            session.models_seen()
+        );
+        assert!(session.reported_models(at(0, 0)).is_empty());
+    }
+
+    #[test]
+    fn a_model_priced_only_in_the_session_totals_is_seen_and_reported() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
             "s1",
             None,
             None,
             None,
             Some(at(10, 0)),
             Some(at(10, 1)),
+            Some(totals(Some("mystery-1"), 1_000_000, 0, 6.5)),
         ));
-        store.apply_answer(answer("s1", "m1", "test-model", usage(1_000, 0), 0.0));
-        store.apply_history(history("s1", "test-model", 1_000_000, 0.0, 1.0));
-        store.apply_history(history("s1", "gateway/other", 2_000, 3.0, 3.0));
-        let session = session(&store, "s1");
-        assert_eq!(session.message_count(), 3);
-        let prices = priced_table();
-        let total = session.cost_total(&prices);
-        assert!(within(total, 1.0 + 3.0 + 0.001), "{total:?}");
-        let week = session.cost_between(&prices, at(0, 0), at(23, 59));
-        assert!(within(week, 0.001), "{week:?}");
-        assert!(session.unpriced_models(&prices, at(0, 0)).is_empty());
-    }
-
-    #[test]
-    fn history_costs_the_answer_total_and_not_the_price_of_the_summed_usage() {
-        let mut store = OpenCodeStore::default();
-        store.apply_history(history("s1", "claude-haiku-5-5", 500_000, 0.0, 0.05));
         let session = session(&store, "s1");
         let prices = PriceTable::embedded();
-        let summed = prices
-            .cost_with_report(
-                "claude-haiku-5-5",
-                &usage(500_000, 0),
-                crate::pricing::Speed::Standard,
-                None,
-            )
-            .expect("haiku is priced");
-        assert!(summed > 0.1, "{summed:?}");
-        let total = session.cost_total(&prices);
-        assert!(
-            within(total, 0.05),
-            "{total:?} should be the ten answers, not {summed:?}"
+        assert!(within(session.cost_total(&prices), 6.5));
+        assert_eq!(
+            session.models_seen(),
+            std::collections::BTreeSet::from(["mystery-1".to_string()])
         );
-    }
-
-    #[test]
-    fn a_reported_history_total_is_used_as_is_and_keeps_the_model_priced() {
-        let mut store = OpenCodeStore::default();
-        store.apply_history(history_at(
-            "s1",
-            "mystery-1",
-            1_000_000,
-            1.0,
-            1.0,
-            at(10, 0),
-        ));
-        let session = session(&store, "s1");
-        let prices = PriceTable::embedded();
-        assert!(within(session.cost_total(&prices), 1.0));
-        assert!(session.unpriced_models(&prices, at(0, 0)).is_empty());
         assert_eq!(
             session.reported_models(at(0, 0)),
             std::collections::BTreeSet::from(["mystery-1".to_string()])
         );
+        assert!(
+            session.unpriced_models(&prices, at(0, 0)).is_empty(),
+            "the model has no answer this week, so it must not be flagged unpriced"
+        );
     }
 
     #[test]
-    fn an_unreported_unknown_model_used_before_the_week_is_unpriced_and_counted_as_zero() {
+    fn an_unreported_totals_model_is_seen_but_not_reported() {
         let mut store = OpenCodeStore::default();
-        store.apply_history(history_at(
+        store.apply_session(row_with_totals(
             "s1",
-            "mystery-1",
-            1_000_000,
-            0.0,
-            0.0,
-            at(10, 0),
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 1)),
+            Some(totals(Some("mystery-1"), 1_000_000, 0, 0.0)),
         ));
         let session = session(&store, "s1");
         let prices = PriceTable::embedded();
         assert!(within(session.cost_total(&prices), 0.0));
-        assert_eq!(
-            session.unpriced_models(&prices, at(0, 0)),
-            std::collections::BTreeSet::from(["mystery-1".to_string()])
-        );
+        assert!(session.models_seen().contains("mystery-1"));
         assert!(session.reported_models(at(0, 0)).is_empty());
     }
 
     #[test]
-    fn re_applying_history_replaces_it_and_never_adds() {
-        let mut store = OpenCodeStore::default();
-        store.apply_history(history("s1", "test-model", 1_000_000, 0.0, 1.0));
-        store.apply_history(history("s1", "test-model", 2_000_000, 0.0, 2.0));
-        let session = session(&store, "s1");
-        assert_eq!(session.message_count(), 1);
-        let cost = session.cost_total(&priced_table());
-        assert!(within(cost, 2.0), "{cost:?}");
-    }
-
-    #[test]
-    fn history_of_a_child_lands_in_the_parent_and_keeps_its_own_key() {
-        let mut store = OpenCodeStore::default();
-        store.apply_session(row("c1", Some("p1"), None, None, None, None));
-        store.apply_history(history("p1", "test-model", 1_000_000, 0.0, 1.0));
-        store.apply_history(history("c1", "test-model", 1_000_000, 0.0, 1.0));
-        assert_eq!(store.sessions().count(), 1);
-        let parent = session(&store, "p1");
-        assert_eq!(parent.message_count(), 2);
-        let cost = parent.cost_total(&priced_table());
-        assert!(within(cost, 2.0), "{cost:?}");
-    }
-
-    #[test]
-    fn history_never_keeps_a_session_recent_or_running() {
+    fn the_parent_row_adds_the_totals_of_its_children() {
         let mut store = OpenCodeStore::default();
         store.apply_session(row(
+            "p1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+        ));
+        store.apply_answer(answer(
+            "p1",
+            "m1",
+            "claude-opus-5-5",
+            usage(1_000_000, 0),
+            0.0,
+        ));
+        store.apply_session(row_with_totals(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(at(10, 1)),
+            Some(at(10, 4)),
+            Some(totals(Some("claude-sonnet-5-5"), 0, 0, 2.0)),
+        ));
+        let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
+        assert!(
+            within(cost, 2.0),
+            "the parent must cost its children's totals, not its stored answers: {cost:?}"
+        );
+    }
+
+    #[test]
+    fn day_and_week_sums_stay_the_stored_answers_when_the_row_has_totals() {
+        let mut store = OpenCodeStore::default();
+        store.apply_answer(answer(
+            "s1",
+            "m1",
+            "claude-opus-5-5",
+            usage(1_000_000, 0),
+            0.0,
+        ));
+        store.apply_session(row_with_totals(
             "s1",
             None,
             None,
             None,
-            Some(stamp("2026-11-20T10:00:00.000Z")),
-            Some(stamp("2026-11-20T10:00:05.000Z")),
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(Some("claude-opus-5-5"), 0, 0, 80.0)),
         ));
-        store.apply_history(history("s1", "test-model", 1_000, 0.0, 0.0));
         let session = session(&store, "s1");
-        assert_eq!(
-            session.last_activity(),
-            Some(stamp("2026-11-20T10:00:05.000Z"))
+        let prices = PriceTable::embedded();
+        assert!(within(session.cost_total(&prices), 80.0));
+        let day = session.cost_between(&prices, at(0, 0), at(23, 59));
+        assert!(
+            within(day, 4.0),
+            "day and week sums must stay the per-answer rule of the stored week answers: {day:?}"
         );
-        assert_eq!(
-            session.running_since(stamp("2026-11-30T10:00:00.000Z")),
-            None
-        );
-        assert_eq!(
-            store.forget_inactive(
-                stamp("2026-11-23T00:00:00.000Z"),
-                stamp("2026-11-30T10:00:00.000Z")
-            ),
-            1
-        );
+    }
+
+    #[test]
+    fn re_reading_a_child_row_replaces_its_totals() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            None,
+            None,
+            Some(totals(Some("gateway/m"), 0, 0, 1.0)),
+        ));
+        assert!(within(
+            session(&store, "p1").cost_total(&PriceTable::embedded()),
+            1.0
+        ));
+        store.apply_session(row_with_totals(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            None,
+            None,
+            Some(totals(Some("gateway/m"), 0, 0, 2.0)),
+        ));
+        let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
+        assert!(within(cost, 2.0), "{cost:?}");
+        assert_eq!(store.sessions().count(), 1);
+    }
+
+    #[test]
+    fn a_child_first_seen_top_level_carries_its_totals_into_the_parent() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "c1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            None,
+            Some(totals(Some("gateway/m"), 0, 0, 1.0)),
+        ));
+        assert!(within(
+            session(&store, "c1").cost_total(&PriceTable::embedded()),
+            1.0
+        ));
+        store.apply_session(row_with_totals(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(at(10, 0)),
+            None,
+            Some(totals(Some("gateway/m"), 0, 0, 1.5)),
+        ));
+        assert_eq!(store.sessions().count(), 1);
+        let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
+        assert!(within(cost, 1.5), "{cost:?}");
     }
 }

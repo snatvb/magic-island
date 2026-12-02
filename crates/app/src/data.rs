@@ -112,11 +112,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         let reader = part.reader.as_mut().expect("the reader was just created");
         let outcome = match mode {
-            OpencodeRead::Week(week_start) => reader.read_week(week_start, &self.prices),
-            OpencodeRead::New => {
-                let loaded = loaded_history(&part.store);
-                reader.read_new(&self.prices, &loaded)
-            }
+            OpencodeRead::Week(week_start) => reader.read_week(week_start),
+            OpencodeRead::New => reader.read_new(),
         };
         match outcome {
             Ok(rows) => {
@@ -129,9 +126,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 }
                 for answer in rows.answers {
                     part.store.apply_answer(answer);
-                }
-                for history in rows.history {
-                    part.store.apply_history(history);
                 }
             }
             Err(error) => warn_once(part, &error.to_string()),
@@ -153,11 +147,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
         self.prices.set_overrides(overrides);
-    }
-
-    pub fn reprice_week(&mut self) {
-        let week = week_start((self.clock)(), &self.tz);
-        self.read_opencode(OpencodeRead::Week(week));
     }
 
     pub fn forget_old(&mut self) -> usize {
@@ -183,14 +172,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
             &self.tz,
         )
     }
-}
-
-fn loaded_history(store: &OpenCodeStore) -> BTreeSet<String> {
-    store
-        .sessions()
-        .filter(|session| session.history_loaded())
-        .map(|session| session.id().to_string())
-        .collect()
 }
 
 fn warn_once(part: &mut OpenCodePart, error: &str) {
@@ -359,7 +340,6 @@ pub fn run_loop<Tz: TimeZone>(
         }
         if let Some(overrides) = latest_prices {
             source.set_price_overrides(overrides);
-            source.reprice_week();
         }
         let count = source.ingest_changed(paths);
         if opencode_changed {
@@ -2061,7 +2041,10 @@ mod tests {
         connection
             .execute_batch("begin exclusive")
             .expect("the write lock holds");
-        source.reprice_week();
+        source.read_opencode(OpencodeRead::Week(week_start(
+            utc("2026-11-25T10:05:00Z"),
+            &Utc,
+        )));
         connection
             .execute_batch("commit;")
             .expect("the writer commits");
@@ -2129,12 +2112,21 @@ mod tests {
         let root = TempRoot::new("opencode-uptime");
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-        crate::opencode_source::fixtures::insert_session(
+        crate::opencode_source::fixtures::insert_session_with_totals(
             &connection,
             "long",
             ms("2026-11-29T23:50:00Z"),
             None,
             ms("2026-11-29T23:55:00Z"),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.0,
+                input: 1_000_000,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#),
+            },
         );
         completed_opus_answer(
             &connection,
@@ -2151,7 +2143,7 @@ mod tests {
         since_sunday.forget_old();
         connection
             .execute(
-                "update session_v2 set time_updated = ?1 where id = 'long'",
+                "update session_v2 set time_updated = ?1, tokens_input = 2000000 where id = 'long'",
                 rusqlite::params![ms("2026-11-30T00:03:00Z")],
             )
             .expect("the session updates on Monday");
@@ -2192,7 +2184,7 @@ mod tests {
     }
 
     #[test]
-    fn a_week_without_opencode_activity_does_not_load_the_session_history() {
+    fn a_week_without_opencode_activity_stores_no_sessions() {
         let root = TempRoot::new("opencode-history");
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
@@ -2307,14 +2299,23 @@ mod tests {
         let start = ms("2026-08-01T00:00:00Z");
         let end = ms("2026-11-25T10:00:00Z");
         let step = (end - start) / answers;
-        crate::opencode_source::fixtures::insert_session(
+        let text = "q".repeat(content);
+        crate::opencode_source::fixtures::insert_session_with_totals(
             &connection,
             "long",
             start,
             Some(end + 1),
             end + 1,
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.002 * answers as f64,
+                input: 1200 * answers,
+                output: 300 * answers,
+                reasoning: 0,
+                cache_read: 9000 * answers,
+                cache_write: 0,
+                model: Some(r#"{"id":"qwen3.8-flash-next","providerID":"gateway"}"#),
+            },
         );
-        let text = "q".repeat(content);
         for a in 0..answers {
             let at = start + a * step;
             let data = format!(
@@ -2355,18 +2356,6 @@ mod tests {
         )
     }
 
-    fn k5d_session_costs(source: &DataSource<Utc>) -> BTreeMap<String, f64> {
-        let prices = PriceTable::embedded();
-        source
-            .opencode
-            .as_ref()
-            .expect("opencode is wired")
-            .store
-            .sessions()
-            .map(|session| (session.id().to_string(), session.cost_total(&prices)))
-            .collect()
-    }
-
     fn k5d_row_cost(source: &DataSource<Utc>) -> f64 {
         source
             .snapshot()
@@ -2377,157 +2366,8 @@ mod tests {
             .sum()
     }
 
-    fn k5d_sonnet() -> &'static str {
-        r#"{"id":"claude-sonnet-5-5","providerID":"anthropic"}"#
-    }
-
     fn k5d_opus() -> &'static str {
         r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#
-    }
-
-    struct K5dCase {
-        name: &'static str,
-        answers: Vec<String>,
-    }
-
-    fn k5d_odd_answer_cases(at: i64) -> Vec<K5dCase> {
-        let million = r#"{"input":1000000,"output":0}"#;
-        let plain = |tokens: &str, cost: &str| k5d_answer(at, Some(at), k5d_sonnet(), tokens, cost);
-        vec![
-            K5dCase {
-                name: "plain",
-                answers: vec![plain(million, "0")],
-            },
-            K5dCase {
-                name: "tokens missing",
-                answers: vec![format!(
-                    r#"{{"time":{{"created":{at},"completed":{at}}},"model":{},"cost":0}}"#,
-                    k5d_sonnet()
-                )],
-            },
-            K5dCase {
-                name: "negative cost",
-                answers: vec![plain(million, "-5")],
-            },
-            K5dCase {
-                name: "cost as a string",
-                answers: vec![plain(million, r#""0.5""#)],
-            },
-            K5dCase {
-                name: "cost reported in one answer, not in the other",
-                answers: vec![plain(million, "1.0"), plain(million, "0")],
-            },
-            K5dCase {
-                name: "haiku, ten answers of 50k input",
-                answers: (0..10)
-                    .map(|_| {
-                        k5d_answer(
-                            at,
-                            Some(at),
-                            r#"{"id":"claude-haiku-5-5","providerID":"anthropic"}"#,
-                            r#"{"input":50000,"output":0}"#,
-                            "0",
-                        )
-                    })
-                    .collect(),
-            },
-            K5dCase {
-                name: "empty model id",
-                answers: vec![k5d_answer(
-                    at,
-                    Some(at),
-                    r#"{"id":"","providerID":"anthropic"}"#,
-                    million,
-                    "0.7",
-                )],
-            },
-            K5dCase {
-                name: "providerID a number",
-                answers: vec![k5d_answer(
-                    at,
-                    Some(at),
-                    r#"{"id":"claude-sonnet-5-5","providerID":7}"#,
-                    million,
-                    "0",
-                )],
-            },
-            K5dCase {
-                name: "created as a string",
-                answers: vec![format!(
-                    r#"{{"time":{{"created":"{at}"}},"model":{},"cost":0.3,"tokens":{million}}}"#,
-                    k5d_sonnet()
-                )],
-            },
-            K5dCase {
-                name: "cache write and reasoning",
-                answers: vec![plain(
-                    r#"{"input":10,"output":100,"reasoning":1000000,"cache":{"read":1000000,"write":1000000}}"#,
-                    "0",
-                )],
-            },
-        ]
-    }
-
-    #[test]
-    fn pre_week_totals_cost_the_same_as_the_answers_one_by_one() {
-        let root = TempRoot::new("k5d-parity");
-        let db = opencode_db_in(&root);
-        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
-        let old = ms("2026-11-10T10:00:00Z");
-        let cases = k5d_odd_answer_cases(old);
-        for (index, case) in cases.iter().enumerate() {
-            let session = format!("s{index:02}");
-            crate::opencode_source::fixtures::insert_session(
-                &connection,
-                &session,
-                ms("2026-11-25T10:00:00Z"),
-                Some(ms("2026-11-25T10:01:00Z")),
-                ms("2026-11-25T10:01:00Z"),
-            );
-            for (a, data) in case.answers.iter().enumerate() {
-                crate::opencode_source::fixtures::insert_answer(
-                    &connection,
-                    &format!("m{index:02}_{a}"),
-                    &session,
-                    "assistant",
-                    old + a as i64,
-                    old + a as i64,
-                    data,
-                );
-            }
-        }
-        drop(connection);
-
-        let (_, now) = movable_clock(utc("2026-11-25T12:00:00Z"));
-        let mut this_week = root
-            .source(now)
-            .with_opencode(root.path.join("opencode.db"));
-        this_week.cold_scan().expect("the week reads");
-        let (_, early) = movable_clock(utc("2026-11-04T12:00:00Z"));
-        let mut one_by_one = root
-            .source(early)
-            .with_opencode(root.path.join("opencode.db"));
-        one_by_one.cold_scan().expect("the early week reads");
-
-        let totals = k5d_session_costs(&this_week);
-        let each = k5d_session_costs(&one_by_one);
-        let mut differ = Vec::new();
-        for (index, case) in cases.iter().enumerate() {
-            let session = format!("s{index:02}");
-            let history = totals.get(&session).copied().unwrap_or(0.0);
-            let answers = each.get(&session).copied().unwrap_or(0.0);
-            eprintln!(
-                "k5d parity: {:<48} totals ${history:.4}  one by one ${answers:.4}",
-                case.name
-            );
-            if (history - answers).abs() > 1e-6 {
-                differ.push(format!("{}: ${history:.4} vs ${answers:.4}", case.name));
-            }
-        }
-        assert!(
-            differ.is_empty(),
-            "pre-week totals cost differently from the same answers read one by one: {differ:#?}"
-        );
     }
 
     #[test]
@@ -2536,12 +2376,21 @@ mod tests {
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
         let sunday = ms("2026-11-29T10:00:00Z");
-        crate::opencode_source::fixtures::insert_session(
+        crate::opencode_source::fixtures::insert_session_with_totals(
             &connection,
             "long",
             sunday,
             Some(sunday + 1_000),
             sunday + 1_000,
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.0,
+                input: 1_000_000,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#),
+            },
         );
         let million = r#"{"input":1000000,"output":0}"#;
         crate::opencode_source::fixtures::insert_answer(
@@ -2558,6 +2407,7 @@ mod tests {
         let mut source = root.source(clock).with_opencode(db.clone());
         source.cold_scan().expect("the Sunday scan reads");
         let sunday_row = k5d_row_cost(&source);
+        assert!(within(sunday_row, 4.0), "Sunday row: {sunday_row:?}");
 
         let monday = ms("2026-11-30T08:00:00Z");
         crate::opencode_source::fixtures::insert_answer(
@@ -2571,7 +2421,8 @@ mod tests {
         );
         connection
             .execute(
-                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2 where id = 'long'",
+                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2, \
+                 tokens_input = 2000000 where id = 'long'",
                 rusqlite::params![monday, monday + 1_000],
             )
             .expect("the session runs on Monday");
@@ -2579,6 +2430,7 @@ mod tests {
         source.forget_old();
         source.read_opencode(OpencodeRead::New);
         let monday_row = k5d_row_cost(&source);
+        assert!(within(monday_row, 8.0), "Monday row: {monday_row:?}");
 
         source.cold_scan().expect("the logs folder came back");
         let after_second_scan = k5d_row_cost(&source);
@@ -2595,6 +2447,14 @@ mod tests {
             (after_second_scan - restarted_row).abs() < 1e-6,
             "the logs folder came back on Monday and the cold scan ran again: row ${after_second_scan:.2}, the same data after a restart ${restarted_row:.2}"
         );
+        assert!(
+            within(after_second_scan, 8.0),
+            "row after rollover: {after_second_scan:?}"
+        );
+        assert!(
+            within(week, 4.0),
+            "the week must count only this week's stored answers, last week once: {week:?}"
+        );
     }
 
     fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
@@ -2602,12 +2462,21 @@ mod tests {
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
         let started = ms("2026-11-29T23:59:00Z");
-        crate::opencode_source::fixtures::insert_session(
+        crate::opencode_source::fixtures::insert_session_with_totals(
             &connection,
             "cross",
             started,
             None,
             ms(session_updated),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.0,
+                input: 0,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#),
+            },
         );
         let million = r#"{"input":1000000,"output":0}"#;
         crate::opencode_source::fixtures::insert_answer(
@@ -2636,7 +2505,8 @@ mod tests {
             .expect("the answer completes");
         connection
             .execute(
-                "update session_v2 set time_idle = ?1, time_updated = ?1 where id = 'cross'",
+                "update session_v2 set time_idle = ?1, time_updated = ?1, tokens_input = 1000000 \
+                 where id = 'cross'",
                 rusqlite::params![done],
             )
             .expect("the session closes");
@@ -2661,6 +2531,10 @@ mod tests {
             (running_row - restarted_row).abs() < 1e-6,
             "an answer begun at 23:59 on Sunday and finished on Monday: the running island shows ${running_row:.2}, a restart ${restarted_row:.2}"
         );
+        assert!(
+            within(running_row, 4.0),
+            "the whole session must be counted once from the totals: ${running_row:.2}"
+        );
     }
 
     #[test]
@@ -2674,6 +2548,10 @@ mod tests {
             (running_row - restarted_row).abs() < 1e-6,
             "an answer streaming over midnight: the running island shows ${running_row:.2}, a restart ${restarted_row:.2}"
         );
+        assert!(
+            within(running_row, 4.0),
+            "the streaming answer must be counted once through the totals: ${running_row:.2}"
+        );
     }
 
     #[test]
@@ -2682,12 +2560,21 @@ mod tests {
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
         let october = ms("2026-10-10T10:00:00Z");
-        crate::opencode_source::fixtures::insert_session(
+        crate::opencode_source::fixtures::insert_session_with_totals(
             &connection,
             "old",
             october,
             Some(october + 1_000),
             october + 1_000,
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.0,
+                input: 1_000_000,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#),
+            },
         );
         let million = r#"{"input":1000000,"output":0}"#;
         crate::opencode_source::fixtures::insert_answer(
@@ -2716,7 +2603,8 @@ mod tests {
         );
         connection
             .execute(
-                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2 where id = 'old'",
+                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2, \
+                 tokens_input = 2000000 where id = 'old'",
                 rusqlite::params![now, now + 1_000],
             )
             .expect("the session runs again on Wednesday");
@@ -2735,20 +2623,33 @@ mod tests {
             (running_row - restarted_row).abs() < 1e-6,
             "a session from October continued on Wednesday: running ${running_row:.2}, restarted ${restarted_row:.2}"
         );
+        assert!(
+            within(restarted_row, 8.0),
+            "the island first seeing the session on Wednesday must show the full session total: {restarted_row:?}"
+        );
     }
 
     #[test]
     fn an_own_price_change_reprices_a_model_used_only_before_the_week() {
-        let root = TempRoot::new("k5d-reprice");
+        let root = TempRoot::new("k5e-reprice");
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
         let old = ms("2026-11-10T10:00:00Z");
-        crate::opencode_source::fixtures::insert_session(
+        crate::opencode_source::fixtures::insert_session_with_totals(
             &connection,
             "old",
             ms("2026-11-25T10:04:00Z"),
             Some(ms("2026-11-25T10:05:00Z")),
             ms("2026-11-25T10:05:00Z"),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.0,
+                input: 1_000_000,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"qwen3.8-flash-next"}"#),
+            },
         );
         crate::opencode_source::fixtures::insert_answer(
             &connection,
@@ -2775,11 +2676,10 @@ mod tests {
         );
 
         source.set_price_overrides(qwen_price(1.0));
-        source.reprice_week();
 
         assert!(
             within(k5d_row_cost(&source), 1.0),
-            "the row must follow the new own price through the history: {:?}",
+            "the row must follow the new own price without any re-read: {:?}",
             k5d_row_cost(&source)
         );
     }
@@ -2889,25 +2789,87 @@ mod tests {
     }
 
     #[test]
-    fn a_forty_thousand_answer_session_since_august_is_stored_as_one_history_entry_per_model() {
+    fn a_model_priced_only_in_the_session_totals_is_labelled_priced_by_the_agent() {
+        let root = TempRoot::new("k5e-labels");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let now = ms("2026-11-30T10:00:00Z");
+        crate::opencode_source::fixtures::insert_session_with_totals(
+            &connection,
+            "oc",
+            now,
+            Some(now + 1_000),
+            now + 1_000,
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 5.0,
+                input: 1_000_000,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"mystery-1","providerID":"gateway"}"#),
+            },
+        );
+        drop(connection);
+
+        let (_, clock) = movable_clock(utc("2026-11-30T12:00:00Z"));
+        let mut source = root.source(clock).with_opencode(db);
+        source.cold_scan().expect("the scan reads");
+        let snapshot = source.snapshot();
+        let rows = crate::settings_window::price_rows(
+            &snapshot.models_seen,
+            &BTreeMap::new(),
+            &PriceTable::embedded(),
+            &snapshot.unpriced_models,
+            &snapshot.reported_models,
+        );
+        let agent = "Priced by the agent that ran it";
+        let row = rows
+            .iter()
+            .find(|row| row.model == "gateway/mystery-1")
+            .expect("the totals model reaches the price list");
+        assert_eq!(
+            row.builtin, agent,
+            "OpenCode reported $5.00 for the session this model ran, so it must read as priced by the agent"
+        );
+        assert!(
+            snapshot.unpriced_models.is_empty(),
+            "{:?}",
+            snapshot.unpriced_models
+        );
+    }
+
+    #[test]
+    fn a_forty_thousand_answer_session_since_august_stores_only_this_week_answers() {
         let root = TempRoot::new("opencode-months");
         let db = opencode_db_in(&root);
         months_long_fixture(&db, 40_000, 2_048);
+        let week_answers = {
+            let connection = rusqlite::Connection::open(&db).expect("the fixture opens");
+            connection
+                .query_row(
+                    "select count(*) from session_message \
+                     where type = 'assistant' and time_created >= ?1",
+                    rusqlite::params![ms("2026-11-23T00:00:00Z")],
+                    |row| row.get::<_, i64>(0),
+                )
+                .expect("the count reads")
+        };
         let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
 
         let started = Instant::now();
         source.cold_scan().expect("the scan succeeds");
         let cold = started.elapsed();
 
-        let stored = source
+        let session = source
             .opencode
             .as_ref()
             .expect("opencode is wired")
             .store
             .sessions()
             .next()
-            .expect("the session is there")
-            .message_count();
+            .expect("the session is there");
+        let stored = session.message_count();
         let snapshot = source.snapshot();
         let row = snapshot
             .rows
@@ -2915,17 +2877,29 @@ mod tests {
             .find(|row| row.provider == Provider::OpenCode)
             .expect("the opencode session shows up");
         eprintln!(
-            "k5c: one session of 40 000 answers since August: cold read {cold:?}, stored {stored}, row ${:.2}, week ${:.2}",
+            "k5e: one session of 40 000 answers since August: cold read {cold:?}, stored {stored}, row ${:.2}, week ${:.2}",
             row.cost_usd, snapshot.week_usd
         );
         assert!(
-            stored <= 831,
-            "830 of this week's answers plus one stored per-model total is the ceiling, the session keeps {stored}"
+            cold < std::time::Duration::from_secs(2),
+            "a cold read of the 40 000-answer fixture must not crawl: {cold:?}"
+        );
+        assert!(
+            stored as i64 == week_answers,
+            "only this week's {week_answers} answers may be stored individually, the session keeps {stored}"
         );
         assert!(
             (row.cost_usd - 80.0).abs() < 0.01,
-            "the row must cost the sum of all 40 000 answers at $0.002: {:?}",
+            "the row must cost OpenCode's own whole-session total: {:?}",
             row.cost_usd
+        );
+        assert!(
+            snapshot
+                .reported_models
+                .iter()
+                .any(|model| model == "gateway/qwen3.8-flash-next"),
+            "the totals-priced model must read as priced by the agent: {:?}",
+            snapshot.reported_models
         );
     }
 }

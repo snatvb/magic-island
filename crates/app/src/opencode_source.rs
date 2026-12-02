@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -6,14 +6,12 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OpenFlags, params};
 
 use agent_island_core::opencode::{
-    OpenCodeAnswer, OpenCodeHistory, OpenCodeSessionRow, parse_answer,
+    OpenCodeAnswer, OpenCodeSessionRow, SessionTotals, parse_answer, parse_session_model,
 };
-use agent_island_core::pricing::{PriceTable, Speed, TokenUsage};
+use agent_island_core::pricing::TokenUsage;
 
-const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated from session_v2 where time_updated >= ?1";
+const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, model from session_v2 where time_updated >= ?1";
 const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and time_created >= ?1";
-const PRE_WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and json_valid(data) = 1 and session_id in (select id from session_v2 where time_updated >= ?1) and time_created < ?2 order by session_id, id";
-const PRE_WEEK_FOR_SESSION: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and json_valid(data) = 1 and session_id = ?1 and time_created < ?2 order by id";
 const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated >= ?2";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
@@ -22,7 +20,6 @@ const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
 pub struct OpenCodeRows {
     pub sessions: Vec<OpenCodeSessionRow>,
     pub answers: Vec<OpenCodeAnswer>,
-    pub history: Vec<OpenCodeHistory>,
 }
 
 struct FetchedAnswer {
@@ -41,7 +38,6 @@ pub struct OpenCodeReader {
     answer_updated: Option<i64>,
     newest_created: Option<i64>,
     streaming: BTreeMap<(String, String), i64>,
-    streamed_done: BTreeSet<(String, String)>,
 }
 
 fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
@@ -63,94 +59,42 @@ impl OpenCodeReader {
             answer_updated: None,
             newest_created: None,
             streaming: BTreeMap::new(),
-            streamed_done: BTreeSet::new(),
         }
     }
 
-    pub fn read_week(
-        &mut self,
-        week_start: DateTime<Utc>,
-        prices: &PriceTable,
-    ) -> rusqlite::Result<OpenCodeRows> {
-        self.read_week_from(week_start.timestamp_millis(), prices)
+    pub fn read_week(&mut self, week_start: DateTime<Utc>) -> rusqlite::Result<OpenCodeRows> {
+        self.read_week_from(week_start.timestamp_millis())
     }
 
-    pub fn read_new(
-        &mut self,
-        prices: &PriceTable,
-        loaded_history: &BTreeSet<String>,
-    ) -> rusqlite::Result<OpenCodeRows> {
+    pub fn read_new(&mut self) -> rusqlite::Result<OpenCodeRows> {
         if !self.week_read {
-            return self.read_week_from(self.week_start, prices);
+            return self.read_week_from(self.week_start);
         }
         let floor = self.floor();
         let session_from = self.session_updated.unwrap_or(self.week_start);
         let answer_from = self.answer_updated.unwrap_or(self.week_start);
-        let mut history = Vec::new();
         let connection = open_read_only(&self.path)?;
         let sessions = fetch_sessions(&connection, session_from)?;
-        let answers = fetch_new_answers(
-            &connection,
-            floor,
-            answer_from,
-            self.week_start,
-            &self.streaming,
-            loaded_history,
-        )?;
-        for item in &answers {
-            if item.completed
-                && item.created < self.week_start
-                && self.streaming.contains_key(&item.identity)
-            {
-                self.streamed_done.insert(item.identity.clone());
-            }
-        }
-        for (row, _) in &sessions {
-            if !loaded_history.contains(&row.id) {
-                let pre_week = fetch_pre_week(
-                    &connection,
-                    PRE_WEEK_FOR_SESSION,
-                    &[&row.id, &self.week_start],
-                    prices,
-                    |session, id| {
-                        let identity = (session.to_string(), id.to_string());
-                        self.streaming.contains_key(&identity)
-                            || self.streamed_done.contains(&identity)
-                    },
-                )?;
-                history.extend(pre_week.history);
-            }
-        }
+        let answers = fetch_new_answers(&connection, floor, answer_from)?;
         drop(connection);
         self.remember(&sessions, &answers);
         Ok(OpenCodeRows {
             sessions: sessions.into_iter().map(|(row, _)| row).collect(),
             answers: answers.into_iter().filter_map(|item| item.answer).collect(),
-            history,
         })
     }
 
-    fn read_week_from(&mut self, from: i64, prices: &PriceTable) -> rusqlite::Result<OpenCodeRows> {
+    fn read_week_from(&mut self, from: i64) -> rusqlite::Result<OpenCodeRows> {
         let connection = open_read_only(&self.path)?;
         let sessions = fetch_sessions(&connection, from)?;
-        let mut answers = fetch_week_answers(&connection, from)?;
-        let pre_week = fetch_pre_week(
-            &connection,
-            PRE_WEEK_ANSWERS,
-            &[&from, &from],
-            prices,
-            |_, _| false,
-        )?;
+        let answers = fetch_week_answers(&connection, from)?;
         drop(connection);
-        answers.extend(pre_week.streamed);
         self.remember(&sessions, &answers);
         self.week_read = true;
         self.week_start = from;
-        self.streamed_done.clear();
         Ok(OpenCodeRows {
             sessions: sessions.into_iter().map(|(row, _)| row).collect(),
             answers: answers.into_iter().filter_map(|item| item.answer).collect(),
-            history: pre_week.history,
         })
     }
 
@@ -210,130 +154,13 @@ fn fetch_week_answers(connection: &Connection, from: i64) -> rusqlite::Result<Ve
     collect_answers(statement.query_map(params![from], answer_from_row)?)
 }
 
-struct PreWeek {
-    history: Vec<OpenCodeHistory>,
-    streamed: Vec<FetchedAnswer>,
-}
-
-enum PreWeekRow {
-    Completed(OpenCodeAnswer),
-    Streaming(FetchedAnswer),
-}
-
-struct PreWeekTotal {
-    usage: TokenUsage,
-    reported_cost: f64,
-    cost_usd: f64,
-    last_at: DateTime<Utc>,
-}
-
-impl PreWeekTotal {
-    fn new(answer: &OpenCodeAnswer, prices: &PriceTable) -> PreWeekTotal {
-        PreWeekTotal {
-            usage: answer.usage,
-            reported_cost: answer.reported_cost,
-            cost_usd: answer_cost(answer, prices),
-            last_at: answer.at,
-        }
-    }
-
-    fn add(&mut self, answer: &OpenCodeAnswer, prices: &PriceTable) {
-        self.usage.input += answer.usage.input;
-        self.usage.output += answer.usage.output;
-        self.usage.cache_read += answer.usage.cache_read;
-        self.usage.cache_write_5m += answer.usage.cache_write_5m;
-        self.usage.cache_write_1h += answer.usage.cache_write_1h;
-        self.reported_cost += answer.reported_cost;
-        self.cost_usd += answer_cost(answer, prices);
-        self.last_at = self.last_at.max(answer.at);
-    }
-
-    fn into_history(self, session_id: String, model: String) -> OpenCodeHistory {
-        OpenCodeHistory {
-            session_id,
-            model,
-            usage: self.usage,
-            reported_cost: self.reported_cost,
-            cost_usd: self.cost_usd,
-            last_at: self.last_at,
-        }
-    }
-}
-
-fn answer_cost(answer: &OpenCodeAnswer, prices: &PriceTable) -> f64 {
-    prices
-        .cost_with_report(
-            &answer.model,
-            &answer.usage,
-            Speed::Standard,
-            Some(answer.reported_cost),
-        )
-        .unwrap_or_default()
-}
-
-fn fetch_pre_week(
-    connection: &Connection,
-    sql: &str,
-    bounds: &[&dyn rusqlite::ToSql],
-    prices: &PriceTable,
-    excluded: impl Fn(&str, &str) -> bool,
-) -> rusqlite::Result<PreWeek> {
-    let mut statement = connection.prepare(sql)?;
-    let mut totals: BTreeMap<(String, String), PreWeekTotal> = BTreeMap::new();
-    let mut streamed = Vec::new();
-    for item in statement.query_map(bounds, pre_week_from_row)? {
-        let Some(item) = item? else {
-            continue;
-        };
-        match item {
-            PreWeekRow::Completed(answer) => {
-                if excluded(&answer.session_id, &answer.message_id) {
-                    continue;
-                }
-                let key = (answer.session_id.clone(), answer.model.clone());
-                match totals.get_mut(&key) {
-                    Some(total) => total.add(&answer, prices),
-                    None => {
-                        totals.insert(key, PreWeekTotal::new(&answer, prices));
-                    }
-                }
-            }
-            PreWeekRow::Streaming(item) => streamed.push(item),
-        }
-    }
-    let history = totals
-        .into_iter()
-        .map(|((session_id, model), total)| total.into_history(session_id, model))
-        .collect();
-    Ok(PreWeek { history, streamed })
-}
-
 fn fetch_new_answers(
     connection: &Connection,
     from: i64,
     updated_from: i64,
-    week_start: i64,
-    streaming: &BTreeMap<(String, String), i64>,
-    loaded_history: &BTreeSet<String>,
 ) -> rusqlite::Result<Vec<FetchedAnswer>> {
     let mut statement = connection.prepare(ANSWERS_AFTER)?;
-    let rows = collect_answers(statement.query_map(params![from, updated_from], answer_from_row)?)?;
-    Ok(rows
-        .into_iter()
-        .filter(|item| !aggregated_before_week(item, week_start, streaming, loaded_history))
-        .collect())
-}
-
-fn aggregated_before_week(
-    item: &FetchedAnswer,
-    week_start: i64,
-    streaming: &BTreeMap<(String, String), i64>,
-    loaded_history: &BTreeSet<String>,
-) -> bool {
-    item.created < week_start
-        && item.completed
-        && !streaming.contains_key(&item.identity)
-        && loaded_history.contains(&item.identity.0)
+    collect_answers(statement.query_map(params![from, updated_from], answer_from_row)?)
 }
 
 fn collect_answers(
@@ -355,6 +182,7 @@ fn session_from_row(
     let Some(id) = row.get::<_, Option<String>>(0)? else {
         return Ok((None, updated));
     };
+    let totals = session_totals(row)?;
     Ok((
         Some(OpenCodeSessionRow {
             id,
@@ -367,9 +195,50 @@ fn session_from_row(
             idle: row
                 .get::<_, Option<i64>>(5)?
                 .and_then(DateTime::from_timestamp_millis),
+            totals,
         }),
         updated,
     ))
+}
+
+fn session_totals(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionTotals>> {
+    let cost = row.get::<_, Option<f64>>(7)?;
+    let input = row.get::<_, Option<i64>>(8)?;
+    let output = row.get::<_, Option<i64>>(9)?;
+    let reasoning = row.get::<_, Option<i64>>(10)?;
+    let cache_read = row.get::<_, Option<i64>>(11)?;
+    let cache_write = row.get::<_, Option<i64>>(12)?;
+    let model = row.get::<_, Option<String>>(13)?;
+    let (
+        Some(cost),
+        Some(input),
+        Some(output),
+        Some(reasoning),
+        Some(cache_read),
+        Some(cache_write),
+    ) = (cost, input, output, reasoning, cache_read, cache_write)
+    else {
+        return Ok(None);
+    };
+    Ok(Some(SessionTotals {
+        model: model.as_deref().and_then(parse_session_model),
+        usage: TokenUsage {
+            input: token_count(input),
+            output: token_count(output) + token_count(reasoning),
+            cache_read: token_count(cache_read),
+            cache_write_5m: token_count(cache_write),
+            cache_write_1h: 0,
+        },
+        reported_cost: if cost.is_finite() && cost > 0.0 {
+            cost
+        } else {
+            0.0
+        },
+    }))
+}
+
+fn token_count(tokens: i64) -> u64 {
+    u64::try_from(tokens).unwrap_or_default()
 }
 
 fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAnswer>> {
@@ -397,35 +266,6 @@ fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAn
         completed,
         answer,
     }))
-}
-
-fn pre_week_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<PreWeekRow>> {
-    let id = row.get::<_, Option<String>>(0)?;
-    let session_id = row.get::<_, Option<String>>(1)?;
-    let created = row.get::<_, Option<i64>>(2)?;
-    let updated = row.get::<_, Option<i64>>(3)?;
-    let data = row.get::<_, Option<String>>(4)?;
-    let (Some(id), Some(session_id), Some(created), Some(updated)) =
-        (id, session_id, created, updated)
-    else {
-        return Ok(None);
-    };
-    let Some(answer) = data
-        .as_deref()
-        .and_then(|data| parse_answer(&session_id, &id, data))
-    else {
-        return Ok(None);
-    };
-    if answer.completed.is_some() {
-        return Ok(Some(PreWeekRow::Completed(answer)));
-    }
-    Ok(Some(PreWeekRow::Streaming(FetchedAnswer {
-        identity: (session_id, id),
-        created,
-        updated,
-        completed: false,
-        answer: Some(answer),
-    })))
 }
 
 fn forget_abandoned(streaming: &mut BTreeMap<(String, String), i64>, newest: Option<i64>) {
@@ -474,7 +314,14 @@ pub(crate) mod fixtures {
                      title text,
                      time_busy integer,
                      time_idle integer,
-                     time_updated integer
+                     time_updated integer,
+                     cost real,
+                     tokens_input integer,
+                     tokens_output integer,
+                     tokens_reasoning integer,
+                     tokens_cache_read integer,
+                     tokens_cache_write integer,
+                     model text
                  );
                  create table session_message (
                      id text primary key,
@@ -514,6 +361,46 @@ pub(crate) mod fixtures {
         .expect("the session row inserts");
     }
 
+    pub(crate) struct FixtureTotals<'a> {
+        pub(crate) cost: f64,
+        pub(crate) input: i64,
+        pub(crate) output: i64,
+        pub(crate) reasoning: i64,
+        pub(crate) cache_read: i64,
+        pub(crate) cache_write: i64,
+        pub(crate) model: Option<&'a str>,
+    }
+
+    pub(crate) fn insert_session_with_totals(
+        db: &Connection,
+        id: &str,
+        busy: i64,
+        idle: Option<i64>,
+        updated: i64,
+        totals: &FixtureTotals<'_>,
+    ) {
+        db.execute(
+            "insert into session_v2 (id, parent_id, directory, title, time_busy, time_idle, \
+             time_updated, cost, tokens_input, tokens_output, tokens_reasoning, \
+             tokens_cache_read, tokens_cache_write, model)
+             values (?1, null, 'J:\\proj\\demo', 'Fix the build', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                id,
+                busy,
+                idle,
+                updated,
+                totals.cost,
+                totals.input,
+                totals.output,
+                totals.reasoning,
+                totals.cache_read,
+                totals.cache_write,
+                totals.model
+            ],
+        )
+        .expect("the session row with totals inserts");
+    }
+
     pub(crate) fn insert_answer(
         db: &Connection,
         id: &str,
@@ -551,23 +438,20 @@ pub(crate) mod fixtures {
 
 #[cfg(test)]
 mod tests {
-    use super::fixtures::{answer_data, create_fixture_db, insert_answer, insert_session};
-    use super::{
-        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, PRE_WEEK_ANSWERS, WEEK_ANSWERS,
-        fetch_pre_week, fetch_week_answers, is_opencode_change, open_read_only,
+    use super::fixtures::{
+        answer_data, create_fixture_db, insert_answer, insert_session, insert_session_with_totals,
     };
-    use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow};
-    use agent_island_core::pricing::{PriceTable, TokenUsage};
+    use super::{
+        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, is_opencode_change,
+        open_read_only,
+    };
+    use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, SessionTotals};
+    use agent_island_core::pricing::TokenUsage;
     use chrono::{DateTime, Utc};
     use rusqlite::{Connection, params};
-    use std::collections::BTreeSet;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
-
-    fn table() -> PriceTable {
-        PriceTable::embedded()
-    }
 
     struct TempDir {
         path: PathBuf,
@@ -631,6 +515,28 @@ mod tests {
             title: Some(title.to_string()),
             busy: busy.map(utc),
             idle: idle.map(utc),
+            totals: None,
+        }
+    }
+
+    fn session_with_totals(id: &str, totals: SessionTotals) -> OpenCodeSessionRow {
+        OpenCodeSessionRow {
+            totals: Some(totals),
+            ..session_row(id, "J:\\proj\\demo", "Fix the build", None, None)
+        }
+    }
+
+    fn totals(model: Option<&str>, input: i64, cost: f64) -> SessionTotals {
+        SessionTotals {
+            model: model.map(str::to_string),
+            usage: TokenUsage {
+                input: input as u64,
+                output: 0,
+                cache_read: 0,
+                cache_write_5m: 0,
+                cache_write_1h: 0,
+            },
+            reported_cost: cost,
         }
     }
 
@@ -688,16 +594,25 @@ mod tests {
     }
 
     #[test]
-    fn read_week_reads_week_answers_and_pre_week_totals() {
+    fn read_week_reads_sessions_with_their_totals_and_only_this_week_answers() {
         let dir = TempDir::new("read-week");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
-        insert_session(
+        insert_session_with_totals(
             &connection,
             "s1",
             ms("2026-11-25T10:00:00Z"),
             None,
             ms("2026-11-25T10:05:00Z"),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 8.0,
+                input: 1_000_000,
+                output: 20,
+                reasoning: 5,
+                cache_read: 7,
+                cache_write: 3,
+                model: Some(r#"{"id":"qwen3.8-flash-next","providerID":"gateway","variant":"max"}"#),
+            },
         );
         insert_session(
             &connection,
@@ -705,6 +620,29 @@ mod tests {
             ms("2026-11-20T10:00:00Z"),
             None,
             ms("2026-11-20T10:05:00Z"),
+        );
+        insert_session(
+            &connection,
+            "s2",
+            ms("2026-11-25T11:00:00Z"),
+            None,
+            ms("2026-11-25T11:05:00Z"),
+        );
+        insert_session_with_totals(
+            &connection,
+            "s3",
+            ms("2026-11-25T12:00:00Z"),
+            None,
+            ms("2026-11-25T12:05:00Z"),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: -2.0,
+                input: 10,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: None,
+            },
         );
         insert_answer(
             &connection,
@@ -757,19 +695,41 @@ mod tests {
         drop(connection);
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        let rows = reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        let rows = reader.read_week(week_start()).expect("the week reads");
 
         assert_eq!(
             rows.sessions,
-            vec![session_row(
-                "s1",
-                "J:\\proj\\demo",
-                "Fix the build",
-                Some("2026-11-25T10:00:00Z"),
-                None,
-            )]
+            vec![
+                OpenCodeSessionRow {
+                    busy: Some(utc("2026-11-25T10:00:00Z")),
+                    ..session_with_totals(
+                        "s1",
+                        SessionTotals {
+                            model: Some("gateway/qwen3.8-flash-next".to_string()),
+                            usage: TokenUsage {
+                                input: 1_000_000,
+                                output: 25,
+                                cache_read: 7,
+                                cache_write_5m: 3,
+                                cache_write_1h: 0,
+                            },
+                            reported_cost: 8.0,
+                        }
+                    )
+                },
+                session_row(
+                    "s2",
+                    "J:\\proj\\demo",
+                    "Fix the build",
+                    Some("2026-11-25T11:00:00Z"),
+                    None,
+                ),
+                OpenCodeSessionRow {
+                    busy: Some(utc("2026-11-25T12:00:00Z")),
+                    ..session_with_totals("s3", totals(None, 10, 0.0))
+                },
+            ],
+            "rows carry OpenCode's own totals; a negative cost clamps to zero and NULL totals read as none"
         );
         assert_eq!(
             rows.answers,
@@ -781,29 +741,8 @@ mod tests {
                 "claude/claude-opus-5-5",
                 1_000_000,
             )],
-            "only answers created this week are read individually"
+            "only answers created this week are read individually; a pre-week answer must never be read"
         );
-        assert_eq!(rows.history.len(), 1);
-        let history = &rows.history[0];
-        assert_eq!(history.session_id, "s1");
-        assert_eq!(history.model, "claude/claude-opus-5-5");
-        assert_eq!(
-            history.usage,
-            TokenUsage {
-                input: 1,
-                output: 0,
-                cache_read: 0,
-                cache_write_5m: 0,
-                cache_write_1h: 0,
-            }
-        );
-        assert_eq!(history.reported_cost, 0.0);
-        assert!(
-            (history.cost_usd - 4.0 / 1_000_000.0).abs() < 1e-12,
-            "the total must be the price of the one pre-week answer: {:?}",
-            history.cost_usd
-        );
-        assert_eq!(history.last_at, utc("2026-11-20T10:00:00Z"));
     }
 
     #[test]
@@ -837,7 +776,7 @@ mod tests {
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
         let rows = reader
-            .read_new(&table(), &BTreeSet::new())
+            .read_new()
             .expect("the first read_new reads the week itself");
 
         assert_eq!(
@@ -892,9 +831,7 @@ mod tests {
         );
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         insert_answer(
             &connection,
@@ -911,9 +848,7 @@ mod tests {
                 0,
             ),
         );
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the new answer reads");
+        let rows = reader.read_new().expect("the new answer reads");
 
         assert_eq!(
             rows.sessions,
@@ -972,9 +907,7 @@ mod tests {
         );
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         connection
             .execute(
@@ -991,9 +924,7 @@ mod tests {
                 ],
             )
             .expect("the answer updates");
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the completed answer reads again");
+        let rows = reader.read_new().expect("the completed answer reads again");
 
         assert_eq!(
             rows.answers,
@@ -1022,9 +953,7 @@ mod tests {
         );
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         connection
             .execute(
@@ -1032,9 +961,7 @@ mod tests {
                 params![ms("2026-11-25T10:06:00Z")],
             )
             .expect("the session updates");
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the updated session reads again");
+        let rows = reader.read_new().expect("the updated session reads again");
 
         assert_eq!(
             rows.sessions,
@@ -1045,6 +972,7 @@ mod tests {
                 title: Some("Renamed".to_string()),
                 busy: Some(utc("2026-11-25T10:00:00Z")),
                 idle: None,
+                totals: None,
             }]
         );
     }
@@ -1079,16 +1007,10 @@ mod tests {
         drop(connection);
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
-        let first = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("nothing changed");
-        let second = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("nothing changed");
+        let first = reader.read_new().expect("nothing changed");
+        let second = reader.read_new().expect("nothing changed");
         assert_eq!(first, second);
         assert_eq!(
             first,
@@ -1108,7 +1030,6 @@ mod tests {
                     "claude/claude-opus-5-5",
                     1,
                 )],
-                history: vec![],
             }
         );
     }
@@ -1151,9 +1072,7 @@ mod tests {
         );
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         insert_answer(
             &connection,
@@ -1170,9 +1089,7 @@ mod tests {
                 0,
             ),
         );
-        let middle = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the later answer reads");
+        let middle = reader.read_new().expect("the later answer reads");
         assert_eq!(message_ids(&middle.answers), ["m-new", "m-later"]);
 
         connection
@@ -1190,9 +1107,7 @@ mod tests {
                 ],
             )
             .expect("the old answer completes");
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the old answer reads again");
+        let rows = reader.read_new().expect("the old answer reads again");
 
         assert_eq!(message_ids(&rows.answers), ["m-old", "m-later"]);
         let old = rows
@@ -1228,9 +1143,7 @@ mod tests {
             );
         }
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:29:00Z"));
     }
@@ -1272,9 +1185,7 @@ mod tests {
             ),
         );
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:00:00Z"));
     }
@@ -1294,9 +1205,7 @@ mod tests {
         drop(connection);
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        let rows = reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        let rows = reader.read_week(week_start()).expect("the week reads");
         assert_eq!(rows.sessions.len(), 1);
     }
 
@@ -1317,7 +1226,7 @@ mod tests {
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
 
         let started = Instant::now();
-        let outcome = reader.read_week(week_start(), &table());
+        let outcome = reader.read_week(week_start());
         let elapsed = started.elapsed();
 
         assert!(
@@ -1360,7 +1269,7 @@ mod tests {
         drop(connection);
 
         let rows = reader
-            .read_new(&table(), &BTreeSet::new())
+            .read_new()
             .expect("a database created after the reader was made still reads");
         assert_eq!(rows.sessions.len(), 1);
         assert_eq!(rows.answers.len(), 1);
@@ -1399,13 +1308,13 @@ mod tests {
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
         assert!(
-            reader.read_week(week_start(), &table()).is_err(),
+            reader.read_week(week_start()).is_err(),
             "a week read during a held write lock must fail"
         );
         writer.execute_batch("commit;").expect("the writer commits");
 
         let rows = reader
-            .read_new(&table(), &BTreeSet::new())
+            .read_new()
             .expect("the week still reads after the failed read");
         assert_eq!(rows.sessions.len(), 1);
         assert_eq!(rows.answers.len(), 1);
@@ -1418,14 +1327,10 @@ mod tests {
         let writer = create_fixture_db(&db, true);
         insert_session(&writer, "a", base(), None, base() + 100);
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         insert_session(&writer, "b", base(), None, base() + 200);
-        reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the new session reads");
+        reader.read_new().expect("the new session reads");
         writer
             .execute(
                 "update session_v2 set time_idle = ?2, time_updated = ?2 where id = ?1",
@@ -1433,9 +1338,7 @@ mod tests {
             )
             .expect("session a closes");
 
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the closed session reads");
+        let rows = reader.read_new().expect("the closed session reads");
         let closed = rows
             .sessions
             .iter()
@@ -1451,9 +1354,7 @@ mod tests {
         let writer = create_fixture_db(&db, true);
         insert_session(&writer, "s1", base(), None, base());
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         insert_answer(
             &writer,
@@ -1473,9 +1374,7 @@ mod tests {
             base() + 30,
             &answer_data(base() + 20, Some(base() + 30), "claude-opus-5-5", 0, 1),
         );
-        reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("both answers read");
+        reader.read_new().expect("both answers read");
         writer
             .execute(
                 "update session_message set time_updated = ?2, data = ?3 where id = ?1",
@@ -1487,9 +1386,7 @@ mod tests {
             )
             .expect("the slow answer completes in the newest millisecond");
 
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the completion reads");
+        let rows = reader.read_new().expect("the completion reads");
         let slow = rows
             .answers
             .iter()
@@ -1506,9 +1403,7 @@ mod tests {
         let writer = create_fixture_db(&db, true);
         insert_session(&writer, "s1", base(), None, base());
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        reader.read_week(week_start()).expect("the week reads");
 
         insert_answer(
             &writer,
@@ -1519,9 +1414,7 @@ mod tests {
             base() + 20,
             &answer_data(base() + 20, Some(base() + 20), "claude-opus-5-5", 0, 1),
         );
-        reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the newer answer reads");
+        reader.read_new().expect("the newer answer reads");
         insert_answer(
             &writer,
             "later",
@@ -1532,9 +1425,7 @@ mod tests {
             &answer_data(base() + 20, Some(base() + 20), "claude-opus-5-5", 0, 1_000),
         );
 
-        let rows = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the later answer reads");
+        let rows = reader.read_new().expect("the later answer reads");
         let later = rows
             .answers
             .iter()
@@ -1552,12 +1443,8 @@ mod tests {
         drop(writer);
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
-        reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("the new rows read");
+        reader.read_week(week_start()).expect("the week reads");
+        reader.read_new().expect("the new rows read");
 
         fs::remove_file(&db).expect(
             "OpenCode cannot delete or replace opencode.db while the island runs: the reader holds the file",
@@ -1565,7 +1452,7 @@ mod tests {
     }
 
     #[test]
-    fn a_week_without_activity_does_not_load_the_session_history() {
+    fn a_week_without_activity_reads_no_answers() {
         let dir = TempDir::new("history");
         let db = dir.db("opencode");
         let writer = create_fixture_db(&db, true);
@@ -1584,14 +1471,10 @@ mod tests {
         drop(writer);
 
         let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        let week = reader
-            .read_week(week_start(), &table())
-            .expect("the week reads");
+        let week = reader.read_week(week_start()).expect("the week reads");
         assert_eq!(week, OpenCodeRows::default());
 
-        let new = reader
-            .read_new(&table(), &BTreeSet::new())
-            .expect("nothing happened this week");
+        let new = reader.read_new().expect("nothing happened this week");
         assert_eq!(
             new,
             OpenCodeRows::default(),
@@ -1631,35 +1514,30 @@ mod tests {
     }
 
     #[test]
-    fn the_pre_week_query_uses_the_session_time_created_index() {
-        let dir = TempDir::new("plan-history");
-        let db = dir.db("opencode");
-        let writer = create_fixture_db(&db, false);
-        drop(writer);
-
-        let plan = query_plan(&db, PRE_WEEK_ANSWERS, &[&0_i64, &0_i64]);
-        eprintln!("k5d pre-week plan: {plan}");
-        assert!(
-            plan.contains("session_message_session_time_created_id_idx"),
-            "the pre-week query does not use the session index: {plan}"
-        );
-    }
-
-    #[test]
-    fn pre_week_answers_on_a_forty_thousand_answer_session_read_in_under_two_seconds() {
+    fn a_forty_thousand_answer_session_stores_only_this_week_answers_and_reads_cold_in_two_seconds()
+    {
         let dir = TempDir::new("plan-40k");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, false);
         connection.execute_batch("begin").expect("the batch starts");
-        insert_session(
+        insert_session_with_totals(
             &connection,
             "long",
             ms("2026-08-01T00:00:00Z"),
             None,
             ms("2026-11-25T10:05:00Z"),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 80.0,
+                input: 48_000_000,
+                output: 12_000_000,
+                reasoning: 0,
+                cache_read: 360_000_000,
+                cache_write: 0,
+                model: Some(r#"{"id":"qwen3.8-flash-next","providerID":"gateway"}"#),
+            },
         );
         let start = ms("2026-08-01T00:00:00Z");
-        let end = ms("2026-11-25T10:00:00Z");
+        let end = ms("2026-11-22T23:59:00Z");
         let step = (end - start) / 40_000;
         let text = "q".repeat(2_048);
         for a in 0..40_000 {
@@ -1677,66 +1555,46 @@ mod tests {
                 &data,
             );
         }
+        let week_at = ms("2026-11-25T09:00:00Z");
+        insert_answer(
+            &connection,
+            "msg_week",
+            "long",
+            "assistant",
+            week_at,
+            week_at,
+            &answer_data(week_at, Some(week_at), "qwen3.8-flash-next", 1_000, 0),
+        );
         connection.execute_batch("commit;").expect("commits");
         drop(connection);
 
-        let plan = query_plan(
-            &db,
-            PRE_WEEK_ANSWERS,
-            &[&ms("2026-11-23T00:00:00Z"), &ms("2026-11-23T00:00:00Z")],
-        );
-        let connection = open_read_only(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         let started = Instant::now();
-        let pre_week = fetch_pre_week(
-            &connection,
-            PRE_WEEK_ANSWERS,
-            &[&ms("2026-11-23T00:00:00Z"), &ms("2026-11-23T00:00:00Z")],
-            &table(),
-            |_, _| false,
-        )
-        .expect("pre-week read");
-        let totals_time = started.elapsed();
-        let started = Instant::now();
-        let week = fetch_week_answers(&connection, ms("2026-11-23T00:00:00Z")).expect("week read");
-        let week_time = started.elapsed();
-        drop(connection);
-        eprintln!(
-            "k5d 40 000 answers: pre-week plan [{plan}], totals {totals_time:?} ({} aggregate entries, {} streamed rows held), week answers {week_time:?} ({} rows)",
-            pre_week.history.len(),
-            pre_week.streamed.len(),
-            week.len(),
-        );
+        let rows = reader
+            .read_week(week_start())
+            .expect("the cold week read succeeds");
+        let elapsed = started.elapsed();
+        eprintln!("k5e 40 000-answer fixture cold read: {elapsed:?}");
         assert!(
-            plan.contains("session_message_session_time_created_id_idx"),
-            "on the big fixture the pre-week query abandoned the session index: {plan}"
+            elapsed < Duration::from_secs(2),
+            "a cold read of the 40 000-answer fixture must not crawl: {elapsed:?}"
         );
         assert_eq!(
-            pre_week.history.len(),
-            1,
-            "one entry for the session's one model"
+            message_ids(&rows.answers),
+            vec!["msg_week"],
+            "the 40 000 pre-week answers must not be read or stored individually"
         );
-        assert!(pre_week.streamed.is_empty(), "every answer is completed");
-        let history = &pre_week.history[0];
-        let counted = history.usage.input / 1_200;
-        let week_count = week.iter().filter(|item| item.answer.is_some()).count() as u64;
+        assert_eq!(rows.sessions.len(), 1);
+        let stored = rows.sessions[0]
+            .totals
+            .as_ref()
+            .expect("the session row carries OpenCode's own totals");
+        assert_eq!(stored.reported_cost, 80.0, "{stored:?}");
         assert_eq!(
-            counted + week_count,
-            40_000,
-            "every answer must sit either in the totals or in the individually read week"
+            stored.model.as_deref(),
+            Some("gateway/qwen3.8-flash-next"),
+            "{stored:?}"
         );
-        let expected_cost = counted as f64 * 0.002;
-        assert!(
-            (history.reported_cost - expected_cost).abs() < 0.1,
-            "{:?} against {counted} answers at $0.002",
-            history.reported_cost,
-        );
-        assert!(
-            (history.cost_usd - expected_cost).abs() < 0.1,
-            "the stored cost must be the answers priced one by one: {:?} against {counted} answers at $0.002",
-            history.cost_usd,
-        );
-        assert!(totals_time < Duration::from_secs(2), "{totals_time:?}");
-        assert!(week_time < Duration::from_secs(2), "{week_time:?}");
     }
 
     #[test]
