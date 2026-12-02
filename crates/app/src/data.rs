@@ -124,6 +124,9 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 for answer in rows.answers {
                     part.store.apply_answer(answer);
                 }
+                for history in rows.history {
+                    part.store.apply_history(history);
+                }
             }
             Err(error) => warn_once(part, &error.to_string()),
         }
@@ -2235,5 +2238,87 @@ mod tests {
         };
         assert_eq!(seen, DataEvent::OpenCodeChanged);
         drop(watcher);
+    }
+
+    fn months_long_fixture(path: &Path, answers: i64, content: usize) {
+        let connection = crate::opencode_source::fixtures::create_fixture_db(path, false);
+        connection.execute_batch("begin").expect("the batch starts");
+        let start = ms("2026-08-01T00:00:00Z");
+        let end = ms("2026-11-25T10:00:00Z");
+        let step = (end - start) / answers;
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "long",
+            start,
+            Some(end + 1),
+            end + 1,
+        );
+        let text = "q".repeat(content);
+        for a in 0..answers {
+            let at = start + a * step;
+            let data = format!(
+                r#"{{"time":{{"created":{at},"completed":{at}}},"model":{{"id":"qwen3.8-flash-next","providerID":"gateway"}},"cost":0.002,"tokens":{{"input":1200,"output":300,"cache":{{"read":9000,"write":0}}}},"content":[{{"type":"text","text":"{text}"}}]}}"#
+            );
+            crate::opencode_source::fixtures::insert_answer(
+                &connection,
+                &format!("msg_{a:026}"),
+                "long",
+                "assistant",
+                at,
+                at,
+                &data,
+            );
+            crate::opencode_source::fixtures::insert_answer(
+                &connection,
+                &format!("usr_{a:026}"),
+                "long",
+                "user",
+                at,
+                at,
+                "{}",
+            );
+        }
+        connection.execute_batch("commit;").expect("commits");
+    }
+
+    #[test]
+    fn a_forty_thousand_answer_session_since_august_is_stored_as_one_history_entry_per_model() {
+        let root = TempRoot::new("opencode-months");
+        let db = opencode_db_in(&root);
+        months_long_fixture(&db, 40_000, 2_048);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+
+        let started = Instant::now();
+        source.cold_scan().expect("the scan succeeds");
+        let cold = started.elapsed();
+
+        let stored = source
+            .opencode
+            .as_ref()
+            .expect("opencode is wired")
+            .store
+            .sessions()
+            .next()
+            .expect("the session is there")
+            .message_count();
+        let snapshot = source.snapshot();
+        let row = snapshot
+            .rows
+            .iter()
+            .find(|row| row.provider == Provider::OpenCode)
+            .expect("the opencode session shows up");
+        eprintln!(
+            "k5c: one session of 40 000 answers since August: cold read {cold:?}, stored {stored}, row ${:.2}, week ${:.2}",
+            row.cost_usd, snapshot.week_usd
+        );
+        assert!(
+            stored <= 3_000,
+            "a session used daily since August keeps {stored} answers in memory from the first read"
+        );
+        assert!(
+            (row.cost_usd - 80.0).abs() < 0.01,
+            "the row must cost the sum of all 40 000 answers at $0.002: {:?}",
+            row.cost_usd
+        );
     }
 }

@@ -95,7 +95,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     for session in sessions {
         today_usd += session.cost_between(prices, day_start, day_end);
         week_usd += session.cost_between(prices, week_start, week_end);
-        unpriced_models.extend(session.unpriced_models(prices));
+        unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
         let running_since = session.running_since(now);
         let last_activity = session.last_activity();
@@ -595,14 +595,15 @@ mod tests {
     }
 
     #[test]
-    fn unpriced_models_union_over_all_sessions() {
+    fn unpriced_models_union_over_this_weeks_sessions() {
         let x = finished("sx", "x", utc("2026-11-30T10:00:00Z"), 1);
         let y = finished("sy", "y", utc("2026-11-30T10:01:00Z"), 1);
         let z = finished("sz", "z", utc("2026-11-29T10:00:00Z"), 1);
         let snapshot = snapshot(&[x, y, z], &[], "2026-11-30T12:00:00Z", 0);
         assert_eq!(
             snapshot.unpriced_models,
-            BTreeSet::from(["x".to_string(), "y".to_string(), "z".to_string()])
+            BTreeSet::from(["x".to_string(), "y".to_string()]),
+            "a model whose only answer is from last week must not be flagged"
         );
         assert_eq!(
             snapshot.models_seen,

@@ -42,6 +42,7 @@ pub struct PriceRow {
     pub builtin: String,
     pub unpriced: bool,
     pub custom: bool,
+    pub added: bool,
     pub fields: [String; FIELDS],
 }
 
@@ -128,6 +129,7 @@ pub fn price_rows(
                     && matches!(lookup, PriceLookup::Unknown)
                     && !priced_by_agent,
                 custom: own.is_some(),
+                added: false,
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
             }
         })
@@ -158,6 +160,7 @@ fn new_model_row(
         builtin: builtin_text(table, model, &lookup),
         unpriced: matches!(lookup, PriceLookup::Unknown),
         custom: true,
+        added: true,
         fields,
     })
 }
@@ -206,7 +209,7 @@ pub fn collect_changes(rows: &[PriceRow], base: &BTreeMap<String, ModelPrice>) -
             (false, None) => String::new(),
             (true, None) => match merged_price(&row.fields, None) {
                 Ok(price) => {
-                    if price_values(&price).iter().any(|value| *value != 0.0) {
+                    if !row.added || price_values(&price).iter().any(|value| *value != 0.0) {
                         changes.insert(row.model.clone(), Some(price));
                     }
                     String::new()
@@ -420,13 +423,11 @@ impl SettingsPanel {
         let (Ok(row), Ok(field)) = (usize::try_from(row), usize::try_from(field)) else {
             return;
         };
-        if let Some(value) = self
-            .rows
-            .borrow_mut()
-            .get_mut(row)
-            .and_then(|target| target.fields.get_mut(field))
-        {
-            *value = text;
+        if let Some(target) = self.rows.borrow_mut().get_mut(row) {
+            if let Some(value) = target.fields.get_mut(field) {
+                *value = text;
+            }
+            target.added = false;
         }
         let me = self.me.borrow().clone();
         self.pending
@@ -443,6 +444,7 @@ impl SettingsPanel {
         };
         if let Some(target) = self.rows.borrow_mut().get_mut(index) {
             target.custom = on;
+            target.added = false;
         }
         self.refresh_row(index);
         self.pending.stop();
@@ -450,6 +452,7 @@ impl SettingsPanel {
     }
 
     fn add_model(&self, text: &str) {
+        self.set_status("", true);
         let table = PriceTable::embedded();
         let existing = self.rows.borrow().clone();
         let row = match new_model_row(text, &existing, &table) {
@@ -508,9 +511,43 @@ impl SettingsPanel {
                     }
                 }
                 let _ = self.data_events.send(DataEvent::Prices(prices));
+                self.relabel(&collected.changes);
                 self.set_status("✓ Saved", true);
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
+        }
+    }
+
+    fn relabel(&self, changes: &BTreeMap<String, Option<ModelPrice>>) {
+        let table = PriceTable::embedded();
+        let seen = self.latest_models(|snapshot| &snapshot.models_seen);
+        let unpriced = self.latest_models(|snapshot| &snapshot.unpriced_models);
+        let mut refreshed = Vec::new();
+        {
+            let mut rows = self.rows.borrow_mut();
+            for (index, row) in rows.iter_mut().enumerate() {
+                let Some(change) = changes.get(&row.model) else {
+                    continue;
+                };
+                row.builtin = match change {
+                    Some(price) => own_price_text(price),
+                    None => {
+                        let lookup = table.builtin_lookup(&row.model);
+                        if matches!(lookup, PriceLookup::Unknown)
+                            && seen.contains(&row.model)
+                            && !unpriced.contains(&row.model)
+                        {
+                            PRICED_BY_AGENT.to_string()
+                        } else {
+                            builtin_text(&table, &row.model, &lookup)
+                        }
+                    }
+                };
+                refreshed.push(index);
+            }
+        }
+        for index in refreshed {
+            self.refresh_row(index);
         }
     }
 
@@ -573,6 +610,7 @@ mod tests {
             builtin: String::new(),
             unpriced: false,
             custom,
+            added: false,
             fields: fields.map(str::to_string),
         }
     }
@@ -1678,6 +1716,115 @@ mod tests {
         assert_ne!(
             row.builtin, PRICED_BY_AGENT,
             "Claude Code never prices an answer"
+        );
+    }
+
+    #[test]
+    fn switching_my_price_on_at_zero_for_an_agent_priced_model_saves_the_zero_price() {
+        let scratch = Scratch::new("zero-own");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &[]);
+        panel_with(
+            &panel,
+            island_snapshot(&[opencode_answer("gateway/team-model", "m1", 0.75)], &path),
+        );
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        panel.toggle(index as i32, true);
+        let on_disk = prices_on_disk(&path);
+        assert!(
+            on_disk.contains_key("gateway/team-model"),
+            "My price switched on at $0 saved nothing: {}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+        assert_eq!(on_disk["gateway/team-model"], price(0.0, 0.0, 0.0, 0.0, 0.0));
+        assert_eq!(panel.status.borrow().0, "✓ Saved");
+        assert_eq!(events.try_iter().count(), 1);
+        panel.rebuild();
+        assert!(
+            panel.rows.borrow()[row_of(&panel, "gateway/team-model")].custom,
+            "the switch is off after the window reopened"
+        );
+        let today =
+            island_snapshot(&[opencode_answer("gateway/team-model", "m1", 0.75)], &path).today_usd;
+        assert!(
+            within(today, 0.0),
+            "the island still counts the agent's price: {today}"
+        );
+    }
+
+    #[test]
+    fn switching_my_price_off_replaces_the_own_price_subtitle() {
+        let scratch = Scratch::new("subtitle-off");
+        let path = scratch.file(
+            "[prices.\"gateway/team-model\"]\ninput = 0.5\noutput = 1.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
+        );
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel_with(
+            &panel,
+            island_snapshot(&[opencode_answer("gateway/team-model", "m1", 0.0)], &path),
+        );
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        assert!(
+            panel
+                .views
+                .row_data(index)
+                .unwrap()
+                .builtin
+                .starts_with("My price:"),
+            "the row must start with the own price"
+        );
+        panel.toggle(index as i32, false);
+        let after = panel.views.row_data(index).expect("the row is shown");
+        assert!(
+            !after.builtin.starts_with("My price"),
+            "the switch is off and the price is removed from the file, yet the subtitle still reads {:?}",
+            after.builtin
+        );
+        assert!(!after.custom);
+        panel.toggle(index as i32, true);
+        let back = panel.views.row_data(index).expect("the row is shown");
+        assert_eq!(
+            back.builtin.to_string(),
+            "My price: $0.5 input · $1 output",
+            "switching the price back on did not restore the own-price subtitle"
+        );
+    }
+
+    #[test]
+    fn a_refused_add_leaves_no_stale_status_for_the_next_add() {
+        let scratch = Scratch::new("add-status");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel.rebuild();
+        panel.add_model("gateway/a");
+        panel.add_model("gateway/a");
+        assert_eq!(panel.status.borrow().0, "gateway/a is already in the list");
+        panel.add_model("gateway/b");
+        assert_eq!(
+            panel.status.borrow().0,
+            "Type the price for gateway/b",
+            "the new row gateway/b was added, but the status still talks about gateway/a"
+        );
+        assert!(panel.status.borrow().1);
+    }
+
+    #[test]
+    fn an_added_row_switched_off_and_on_again_saves_the_zero_price() {
+        let scratch = Scratch::new("add-toggle-zero");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel.rebuild();
+        panel.add_model("openrouter/x");
+        let index = row_of(&panel, "openrouter/x");
+        panel.toggle(index as i32, false);
+        assert!(!prices_on_disk(&path).contains_key("openrouter/x"));
+        panel.toggle(index as i32, true);
+        assert!(
+            prices_on_disk(&path).contains_key("openrouter/x"),
+            "My price is switched on at $0 and nothing was saved: {}",
+            std::fs::read_to_string(&path).unwrap()
         );
     }
 }

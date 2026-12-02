@@ -19,6 +19,15 @@ pub struct OpenCodeAnswer {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct OpenCodeHistory {
+    pub session_id: String,
+    pub model: String,
+    pub usage: TokenUsage,
+    pub reported_cost: f64,
+    pub last_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct OpenCodeSessionRow {
     pub id: String,
     pub parent_id: Option<String>,
@@ -167,6 +176,11 @@ impl OpenCodeStore {
         }
     }
 
+    pub fn apply_history(&mut self, history: OpenCodeHistory) {
+        let parent = self.resolve_parent(&history.session_id);
+        self.entry(&parent).apply_history(&history);
+    }
+
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
         self.sessions.values()
     }
@@ -186,7 +200,10 @@ impl OpenCodeStore {
             self.known.remove(id);
             self.parents.remove(id);
         }
-        self.parents.retain(|_, parent| !stale.contains(parent));
+        self.parents
+            .retain(|_, parent| self.sessions.contains_key(parent));
+        self.known
+            .retain(|id, _| self.sessions.contains_key(id) || self.parents.contains_key(id));
         self.parents.shrink_to_fit();
         self.known.shrink_to_fit();
         stale.len()
@@ -425,7 +442,7 @@ mod tests {
         let prices = PriceTable::embedded();
         let cost = session.cost_total(&prices);
         assert!(within(cost, 0.5), "{cost:?}");
-        assert!(session.unpriced_models(&prices).is_empty());
+        assert!(session.unpriced_models(&prices, at(0, 0)).is_empty());
     }
 
     #[test]
@@ -470,7 +487,7 @@ mod tests {
         let cost = session.cost_total(&prices);
         assert!(within(cost, 0.0), "{cost:?}");
         assert_eq!(
-            session.unpriced_models(&prices),
+            session.unpriced_models(&prices, at(0, 0)),
             std::collections::BTreeSet::from(["gateway/unknown-x".to_string()])
         );
     }
@@ -825,6 +842,179 @@ mod tests {
             snapshot.unpriced_models.contains("gateway/mixed"),
             "an answer of 5M tokens is counted as $0 and the model is not flagged: unpriced = {:?}",
             snapshot.unpriced_models
+        );
+    }
+
+    fn week_of_subagents(
+        store: &mut OpenCodeStore,
+        monday: DateTime<Utc>,
+        week: i64,
+        per_week: i64,
+    ) {
+        for s in 0..per_week {
+            let id = format!("ses_w{week:03}_parent_{s:05}_0123456789");
+            let busy = monday + chrono::TimeDelta::minutes(s);
+            store.apply_session(row(
+                &id,
+                None,
+                None,
+                None,
+                Some(busy),
+                Some(busy + chrono::TimeDelta::seconds(30)),
+            ));
+            let child = format!("ses_w{week:03}_child__{s:05}_0123456789");
+            store.apply_session(row(
+                &child,
+                Some(&id),
+                None,
+                None,
+                Some(busy),
+                Some(busy + chrono::TimeDelta::seconds(20)),
+            ));
+            store.apply_answer(answer(
+                &child,
+                &format!("{child}-a"),
+                "gateway/m",
+                usage(1, 1),
+                0.01,
+            ));
+        }
+    }
+
+    #[test]
+    fn the_known_map_is_empty_after_fifty_two_weeks_of_forgotten_subagents() {
+        let mut store = OpenCodeStore::default();
+        let start = stamp("2026-01-05T00:00:00.000Z");
+        let mut after_forget = Vec::new();
+        for week in 0..52_i64 {
+            let monday = start + chrono::TimeDelta::weeks(week);
+            week_of_subagents(&mut store, monday, week, 40);
+            let next_monday = monday + chrono::TimeDelta::days(7);
+            store.forget_inactive(next_monday, next_monday);
+            after_forget.push((store.sessions().count(), store.known.len()));
+        }
+        eprintln!(
+            "k5c: after forget, (sessions, known) at weeks 1, 26, 52: {:?} {:?} {:?}",
+            after_forget[0], after_forget[25], after_forget[51]
+        );
+        assert_eq!(
+            after_forget[51],
+            (0, 0),
+            "every session is forgotten, yet the known map keeps one entry per subagent ever seen"
+        );
+    }
+
+    #[test]
+    fn an_old_answer_without_a_price_does_not_flag_a_model_priced_this_week() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("s", None, None, None, Some(at(10, 0)), Some(at(10, 1))));
+        store.apply_answer(OpenCodeAnswer {
+            at: stamp("2026-09-30T10:00:00.000Z"),
+            ..answer("s", "old", "gateway/mixed", usage(0, 5_000_000), 0.0)
+        });
+        store.apply_answer(answer("s", "new", "gateway/mixed", usage(0, 10), 0.1));
+        let snapshot = build_snapshot(
+            store.sessions(),
+            &PriceTable::embedded(),
+            &[],
+            at(10, 2),
+            &Utc,
+        );
+        eprintln!(
+            "k5c: unpriced {:?}, week ${:.2}",
+            snapshot.unpriced_models, snapshot.week_usd
+        );
+        assert!(
+            snapshot.unpriced_models.is_empty(),
+            "every answer this week is priced by OpenCode, yet the model is flagged by an answer from two months ago"
+        );
+    }
+
+    fn history(session_id: &str, model: &str, input: u64, reported: f64) -> OpenCodeHistory {
+        OpenCodeHistory {
+            session_id: session_id.to_string(),
+            model: model.to_string(),
+            usage: usage(input, 0),
+            reported_cost: reported,
+            last_at: stamp("2026-11-23T10:00:00.000Z"),
+        }
+    }
+
+    #[test]
+    fn history_is_one_stored_message_per_model_in_the_session_total_only() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 1)),
+        ));
+        store.apply_answer(answer("s1", "m1", "test-model", usage(1_000, 0), 0.0));
+        store.apply_history(history("s1", "test-model", 1_000_000, 0.0));
+        store.apply_history(history("s1", "gateway/other", 2_000, 3.0));
+        let session = session(&store, "s1");
+        assert_eq!(session.message_count(), 3);
+        let prices = priced_table();
+        let total = session.cost_total(&prices);
+        assert!(within(total, 1.0 + 3.0 + 0.001), "{total:?}");
+        let week = session.cost_between(&prices, at(0, 0), at(23, 59));
+        assert!(within(week, 0.001), "{week:?}");
+        assert!(session.unpriced_models(&prices, at(0, 0)).is_empty());
+    }
+
+    #[test]
+    fn re_applying_history_replaces_it_and_never_adds() {
+        let mut store = OpenCodeStore::default();
+        store.apply_history(history("s1", "test-model", 1_000_000, 0.0));
+        store.apply_history(history("s1", "test-model", 2_000_000, 0.0));
+        let session = session(&store, "s1");
+        assert_eq!(session.message_count(), 1);
+        let cost = session.cost_total(&priced_table());
+        assert!(within(cost, 2.0), "{cost:?}");
+    }
+
+    #[test]
+    fn history_of_a_child_lands_in_the_parent_and_keeps_its_own_key() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("c1", Some("p1"), None, None, None, None));
+        store.apply_history(history("p1", "test-model", 1_000_000, 0.0));
+        store.apply_history(history("c1", "test-model", 1_000_000, 0.0));
+        assert_eq!(store.sessions().count(), 1);
+        let parent = session(&store, "p1");
+        assert_eq!(parent.message_count(), 2);
+        let cost = parent.cost_total(&priced_table());
+        assert!(within(cost, 2.0), "{cost:?}");
+    }
+
+    #[test]
+    fn history_never_keeps_a_session_recent_or_running() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "s1",
+            None,
+            None,
+            None,
+            Some(stamp("2026-11-20T10:00:00.000Z")),
+            Some(stamp("2026-11-20T10:00:05.000Z")),
+        ));
+        store.apply_history(history("s1", "test-model", 1_000, 0.0));
+        let session = session(&store, "s1");
+        assert_eq!(
+            session.last_activity(),
+            Some(stamp("2026-11-20T10:00:05.000Z"))
+        );
+        assert_eq!(
+            session.running_since(stamp("2026-11-30T10:00:00.000Z")),
+            None
+        );
+        assert_eq!(
+            store.forget_inactive(
+                stamp("2026-11-23T00:00:00.000Z"),
+                stamp("2026-11-30T10:00:00.000Z")
+            ),
+            1
         );
     }
 }

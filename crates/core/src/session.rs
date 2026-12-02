@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use chrono::{DateTime, Utc};
 
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::opencode::OpenCodeAnswer;
+use crate::opencode::{OpenCodeAnswer, OpenCodeHistory};
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
 use crate::turn::{TurnEvent, TurnState};
 
@@ -53,6 +53,15 @@ impl StoredMessage {
             usage,
             reported_usd,
         }
+    }
+
+    fn aggregated(
+        at: DateTime<Utc>,
+        model: u32,
+        usage: TokenUsage,
+        reported_cost: f64,
+    ) -> StoredMessage {
+        Self::new(at, model, Speed::Standard, usage, reported_cost)
     }
 
     fn reported_cost(&self) -> Option<f64> {
@@ -180,8 +189,13 @@ impl Session {
             .collect()
     }
 
-    pub fn unpriced_models(&self, prices: &PriceTable) -> BTreeSet<String> {
+    pub fn unpriced_models(
+        &self,
+        prices: &PriceTable,
+        week_start: DateTime<Utc>,
+    ) -> BTreeSet<String> {
         self.stored_messages()
+            .filter(|message| message.at >= week_start.timestamp())
             .filter(|message| {
                 message.reported_cost().is_none()
                     && prices.lookup(&self.model_ids[message.model as usize], &message.usage)
@@ -346,6 +360,14 @@ impl Session {
         self.store_opencode(answer);
         self.turn.apply(TurnEvent::Touch(answer.at));
         self.side_turn(child).apply(TurnEvent::Touch(answer.at));
+    }
+
+    pub(crate) fn apply_history(&mut self, history: &OpenCodeHistory) {
+        let model = self.remember_model(&history.model);
+        self.opencode.insert(
+            format!("history:{}:{}", history.session_id, history.model),
+            StoredMessage::aggregated(history.last_at, model, history.usage, history.reported_cost),
+        );
     }
 
     fn store_opencode(&mut self, answer: &OpenCodeAnswer) {
@@ -1092,7 +1114,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            session.unpriced_models(&prices),
+            session.unpriced_models(&prices, at(0, 0, 0)),
             BTreeSet::from(["qwen3.8-flash-next".to_string()])
         );
         assert!(

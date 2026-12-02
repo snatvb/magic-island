@@ -5,10 +5,32 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OpenFlags, params};
 
-use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, parse_answer};
+use agent_island_core::opencode::{
+    OpenCodeAnswer, OpenCodeHistory, OpenCodeSessionRow, parse_answer,
+};
+use agent_island_core::pricing::TokenUsage;
 
 const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated from session_v2 where time_updated >= ?1";
-const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and session_id in (select id from session_v2 where time_updated >= ?1)";
+const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and time_created >= ?1";
+const HISTORY_TOTALS: &str = "select session_id,
+     case when json_type(data, '$.model.providerID') = 'text' and json_extract(data, '$.model.providerID') <> ''
+          then json_extract(data, '$.model.providerID') end,
+     json_extract(data, '$.model.id'),
+     coalesce(sum(json_extract(data, '$.tokens.input')), 0),
+     coalesce(sum(coalesce(json_extract(data, '$.tokens.output'), 0) + coalesce(json_extract(data, '$.tokens.reasoning'), 0)), 0),
+     coalesce(sum(json_extract(data, '$.tokens.cache.read')), 0),
+     coalesce(sum(json_extract(data, '$.tokens.cache.write')), 0),
+     coalesce(sum(case when json_type(data, '$.cost') in ('integer', 'real') then max(json_extract(data, '$.cost'), 0) end), 0),
+     max(time_created)
+ from session_message
+ where type = 'assistant'
+     and json_valid(data) = 1
+     and json_type(data, '$.time.created') = 'integer'
+     and json_type(data, '$.model.id') = 'text'
+     and json_extract(data, '$.model.id') <> ''
+     and session_id in (select id from session_v2 where time_updated >= ?1)
+     and time_created < ?1
+ group by 1, 2, 3";
 const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated >= ?2";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
@@ -17,6 +39,7 @@ const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
 pub struct OpenCodeRows {
     pub sessions: Vec<OpenCodeSessionRow>,
     pub answers: Vec<OpenCodeAnswer>,
+    pub history: Vec<OpenCodeHistory>,
 }
 
 struct FetchedAnswer {
@@ -78,6 +101,7 @@ impl OpenCodeReader {
         Ok(OpenCodeRows {
             sessions: sessions.into_iter().map(|(row, _)| row).collect(),
             answers: answers.into_iter().filter_map(|item| item.answer).collect(),
+            history: Vec::new(),
         })
     }
 
@@ -85,6 +109,7 @@ impl OpenCodeReader {
         let connection = open_read_only(&self.path)?;
         let sessions = fetch_sessions(&connection, from)?;
         let answers = fetch_week_answers(&connection, from)?;
+        let history = fetch_history(&connection, from)?;
         drop(connection);
         self.remember(&sessions, &answers);
         self.week_read = true;
@@ -92,6 +117,7 @@ impl OpenCodeReader {
         Ok(OpenCodeRows {
             sessions: sessions.into_iter().map(|(row, _)| row).collect(),
             answers: answers.into_iter().filter_map(|item| item.answer).collect(),
+            history,
         })
     }
 
@@ -149,6 +175,17 @@ fn fetch_sessions(
 fn fetch_week_answers(connection: &Connection, from: i64) -> rusqlite::Result<Vec<FetchedAnswer>> {
     let mut statement = connection.prepare(WEEK_ANSWERS)?;
     collect_answers(statement.query_map(params![from], answer_from_row)?)
+}
+
+fn fetch_history(connection: &Connection, from: i64) -> rusqlite::Result<Vec<OpenCodeHistory>> {
+    let mut statement = connection.prepare(HISTORY_TOTALS)?;
+    let mut history = Vec::new();
+    for item in statement.query_map(params![from], history_from_row)? {
+        if let Some(item) = item? {
+            history.push(item);
+        }
+    }
+    Ok(history)
 }
 
 fn fetch_new_answers(
@@ -220,6 +257,43 @@ fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAn
         updated,
         completed,
         answer,
+    }))
+}
+
+fn history_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<OpenCodeHistory>> {
+    let session_id = row.get::<_, Option<String>>(0)?;
+    let provider = row.get::<_, Option<String>>(1)?;
+    let model_id = row.get::<_, Option<String>>(2)?;
+    let last_at = row
+        .get::<_, Option<i64>>(8)?
+        .and_then(DateTime::from_timestamp_millis);
+    let (Some(session_id), Some(model_id), Some(last_at)) = (session_id, model_id, last_at) else {
+        return Ok(None);
+    };
+    let token_count = |index: usize| -> rusqlite::Result<u64> {
+        let count = row.get::<_, Option<f64>>(index)?.unwrap_or_default();
+        Ok(count.max(0.0) as u64)
+    };
+    let reported_cost = row
+        .get::<_, Option<f64>>(7)?
+        .filter(|cost| cost.is_finite() && *cost > 0.0)
+        .unwrap_or_default();
+    let model = match provider.as_deref().filter(|provider| !provider.is_empty()) {
+        Some(provider) => format!("{provider}/{model_id}"),
+        None => model_id,
+    };
+    Ok(Some(OpenCodeHistory {
+        session_id,
+        model,
+        usage: TokenUsage {
+            input: token_count(3)?,
+            output: token_count(4)?,
+            cache_read: token_count(5)?,
+            cache_write_5m: token_count(6)?,
+            cache_write_1h: 0,
+        },
+        reported_cost,
+        last_at,
     }))
 }
 
@@ -348,10 +422,10 @@ pub(crate) mod fixtures {
 mod tests {
     use super::fixtures::{answer_data, create_fixture_db, insert_answer, insert_session};
     use super::{
-        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, is_opencode_change,
-        open_read_only,
+        ANSWERS_AFTER, HISTORY_TOTALS, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, fetch_history,
+        fetch_week_answers, is_opencode_change, open_read_only,
     };
-    use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow};
+    use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeHistory, OpenCodeSessionRow};
     use agent_island_core::pricing::TokenUsage;
     use chrono::{DateTime, Utc};
     use rusqlite::{Connection, params};
@@ -478,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn read_week_reads_whole_sessions_updated_this_week() {
+    fn read_week_reads_week_answers_and_pre_week_totals() {
         let dir = TempDir::new("read-week");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
@@ -561,25 +635,32 @@ mod tests {
         );
         assert_eq!(
             rows.answers,
-            vec![
-                answer(
-                    "s1",
-                    "m0",
-                    "2026-11-20T10:00:00Z",
-                    Some("2026-11-20T10:01:00Z"),
-                    "claude/claude-opus-5-5",
-                    1,
-                ),
-                answer(
-                    "s1",
-                    "m1",
-                    "2026-11-25T10:00:00Z",
-                    Some("2026-11-25T10:01:00Z"),
-                    "claude/claude-opus-5-5",
-                    1_000_000,
-                ),
-            ],
-            "a session updated this week must show all of its answers, not only the ones created this week"
+            vec![answer(
+                "s1",
+                "m1",
+                "2026-11-25T10:00:00Z",
+                Some("2026-11-25T10:01:00Z"),
+                "claude/claude-opus-5-5",
+                1_000_000,
+            )],
+            "only answers created this week are read individually"
+        );
+        assert_eq!(
+            rows.history,
+            vec![OpenCodeHistory {
+                session_id: "s1".to_string(),
+                model: "claude/claude-opus-5-5".to_string(),
+                usage: TokenUsage {
+                    input: 1,
+                    output: 0,
+                    cache_read: 0,
+                    cache_write_5m: 0,
+                    cache_write_1h: 0,
+                },
+                reported_cost: 0.0,
+                last_at: utc("2026-11-20T10:00:00Z"),
+            }],
+            "a session updated this week must bring its pre-week answers as one total per model"
         );
     }
 
@@ -867,6 +948,7 @@ mod tests {
                     "claude/claude-opus-5-5",
                     1,
                 )],
+                history: vec![],
             }
         );
     }
@@ -1336,20 +1418,106 @@ mod tests {
     }
 
     #[test]
-    fn the_week_answer_query_uses_the_session_time_created_index() {
+    fn the_week_answer_query_uses_the_time_created_index() {
         let dir = TempDir::new("plan-week");
         let db = dir.db("opencode");
         let writer = create_fixture_db(&db, false);
         drop(writer);
 
         let plan = query_plan(&db, WEEK_ANSWERS, &[&0_i64]);
-        eprintln!("k5a week answers plan: {plan}");
+        eprintln!("k5c week answers plan: {plan}");
+        assert!(
+            plan.contains("USING INDEX session_message_time_created_idx"),
+            "the week answers query does not use the time_created index: {plan}"
+        );
+    }
+
+    #[test]
+    fn the_history_totals_query_uses_the_session_time_created_index() {
+        let dir = TempDir::new("plan-history");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, false);
+        drop(writer);
+
+        let plan = query_plan(&db, HISTORY_TOTALS, &[&0_i64]);
+        eprintln!("k5c history totals plan: {plan}");
         assert!(
             plan.contains("USING INDEX session_message_session_time_created_id_idx")
                 || plan
                     .contains("USING COVERING INDEX session_message_session_time_created_id_idx"),
-            "the week answers query does not use the session index: {plan}"
+            "the history totals query does not use the session index: {plan}"
         );
+    }
+
+    #[test]
+    fn history_totals_on_a_forty_thousand_answer_session_read_in_under_two_seconds() {
+        let dir = TempDir::new("plan-40k");
+        let db = dir.db("opencode");
+        let connection = create_fixture_db(&db, false);
+        connection.execute_batch("begin").expect("the batch starts");
+        insert_session(
+            &connection,
+            "long",
+            ms("2026-08-01T00:00:00Z"),
+            None,
+            ms("2026-11-25T10:05:00Z"),
+        );
+        let start = ms("2026-08-01T00:00:00Z");
+        let end = ms("2026-11-25T10:00:00Z");
+        let step = (end - start) / 40_000;
+        let text = "q".repeat(2_048);
+        for a in 0..40_000 {
+            let at = start + a * step;
+            let data = format!(
+                r#"{{"time":{{"created":{at},"completed":{at}}},"model":{{"id":"qwen3.8-flash-next","providerID":"gateway"}},"cost":0.002,"tokens":{{"input":1200,"output":300,"cache":{{"read":9000,"write":0}}}},"content":[{{"type":"text","text":"{text}"}}]}}"#
+            );
+            insert_answer(
+                &connection,
+                &format!("msg_{a:026}"),
+                "long",
+                "assistant",
+                at,
+                at,
+                &data,
+            );
+        }
+        connection.execute_batch("commit;").expect("commits");
+        drop(connection);
+
+        let plan = query_plan(&db, HISTORY_TOTALS, &[&ms("2026-11-23T00:00:00Z")]);
+        let connection = open_read_only(&db).expect("the fixture opens");
+        let started = Instant::now();
+        let totals = fetch_history(&connection, ms("2026-11-23T00:00:00Z")).expect("totals read");
+        let totals_time = started.elapsed();
+        let started = Instant::now();
+        let week = fetch_week_answers(&connection, ms("2026-11-23T00:00:00Z")).expect("week read");
+        let week_time = started.elapsed();
+        drop(connection);
+        eprintln!(
+            "k5c 40 000 answers: history plan [{plan}], totals {totals_time:?} ({} rows), week answers {week_time:?} ({} rows)",
+            totals.len(),
+            week.len(),
+        );
+        assert!(
+            plan.contains("USING INDEX session_message_session_time_created_id_idx"),
+            "on the big fixture the totals query abandoned the session index: {plan}"
+        );
+        assert_eq!(totals.len(), 1);
+        let counted = totals[0].usage.input / 1_200;
+        let week_count = week.iter().filter(|item| item.answer.is_some()).count() as u64;
+        assert_eq!(
+            counted + week_count,
+            40_000,
+            "every answer must sit either in the totals or in the individually read week"
+        );
+        let expected_cost = counted as f64 * 0.002;
+        assert!(
+            (totals[0].reported_cost - expected_cost).abs() < 0.1,
+            "{:?} against {counted} answers at $0.002",
+            totals[0].reported_cost,
+        );
+        assert!(totals_time < Duration::from_secs(2), "{totals_time:?}");
+        assert!(week_time < Duration::from_secs(2), "{week_time:?}");
     }
 
     #[test]
