@@ -214,6 +214,9 @@ impl OpenCodeStore {
             self.known.remove(id);
             self.parents.remove(id);
         }
+        for session in self.sessions.values_mut() {
+            session.forget_opencode_answers_before(before);
+        }
         self.parents
             .retain(|_, parent| self.sessions.contains_key(parent));
         self.known
@@ -777,6 +780,26 @@ mod tests {
         assert!(ids.contains(&"running"), "{ids:?}");
         assert!(ids.contains(&"recent"), "{ids:?}");
         assert!(!ids.contains(&"old"), "{ids:?}");
+    }
+
+    #[test]
+    fn a_session_running_over_monday_without_an_opencode_price_counts_only_this_weeks_answers() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("s1", None, None, None, Some(at(9, 0)), None));
+        store.apply_answer(OpenCodeAnswer {
+            at: at(9, 0) - chrono::TimeDelta::days(1),
+            ..answer("s1", "sunday", "claude-opus-5-5", usage(1_000_000, 0), 0.0)
+        });
+        store.apply_answer(OpenCodeAnswer {
+            at: at(9, 30),
+            ..answer("s1", "monday", "claude-opus-5-5", usage(1_000_000, 0), 0.0)
+        });
+        store.forget_inactive(at(0, 0), at(9, 31));
+        let cost = session(&store, "s1").cost_total(&PriceTable::embedded());
+        assert!(
+            within(cost, 4.0),
+            "an island running over Monday must show what a restart shows, this week's answers: {cost:?}"
+        );
     }
 
     #[test]

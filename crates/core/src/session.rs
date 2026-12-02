@@ -368,6 +368,11 @@ impl Session {
         index
     }
 
+    pub(crate) fn forget_opencode_answers_before(&mut self, before: DateTime<Utc>) {
+        let before = before.timestamp();
+        self.opencode.retain(|_, stored| stored.at >= before);
+    }
+
     fn all_totals(&self) -> impl Iterator<Item = &SessionTotals> {
         self.totals.iter().chain(self.children.values())
     }

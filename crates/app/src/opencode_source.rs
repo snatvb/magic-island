@@ -1165,6 +1165,8 @@ mod tests {
             ("good", "4.5", r#"'{"id":"m","providerID":"p"}'"#),
             ("text-cost", "'x'", "null"),
             ("number-model", "1.25", "42"),
+            ("integer-cost", "4", "null"),
+            ("infinite-cost", "9e999", "null"),
         ] {
             writer
                 .execute(
@@ -1194,6 +1196,8 @@ mod tests {
                 ("good".to_string(), Some(totals(Some("p/m"), 4.5))),
                 ("text-cost".to_string(), None),
                 ("number-model".to_string(), Some(totals(None, 1.25))),
+                ("integer-cost".to_string(), Some(totals(None, 4.0))),
+                ("infinite-cost".to_string(), Some(totals(None, 0.0))),
             ]
         );
     }
