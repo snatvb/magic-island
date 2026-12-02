@@ -893,7 +893,7 @@ mod tests {
             answer("s1", "free", "gateway/mixed", usage(0, 5_000_000), 0.0),
         ]);
         let prices = PriceTable::embedded();
-        let snapshot = build_snapshot(store.sessions(), &prices, &[], at(10, 5), &Utc);
+        let snapshot = build_snapshot(store.sessions(), &[], &prices, &[], at(10, 5), &Utc);
         assert!(within(snapshot.today_usd, 0.5), "{:?}", snapshot.today_usd);
         assert!(
             snapshot.unpriced_models.contains("gateway/mixed"),
@@ -972,6 +972,7 @@ mod tests {
         store.apply_answer(answer("s", "new", "gateway/mixed", usage(0, 10), 0.1));
         let snapshot = build_snapshot(
             store.sessions(),
+            &[],
             &PriceTable::embedded(),
             &[],
             at(10, 2),

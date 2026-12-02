@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use chrono::{DateTime, TimeZone, Utc};
 use notify::Watcher;
 
-use agent_island_core::island::{IslandSnapshot, build_snapshot, week_start};
+use agent_island_core::island::{IslandSnapshot, SessionLink, build_snapshot, week_start};
 use agent_island_core::limits::LimitWindow;
 use agent_island_core::opencode::OpenCodeStore;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
@@ -17,6 +17,7 @@ use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::store::SessionStore;
 
 use crate::opencode_source::{OpenCodeReader, is_opencode_change};
+use crate::t3_source::read_links;
 
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
@@ -34,6 +35,12 @@ struct OpenCodePart {
     warned: bool,
 }
 
+struct T3Part {
+    db: PathBuf,
+    links: Vec<SessionLink>,
+    warned: bool,
+}
+
 enum OpencodeRead {
     Week(DateTime<Utc>),
     New,
@@ -42,6 +49,7 @@ enum OpencodeRead {
 pub struct DataSource<Tz: TimeZone> {
     store: SessionStore,
     opencode: Option<OpenCodePart>,
+    t3: Option<T3Part>,
     prices: PriceTable,
     limits: Vec<LimitWindow>,
     clock: Clock,
@@ -53,6 +61,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         DataSource {
             store,
             opencode: None,
+            t3: None,
             prices,
             limits: Vec::new(),
             clock,
@@ -72,6 +81,40 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
     }
 
+    pub fn with_t3(self, db: PathBuf) -> DataSource<Tz> {
+        DataSource {
+            t3: Some(T3Part {
+                db,
+                links: Vec::new(),
+                warned: false,
+            }),
+            ..self
+        }
+    }
+
+    fn read_t3(&mut self) {
+        let week = week_start((self.clock)(), &self.tz);
+        let Some(part) = self.t3.as_mut() else {
+            return;
+        };
+        if !part.db.is_file() {
+            part.links.clear();
+            return;
+        }
+        match read_links(&part.db, week) {
+            Ok(links) => {
+                part.links = links;
+                part.warned = false;
+            }
+            Err(error) => {
+                if !part.warned {
+                    eprintln!("t3: {error}");
+                    part.warned = true;
+                }
+            }
+        }
+    }
+
     pub fn root(&self) -> &Path {
         self.store.root()
     }
@@ -84,6 +127,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let started = Instant::now();
         let week = week_start((self.clock)(), &self.tz);
         self.read_opencode(OpencodeRead::Week(week));
+        self.read_t3();
         let since = SystemTime::from(week);
         let paths = cold_scan_paths(self.store.root(), since)?;
         for path in &paths {
@@ -165,8 +209,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
             .store
             .sessions()
             .chain(self.opencode.iter().flat_map(|part| part.store.sessions()));
+        let links = self.t3.as_ref().map_or(&[][..], |part| &part.links);
         build_snapshot(
             sessions,
+            links,
             &self.prices,
             &self.limits,
             (self.clock)(),
@@ -273,6 +319,7 @@ fn maintenance_if_due<Tz: TimeZone>(
     }
     source.forget_old();
     source.read_opencode(OpencodeRead::New);
+    source.read_t3();
     on_maintenance(source);
     *last_maintenance = Instant::now();
 }
@@ -2968,5 +3015,122 @@ mod tests {
             "the totals-priced model must read as priced by the agent: {:?}",
             snapshot.reported_models
         );
+    }
+
+    struct LinkedFixture {
+        root: TempRoot,
+        opencode: PathBuf,
+        t3: PathBuf,
+    }
+
+    fn linked_fixture(name: &str) -> LinkedFixture {
+        let root = TempRoot::new(name);
+        root.write(
+            "p/parent.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-25T10:00:00.000Z"),
+                opus_line("2026-11-25T10:01:00.000Z", "msg_p", "end_turn")
+            ),
+            None,
+        );
+        let opencode = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&opencode, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "ses_qwen",
+            ms("2026-11-25T10:02:00Z"),
+            Some(ms("2026-11-25T10:04:00Z")),
+            ms("2026-11-25T10:04:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "ses_qwen",
+            "2026-11-25T10:02:00Z",
+            "2026-11-25T10:03:00Z",
+        );
+        let t3 = root.path.join("statev2.sqlite");
+        LinkedFixture { root, opencode, t3 }
+    }
+
+    fn link_qwen_to_parent(t3: &Path) {
+        use crate::t3_source::fixtures::{Thread, create_t3_db, insert_link};
+        let connection = create_t3_db(t3);
+        insert_link(
+            &connection,
+            &Thread {
+                thread: "t-parent",
+                provider: "claudeAgent",
+                native_id: Some("parent"),
+            },
+            &Thread {
+                thread: "t-qwen",
+                provider: "opencode",
+                native_id: Some("ses_qwen"),
+            },
+            "2026-11-25T10:02:00.000Z",
+        );
+    }
+
+    fn linked_source(fixture: &LinkedFixture) -> DataSource<Utc> {
+        opencode_source(&fixture.root, &fixture.opencode, "2026-11-25T10:05:00Z")
+            .with_t3(fixture.t3.clone())
+    }
+
+    fn assert_one_folded_row(snapshot: &IslandSnapshot) {
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "parent");
+        assert_eq!(snapshot.rows[0].provider, Provider::Claude);
+        assert!(
+            within(snapshot.rows[0].cost_usd, 8.0),
+            "{:?}",
+            snapshot.rows[0].cost_usd
+        );
+        assert!(within(snapshot.today_usd, 8.0), "{:?}", snapshot.today_usd);
+    }
+
+    #[test]
+    fn a_cold_scan_folds_a_t3_child_into_its_parent_row() {
+        let fixture = linked_fixture("t3-scan");
+        link_qwen_to_parent(&fixture.t3);
+        let mut source = linked_source(&fixture);
+
+        source.cold_scan().expect("the scan succeeds");
+
+        assert_one_folded_row(&source.snapshot());
+    }
+
+    #[test]
+    fn the_maintenance_tick_reads_t3_links_made_after_the_start() {
+        let fixture = linked_fixture("t3-maintenance");
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 100));
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(initial.rows.len(), 2, "{:?}", initial.rows);
+
+        link_qwen_to_parent(&fixture.t3);
+
+        assert_one_folded_row(&next_snapshot(&snapshots, Duration::from_secs(3)));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn an_unreadable_t3_database_keeps_the_links_and_a_missing_one_drops_them() {
+        let fixture = linked_fixture("t3-broken");
+        link_qwen_to_parent(&fixture.t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        assert_one_folded_row(&source.snapshot());
+
+        fs::write(&fixture.t3, "not a database").unwrap();
+        source.read_t3();
+        assert_one_folded_row(&source.snapshot());
+
+        fs::remove_file(&fixture.t3).unwrap();
+        source.read_t3();
+        assert_eq!(source.snapshot().rows.len(), 2);
     }
 }

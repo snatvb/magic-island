@@ -430,3 +430,71 @@ fn logs_dir_without_an_opencode_db_keeps_the_dump_claude_only() {
     assert_eq!(code, Some(0));
     assert_eq!(stdout, DEFAULT_OUTPUT);
 }
+
+fn t3_fixture(fixture: &Fixture) -> PathBuf {
+    let db = fixture.root.join("statev2.sqlite");
+    let connection = rusqlite::Connection::open(&db).expect("the fixture opens");
+    connection
+        .execute_batch(
+            "create table orchestration_v2_projection_subagents (
+                 thread_id text,
+                 child_thread_id text,
+                 provider text,
+                 origin text,
+                 updated_at text
+             );
+             create table orchestration_v2_projection_provider_threads (
+                 thread_id text,
+                 provider text,
+                 driver text,
+                 payload_json text
+             );
+             create table auth_sessions (secret text);
+             insert into auth_sessions values ('a secret the dump must never read');
+             insert into orchestration_v2_projection_provider_threads values
+                 ('t-alpha', 'claudeAgent', 'claudeAgent', '{\"nativeThreadRef\":{\"nativeId\":\"aaaa1111\"}}'),
+                 ('t-qwen', 'opencode', 'opencode', '{\"nativeThreadRef\":{\"nativeId\":\"s1\"}}');
+             insert into orchestration_v2_projection_subagents values
+                 ('t-alpha', 't-qwen', 'opencode', 'app_owned', '2026-11-25T06:09:00.000Z');",
+        )
+        .expect("the fixture rows insert");
+    drop(connection);
+    db
+}
+
+#[test]
+fn a_t3_link_folds_the_opencode_child_into_its_claude_thread() {
+    let (fixture, opencode) = opencode_fixture("t3-dump");
+    let t3 = t3_fixture(&fixture);
+    let settings = fixture.root.join("none.toml");
+    let opencode_path = opencode.display().to_string();
+    let t3_path = t3.display().to_string();
+
+    let (stdout, _, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &[
+            "--no-limits",
+            "--opencode-db",
+            &opencode_path,
+            "--t3-db",
+            &t3_path,
+        ],
+    );
+
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        stdout,
+        concat!(
+            "collapsed running claude count=1 total=$8.50\n",
+            "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$8.50 model=opus name=Alpha\n",
+            "row claude idle since=- last=2026-11-25T06:01:00Z cost=$1.00 model=sonnet name=beta\n",
+            "hidden 0\n",
+            "ring -\n",
+            "today $9.50\n",
+            "week $11.50\n",
+            "unpriced qwen3.8-flash-next\n",
+            "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
+        )
+    );
+}

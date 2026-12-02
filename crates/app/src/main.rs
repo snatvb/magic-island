@@ -16,6 +16,7 @@ mod placement;
 mod position;
 mod presence_driver;
 mod settings_window;
+mod t3_source;
 mod tray;
 
 use std::cell::{Cell, RefCell};

@@ -1595,7 +1595,7 @@ mod tests {
         }
         let mut prices = PriceTable::embedded();
         prices.set_overrides(config::load_settings(Some(file)).settings.prices);
-        build_snapshot(store.sessions(), &prices, &[], panel_now(), &Utc)
+        build_snapshot(store.sessions(), &[], &prices, &[], panel_now(), &Utc)
     }
 
     fn within(cost: f64, expected: f64) -> bool {

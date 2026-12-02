@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, Datelike, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
 
@@ -59,9 +59,101 @@ pub struct IslandSnapshot {
     pub reported_models: BTreeSet<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionLink {
+    pub child: (Provider, String),
+    pub parent: (Provider, String),
+}
+
 struct Candidate {
     row: SessionRow,
     running: bool,
+    running_providers: BTreeSet<Provider>,
+}
+
+type SessionKey<'s> = (Provider, &'s str);
+
+fn session_key(session: &Session) -> SessionKey<'_> {
+    (session.provider(), session.id())
+}
+
+fn thread_roots<'s>(sessions: &[&'s Session], links: &'s [SessionLink]) -> Vec<usize> {
+    let index: HashMap<SessionKey<'s>, usize> = sessions
+        .iter()
+        .enumerate()
+        .map(|(position, session)| (session_key(session), position))
+        .collect();
+    let parent_of: HashMap<SessionKey<'s>, SessionKey<'s>> = links
+        .iter()
+        .map(|link| {
+            (
+                (link.child.0, link.child.1.as_str()),
+                (link.parent.0, link.parent.1.as_str()),
+            )
+        })
+        .collect();
+    (0..sessions.len())
+        .map(|start| thread_root(start, sessions, &index, &parent_of))
+        .collect()
+}
+
+fn thread_root<'s>(
+    start: usize,
+    sessions: &[&'s Session],
+    index: &HashMap<SessionKey<'s>, usize>,
+    parent_of: &HashMap<SessionKey<'s>, SessionKey<'s>>,
+) -> usize {
+    let mut path = vec![start];
+    let mut current = start;
+    while let Some(&parent) = parent_of
+        .get(&session_key(sessions[current]))
+        .and_then(|key| index.get(key))
+    {
+        if let Some(seen) = path.iter().position(|&visited| visited == parent) {
+            return path[seen..]
+                .iter()
+                .copied()
+                .min_by_key(|&member| session_key(sessions[member]))
+                .unwrap_or(parent);
+        }
+        path.push(parent);
+        current = parent;
+    }
+    current
+}
+
+fn thread_candidate(
+    root: &Session,
+    members: &[&Session],
+    prices: &PriceTable,
+    now: DateTime<Utc>,
+) -> Candidate {
+    let running_since = members
+        .iter()
+        .filter_map(|member| member.running_since(now))
+        .min();
+    let running_providers = members
+        .iter()
+        .filter(|member| member.running_since(now).is_some())
+        .map(|member| member.provider())
+        .collect();
+    Candidate {
+        row: SessionRow {
+            provider: root.provider(),
+            name: root.name(),
+            model: root
+                .model()
+                .map_or_else(String::new, |model| short_model(prices, model)),
+            cost_usd: members.iter().map(|member| member.cost_total(prices)).sum(),
+            running_since,
+            last_activity: members
+                .iter()
+                .filter_map(|member| member.last_activity())
+                .max(),
+        },
+        running: running_since.is_some(),
+        running_providers,
+    }
 }
 
 pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
@@ -75,6 +167,7 @@ pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
 
 pub fn build_snapshot<'a, Tz: TimeZone>(
     sessions: impl IntoIterator<Item = &'a Session>,
+    links: &[SessionLink],
     prices: &PriceTable,
     limits: &[LimitWindow],
     now: DateTime<Utc>,
@@ -94,32 +187,30 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut models_seen = BTreeSet::new();
     let mut reported_models = BTreeSet::new();
 
-    for session in sessions {
+    let sessions: Vec<&Session> = sessions.into_iter().collect();
+    let roots = thread_roots(&sessions, links);
+    let mut members: Vec<Vec<&Session>> = vec![Vec::new(); sessions.len()];
+    for (session, &root) in sessions.iter().zip(&roots) {
         today_usd += session.cost_between(prices, day_start, day_end);
         week_usd += session.cost_between(prices, week_start, week_end);
         unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
         reported_models.extend(session.reported_models(week_start));
-        let running_since = session.running_since(now);
-        let last_activity = session.last_activity();
-        let is_today = running_since.is_some()
-            || last_activity.is_some_and(|at| at >= day_start && at < day_end);
-        if !is_today {
+        members[root].push(session);
+    }
+    for (root, thread) in sessions.iter().zip(&members) {
+        if thread.is_empty() {
             continue;
         }
-        candidates.push(Candidate {
-            row: SessionRow {
-                provider: session.provider(),
-                name: session.name(),
-                model: session
-                    .model()
-                    .map_or_else(String::new, |model| short_model(prices, model)),
-                cost_usd: session.cost_total(prices),
-                running_since,
-                last_activity,
-            },
-            running: running_since.is_some(),
-        });
+        let candidate = thread_candidate(root, thread, prices, now);
+        let is_today = candidate.running
+            || candidate
+                .row
+                .last_activity
+                .is_some_and(|at| at >= day_start && at < day_end);
+        if is_today {
+            candidates.push(candidate);
+        }
     }
 
     let running_count = candidates
@@ -131,7 +222,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             providers: candidates
                 .iter()
                 .filter(|candidate| candidate.running)
-                .map(|candidate| candidate.row.provider)
+                .flat_map(|candidate| candidate.running_providers.iter().copied())
                 .collect::<BTreeSet<Provider>>()
                 .into_iter()
                 .collect(),
@@ -369,7 +460,7 @@ mod tests {
         now: &str,
         offset: i32,
     ) -> IslandSnapshot {
-        build_snapshot(sessions, &prices(), limits, utc(now), &tz(offset))
+        build_snapshot(sessions, &[], &prices(), limits, utc(now), &tz(offset))
     }
 
     #[test]
@@ -757,6 +848,243 @@ mod tests {
             short_model(&prices, "anthropic/claude-sonnet-5-5"),
             "sonnet"
         );
+    }
+
+    fn link(child: (Provider, &str), parent: (Provider, &str)) -> SessionLink {
+        SessionLink {
+            child: (child.0, child.1.to_string()),
+            parent: (parent.0, parent.1.to_string()),
+        }
+    }
+
+    fn opencode_running(id: &str, last: DateTime<Utc>, usd: u64) -> Session {
+        let mut session = Session::new(Provider::OpenCode, id.to_string());
+        push(
+            &mut session,
+            [
+                ClaudeRecord::Prompt {
+                    at: last - TimeDelta::minutes(2),
+                },
+                assistant(last, "msg_1", OPUS, false, dollars(usd)),
+            ],
+        );
+        session
+    }
+
+    fn opencode_finished(id: &str, at: DateTime<Utc>, usd: u64) -> Session {
+        let mut session = Session::new(Provider::OpenCode, id.to_string());
+        push(
+            &mut session,
+            [
+                ClaudeRecord::Prompt {
+                    at: at - TimeDelta::seconds(1),
+                },
+                assistant(at, "msg_1", OPUS, true, dollars(usd)),
+            ],
+        );
+        session
+    }
+
+    fn linked(sessions: &[Session], links: &[SessionLink], now: &str) -> IslandSnapshot {
+        build_snapshot(sessions, links, &prices(), &[], utc(now), &tz(0))
+    }
+
+    fn running_collapse(snapshot: &IslandSnapshot) -> (Vec<Provider>, f64, usize) {
+        match &snapshot.collapsed {
+            Collapsed::Running {
+                providers,
+                total_usd,
+                count,
+            } => (providers.clone(), *total_usd, *count),
+            other => panic!("expected a running collapse, got {other:?}"),
+        }
+    }
+
+    fn child_of_parent() -> [SessionLink; 1] {
+        [link(
+            (Provider::OpenCode, "ses_child"),
+            (Provider::Claude, "parent"),
+        )]
+    }
+
+    #[test]
+    fn a_running_child_folds_into_its_finished_parent_row() {
+        let parent = titled(
+            finished("parent", OPUS, utc("2026-12-02T11:40:00Z"), 2),
+            "thread",
+        );
+        let child = opencode_running("ses_child", utc("2026-12-02T11:58:00Z"), 3);
+        let other = finished("other", OPUS, utc("2026-12-02T11:30:00Z"), 1);
+        let snapshot = linked(
+            &[parent, child, other],
+            &child_of_parent(),
+            "2026-12-02T12:00:00Z",
+        );
+        assert_eq!(snapshot.rows.len(), 2);
+        let row = &snapshot.rows[0];
+        assert_eq!(row.name, "thread");
+        assert_eq!(row.provider, Provider::Claude);
+        assert_eq!(row.model, "opus");
+        assert!(within(row.cost_usd, 5.0), "{}", row.cost_usd);
+        assert_eq!(row.running_since, Some(utc("2026-12-02T11:56:00Z")));
+        assert_eq!(row.last_activity, Some(utc("2026-12-02T11:58:00Z")));
+        let (providers, total_usd, count) = running_collapse(&snapshot);
+        assert_eq!(providers, vec![Provider::OpenCode]);
+        assert!(within(total_usd, 5.0), "{total_usd}");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn a_running_thread_counts_once_and_marks_every_running_provider() {
+        let parent = running("parent", OPUS, utc("2026-12-02T11:55:00Z"), 2);
+        let child = opencode_running("ses_child", utc("2026-12-02T11:58:00Z"), 3);
+        let snapshot = linked(&[child, parent], &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].name, "parent");
+        assert_eq!(
+            snapshot.rows[0].running_since,
+            Some(utc("2026-12-02T11:53:00Z"))
+        );
+        let (providers, total_usd, count) = running_collapse(&snapshot);
+        assert_eq!(providers, vec![Provider::Claude, Provider::OpenCode]);
+        assert!(within(total_usd, 5.0), "{total_usd}");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn a_finished_child_adds_no_provider_mark() {
+        let parent = running("parent", OPUS, utc("2026-12-02T11:58:00Z"), 2);
+        let child = opencode_finished("ses_child", utc("2026-12-02T11:50:00Z"), 3);
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert!(within(snapshot.rows[0].cost_usd, 5.0));
+        let (providers, _, count) = running_collapse(&snapshot);
+        assert_eq!(providers, vec![Provider::Claude]);
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn a_child_whose_parent_is_absent_keeps_its_own_row() {
+        let child = opencode_running("ses_child", utc("2026-12-02T11:58:00Z"), 3);
+        let other = finished("other", OPUS, utc("2026-12-02T11:30:00Z"), 1);
+        let links = [link(
+            (Provider::OpenCode, "ses_child"),
+            (Provider::Claude, "gone"),
+        )];
+        let snapshot = linked(&[child, other], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 2);
+        assert_eq!(snapshot.rows[0].provider, Provider::OpenCode);
+        assert!(within(snapshot.rows[0].cost_usd, 3.0));
+    }
+
+    #[test]
+    fn a_chain_folds_into_the_topmost_present_parent() {
+        let top = finished("top", OPUS, utc("2026-12-02T11:00:00Z"), 1);
+        let middle = finished("middle", OPUS, utc("2026-12-02T11:10:00Z"), 2);
+        let leaf = opencode_finished("ses_leaf", utc("2026-12-02T11:20:00Z"), 4);
+        let links = [
+            link(
+                (Provider::OpenCode, "ses_leaf"),
+                (Provider::Claude, "middle"),
+            ),
+            link((Provider::Claude, "middle"), (Provider::Claude, "top")),
+            link((Provider::Claude, "top"), (Provider::Claude, "not loaded")),
+        ];
+        let snapshot = linked(&[leaf, middle, top], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].name, "top");
+        assert!(within(snapshot.rows[0].cost_usd, 7.0));
+        assert_eq!(
+            snapshot.rows[0].last_activity,
+            Some(utc("2026-12-02T11:20:00Z"))
+        );
+    }
+
+    #[test]
+    fn a_two_session_cycle_folds_into_one_row() {
+        let a = finished("aa", OPUS, utc("2026-12-02T11:00:00Z"), 1);
+        let b = finished("bb", OPUS, utc("2026-12-02T11:10:00Z"), 2);
+        let links = [
+            link((Provider::Claude, "aa"), (Provider::Claude, "bb")),
+            link((Provider::Claude, "bb"), (Provider::Claude, "aa")),
+        ];
+        let snapshot = linked(&[b, a], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].name, "aa");
+        assert!(within(snapshot.rows[0].cost_usd, 3.0));
+    }
+
+    #[test]
+    fn a_self_link_and_a_link_into_a_cycle_terminate() {
+        let a = finished("aa", OPUS, utc("2026-12-02T11:00:00Z"), 1);
+        let b = finished("bb", OPUS, utc("2026-12-02T11:10:00Z"), 2);
+        let c = finished("cc", OPUS, utc("2026-12-02T11:20:00Z"), 4);
+        let d = finished("dd", OPUS, utc("2026-12-02T11:30:00Z"), 8);
+        let links = [
+            link((Provider::Claude, "aa"), (Provider::Claude, "bb")),
+            link((Provider::Claude, "bb"), (Provider::Claude, "aa")),
+            link((Provider::Claude, "cc"), (Provider::Claude, "bb")),
+            link((Provider::Claude, "dd"), (Provider::Claude, "dd")),
+        ];
+        let snapshot = linked(&[d, c, b, a], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 2);
+        assert_eq!(snapshot.rows[0].name, "dd");
+        assert!(within(snapshot.rows[0].cost_usd, 8.0));
+        assert_eq!(snapshot.rows[1].name, "aa");
+        assert!(within(snapshot.rows[1].cost_usd, 7.0));
+    }
+
+    #[test]
+    fn folding_leaves_the_day_and_week_totals_alone() {
+        let sessions = || {
+            vec![
+                finished("parent", OPUS, utc("2026-12-02T11:00:00Z"), 2),
+                opencode_finished("ses_child", utc("2026-12-01T11:00:00Z"), 3),
+            ]
+        };
+        let folded = linked(&sessions(), &child_of_parent(), "2026-12-02T12:00:00Z");
+        let plain = linked(&sessions(), &[], "2026-12-02T12:00:00Z");
+        assert_eq!(folded.rows.len(), 1);
+        assert!(within(folded.rows[0].cost_usd, 5.0));
+        assert!(within(folded.today_usd, 2.0));
+        assert!(within(folded.week_usd, 5.0));
+        assert!(within(folded.today_usd, plain.today_usd));
+        assert!(within(folded.week_usd, plain.week_usd));
+        assert_eq!(folded.models_seen, plain.models_seen);
+        assert_eq!(folded.collapsed, Collapsed::Idle { today_usd: 2.0 });
+    }
+
+    #[test]
+    fn a_parent_from_yesterday_shows_today_through_its_child() {
+        let parent = finished("parent", OPUS, utc("2026-12-01T11:00:00Z"), 2);
+        let child = opencode_finished("ses_child", utc("2026-12-02T11:00:00Z"), 3);
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].name, "parent");
+        assert!(within(snapshot.rows[0].cost_usd, 5.0));
+    }
+
+    #[test]
+    fn folded_children_free_room_under_the_row_limit() {
+        let mut sessions: Vec<Session> = (0..8)
+            .map(|n| {
+                finished(
+                    &format!("s{n}"),
+                    OPUS,
+                    utc(&format!("2026-11-30T10:0{n}:00Z")),
+                    1,
+                )
+            })
+            .collect();
+        sessions.push(opencode_finished("ses_x", utc("2026-11-30T10:09:00Z"), 1));
+        let links = [link(
+            (Provider::OpenCode, "ses_x"),
+            (Provider::Claude, "s0"),
+        )];
+        let snapshot = linked(&sessions, &links, "2026-11-30T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), MAX_ROWS);
+        assert_eq!(snapshot.hidden_rows, 0);
+        assert_eq!(snapshot.rows[0].name, "s0");
     }
 
     #[test]

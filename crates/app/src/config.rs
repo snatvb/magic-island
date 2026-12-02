@@ -45,6 +45,21 @@ pub fn opencode_db(
     )
 }
 
+pub fn t3_db(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if logs_dir_flag.is_some() {
+        return None;
+    }
+    let profile = non_empty(&env, "USERPROFILE")?;
+    Some(profile.join(".t3").join("userdata").join("statev2.sqlite"))
+}
+
 pub fn settings_path(
     flag: Option<&Path>,
     env: impl Fn(&str) -> Option<OsString>,
@@ -189,7 +204,14 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
-    let source = DataSource::new(store, prices, clock, Local);
+    let mut source = DataSource::new(store, prices, clock, Local);
+    if let Some(db) = t3_db(
+        options.t3_db.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        source = source.with_t3(db);
+    }
     match opencode_db(
         options.opencode_db.as_deref(),
         options.logs_dir.as_deref(),
@@ -386,6 +408,40 @@ mod tests {
     #[test]
     fn opencode_db_without_any_environment_is_none() {
         assert_eq!(opencode_db(None, None, env(&[])), None);
+    }
+
+    #[test]
+    fn t3_db_prefers_the_flag() {
+        let db = t3_db(
+            Some(Path::new("D:\\t3.sqlite")),
+            Some(Path::new("D:\\l")),
+            env(&[("USERPROFILE", "C:\\Users\\u")]),
+        );
+        assert_eq!(db, Some(path("D:\\t3.sqlite")));
+    }
+
+    #[test]
+    fn t3_db_without_the_flag_is_none_when_logs_dir_is_given() {
+        let db = t3_db(
+            None,
+            Some(Path::new("D:\\l")),
+            env(&[("USERPROFILE", "C:\\Users\\u")]),
+        );
+        assert_eq!(db, None);
+    }
+
+    #[test]
+    fn t3_db_falls_back_to_userprofile() {
+        let db = t3_db(None, None, env(&[("USERPROFILE", "C:\\Users\\u")]));
+        assert_eq!(
+            db,
+            Some(path("C:\\Users\\u\\.t3\\userdata\\statev2.sqlite"))
+        );
+    }
+
+    #[test]
+    fn t3_db_without_any_environment_is_none() {
+        assert_eq!(t3_db(None, None, env(&[])), None);
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub struct Options {
     pub expanded: bool,
     pub demo_width: bool,
     pub opencode_db: Option<PathBuf>,
+    pub t3_db: Option<PathBuf>,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -54,6 +55,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--opencode-db" => {
                 let path = arguments.next().ok_or("--opencode-db needs a path")?;
                 options.opencode_db = Some(PathBuf::from(path));
+            }
+            "--t3-db" => {
+                let path = arguments.next().ok_or("--t3-db needs a path")?;
+                options.t3_db = Some(PathBuf::from(path));
             }
             "--fake-limits" => {
                 let path = arguments.next().ok_or("--fake-limits needs a path")?;
@@ -177,6 +182,8 @@ mod tests {
             "D:\\s.toml",
             "--opencode-db",
             "D:\\oc.db",
+            "--t3-db",
+            "D:\\t3.sqlite",
         ])
         .unwrap();
         assert_eq!(
@@ -192,8 +199,21 @@ mod tests {
                 expanded: false,
                 demo_width: false,
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
+                t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
             }
         );
+    }
+
+    #[test]
+    fn t3_db_takes_a_path() {
+        let options = parse_strs(&["--t3-db", "D:\\t3.sqlite"]).unwrap();
+        assert_eq!(options.t3_db, Some(PathBuf::from("D:\\t3.sqlite")));
+    }
+
+    #[test]
+    fn t3_db_without_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--t3-db"]).unwrap_err();
+        assert!(error.contains("--t3-db"), "{error}");
     }
 
     #[test]
