@@ -45,7 +45,7 @@ pub struct PriceRow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Collected {
-    pub overrides: BTreeMap<String, ModelPrice>,
+    pub changes: BTreeMap<String, Option<ModelPrice>>,
     pub errors: Vec<String>,
 }
 
@@ -137,28 +137,44 @@ fn parse_row(fields: &[String; FIELDS]) -> Result<ModelPrice, String> {
     })
 }
 
-pub fn collect_overrides(rows: &[PriceRow], saved: &BTreeMap<String, ModelPrice>) -> Collected {
-    let mut overrides = BTreeMap::new();
+pub fn collect_changes(rows: &[PriceRow], saved: &BTreeMap<String, ModelPrice>) -> Collected {
+    let mut changes = BTreeMap::new();
     let mut errors = Vec::new();
     for row in rows {
-        if !row.custom {
-            errors.push(String::new());
-            continue;
-        }
-        match parse_row(&row.fields) {
-            Ok(price) => {
-                overrides.insert(row.model.clone(), price);
-                errors.push(String::new());
+        let error = match (row.custom, saved.get(&row.model)) {
+            (false, Some(_)) => {
+                changes.insert(row.model.clone(), None);
+                String::new()
             }
-            Err(message) => {
-                if let Some(price) = saved.get(&row.model) {
-                    overrides.insert(row.model.clone(), *price);
+            (false, None) => String::new(),
+            (true, None) => match parse_row(&row.fields) {
+                Ok(price) => {
+                    changes.insert(row.model.clone(), Some(price));
+                    String::new()
                 }
-                errors.push(format!("{message}; the last valid price stays in use"));
+                Err(message) => format!("{message}; the last valid price stays in use"),
+            },
+            (true, Some(price)) => {
+                if row.fields == price_texts(price) {
+                    String::new()
+                } else {
+                    match parse_row(&row.fields) {
+                        Ok(parsed) => {
+                            if parsed != *price {
+                                changes.insert(row.model.clone(), Some(parsed));
+                            }
+                            String::new()
+                        }
+                        Err(message) => {
+                            format!("{message}; the last valid price stays in use")
+                        }
+                    }
+                }
             }
-        }
+        };
+        errors.push(error);
     }
-    Collected { overrides, errors }
+    Collected { changes, errors }
 }
 
 fn texts(values: &[String]) -> ModelRc<SharedString> {
@@ -185,7 +201,7 @@ pub struct SettingsPanel {
     island: Weak<IslandWindow>,
     placed: Rc<Cell<Option<Placed>>>,
     settings: Rc<RefCell<Settings>>,
-    save_to: Option<PathBuf>,
+    settings_file: Option<PathBuf>,
     data_events: Sender<DataEvent>,
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
     window: RefCell<Option<Weak<SettingsWindow>>>,
@@ -201,7 +217,7 @@ impl SettingsPanel {
         island: Weak<IslandWindow>,
         placed: Rc<Cell<Option<Placed>>>,
         settings: Rc<RefCell<Settings>>,
-        save_to: Option<PathBuf>,
+        settings_file: Option<PathBuf>,
         data_events: Sender<DataEvent>,
         latest: Arc<Mutex<Option<IslandSnapshot>>>,
     ) -> Rc<SettingsPanel> {
@@ -209,7 +225,7 @@ impl SettingsPanel {
             island,
             placed,
             settings,
-            save_to,
+            settings_file,
             data_events,
             latest,
             window: RefCell::new(None),
@@ -246,9 +262,12 @@ impl SettingsPanel {
                 }
             }
         }
-        self.pending.stop();
-        self.rebuild();
+        if self.pending.running() {
+            self.pending.stop();
+            self.autosave();
+        }
         self.set_status("", true);
+        self.rebuild();
         if let Some(window) = slot.borrow().as_ref() {
             let _ = window.show();
         }
@@ -295,6 +314,7 @@ impl SettingsPanel {
     }
 
     fn rebuild(&self) {
+        self.refresh_prices_from_file();
         let rows = price_rows(
             &self.models_from_latest(),
             &self.settings.borrow().prices,
@@ -304,6 +324,27 @@ impl SettingsPanel {
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
         *self.rows.borrow_mut() = rows;
         self.views.set_vec(views);
+    }
+
+    fn refresh_prices_from_file(&self) {
+        let Some(path) = self.settings_file.as_deref() else {
+            return;
+        };
+        let loaded = config::load_settings(Some(path));
+        match loaded.warning {
+            Some(_) => self.set_status(
+                "settings.toml has an error, prices are not saved until it is fixed",
+                false,
+            ),
+            None => {
+                if loaded.settings.prices != self.settings.borrow().prices {
+                    self.settings.borrow_mut().prices = loaded.settings.prices.clone();
+                    let _ = self
+                        .data_events
+                        .send(DataEvent::Prices(loaded.settings.prices));
+                }
+            }
+        }
     }
 
     fn refresh_row(&self, index: usize) {
@@ -352,7 +393,7 @@ impl SettingsPanel {
     fn autosave(&self) {
         let rows = self.rows.borrow().clone();
         let saved = self.settings.borrow().prices.clone();
-        let collected = collect_overrides(&rows, &saved);
+        let collected = collect_changes(&rows, &saved);
         let changed_errors: Vec<usize> = {
             let mut errors = self.errors.borrow_mut();
             let changed = (0..collected.errors.len())
@@ -364,22 +405,17 @@ impl SettingsPanel {
         for index in changed_errors {
             self.refresh_row(index);
         }
-        if collected.overrides == saved {
+        if collected.changes.is_empty() {
             return;
         }
-        let Some(path) = self.save_to.as_deref() else {
-            self.set_status(
-                "Not saved: settings.toml has an error; fix it by hand first",
-                false,
-            );
+        let Some(path) = self.settings_file.as_deref() else {
+            self.set_status("Not saved: no settings file location", false);
             return;
         };
-        match config::save_prices(path, &collected.overrides) {
-            Ok(()) => {
-                self.settings.borrow_mut().prices = collected.overrides.clone();
-                let _ = self
-                    .data_events
-                    .send(DataEvent::Prices(collected.overrides));
+        match config::save_prices(path, &collected.changes) {
+            Ok(prices) => {
+                self.settings.borrow_mut().prices = prices.clone();
+                let _ = self.data_events.send(DataEvent::Prices(prices));
                 self.set_status("✓ Saved", true);
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
@@ -389,7 +425,7 @@ impl SettingsPanel {
     fn reset_position(&self) {
         let position = Position::default();
         let save_failure = self
-            .save_to
+            .settings_file
             .as_deref()
             .and_then(|path| config::save_position(path, &position).err());
         if let Some(error) = save_failure {
@@ -408,6 +444,10 @@ impl SettingsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agent_island_core::island::Collapsed;
+    use agent_island_core::settings::Placement;
+    use std::path::Path;
+    use std::sync::mpsc;
 
     fn price(
         input: f64,
@@ -510,25 +550,79 @@ mod tests {
     }
 
     #[test]
-    fn a_switched_off_row_uses_the_built_in_price() {
+    fn a_switched_off_row_that_was_never_saved_changes_nothing() {
         let rows = [row_with("m", false, ["3", "1", "1", "1", "1"])];
-        let collected = collect_overrides(&rows, &BTreeMap::new());
-        assert_eq!(collected.overrides, BTreeMap::new());
+        let collected = collect_changes(&rows, &BTreeMap::new());
+        assert_eq!(collected.changes, BTreeMap::new());
+        assert_eq!(collected.errors, [""]);
+    }
+
+    #[test]
+    fn a_switched_off_own_price_is_removed() {
+        let saved = BTreeMap::from([("m".to_string(), price(3.0, 1.0, 1.0, 1.0, 1.0))]);
+        let rows = [row_with("m", false, ["3", "1", "1", "1", "1"])];
+        let collected = collect_changes(&rows, &saved);
+        assert_eq!(collected.changes["m"], None);
         assert_eq!(collected.errors, [""]);
     }
 
     #[test]
     fn a_switched_on_row_counts_empty_fields_as_zero() {
         let rows = [row_with("m", true, ["3", "", "", "", ""])];
-        let collected = collect_overrides(&rows, &BTreeMap::new());
-        assert_eq!(collected.overrides["m"], price(3.0, 0.0, 0.0, 0.0, 0.0));
+        let collected = collect_changes(&rows, &BTreeMap::new());
+        assert_eq!(collected.changes["m"], Some(price(3.0, 0.0, 0.0, 0.0, 0.0)));
     }
 
     #[test]
     fn a_row_accepts_comma_decimals_in_every_field() {
         let rows = [row_with("m", true, ["1,5", "15", "0.15", "1.875", "3"])];
-        let collected = collect_overrides(&rows, &BTreeMap::new());
-        assert_eq!(collected.overrides["m"], price(1.5, 15.0, 0.15, 1.875, 3.0));
+        let collected = collect_changes(&rows, &BTreeMap::new());
+        assert_eq!(
+            collected.changes["m"],
+            Some(price(1.5, 15.0, 0.15, 1.875, 3.0))
+        );
+    }
+
+    #[test]
+    fn a_bad_field_in_a_row_never_saved_adds_no_price() {
+        let rows = [row_with("m", true, ["", "abc", "", "", ""])];
+        let collected = collect_changes(&rows, &BTreeMap::new());
+        assert_eq!(collected.changes, BTreeMap::new());
+        assert_eq!(
+            collected.errors,
+            ["Output: not a number; the last valid price stays in use"]
+        );
+    }
+
+    #[test]
+    fn an_untouched_own_row_produces_no_change() {
+        let saved = BTreeMap::from([("m".to_string(), price(0.075, 0.3, 0.01875, 0.0, 0.0))]);
+        let mut row = row_with("m", true, ["0"; FIELDS]);
+        row.fields = price_texts(&saved["m"]);
+        let collected = collect_changes(&[row], &saved);
+        assert_eq!(collected.changes, BTreeMap::new());
+        assert_eq!(collected.errors, [""]);
+    }
+
+    #[test]
+    fn an_edited_own_row_reports_the_new_price() {
+        let saved = BTreeMap::from([("m".to_string(), price(5.0, 25.0, 0.5, 6.25, 10.0))]);
+        let rows = [row_with("m", true, ["6", "25", "0.5", "6.25", "10"])];
+        let collected = collect_changes(&rows, &saved);
+        assert_eq!(
+            collected.changes["m"],
+            Some(price(6.0, 25.0, 0.5, 6.25, 10.0))
+        );
+        assert_eq!(collected.errors, [""]);
+    }
+
+    #[test]
+    fn an_own_row_retyped_to_the_saved_value_produces_no_change() {
+        let saved = BTreeMap::from([("m".to_string(), price(5.0, 25.0, 0.5, 6.25, 10.0))]);
+        let rows = [row_with("m", true, ["$5", "25", "0.5", "6.25", "10"])];
+        let collected = collect_changes(&rows, &saved);
+        assert_eq!(collected.changes, BTreeMap::new());
+        assert_eq!(collected.errors, [""]);
     }
 
     #[test]
@@ -538,9 +632,9 @@ mod tests {
             row_with("a", true, ["1", "2", "", "", ""]),
             row_with("b", true, ["", "", "", "", "-1"]),
         ];
-        let collected = collect_overrides(&rows, &saved);
-        assert_eq!(collected.overrides["a"], price(1.0, 2.0, 0.0, 0.0, 0.0));
-        assert_eq!(collected.overrides["b"], price(7.0, 7.0, 7.0, 7.0, 7.0));
+        let collected = collect_changes(&rows, &saved);
+        assert_eq!(collected.changes.keys().collect::<Vec<_>>(), vec!["a"]);
+        assert_eq!(collected.changes["a"], Some(price(1.0, 2.0, 0.0, 0.0, 0.0)));
         assert_eq!(
             collected.errors,
             [
@@ -551,13 +645,331 @@ mod tests {
     }
 
     #[test]
-    fn a_bad_field_in_a_row_never_saved_adds_no_price() {
-        let rows = [row_with("m", true, ["", "abc", "", "", ""])];
-        let collected = collect_overrides(&rows, &BTreeMap::new());
-        assert_eq!(collected.overrides, BTreeMap::new());
-        assert_eq!(
-            collected.errors,
-            ["Output: not a number; the last valid price stays in use"]
+    fn editing_a_field_arms_the_pending_autosave_timer() {
+        let scratch = Scratch::new("timer-arm");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.edit(0, 0, "6".to_string());
+        assert!(panel.pending.running());
+        panel.pending.stop();
+    }
+
+    #[test]
+    fn a_toggle_disarms_the_pending_autosave_timer() {
+        let scratch = Scratch::new("timer-disarm");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.edit(0, 0, "6".to_string());
+        panel.toggle(0, false);
+        assert!(!panel.pending.running());
+    }
+
+    struct Scratch {
+        dir: PathBuf,
+    }
+
+    impl Scratch {
+        fn new(name: &str) -> Scratch {
+            let dir = std::env::temp_dir().join(format!(
+                "agent-island-k4-panel-{name}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Scratch { dir }
+        }
+
+        fn file(&self, text: &str) -> PathBuf {
+            let path = self.dir.join("settings.toml");
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn snapshot_with(models: &[&str]) -> IslandSnapshot {
+        IslandSnapshot {
+            collapsed: Collapsed::Idle { today_usd: 0.0 },
+            rows: Vec::new(),
+            hidden_rows: 0,
+            bars: Vec::new(),
+            ring: None,
+            today_usd: 0.0,
+            week_usd: 0.0,
+            unpriced_models: BTreeSet::new(),
+            models_seen: models.iter().map(|model| model.to_string()).collect(),
+        }
+    }
+
+    fn started_island(
+        path: &Path,
+        settings_file: Option<PathBuf>,
+        models: &[&str],
+    ) -> (Rc<SettingsPanel>, mpsc::Receiver<DataEvent>) {
+        let loaded = config::load_settings(Some(path));
+        let (events, received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            slint::Weak::default(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(loaded.settings)),
+            settings_file,
+            events,
+            Arc::new(Mutex::new(Some(snapshot_with(models)))),
         );
+        (panel, received)
+    }
+
+    fn row_of(panel: &SettingsPanel, model: &str) -> usize {
+        panel
+            .rows
+            .borrow()
+            .iter()
+            .position(|row| row.model == model)
+            .unwrap_or_else(|| panic!("{model} has no row"))
+    }
+
+    fn type_into(panel: &SettingsPanel, model: &str, field: usize, text: &str) {
+        let index = row_of(panel, model);
+        panel.rows.borrow_mut()[index].fields[field] = text.to_string();
+        panel.autosave();
+    }
+
+    fn switch_on(panel: &SettingsPanel, model: &str) {
+        let index = row_of(panel, model);
+        panel.rows.borrow_mut()[index].custom = true;
+        panel.autosave();
+    }
+
+    fn prices_on_disk(path: &Path) -> BTreeMap<String, ModelPrice> {
+        Settings::from_toml(&std::fs::read_to_string(path).unwrap())
+            .unwrap()
+            .prices
+    }
+
+    const OPUS_OWN: &str = "[prices.\"claude-opus-5\"]\ninput = 5.0\noutput = 25.0\ncache_read = 0.5\ncache_write_5m = 6.25\ncache_write_1h = 10.0\n";
+
+    #[test]
+    fn a_price_added_by_hand_survives_an_autosave_of_another_model() {
+        let scratch = Scratch::new("hand-added");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str("[prices.\"my-local-model\"]\ninput = 1.0\noutput = 2.0\n");
+        std::fs::write(&path, &text).unwrap();
+        panel.rebuild();
+        type_into(&panel, "claude-opus-5", 0, "6");
+        let on_disk = prices_on_disk(&path);
+        assert_eq!(on_disk["claude-opus-5"].input, 6.0);
+        assert!(
+            on_disk.contains_key("my-local-model"),
+            "the hand-added price is gone after an autosave: {}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_hand_changed_value_in_another_row_survives_a_switch() {
+        let scratch = Scratch::new("hand-changed");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, _events) = started_island(
+            &path,
+            Some(path.clone()),
+            &["claude-opus-5", "claude-sonnet-5-5"],
+        );
+        let edited = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("input = 5.0", "input = 7.0");
+        std::fs::write(&path, edited).unwrap();
+        panel.rebuild();
+        switch_on(&panel, "claude-sonnet-5-5");
+        let on_disk = prices_on_disk(&path);
+        assert!(on_disk.contains_key("claude-sonnet-5-5"));
+        assert_eq!(
+            on_disk["claude-opus-5"].input, 7.0,
+            "the hand edit of opus was reverted by a switch on another row"
+        );
+    }
+
+    #[test]
+    fn an_untouched_price_is_never_rounded_by_an_autosave() {
+        let scratch = Scratch::new("rounding");
+        let path = scratch
+            .file("[prices.\"gemini-cheap\"]\ninput = 0.075\noutput = 0.3\ncache_read = 0.01875\n");
+        let (panel, _events) = started_island(
+            &path,
+            Some(path.clone()),
+            &["gemini-cheap", "claude-opus-5"],
+        );
+        panel.rebuild();
+        switch_on(&panel, "claude-opus-5");
+        let on_disk = prices_on_disk(&path);
+        assert!(on_disk.contains_key("claude-opus-5"));
+        assert_eq!(
+            on_disk["gemini-cheap"].cache_read, 0.01875,
+            "an untouched row was rewritten from its 4-decimal text"
+        );
+    }
+
+    #[test]
+    fn a_hand_written_synthetic_price_survives_an_autosave() {
+        let scratch = Scratch::new("synthetic");
+        let path = scratch.file("[prices.\"<synthetic>\"]\ninput = 1.0\n");
+        let (panel, _events) =
+            started_island(&path, Some(path.clone()), &["<synthetic>", "claude-opus-5"]);
+        panel.rebuild();
+        switch_on(&panel, "claude-opus-5");
+        assert!(
+            prices_on_disk(&path).contains_key("<synthetic>"),
+            "{}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+    }
+
+    #[test]
+    fn an_autosave_on_a_file_broken_while_running_keeps_the_file_and_the_prices() {
+        let scratch = Scratch::new("broken-later");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        let half = "session_filters = []\n[prices.other\n";
+        std::fs::write(&path, half).unwrap();
+        panel.rebuild();
+        type_into(&panel, "claude-opus-5", 0, "6");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), half);
+        assert!(
+            events.try_recv().is_err(),
+            "the island got prices that were not saved"
+        );
+        assert_eq!(panel.settings.borrow().prices["claude-opus-5"].input, 5.0);
+    }
+
+    #[test]
+    fn an_autosave_on_a_read_only_file_keeps_the_file_and_the_prices() {
+        let scratch = Scratch::new("read-only");
+        let path = scratch.file(OPUS_OWN);
+        let writable = std::fs::metadata(&path).unwrap().permissions();
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        let mut read_only = std::fs::metadata(&path).unwrap().permissions();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        panel.rebuild();
+        type_into(&panel, "claude-opus-5", 0, "6");
+        std::fs::set_permissions(&path, writable).unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(after, OPUS_OWN);
+        assert!(events.try_recv().is_err());
+        let leftovers: Vec<_> = std::fs::read_dir(&scratch.dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+    }
+
+    #[test]
+    fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
+        let scratch = Scratch::new("three-writers");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, events) = started_island(
+            &path,
+            Some(path.clone()),
+            &["claude-opus-5", "claude-sonnet-5-5"],
+        );
+        panel.rebuild();
+        type_into(&panel, "claude-opus-5", 1, "30");
+        let moved = Position {
+            monitor: Some("\\\\.\\DISPLAY2".to_string()),
+            placement: Placement::Free { x: 5, y: 6 },
+        };
+        config::save_position(&path, &moved).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("session_filters = [\"-mine-\"]\n{text}")).unwrap();
+        switch_on(&panel, "claude-sonnet-5-5");
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.position, moved);
+        assert_eq!(back.session_filters, vec!["-mine-".to_string()]);
+        assert_eq!(back.prices["claude-opus-5"].output, 30.0);
+        assert!(back.prices.contains_key("claude-sonnet-5-5"));
+        let sent: Vec<DataEvent> = events.try_iter().collect();
+        assert_eq!(sent.len(), 2, "{sent:?}");
+    }
+
+    #[test]
+    fn a_file_fixed_by_hand_after_a_broken_start_takes_prices_again() {
+        let scratch = Scratch::new("fixed-later");
+        let path = scratch.file("position = 5\n");
+        let loaded = config::load_settings(Some(&path));
+        std::fs::write(&path, OPUS_OWN).unwrap();
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        *panel.settings.borrow_mut() = loaded.settings;
+        panel.rebuild();
+        switch_on(&panel, "claude-opus-5");
+        type_into(&panel, "claude-opus-5", 0, "9");
+        assert_eq!(
+            prices_on_disk(&path)["claude-opus-5"].input,
+            9.0,
+            "the file was fixed by hand, the price is still not saved"
+        );
+    }
+
+    #[test]
+    fn a_rebuild_after_a_hand_edit_sends_the_file_prices_once() {
+        let scratch = Scratch::new("rebuild-events");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        assert_eq!(events.try_iter().count(), 0);
+        let edited = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("input = 5.0", "input = 7.0");
+        std::fs::write(&path, edited).unwrap();
+        panel.rebuild();
+        let sent: Vec<DataEvent> = events.try_iter().collect();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let DataEvent::Prices(prices) = &sent[0] else {
+            panic!("expected a prices event, got {:?}", sent[0]);
+        };
+        assert_eq!(prices["claude-opus-5"].input, 7.0);
+        assert_eq!(panel.settings.borrow().prices["claude-opus-5"].input, 7.0);
+        panel.rebuild();
+        assert_eq!(events.try_iter().count(), 0);
+    }
+
+    #[test]
+    fn a_toggle_saves_immediately() {
+        let scratch = Scratch::new("toggle-saves");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-sonnet-5-5"]);
+        panel.rebuild();
+        panel.toggle(0, true);
+        let on_disk = prices_on_disk(&path);
+        assert!(on_disk.contains_key("claude-sonnet-5-5"));
+        assert!(
+            panel
+                .settings
+                .borrow()
+                .prices
+                .contains_key("claude-sonnet-5-5")
+        );
+        assert_eq!(events.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn reset_position_writes_the_default_position_to_the_file() {
+        let scratch = Scratch::new("reset-position");
+        let path = scratch.file(OPUS_OWN);
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.reset_position();
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.position, Position::default());
+        assert!(back.prices.contains_key("claude-opus-5"));
+        assert_eq!(panel.settings.borrow().position, Position::default());
     }
 }

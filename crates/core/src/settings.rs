@@ -104,14 +104,49 @@ pub fn with_position(text: &str, position: &Position) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
-pub fn with_prices(text: &str, prices: &BTreeMap<String, ModelPrice>) -> Option<String> {
+pub fn with_price_changes(
+    text: &str,
+    changes: &BTreeMap<String, Option<ModelPrice>>,
+) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
-    table.remove("prices");
+    let mut prices = match table.remove("prices") {
+        None => toml::Table::new(),
+        Some(toml::Value::Table(prices)) => prices,
+        Some(_) => return None,
+    };
+    for (model, change) in changes {
+        match change {
+            Some(price) => {
+                let kept = match prices.remove(model) {
+                    Some(toml::Value::Table(entry)) => Some(entry),
+                    _ => None,
+                };
+                prices.insert(model.clone(), toml::Value::Table(price_entry(*price, kept)));
+            }
+            None => {
+                prices.remove(model);
+            }
+        }
+    }
     if !prices.is_empty() {
-        table.insert("prices".to_string(), toml::Value::try_from(prices).ok()?);
+        table.insert("prices".to_string(), toml::Value::Table(prices));
     }
     toml::to_string(&table).ok()
+}
+
+fn price_entry(price: ModelPrice, kept: Option<toml::Table>) -> toml::Table {
+    let mut entry = kept.unwrap_or_default();
+    for (key, value) in [
+        ("input", price.input),
+        ("output", price.output),
+        ("cache_read", price.cache_read),
+        ("cache_write_5m", price.cache_write_5m),
+        ("cache_write_1h", price.cache_write_1h),
+    ] {
+        entry.insert(key.to_string(), toml::Value::Float(value));
+    }
+    entry
 }
 
 #[cfg(test)]
@@ -429,22 +464,26 @@ monitor = "\\\\.\\DISPLAY1""#,
         assert_eq!(with_position("position = 5", &moved()), None);
     }
 
-    fn one_price() -> BTreeMap<String, ModelPrice> {
-        BTreeMap::from([("my-model".to_string(), price(1.0, 2.0, 0.1, 0.0, 0.0))])
+    fn one_change() -> BTreeMap<String, Option<ModelPrice>> {
+        BTreeMap::from([("my-model".to_string(), Some(price(1.0, 2.0, 0.1, 0.0, 0.0)))])
+    }
+
+    fn flat(value: f64) -> ModelPrice {
+        price(value, value, value, value, value)
     }
 
     #[test]
-    fn with_prices_on_empty_text_writes_the_price() {
-        let text = with_prices("", &one_price()).expect("empty text is valid");
+    fn with_price_changes_on_empty_text_writes_the_price() {
+        let text = with_price_changes("", &one_change()).expect("empty text is valid");
         let settings = Settings::from_toml(&text).unwrap();
         assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
     }
 
     #[test]
-    fn with_prices_keeps_the_position_and_keys_this_version_does_not_know() {
-        let text = with_prices(
+    fn with_price_changes_keeps_the_position_and_keys_this_version_does_not_know() {
+        let text = with_price_changes(
             "[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\nstart_hidden = true\n",
-            &one_price(),
+            &one_change(),
         )
         .expect("a valid file has a rewrite");
         let settings = Settings::from_toml(&text).unwrap();
@@ -462,21 +501,55 @@ monitor = "\\\\.\\DISPLAY1""#,
     }
 
     #[test]
-    fn with_prices_replaces_every_previous_price() {
-        let text = with_prices(
-            "[prices.\"a\"]\ninput = 1.0\n[prices.\"b\"]\ninput = 2.0\n",
-            &one_price(),
+    fn with_price_changes_keeps_models_and_values_it_was_not_asked_about() {
+        let text = with_price_changes(
+            "[prices.\"hand-model\"]\ninput = 0.01875\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n[prices.\"<synthetic>\"]\ninput = 1.0\n",
+            &one_change(),
         )
         .expect("a valid file has a rewrite");
         let settings = Settings::from_toml(&text).unwrap();
-        assert_eq!(settings.prices.keys().collect::<Vec<_>>(), vec!["my-model"]);
+        assert_eq!(
+            settings.prices["hand-model"],
+            price(0.01875, 2.0, 0.1, 0.0, 0.0)
+        );
+        assert_eq!(
+            settings.prices["<synthetic>"],
+            price(1.0, 0.0, 0.0, 0.0, 0.0)
+        );
+        assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+        assert!(text.contains("input = 0.01875"), "{text}");
     }
 
     #[test]
-    fn with_prices_with_an_empty_map_removes_the_prices_key() {
-        let text = with_prices(
+    fn with_price_changes_keeps_an_unknown_field_inside_a_changed_model() {
+        let text = with_price_changes(
+            "[prices.\"my-model\"]\ninput = 9.0\nbatch_discount = 0.5\n",
+            &one_change(),
+        )
+        .expect("a valid file has a rewrite");
+        assert!(text.contains("batch_discount = 0.5"), "{text}");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    }
+
+    #[test]
+    fn with_price_changes_removes_only_the_named_model() {
+        let changes = BTreeMap::from([("gone".to_string(), None)]);
+        let text = with_price_changes(
+            "[prices.\"gone\"]\ninput = 1.0\n[prices.\"kept\"]\ninput = 2.0\n",
+            &changes,
+        )
+        .expect("a valid file has a rewrite");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.prices.keys().collect::<Vec<_>>(), vec!["kept"]);
+    }
+
+    #[test]
+    fn with_price_changes_removes_the_prices_key_with_the_last_model() {
+        let changes = BTreeMap::from([("a".to_string(), None)]);
+        let text = with_price_changes(
             "session_filters = [\"-x-\"]\n[prices.\"a\"]\ninput = 1.0\n",
-            &BTreeMap::new(),
+            &changes,
         )
         .expect("a valid file has a rewrite");
         assert!(!text.contains("prices"), "{text}");
@@ -484,7 +557,47 @@ monitor = "\\\\.\\DISPLAY1""#,
     }
 
     #[test]
-    fn with_prices_refuses_a_half_typed_file() {
-        assert_eq!(with_prices("[prices.x\n", &one_price()), None);
+    fn with_price_changes_refuses_a_prices_key_of_the_wrong_type() {
+        assert_eq!(with_price_changes("prices = 5\n", &BTreeMap::new()), None);
+        assert_eq!(
+            with_price_changes("[prices.m]\ninput = \"x\"\n", &BTreeMap::new()),
+            None
+        );
+    }
+
+    #[test]
+    fn with_price_changes_refuses_a_half_typed_file() {
+        assert_eq!(with_price_changes("[prices.x\n", &one_change()), None);
+    }
+
+    #[test]
+    fn with_price_changes_round_trips_awkward_model_ids() {
+        let ids = [
+            "claude-3.5-sonnet",
+            "a.b.c",
+            "quote\"inside",
+            "back\\slash",
+            "модель-7",
+            "emoji-🦀",
+            "",
+            "line\nbreak",
+            "[x]",
+            "prices",
+            "tab\there",
+            "<synthetic>",
+        ];
+        let changes: BTreeMap<String, Option<ModelPrice>> = ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (id.to_string(), Some(flat(index as f64 + 0.5))))
+            .collect();
+        let text = with_price_changes("session_filters = []\n", &changes).expect("a valid file");
+        let back = Settings::from_toml(&text).expect("the rewrite parses");
+        let written: BTreeMap<String, ModelPrice> = changes
+            .iter()
+            .map(|(model, change)| (model.clone(), change.expect("a price")))
+            .collect();
+        assert_eq!(back.prices, written, "{text}");
+        assert_eq!(back.session_filters, Vec::<String>::new());
     }
 }

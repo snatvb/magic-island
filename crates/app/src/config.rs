@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use agent_island_core::pricing::{ModelPrice, PriceTable};
-use agent_island_core::settings::{Position, Settings, with_position, with_prices};
+use agent_island_core::settings::{Position, Settings, with_position, with_price_changes};
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
 
@@ -94,22 +94,35 @@ pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
     write_atomically(path, &text)
 }
 
-pub fn save_prices(path: &Path, prices: &BTreeMap<String, ModelPrice>) -> std::io::Result<()> {
+pub fn save_prices(
+    path: &Path,
+    changes: &BTreeMap<String, Option<ModelPrice>>,
+) -> std::io::Result<BTreeMap<String, ModelPrice>> {
     let text = match std::fs::read_to_string(path) {
-        Ok(text) => with_prices(&text, prices).ok_or_else(|| {
+        Ok(text) => with_price_changes(&text, changes).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "settings file is not valid TOML; the prices were not saved",
             )
         })?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
-            prices: prices.clone(),
+            prices: added_prices(changes),
             ..Settings::default()
         }
         .to_toml(),
         Err(error) => return Err(error),
     };
-    write_atomically(path, &text)
+    write_atomically(path, &text)?;
+    Settings::from_toml(&text)
+        .map(|settings| settings.prices)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))
+}
+
+fn added_prices(changes: &BTreeMap<String, Option<ModelPrice>>) -> BTreeMap<String, ModelPrice> {
+    changes
+        .iter()
+        .filter_map(|(model, change)| change.map(|price| (model.clone(), price)))
+        .collect()
 }
 
 fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
@@ -523,27 +536,45 @@ mod tests {
         );
     }
 
+    fn qwen_price() -> agent_island_core::pricing::ModelPrice {
+        agent_island_core::pricing::ModelPrice {
+            input: 0.5,
+            output: 2.0,
+            cache_read: 0.05,
+            cache_write_5m: 0.0,
+            cache_write_1h: 0.0,
+        }
+    }
+
+    fn qwen_changes() -> BTreeMap<String, Option<agent_island_core::pricing::ModelPrice>> {
+        BTreeMap::from([("qwen3.8-flash-next".to_string(), Some(qwen_price()))])
+    }
+
     fn qwen_prices() -> BTreeMap<String, agent_island_core::pricing::ModelPrice> {
-        BTreeMap::from([(
-            "qwen3.8-flash-next".to_string(),
-            agent_island_core::pricing::ModelPrice {
-                input: 0.5,
-                output: 2.0,
-                cache_read: 0.05,
-                cache_write_5m: 0.0,
-                cache_write_1h: 0.0,
-            },
-        )])
+        BTreeMap::from([("qwen3.8-flash-next".to_string(), qwen_price())])
     }
 
     #[test]
     fn save_prices_creates_a_file_with_defaults_when_it_is_missing() {
         let dir = TempDir::new("save-prices-new");
         let file = dir.path.join("settings.toml");
-        save_prices(&file, &qwen_prices()).unwrap();
-        let settings = read_back(&file);
-        assert_eq!(settings.prices, qwen_prices());
-        assert_eq!(settings.position, Position::default());
+        let written = save_prices(&file, &qwen_changes()).unwrap();
+        assert_eq!(written, qwen_prices());
+        assert_eq!(read_back(&file).prices, qwen_prices());
+        assert_eq!(read_back(&file).position, Position::default());
+    }
+
+    #[test]
+    fn save_prices_on_a_missing_file_ignores_models_it_only_removes() {
+        let dir = TempDir::new("save-prices-new-partial");
+        let file = dir.path.join("settings.toml");
+        let changes = BTreeMap::from([
+            ("gone".to_string(), None),
+            ("qwen3.8-flash-next".to_string(), Some(qwen_price())),
+        ]);
+        let written = save_prices(&file, &changes).unwrap();
+        assert_eq!(written, qwen_prices());
+        assert_eq!(read_back(&file).prices, qwen_prices());
     }
 
     #[test]
@@ -553,9 +584,69 @@ mod tests {
             "settings.toml",
             "[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[position.placement]\nmode = \"free\"\nx = 40\ny = 20\n",
         );
-        save_prices(&file, &qwen_prices()).unwrap();
+        save_prices(&file, &qwen_changes()).unwrap();
         let settings = read_back(&file);
         assert_eq!(settings.position, moved_position());
+        assert_eq!(settings.prices, qwen_prices());
+    }
+
+    #[test]
+    fn save_prices_keeps_a_price_it_was_not_asked_about() {
+        let dir = TempDir::new("save-prices-hand-added");
+        let file = dir.write(
+            "settings.toml",
+            "[prices.\"gemini-cheap\"]\ninput = 0.075\noutput = 0.3\ncache_read = 0.01875\n",
+        );
+        save_prices(&file, &qwen_changes()).unwrap();
+        let settings = read_back(&file);
+        assert_eq!(settings.prices["qwen3.8-flash-next"], qwen_price());
+        assert_eq!(settings.prices["gemini-cheap"].cache_read, 0.01875);
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("input = 0.075"), "{text}");
+        assert!(text.contains("cache_read = 0.01875"), "{text}");
+    }
+
+    #[test]
+    fn save_prices_keeps_an_unknown_field_inside_a_price_table() {
+        let dir = TempDir::new("save-prices-unknown-field");
+        let file = dir.write(
+            "settings.toml",
+            "[prices.\"qwen3.8-flash-next\"]\ninput = 9.0\nbatch_discount = 0.5\n",
+        );
+        save_prices(&file, &qwen_changes()).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("batch_discount = 0.5"), "{text}");
+        assert_eq!(read_back(&file).prices["qwen3.8-flash-next"], qwen_price());
+    }
+
+    #[test]
+    fn save_prices_removes_only_the_named_model() {
+        let dir = TempDir::new("save-prices-remove");
+        let file = dir.write(
+            "settings.toml",
+            "[prices.\"gone\"]\ninput = 1.0\n[prices.\"kept\"]\ninput = 2.0\n",
+        );
+        let changes = BTreeMap::from([("gone".to_string(), None)]);
+        let written = save_prices(&file, &changes).unwrap();
+        assert_eq!(written.keys().collect::<Vec<_>>(), vec!["kept"]);
+        assert_eq!(
+            read_back(&file).prices.keys().collect::<Vec<_>>(),
+            vec!["kept"]
+        );
+    }
+
+    #[test]
+    fn save_prices_keeps_keys_this_version_does_not_know() {
+        let dir = TempDir::new("save-prices-unknown-keys");
+        let file = dir.write(
+            "settings.toml",
+            "start_hidden = true\nsession_filters = [\"-x-\"]\n",
+        );
+        save_prices(&file, &qwen_changes()).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("start_hidden = true"), "{text}");
+        let settings = read_back(&file);
+        assert_eq!(settings.session_filters, vec!["-x-".to_string()]);
         assert_eq!(settings.prices, qwen_prices());
     }
 
@@ -564,7 +655,7 @@ mod tests {
         let dir = TempDir::new("save-prices-half-typed");
         let half_typed = "session_filters = []\n[prices.other\n".to_string();
         let file = dir.write("settings.toml", &half_typed);
-        let error = save_prices(&file, &qwen_prices()).unwrap_err();
+        let error = save_prices(&file, &qwen_changes()).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         assert!(
             error.to_string().contains("the prices were not saved"),

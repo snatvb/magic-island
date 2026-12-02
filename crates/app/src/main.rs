@@ -176,7 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         island.as_weak(),
         placed.clone(),
         settings.clone(),
-        save_to.clone(),
+        config::settings_file(&options),
         data_events.clone(),
         latest.clone(),
     );

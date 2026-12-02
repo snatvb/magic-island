@@ -559,7 +559,7 @@ component IosInput inherits Rectangle {
 }
 
 component IosSwitch inherits Rectangle {
-    in-out property <bool> checked;
+    in property <bool> checked;
     callback toggled(bool);
     width: 51px;
     height: 31px;
@@ -567,8 +567,7 @@ component IosSwitch inherits Rectangle {
     background: root.checked ? Theme.green : Theme.fill;
     TouchArea {
         clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+            root.toggled(!root.checked);
         }
     }
     Rectangle {
