@@ -124,7 +124,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 for row in rows.sessions {
                     part.store.apply_session(row);
                 }
-                for answer in rows.answers {
+                let week = week_start((self.clock)(), &self.tz);
+                for answer in rows.answers.into_iter().filter(|answer| answer.at >= week) {
                     part.store.apply_answer(answer);
                 }
             }
@@ -2354,6 +2355,72 @@ mod tests {
         format!(
             r#"{{"time":{{"created":{created}{completed}}},"model":{model},"cost":{cost},"tokens":{tokens}}}"#
         )
+    }
+
+    #[test]
+    fn an_unpriced_session_over_the_week_rollover_shows_what_a_restart_shows() {
+        let root = TempRoot::new("rollover-unpriced");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session_with_totals(
+            &connection,
+            "s",
+            ms("2026-11-20T10:00:00Z"),
+            Some(ms("2026-11-20T10:01:00Z")),
+            ms("2026-11-20T10:01:00Z"),
+            &crate::opencode_source::fixtures::FixtureTotals {
+                cost: 0.0,
+                input: 0,
+                output: 0,
+                reasoning: 0,
+                cache_read: 0,
+                cache_write: 0,
+                model: Some(r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#),
+            },
+        );
+        completed_opus_answer(
+            &connection,
+            "old",
+            "s",
+            "2026-11-20T10:00:00Z",
+            "2026-11-20T10:01:00Z",
+        );
+        let (seconds, clock) = movable_clock(utc("2026-11-20T10:05:00Z"));
+        let mut running = root.source(clock).with_opencode(db.clone());
+        running.cold_scan().expect("the scan succeeds");
+
+        completed_opus_answer(
+            &connection,
+            "new",
+            "s",
+            "2026-11-25T10:00:00Z",
+            "2026-11-25T10:01:00Z",
+        );
+        connection
+            .execute(
+                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2 where id = 's'",
+                rusqlite::params![ms("2026-11-25T10:00:00Z"), ms("2026-11-25T10:01:00Z")],
+            )
+            .expect("the session resumes");
+        seconds.store(utc("2026-11-25T10:05:00Z").timestamp(), Ordering::SeqCst);
+        running.forget_old();
+        running.read_opencode(OpencodeRead::New);
+
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut restarted = root.source(clock).with_opencode(db);
+        restarted.cold_scan().expect("the restart reads");
+
+        assert!(
+            within(k5d_row_cost(&restarted), 4.0),
+            "{:?}",
+            k5d_row_cost(&restarted)
+        );
+        assert!(
+            within(k5d_row_cost(&running), k5d_row_cost(&restarted)),
+            "OpenCode did not price the session: the running island shows {:?}, a restart shows {:?}",
+            k5d_row_cost(&running),
+            k5d_row_cost(&restarted)
+        );
     }
 
     fn k5d_row_cost(source: &DataSource<Utc>) -> f64 {

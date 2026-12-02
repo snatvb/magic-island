@@ -1169,7 +1169,32 @@ mod tests {
     }
 
     #[test]
-    fn the_parent_row_adds_the_totals_of_its_children() {
+    fn the_parent_row_adds_the_opencode_prices_of_its_children() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "p1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(Some("claude-opus-5-5"), 3.0)),
+        ));
+        store.apply_session(row_with_totals(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(at(10, 1)),
+            Some(at(10, 4)),
+            Some(totals(Some("claude-sonnet-5-5"), 2.0)),
+        ));
+        let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
+        assert!(within(cost, 5.0), "{cost:?}");
+    }
+
+    #[test]
+    fn a_parent_without_an_opencode_price_keeps_its_answers_next_to_a_priced_child() {
         let mut store = OpenCodeStore::default();
         store.apply_session(row(
             "p1",
@@ -1197,8 +1222,8 @@ mod tests {
         ));
         let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
         assert!(
-            within(cost, 2.0),
-            "the parent must cost its children's totals, not its stored answers: {cost:?}"
+            within(cost, 4.0),
+            "the parent has no OpenCode price, so the row is the stored answers priced one by one: {cost:?}"
         );
     }
 

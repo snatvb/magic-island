@@ -412,18 +412,12 @@ impl Session {
     }
 
     pub(crate) fn set_totals(&mut self, totals: Option<SessionTotals>) {
-        self.totals = totals;
+        self.totals = Some(totals.unwrap_or_else(unpriced_totals));
     }
 
     pub(crate) fn set_child_totals(&mut self, child: &str, totals: Option<SessionTotals>) {
-        match totals {
-            Some(totals) => {
-                self.children.insert(child.to_string(), totals);
-            }
-            None => {
-                self.children.remove(child);
-            }
-        }
+        self.children
+            .insert(child.to_string(), totals.unwrap_or_else(unpriced_totals));
     }
 
     fn store_opencode(&mut self, answer: &OpenCodeAnswer) {
@@ -482,6 +476,13 @@ impl Session {
             self.opencode.insert(message_id.clone(), moved);
         }
         self.side_turns.insert(child.id.clone(), child.turn);
+    }
+}
+
+fn unpriced_totals() -> SessionTotals {
+    SessionTotals {
+        model: None,
+        reported_cost: 0.0,
     }
 }
 
