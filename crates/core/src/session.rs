@@ -30,7 +30,43 @@ struct StoredMessage {
     model: u32,
     speed: Speed,
     usage: TokenUsage,
-    reported_usd: f32,
+    cost: Cost,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cost {
+    Priced,
+    Reported(f32),
+    Fixed { usd: f32, agent_priced: bool },
+}
+
+impl Cost {
+    fn from_report(reported_cost: f64) -> Cost {
+        if reported_cost.is_finite() && reported_cost > 0.0 {
+            Cost::Reported(reported_cost as f32)
+        } else {
+            Cost::Priced
+        }
+    }
+
+    fn fixed(cost_usd: f64, agent_priced: bool) -> Cost {
+        if cost_usd.is_finite() && cost_usd >= 0.0 {
+            Cost::Fixed {
+                usd: cost_usd as f32,
+                agent_priced,
+            }
+        } else {
+            Cost::Priced
+        }
+    }
+
+    fn agent_priced(&self) -> bool {
+        match self {
+            Cost::Priced => false,
+            Cost::Reported(usd) => *usd > 0.0,
+            Cost::Fixed { agent_priced, .. } => *agent_priced,
+        }
+    }
 }
 
 impl StoredMessage {
@@ -41,17 +77,12 @@ impl StoredMessage {
         usage: TokenUsage,
         reported_cost: f64,
     ) -> StoredMessage {
-        let reported_usd = if reported_cost.is_finite() && reported_cost > 0.0 {
-            reported_cost as f32
-        } else {
-            0.0
-        };
         StoredMessage {
             at: at.timestamp(),
             model,
             speed,
             usage,
-            reported_usd,
+            cost: Cost::from_report(reported_cost),
         }
     }
 
@@ -59,13 +90,27 @@ impl StoredMessage {
         at: DateTime<Utc>,
         model: u32,
         usage: TokenUsage,
-        reported_cost: f64,
+        cost_usd: f64,
+        agent_priced: bool,
     ) -> StoredMessage {
-        Self::new(at, model, Speed::Standard, usage, reported_cost)
+        StoredMessage {
+            at: at.timestamp(),
+            model,
+            speed: Speed::Standard,
+            usage,
+            cost: Cost::fixed(cost_usd, agent_priced),
+        }
     }
 
     fn reported_cost(&self) -> Option<f64> {
-        (self.reported_usd > 0.0).then_some(f64::from(self.reported_usd))
+        match self.cost {
+            Cost::Reported(usd) => Some(f64::from(usd)),
+            Cost::Fixed {
+                usd,
+                agent_priced: true,
+            } => Some(f64::from(usd)),
+            Cost::Priced | Cost::Fixed { .. } => None,
+        }
     }
 }
 
@@ -99,6 +144,7 @@ pub struct Session {
     side_turns: BTreeMap<String, TurnState>,
     streams: BTreeMap<Option<String>, StreamState>,
     opencode: BTreeMap<String, StoredMessage>,
+    history_loaded: bool,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
 }
@@ -115,6 +161,7 @@ impl Session {
             side_turns: BTreeMap::new(),
             streams: BTreeMap::new(),
             opencode: BTreeMap::new(),
+            history_loaded: false,
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
         }
@@ -189,6 +236,14 @@ impl Session {
             .collect()
     }
 
+    pub fn reported_models(&self, week_start: DateTime<Utc>) -> BTreeSet<String> {
+        self.stored_messages()
+            .filter(|message| message.at >= week_start.timestamp())
+            .filter(|message| message.cost.agent_priced())
+            .map(|message| self.model_ids[message.model as usize].clone())
+            .collect()
+    }
+
     pub fn unpriced_models(
         &self,
         prices: &PriceTable,
@@ -207,6 +262,10 @@ impl Session {
 
     pub fn message_count(&self) -> usize {
         self.stored_messages().count()
+    }
+
+    pub fn history_loaded(&self) -> bool {
+        self.history_loaded
     }
 
     pub fn reset_stream(&mut self, stream: &Stream) {
@@ -338,15 +397,16 @@ impl Session {
     fn cost(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
         self.stored_messages()
             .filter(|message| within(message.at))
-            .map(|message| {
-                prices
+            .map(|message| match message.cost {
+                Cost::Fixed { usd, .. } => f64::from(usd),
+                Cost::Priced | Cost::Reported(_) => prices
                     .cost_with_report(
                         &self.model_ids[message.model as usize],
                         &message.usage,
                         message.speed,
                         message.reported_cost(),
                     )
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
             })
             .sum()
     }
@@ -363,10 +423,17 @@ impl Session {
     }
 
     pub(crate) fn apply_history(&mut self, history: &OpenCodeHistory) {
+        self.history_loaded = true;
         let model = self.remember_model(&history.model);
         self.opencode.insert(
             format!("history:{}:{}", history.session_id, history.model),
-            StoredMessage::aggregated(history.last_at, model, history.usage, history.reported_cost),
+            StoredMessage::aggregated(
+                history.last_at,
+                model,
+                history.usage,
+                history.cost_usd,
+                history.reported_cost > 0.0,
+            ),
         );
     }
 

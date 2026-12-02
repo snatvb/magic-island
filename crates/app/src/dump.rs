@@ -171,6 +171,7 @@ mod tests {
             week_usd: 0.0,
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
+            reported_models: BTreeSet::new(),
         }
     }
 

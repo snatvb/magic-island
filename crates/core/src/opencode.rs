@@ -24,6 +24,7 @@ pub struct OpenCodeHistory {
     pub model: String,
     pub usage: TokenUsage,
     pub reported_cost: f64,
+    pub cost_usd: f64,
     pub last_at: DateTime<Utc>,
 }
 
@@ -115,6 +116,12 @@ pub struct OpenCodeStore {
 }
 
 impl OpenCodeStore {
+    pub fn clear(&mut self) {
+        self.sessions.clear();
+        self.parents.clear();
+        self.known.clear();
+    }
+
     pub fn apply_session(&mut self, row: OpenCodeSessionRow) {
         let parent = row
             .parent_id
@@ -930,13 +937,38 @@ mod tests {
         );
     }
 
-    fn history(session_id: &str, model: &str, input: u64, reported: f64) -> OpenCodeHistory {
+    fn history(
+        session_id: &str,
+        model: &str,
+        input: u64,
+        reported: f64,
+        cost_usd: f64,
+    ) -> OpenCodeHistory {
+        history_at(
+            session_id,
+            model,
+            input,
+            reported,
+            cost_usd,
+            stamp("2026-11-23T10:00:00.000Z"),
+        )
+    }
+
+    fn history_at(
+        session_id: &str,
+        model: &str,
+        input: u64,
+        reported: f64,
+        cost_usd: f64,
+        last_at: DateTime<Utc>,
+    ) -> OpenCodeHistory {
         OpenCodeHistory {
             session_id: session_id.to_string(),
             model: model.to_string(),
             usage: usage(input, 0),
             reported_cost: reported,
-            last_at: stamp("2026-11-23T10:00:00.000Z"),
+            cost_usd,
+            last_at,
         }
     }
 
@@ -952,8 +984,8 @@ mod tests {
             Some(at(10, 1)),
         ));
         store.apply_answer(answer("s1", "m1", "test-model", usage(1_000, 0), 0.0));
-        store.apply_history(history("s1", "test-model", 1_000_000, 0.0));
-        store.apply_history(history("s1", "gateway/other", 2_000, 3.0));
+        store.apply_history(history("s1", "test-model", 1_000_000, 0.0, 1.0));
+        store.apply_history(history("s1", "gateway/other", 2_000, 3.0, 3.0));
         let session = session(&store, "s1");
         assert_eq!(session.message_count(), 3);
         let prices = priced_table();
@@ -965,10 +997,74 @@ mod tests {
     }
 
     #[test]
+    fn history_costs_the_answer_total_and_not_the_price_of_the_summed_usage() {
+        let mut store = OpenCodeStore::default();
+        store.apply_history(history("s1", "claude-haiku-5-5", 500_000, 0.0, 0.05));
+        let session = session(&store, "s1");
+        let prices = PriceTable::embedded();
+        let summed = prices
+            .cost_with_report(
+                "claude-haiku-5-5",
+                &usage(500_000, 0),
+                crate::pricing::Speed::Standard,
+                None,
+            )
+            .expect("haiku is priced");
+        assert!(summed > 0.1, "{summed:?}");
+        let total = session.cost_total(&prices);
+        assert!(
+            within(total, 0.05),
+            "{total:?} should be the ten answers, not {summed:?}"
+        );
+    }
+
+    #[test]
+    fn a_reported_history_total_is_used_as_is_and_keeps_the_model_priced() {
+        let mut store = OpenCodeStore::default();
+        store.apply_history(history_at(
+            "s1",
+            "mystery-1",
+            1_000_000,
+            1.0,
+            1.0,
+            at(10, 0),
+        ));
+        let session = session(&store, "s1");
+        let prices = PriceTable::embedded();
+        assert!(within(session.cost_total(&prices), 1.0));
+        assert!(session.unpriced_models(&prices, at(0, 0)).is_empty());
+        assert_eq!(
+            session.reported_models(at(0, 0)),
+            std::collections::BTreeSet::from(["mystery-1".to_string()])
+        );
+    }
+
+    #[test]
+    fn an_unreported_unknown_model_used_before_the_week_is_unpriced_and_counted_as_zero() {
+        let mut store = OpenCodeStore::default();
+        store.apply_history(history_at(
+            "s1",
+            "mystery-1",
+            1_000_000,
+            0.0,
+            0.0,
+            at(10, 0),
+        ));
+        let session = session(&store, "s1");
+        let prices = PriceTable::embedded();
+        assert!(within(session.cost_total(&prices), 0.0));
+        assert_eq!(
+            session.unpriced_models(&prices, at(0, 0)),
+            std::collections::BTreeSet::from(["mystery-1".to_string()])
+        );
+        assert!(session.reported_models(at(0, 0)).is_empty());
+    }
+
+    #[test]
     fn re_applying_history_replaces_it_and_never_adds() {
         let mut store = OpenCodeStore::default();
-        store.apply_history(history("s1", "test-model", 1_000_000, 0.0));
-        store.apply_history(history("s1", "test-model", 2_000_000, 0.0));
+        store.apply_history(history("s1", "test-model", 1_000_000, 0.0, 1.0));
+        store.apply_history(history("s1", "test-model", 2_000_000, 0.0, 2.0));
         let session = session(&store, "s1");
         assert_eq!(session.message_count(), 1);
         let cost = session.cost_total(&priced_table());
@@ -979,8 +1075,8 @@ mod tests {
     fn history_of_a_child_lands_in_the_parent_and_keeps_its_own_key() {
         let mut store = OpenCodeStore::default();
         store.apply_session(row("c1", Some("p1"), None, None, None, None));
-        store.apply_history(history("p1", "test-model", 1_000_000, 0.0));
-        store.apply_history(history("c1", "test-model", 1_000_000, 0.0));
+        store.apply_history(history("p1", "test-model", 1_000_000, 0.0, 1.0));
+        store.apply_history(history("c1", "test-model", 1_000_000, 0.0, 1.0));
         assert_eq!(store.sessions().count(), 1);
         let parent = session(&store, "p1");
         assert_eq!(parent.message_count(), 2);
@@ -999,7 +1095,7 @@ mod tests {
             Some(stamp("2026-11-20T10:00:00.000Z")),
             Some(stamp("2026-11-20T10:00:05.000Z")),
         ));
-        store.apply_history(history("s1", "test-model", 1_000, 0.0));
+        store.apply_history(history("s1", "test-model", 1_000, 0.0, 0.0));
         let session = session(&store, "s1");
         assert_eq!(
             session.last_activity(),

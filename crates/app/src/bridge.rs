@@ -261,6 +261,7 @@ mod tests {
             week_usd: 0.0,
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
+            reported_models: BTreeSet::new(),
         }
     }
 
@@ -474,6 +475,7 @@ mod tests {
             week_usd: 0.0,
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
+            reported_models: BTreeSet::new(),
         };
         expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"))
     }

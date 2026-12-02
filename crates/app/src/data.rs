@@ -112,12 +112,18 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         let reader = part.reader.as_mut().expect("the reader was just created");
         let outcome = match mode {
-            OpencodeRead::Week(week_start) => reader.read_week(week_start),
-            OpencodeRead::New => reader.read_new(),
+            OpencodeRead::Week(week_start) => reader.read_week(week_start, &self.prices),
+            OpencodeRead::New => {
+                let loaded = loaded_history(&part.store);
+                reader.read_new(&self.prices, &loaded)
+            }
         };
         match outcome {
             Ok(rows) => {
                 part.warned = false;
+                if matches!(mode, OpencodeRead::Week(_)) {
+                    part.store.clear();
+                }
                 for row in rows.sessions {
                     part.store.apply_session(row);
                 }
@@ -149,6 +155,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.prices.set_overrides(overrides);
     }
 
+    pub fn reprice_week(&mut self) {
+        let week = week_start((self.clock)(), &self.tz);
+        self.read_opencode(OpencodeRead::Week(week));
+    }
+
     pub fn forget_old(&mut self) -> usize {
         let now = (self.clock)();
         let before = week_start(now, &self.tz);
@@ -172,6 +183,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
             &self.tz,
         )
     }
+}
+
+fn loaded_history(store: &OpenCodeStore) -> BTreeSet<String> {
+    store
+        .sessions()
+        .filter(|session| session.history_loaded())
+        .map(|session| session.id().to_string())
+        .collect()
 }
 
 fn warn_once(part: &mut OpenCodePart, error: &str) {
@@ -340,6 +359,7 @@ pub fn run_loop<Tz: TimeZone>(
         }
         if let Some(overrides) = latest_prices {
             source.set_price_overrides(overrides);
+            source.reprice_week();
         }
         let count = source.ingest_changed(paths);
         if opencode_changed {
@@ -2013,6 +2033,47 @@ mod tests {
     }
 
     #[test]
+    fn a_week_read_that_fails_on_a_lock_keeps_the_opencode_data_already_shown() {
+        let root = TempRoot::new("opencode-week-lock");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        connection
+            .execute_batch("pragma journal_mode = delete")
+            .expect("the journal switches to delete");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            Some(ms("2026-11-25T10:01:00Z")),
+            ms("2026-11-25T10:01:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:00:00Z",
+            "2026-11-25T10:01:00Z",
+        );
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        assert!(within(source.snapshot().today_usd, 4.0));
+
+        connection
+            .execute_batch("begin exclusive")
+            .expect("the write lock holds");
+        source.reprice_week();
+        connection
+            .execute_batch("commit;")
+            .expect("the writer commits");
+
+        assert!(
+            within(source.snapshot().today_usd, 4.0),
+            "a failed week read emptied the OpenCode sessions: today = {:?}",
+            source.snapshot().today_usd
+        );
+    }
+
+    #[test]
     fn opencode_data_resumes_after_a_lock_longer_than_the_busy_timeout() {
         let root = TempRoot::new("opencode-resume");
         let db = opencode_db_in(&root);
@@ -2281,6 +2342,552 @@ mod tests {
         connection.execute_batch("commit;").expect("commits");
     }
 
+    fn k5d_answer(
+        created: i64,
+        completed: Option<i64>,
+        model: &str,
+        tokens: &str,
+        cost: &str,
+    ) -> String {
+        let completed = completed.map_or(String::new(), |at| format!(r#","completed":{at}"#));
+        format!(
+            r#"{{"time":{{"created":{created}{completed}}},"model":{model},"cost":{cost},"tokens":{tokens}}}"#
+        )
+    }
+
+    fn k5d_session_costs(source: &DataSource<Utc>) -> BTreeMap<String, f64> {
+        let prices = PriceTable::embedded();
+        source
+            .opencode
+            .as_ref()
+            .expect("opencode is wired")
+            .store
+            .sessions()
+            .map(|session| (session.id().to_string(), session.cost_total(&prices)))
+            .collect()
+    }
+
+    fn k5d_row_cost(source: &DataSource<Utc>) -> f64 {
+        source
+            .snapshot()
+            .rows
+            .iter()
+            .filter(|row| row.provider == Provider::OpenCode)
+            .map(|row| row.cost_usd)
+            .sum()
+    }
+
+    fn k5d_sonnet() -> &'static str {
+        r#"{"id":"claude-sonnet-5-5","providerID":"anthropic"}"#
+    }
+
+    fn k5d_opus() -> &'static str {
+        r#"{"id":"claude-opus-5-5","providerID":"anthropic"}"#
+    }
+
+    struct K5dCase {
+        name: &'static str,
+        answers: Vec<String>,
+    }
+
+    fn k5d_odd_answer_cases(at: i64) -> Vec<K5dCase> {
+        let million = r#"{"input":1000000,"output":0}"#;
+        let plain = |tokens: &str, cost: &str| k5d_answer(at, Some(at), k5d_sonnet(), tokens, cost);
+        vec![
+            K5dCase {
+                name: "plain",
+                answers: vec![plain(million, "0")],
+            },
+            K5dCase {
+                name: "tokens missing",
+                answers: vec![format!(
+                    r#"{{"time":{{"created":{at},"completed":{at}}},"model":{},"cost":0}}"#,
+                    k5d_sonnet()
+                )],
+            },
+            K5dCase {
+                name: "negative cost",
+                answers: vec![plain(million, "-5")],
+            },
+            K5dCase {
+                name: "cost as a string",
+                answers: vec![plain(million, r#""0.5""#)],
+            },
+            K5dCase {
+                name: "cost reported in one answer, not in the other",
+                answers: vec![plain(million, "1.0"), plain(million, "0")],
+            },
+            K5dCase {
+                name: "haiku, ten answers of 50k input",
+                answers: (0..10)
+                    .map(|_| {
+                        k5d_answer(
+                            at,
+                            Some(at),
+                            r#"{"id":"claude-haiku-5-5","providerID":"anthropic"}"#,
+                            r#"{"input":50000,"output":0}"#,
+                            "0",
+                        )
+                    })
+                    .collect(),
+            },
+            K5dCase {
+                name: "empty model id",
+                answers: vec![k5d_answer(
+                    at,
+                    Some(at),
+                    r#"{"id":"","providerID":"anthropic"}"#,
+                    million,
+                    "0.7",
+                )],
+            },
+            K5dCase {
+                name: "providerID a number",
+                answers: vec![k5d_answer(
+                    at,
+                    Some(at),
+                    r#"{"id":"claude-sonnet-5-5","providerID":7}"#,
+                    million,
+                    "0",
+                )],
+            },
+            K5dCase {
+                name: "created as a string",
+                answers: vec![format!(
+                    r#"{{"time":{{"created":"{at}"}},"model":{},"cost":0.3,"tokens":{million}}}"#,
+                    k5d_sonnet()
+                )],
+            },
+            K5dCase {
+                name: "cache write and reasoning",
+                answers: vec![plain(
+                    r#"{"input":10,"output":100,"reasoning":1000000,"cache":{"read":1000000,"write":1000000}}"#,
+                    "0",
+                )],
+            },
+        ]
+    }
+
+    #[test]
+    fn pre_week_totals_cost_the_same_as_the_answers_one_by_one() {
+        let root = TempRoot::new("k5d-parity");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let old = ms("2026-11-10T10:00:00Z");
+        let cases = k5d_odd_answer_cases(old);
+        for (index, case) in cases.iter().enumerate() {
+            let session = format!("s{index:02}");
+            crate::opencode_source::fixtures::insert_session(
+                &connection,
+                &session,
+                ms("2026-11-25T10:00:00Z"),
+                Some(ms("2026-11-25T10:01:00Z")),
+                ms("2026-11-25T10:01:00Z"),
+            );
+            for (a, data) in case.answers.iter().enumerate() {
+                crate::opencode_source::fixtures::insert_answer(
+                    &connection,
+                    &format!("m{index:02}_{a}"),
+                    &session,
+                    "assistant",
+                    old + a as i64,
+                    old + a as i64,
+                    data,
+                );
+            }
+        }
+        drop(connection);
+
+        let (_, now) = movable_clock(utc("2026-11-25T12:00:00Z"));
+        let mut this_week = root
+            .source(now)
+            .with_opencode(root.path.join("opencode.db"));
+        this_week.cold_scan().expect("the week reads");
+        let (_, early) = movable_clock(utc("2026-11-04T12:00:00Z"));
+        let mut one_by_one = root
+            .source(early)
+            .with_opencode(root.path.join("opencode.db"));
+        one_by_one.cold_scan().expect("the early week reads");
+
+        let totals = k5d_session_costs(&this_week);
+        let each = k5d_session_costs(&one_by_one);
+        let mut differ = Vec::new();
+        for (index, case) in cases.iter().enumerate() {
+            let session = format!("s{index:02}");
+            let history = totals.get(&session).copied().unwrap_or(0.0);
+            let answers = each.get(&session).copied().unwrap_or(0.0);
+            eprintln!(
+                "k5d parity: {:<48} totals ${history:.4}  one by one ${answers:.4}",
+                case.name
+            );
+            if (history - answers).abs() > 1e-6 {
+                differ.push(format!("{}: ${history:.4} vs ${answers:.4}", case.name));
+            }
+        }
+        assert!(
+            differ.is_empty(),
+            "pre-week totals cost differently from the same answers read one by one: {differ:#?}"
+        );
+    }
+
+    #[test]
+    fn a_second_week_read_after_the_rollover_counts_last_week_once() {
+        let root = TempRoot::new("k5d-second-read");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let sunday = ms("2026-11-29T10:00:00Z");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "long",
+            sunday,
+            Some(sunday + 1_000),
+            sunday + 1_000,
+        );
+        let million = r#"{"input":1000000,"output":0}"#;
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "sun",
+            "long",
+            "assistant",
+            sunday,
+            sunday,
+            &k5d_answer(sunday, Some(sunday), k5d_opus(), million, "0"),
+        );
+
+        let (seconds, clock) = movable_clock(utc("2026-11-29T12:00:00Z"));
+        let mut source = root.source(clock).with_opencode(db.clone());
+        source.cold_scan().expect("the Sunday scan reads");
+        let sunday_row = k5d_row_cost(&source);
+
+        let monday = ms("2026-11-30T08:00:00Z");
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "mon",
+            "long",
+            "assistant",
+            monday,
+            monday,
+            &k5d_answer(monday, Some(monday), k5d_opus(), million, "0"),
+        );
+        connection
+            .execute(
+                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2 where id = 'long'",
+                rusqlite::params![monday, monday + 1_000],
+            )
+            .expect("the session runs on Monday");
+        seconds.store(utc("2026-11-30T09:00:00Z").timestamp(), Ordering::SeqCst);
+        source.forget_old();
+        source.read_opencode(OpencodeRead::New);
+        let monday_row = k5d_row_cost(&source);
+
+        source.cold_scan().expect("the logs folder came back");
+        let after_second_scan = k5d_row_cost(&source);
+        let week = source.snapshot().week_usd;
+
+        let (_, clock) = movable_clock(utc("2026-11-30T09:00:00Z"));
+        let mut restarted = root.source(clock).with_opencode(db.clone());
+        restarted.cold_scan().expect("the restart reads");
+        let restarted_row = k5d_row_cost(&restarted);
+        eprintln!(
+            "k5d second week read: Sunday ${sunday_row:.2}, Monday ${monday_row:.2}, after a second cold scan ${after_second_scan:.2} (week ${week:.2}), restart ${restarted_row:.2}"
+        );
+        assert!(
+            (after_second_scan - restarted_row).abs() < 1e-6,
+            "the logs folder came back on Monday and the cold scan ran again: row ${after_second_scan:.2}, the same data after a restart ${restarted_row:.2}"
+        );
+    }
+
+    fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
+        let root = TempRoot::new(name);
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let started = ms("2026-11-29T23:59:00Z");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "cross",
+            started,
+            None,
+            ms(session_updated),
+        );
+        let million = r#"{"input":1000000,"output":0}"#;
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "a1",
+            "cross",
+            "assistant",
+            started,
+            started,
+            &k5d_answer(started, None, k5d_opus(), r#"{"input":0,"output":0}"#, "0"),
+        );
+
+        let (seconds, clock) = movable_clock(utc("2026-11-30T00:00:30Z"));
+        let mut running = root.source(clock).with_opencode(db.clone());
+        running.cold_scan().expect("the Monday start reads");
+
+        let done = ms("2026-11-30T00:02:00Z");
+        connection
+            .execute(
+                "update session_message set time_updated = ?1, data = ?2 where id = 'a1'",
+                rusqlite::params![
+                    done,
+                    k5d_answer(started, Some(done), k5d_opus(), million, "0")
+                ],
+            )
+            .expect("the answer completes");
+        connection
+            .execute(
+                "update session_v2 set time_idle = ?1, time_updated = ?1 where id = 'cross'",
+                rusqlite::params![done],
+            )
+            .expect("the session closes");
+        seconds.store(utc("2026-11-30T00:03:00Z").timestamp(), Ordering::SeqCst);
+        running.forget_old();
+        running.read_opencode(OpencodeRead::New);
+
+        let (_, clock) = movable_clock(utc("2026-11-30T00:03:00Z"));
+        let mut restarted = root.source(clock).with_opencode(db);
+        restarted.cold_scan().expect("the restart reads");
+
+        (k5d_row_cost(&running), k5d_row_cost(&restarted))
+    }
+
+    #[test]
+    fn an_answer_started_before_the_week_and_finished_after_it_is_counted() {
+        let (running_row, restarted_row) = k5d_cross_week("k5d-cross-week", "2026-11-29T23:59:00Z");
+        eprintln!(
+            "k5d cross-week answer, session row last touched on Sunday: running ${running_row:.2}, after a restart ${restarted_row:.2}"
+        );
+        assert!(
+            (running_row - restarted_row).abs() < 1e-6,
+            "an answer begun at 23:59 on Sunday and finished on Monday: the running island shows ${running_row:.2}, a restart ${restarted_row:.2}"
+        );
+    }
+
+    #[test]
+    fn an_answer_streaming_over_the_week_start_in_a_session_touched_on_monday_is_counted() {
+        let (running_row, restarted_row) =
+            k5d_cross_week("k5d-cross-week-touched", "2026-11-30T00:00:10Z");
+        eprintln!(
+            "k5d cross-week answer, session row touched at 00:00:10 Monday: running ${running_row:.2}, after a restart ${restarted_row:.2}"
+        );
+        assert!(
+            (running_row - restarted_row).abs() < 1e-6,
+            "an answer streaming over midnight: the running island shows ${running_row:.2}, a restart ${restarted_row:.2}"
+        );
+    }
+
+    #[test]
+    fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
+        let root = TempRoot::new("k5d-resumed");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let october = ms("2026-10-10T10:00:00Z");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "old",
+            october,
+            Some(october + 1_000),
+            october + 1_000,
+        );
+        let million = r#"{"input":1000000,"output":0}"#;
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "oct",
+            "old",
+            "assistant",
+            october,
+            october,
+            &k5d_answer(october, Some(october), k5d_opus(), million, "0"),
+        );
+
+        let (seconds, clock) = movable_clock(utc("2026-11-25T09:00:00Z"));
+        let mut running = root.source(clock).with_opencode(db.clone());
+        running.cold_scan().expect("the Wednesday start reads");
+
+        let now = ms("2026-11-25T10:00:00Z");
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "nov",
+            "old",
+            "assistant",
+            now,
+            now,
+            &k5d_answer(now, Some(now), k5d_opus(), million, "0"),
+        );
+        connection
+            .execute(
+                "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2 where id = 'old'",
+                rusqlite::params![now, now + 1_000],
+            )
+            .expect("the session runs again on Wednesday");
+        seconds.store(utc("2026-11-25T10:05:00Z").timestamp(), Ordering::SeqCst);
+        running.forget_old();
+        running.read_opencode(OpencodeRead::New);
+
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut restarted = root.source(clock).with_opencode(db);
+        restarted.cold_scan().expect("the restart reads");
+
+        let running_row = k5d_row_cost(&running);
+        let restarted_row = k5d_row_cost(&restarted);
+        eprintln!("k5d resumed session: running ${running_row:.2}, restarted ${restarted_row:.2}");
+        assert!(
+            (running_row - restarted_row).abs() < 1e-6,
+            "a session from October continued on Wednesday: running ${running_row:.2}, restarted ${restarted_row:.2}"
+        );
+    }
+
+    #[test]
+    fn an_own_price_change_reprices_a_model_used_only_before_the_week() {
+        let root = TempRoot::new("k5d-reprice");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let old = ms("2026-11-10T10:00:00Z");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "old",
+            ms("2026-11-25T10:04:00Z"),
+            Some(ms("2026-11-25T10:05:00Z")),
+            ms("2026-11-25T10:05:00Z"),
+        );
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "oct",
+            "old",
+            "assistant",
+            old,
+            old,
+            &k5d_answer(
+                old,
+                Some(old),
+                r#"{"id":"qwen3.8-flash-next"}"#,
+                r#"{"input":1000000,"output":0}"#,
+                "0",
+            ),
+        );
+        drop(connection);
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut source = root.source(clock).with_opencode(db);
+        source.cold_scan().expect("the scan reads");
+        assert!(
+            within(k5d_row_cost(&source), 0.0),
+            "the model starts unpriced"
+        );
+
+        source.set_price_overrides(qwen_price(1.0));
+        source.reprice_week();
+
+        assert!(
+            within(k5d_row_cost(&source), 1.0),
+            "the row must follow the new own price through the history: {:?}",
+            k5d_row_cost(&source)
+        );
+    }
+
+    fn claude_prompt_line(at: &str) -> String {
+        format!(
+            r#"{{"type":"user","timestamp":"{at}","message":{{"role":"user","content":"Go"}}}}"#
+        )
+    }
+
+    fn claude_assistant_line(at: &str, id: &str, model: &str) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{at}","requestId":"req_{id}","message":{{"id":"{id}","model":"{model}","stop_reason":"end_turn","usage":{{"input_tokens":1000,"output_tokens":10}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
+        let root = TempRoot::new("k5d-labels");
+        let log = [
+            claude_prompt_line("2026-11-27T10:00:00.000Z"),
+            claude_assistant_line("2026-11-27T10:00:05.000Z", "msg_old", "gpt-mystery-1"),
+            claude_prompt_line("2026-11-30T10:00:00.000Z"),
+            claude_assistant_line("2026-11-30T10:00:05.000Z", "msg_new", "claude-opus-5-5"),
+        ]
+        .join("\n");
+        root.write("p/long.jsonl", &log, None);
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let old = ms("2026-11-27T10:00:00Z");
+        let now = ms("2026-11-30T10:00:00Z");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "oc",
+            now,
+            Some(now + 1_000),
+            now + 1_000,
+        );
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "old",
+            "oc",
+            "assistant",
+            old,
+            old,
+            &k5d_answer(
+                old,
+                Some(old),
+                r#"{"id":"old-model","providerID":"gateway"}"#,
+                r#"{"input":1000,"output":10}"#,
+                "0",
+            ),
+        );
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "new",
+            "oc",
+            "assistant",
+            now,
+            now,
+            &k5d_answer(
+                now,
+                Some(now),
+                r#"{"id":"new-model","providerID":"gateway"}"#,
+                r#"{"input":1000,"output":10}"#,
+                "0.5",
+            ),
+        );
+        drop(connection);
+
+        let (_, clock) = movable_clock(utc("2026-11-30T12:00:00Z"));
+        let mut source = root.source(clock).with_opencode(db);
+        source.cold_scan().expect("both sources read");
+        let snapshot = source.snapshot();
+        let rows = crate::settings_window::price_rows(
+            &snapshot.models_seen,
+            &BTreeMap::new(),
+            &PriceTable::embedded(),
+            &snapshot.unpriced_models,
+            &snapshot.reported_models,
+        );
+        let label = |model: &str| {
+            rows.iter()
+                .find(|row| row.model == model)
+                .map(|row| row.builtin.clone())
+        };
+        eprintln!(
+            "k5d labels: seen {:?}, unpriced {:?}, reported {:?}",
+            snapshot.models_seen, snapshot.unpriced_models, snapshot.reported_models
+        );
+        let agent = "Priced by the agent that ran it";
+        assert_ne!(
+            label("gpt-mystery-1"),
+            Some(agent.to_string()),
+            "Claude Code never prices an answer, yet a model it used last Friday reads as priced by the agent"
+        );
+        assert_ne!(
+            label("gateway/old-model"),
+            Some(agent.to_string()),
+            "OpenCode reported no cost for gateway/old-model, yet it reads as priced by the agent"
+        );
+        assert_eq!(
+            label("gateway/new-model"),
+            Some(agent.to_string()),
+            "OpenCode priced gateway/new-model at $0.50 this week, so it must read as priced by the agent"
+        );
+    }
+
     #[test]
     fn a_forty_thousand_answer_session_since_august_is_stored_as_one_history_entry_per_model() {
         let root = TempRoot::new("opencode-months");
@@ -2312,8 +2919,8 @@ mod tests {
             row.cost_usd, snapshot.week_usd
         );
         assert!(
-            stored <= 3_000,
-            "a session used daily since August keeps {stored} answers in memory from the first read"
+            stored <= 831,
+            "830 of this week's answers plus one stored per-model total is the ceiling, the session keeps {stored}"
         );
         assert!(
             (row.cost_usd - 80.0).abs() < 0.01,

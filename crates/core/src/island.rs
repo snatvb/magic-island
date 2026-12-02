@@ -56,6 +56,7 @@ pub struct IslandSnapshot {
     pub week_usd: f64,
     pub unpriced_models: BTreeSet<String>,
     pub models_seen: BTreeSet<String>,
+    pub reported_models: BTreeSet<String>,
 }
 
 struct Candidate {
@@ -91,12 +92,14 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut week_usd = 0.0;
     let mut unpriced_models = BTreeSet::new();
     let mut models_seen = BTreeSet::new();
+    let mut reported_models = BTreeSet::new();
 
     for session in sessions {
         today_usd += session.cost_between(prices, day_start, day_end);
         week_usd += session.cost_between(prices, week_start, week_end);
         unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
+        reported_models.extend(session.reported_models(week_start));
         let running_since = session.running_since(now);
         let last_activity = session.last_activity();
         let is_today = running_since.is_some()
@@ -189,6 +192,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         week_usd,
         unpriced_models,
         models_seen,
+        reported_models,
     }
 }
 
@@ -608,6 +612,10 @@ mod tests {
         assert_eq!(
             snapshot.models_seen,
             BTreeSet::from(["x".to_string(), "y".to_string(), "z".to_string()])
+        );
+        assert!(
+            snapshot.reported_models.is_empty(),
+            "Claude Code never prices an answer, so no model it ran may read as priced by the agent"
         );
         assert_eq!(snapshot.rows.len(), 2);
     }

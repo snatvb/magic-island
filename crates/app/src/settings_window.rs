@@ -100,6 +100,7 @@ pub fn price_rows(
     overrides: &BTreeMap<String, ModelPrice>,
     table: &PriceTable,
     unpriced: &BTreeSet<String>,
+    reported: &BTreeSet<String>,
 ) -> Vec<PriceRow> {
     let models: BTreeSet<&String> = models_seen
         .iter()
@@ -110,9 +111,8 @@ pub fn price_rows(
         .into_iter()
         .map(|model| {
             let lookup = table.builtin_lookup(model);
-            let priced_by_agent = matches!(lookup, PriceLookup::Unknown)
-                && models_seen.contains(model)
-                && !unpriced.contains(model);
+            let priced_by_agent =
+                matches!(lookup, PriceLookup::Unknown) && reported.contains(model);
             let builtin_fields = match lookup {
                 PriceLookup::Priced { price, .. } => price_texts(&price),
                 _ => ["0"; FIELDS].map(str::to_string),
@@ -127,7 +127,8 @@ pub fn price_rows(
                 },
                 unpriced: own.is_none()
                     && matches!(lookup, PriceLookup::Unknown)
-                    && !priced_by_agent,
+                    && !priced_by_agent
+                    && unpriced.contains(model),
                 custom: own.is_some(),
                 added: false,
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
@@ -380,6 +381,7 @@ impl SettingsPanel {
             &prices,
             &PriceTable::embedded(),
             &self.latest_models(|snapshot| &snapshot.unpriced_models),
+            &self.latest_models(|snapshot| &snapshot.reported_models),
         );
         let views: Vec<PriceRowView> = rows.iter().map(|row| row_view(row, "")).collect();
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
@@ -522,6 +524,7 @@ impl SettingsPanel {
         let table = PriceTable::embedded();
         let seen = self.latest_models(|snapshot| &snapshot.models_seen);
         let unpriced = self.latest_models(|snapshot| &snapshot.unpriced_models);
+        let reported = self.latest_models(|snapshot| &snapshot.reported_models);
         let mut refreshed = Vec::new();
         {
             let mut rows = self.rows.borrow_mut();
@@ -529,20 +532,22 @@ impl SettingsPanel {
                 let Some(change) = changes.get(&row.model) else {
                     continue;
                 };
+                let lookup = table.builtin_lookup(&row.model);
                 row.builtin = match change {
                     Some(price) => own_price_text(price),
                     None => {
-                        let lookup = table.builtin_lookup(&row.model);
-                        if matches!(lookup, PriceLookup::Unknown)
-                            && seen.contains(&row.model)
-                            && !unpriced.contains(&row.model)
-                        {
+                        if matches!(lookup, PriceLookup::Unknown) && reported.contains(&row.model) {
                             PRICED_BY_AGENT.to_string()
                         } else {
                             builtin_text(&table, &row.model, &lookup)
                         }
                     }
                 };
+                let unknown = change.is_none()
+                    && matches!(lookup, PriceLookup::Unknown)
+                    && !reported.contains(&row.model);
+                row.unpriced =
+                    unknown && (unpriced.contains(&row.model) || seen.contains(&row.model));
                 refreshed.push(index);
             }
         }
@@ -621,6 +626,7 @@ mod tests {
             &BTreeMap::new(),
             &PriceTable::embedded(),
             &BTreeSet::new(),
+            &BTreeSet::new(),
         )
     }
 
@@ -652,6 +658,7 @@ mod tests {
             &BTreeMap::new(),
             &PriceTable::embedded(),
             &seen(&["qwen3.8-flash-next"]),
+            &BTreeSet::new(),
         );
         assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
         assert!(rows[0].unpriced);
@@ -666,6 +673,7 @@ mod tests {
             &BTreeMap::new(),
             &PriceTable::embedded(),
             &BTreeSet::new(),
+            &seen(&["gateway/qwen3.8-flash-next"]),
         );
         let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
         assert_eq!(models, ["claude-opus-5-5", "gateway/qwen3.8-flash-next"]);
@@ -681,6 +689,7 @@ mod tests {
             &BTreeMap::new(),
             &PriceTable::embedded(),
             &seen(&["gateway/qwen3.8-flash-next"]),
+            &BTreeSet::new(),
         );
         assert_eq!(rows[0].model, "gateway/qwen3.8-flash-next");
         assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
@@ -697,6 +706,7 @@ mod tests {
             &BTreeSet::new(),
             &overrides,
             &PriceTable::embedded(),
+            &BTreeSet::new(),
             &BTreeSet::new(),
         );
         assert_eq!(rows[0].builtin, "My price: $0 input · $0 output");
@@ -751,6 +761,7 @@ mod tests {
             &overrides,
             &PriceTable::embedded(),
             &BTreeSet::new(),
+            &BTreeSet::new(),
         );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].model, "my-model");
@@ -769,6 +780,7 @@ mod tests {
             &overrides,
             &PriceTable::embedded(),
             &seen(&["a-unknown"]),
+            &BTreeSet::new(),
         );
         let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
         assert_eq!(models, ["a-unknown", "my-hand-model"]);
@@ -789,6 +801,7 @@ mod tests {
             &overrides,
             &PriceTable::embedded(),
             &BTreeSet::new(),
+            &BTreeSet::new(),
         );
         assert_eq!(rows[0].model, "claude-opus-5-5");
         assert_eq!(rows[0].builtin, "My price: $0.4 input · $0.8 output");
@@ -808,6 +821,7 @@ mod tests {
             &overrides,
             &PriceTable::embedded(),
             &seen(&["a-unknown", "b-unknown"]),
+            &BTreeSet::new(),
         );
         let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
         assert_eq!(
@@ -978,6 +992,7 @@ mod tests {
             week_usd: 0.0,
             unpriced_models: BTreeSet::new(),
             models_seen: models.iter().map(|model| model.to_string()).collect(),
+            reported_models: BTreeSet::new(),
         }
     }
 
@@ -1482,6 +1497,7 @@ mod tests {
             "gateway/priced-by-agent",
         ]);
         snapshot.unpriced_models = seen(&["gateway/qwen3.8-flash-next"]);
+        snapshot.reported_models = seen(&["gateway/priced-by-agent"]);
         let panel = SettingsPanel::new(
             slint::Weak::default(),
             Rc::new(Cell::new(None)),
@@ -1716,6 +1732,38 @@ mod tests {
         assert_ne!(
             row.builtin, PRICED_BY_AGENT,
             "Claude Code never prices an answer"
+        );
+    }
+
+    #[test]
+    fn switching_off_my_price_of_a_model_opencode_did_not_price_shows_what_a_reopen_shows() {
+        let own = "[prices.\"gateway/team-model\"]\ninput = 0.5\noutput = 1.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n";
+        let scratch = Scratch::new("k5d-relabel-off");
+        let path = scratch.file(own);
+        let answers = [opencode_answer("gateway/team-model", "m1", 0.0)];
+
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel_with(&panel, island_snapshot(&answers, &path));
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        panel.toggle(index as i32, false);
+        let relabelled = panel.views.row_data(index).unwrap();
+        let relabelled_row = panel.rows.borrow()[index].clone();
+
+        let (reopened, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel_with(&reopened, island_snapshot(&answers, &path));
+        reopened.rebuild();
+        let reopened_index = row_of(&reopened, "gateway/team-model");
+        let fresh = reopened.views.row_data(reopened_index).unwrap();
+        let fresh_row = reopened.rows.borrow()[reopened_index].clone();
+        eprintln!(
+            "k5d relabel off: after the switch {:?} (unpriced {}), after a reopen {:?} (unpriced {})",
+            relabelled.builtin, relabelled_row.unpriced, fresh.builtin, fresh_row.unpriced
+        );
+        assert_eq!(
+            (relabelled.builtin.to_string(), relabelled_row.unpriced),
+            (fresh.builtin.to_string(), fresh_row.unpriced),
+            "OpenCode reported $0 for this model: switching My price off must read as unpriced, like the reopened window"
         );
     }
 
