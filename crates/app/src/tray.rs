@@ -145,7 +145,12 @@ fn show_about(slot: &RefCell<Option<AboutWindow>>) {
             Ok(window) => {
                 window.set_version(env!("CARGO_PKG_VERSION").into());
                 let theme = window.global::<Theme>();
-                paint_title_bar_once_created(&window, theme.get_ground(), theme.get_label());
+                paint_title_bar_once_created(
+                    &window,
+                    theme.get_ground(),
+                    theme.get_label(),
+                    theme.get_separator(),
+                );
                 *slot = Some(window);
             }
             Err(error) => {

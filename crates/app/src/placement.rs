@@ -185,6 +185,7 @@ pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
     component: &C,
     caption: slint::Color,
     text: slint::Color,
+    border: slint::Color,
 ) {
     let weak = component.as_weak();
     let _ = slint::spawn_local(async move {
@@ -195,7 +196,7 @@ pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
             return;
         };
         if let Some(handle) = win32_handle(&winit_window) {
-            paint_title_bar(handle, rgb(caption), rgb(text));
+            paint_title_bar(handle, rgb(caption), rgb(text), rgb(border));
         }
     });
 }

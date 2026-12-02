@@ -232,7 +232,12 @@ impl SettingsPanel {
                 Ok(window) => {
                     self.attach(&window);
                     let theme = window.global::<Theme>();
-                    paint_title_bar_once_created(&window, theme.get_ground(), theme.get_label());
+                    paint_title_bar_once_created(
+                        &window,
+                        theme.get_ground(),
+                        theme.get_label(),
+                        theme.get_separator(),
+                    );
                     *slot.borrow_mut() = Some(window);
                 }
                 Err(error) => {

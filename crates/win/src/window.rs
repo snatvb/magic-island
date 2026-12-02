@@ -2,8 +2,8 @@ use std::num::NonZeroIsize;
 
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_NONE, DWMWA_TEXT_COLOR,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
@@ -150,11 +150,11 @@ pub fn colorref(red: u8, green: u8, blue: u8) -> u32 {
     u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16)
 }
 
-pub fn paint_title_bar(window: WindowHandle, caption: u32, text: u32) {
+pub fn paint_title_bar(window: WindowHandle, caption: u32, text: u32, border: u32) {
     set_dword_attribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
     set_dword_attribute(window, DWMWA_CAPTION_COLOR, caption);
     set_dword_attribute(window, DWMWA_TEXT_COLOR, text);
-    set_dword_attribute(window, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+    set_dword_attribute(window, DWMWA_BORDER_COLOR, border);
 }
 
 fn set_dword_attribute(window: WindowHandle, attribute: DWMWINDOWATTRIBUTE, value: u32) {
