@@ -2,6 +2,7 @@ mod autostart;
 mod fullscreen;
 mod geometry;
 mod input;
+pub mod instance;
 pub mod job;
 mod monitor;
 mod spot;

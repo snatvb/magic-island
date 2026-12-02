@@ -44,6 +44,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return dump_snapshot(&options);
     }
     select_backend()?;
+    let _instance = match agent_island_win::instance::claim_instance(&config::instance_name(
+        config::settings_file(&options).as_deref(),
+    )) {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            eprintln!("agent-island is already running with this settings file");
+            return Ok(());
+        }
+        Err(error) => {
+            eprintln!("single instance check failed: {error}");
+            None
+        }
+    };
 
     let loaded = config::settings_from_options(&options);
     if let Some(warning) = &loaded.warning {

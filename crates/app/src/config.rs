@@ -172,6 +172,23 @@ fn environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
+pub fn instance_name(settings_file: Option<&Path>) -> String {
+    let text = match settings_file {
+        Some(path) => path.to_string_lossy().to_lowercase(),
+        None => "default".to_string(),
+    };
+    format!("Local\\agent-island-{:016x}", fnv1a(text.as_bytes()))
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325;
+    for byte in bytes {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
 fn non_empty(env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
     let value = env(name)?;
     if value.is_empty() {
@@ -705,6 +722,51 @@ mod tests {
         assert!(
             (now - second).num_seconds().abs() < 5,
             "{second:?} vs {now:?}"
+        );
+    }
+
+    #[test]
+    fn fnv1a_matches_the_reference_values() {
+        assert_eq!(fnv1a(b""), 0xcbf29ce484222325);
+        assert_eq!(fnv1a(b"a"), 0xaf63dc4c8601ec8c);
+    }
+
+    #[test]
+    fn instance_name_of_no_file_hashes_default() {
+        assert_eq!(
+            instance_name(None),
+            format!("Local\\agent-island-{:016x}", fnv1a(b"default"))
+        );
+    }
+
+    #[test]
+    fn instance_name_ignores_the_case_of_the_path() {
+        assert_eq!(
+            instance_name(Some(Path::new("D:\\S.Toml"))),
+            instance_name(Some(Path::new("d:\\s.toml")))
+        );
+    }
+
+    #[test]
+    fn instance_name_separates_different_paths() {
+        assert_ne!(
+            instance_name(Some(Path::new("D:\\a\\settings.toml"))),
+            instance_name(Some(Path::new("D:\\b\\settings.toml")))
+        );
+    }
+
+    #[test]
+    fn instance_name_is_a_local_mutex_with_sixteen_hex_digits() {
+        let name = instance_name(Some(Path::new("D:\\s.toml")));
+        let digits = name
+            .strip_prefix("Local\\agent-island-")
+            .expect("the name is a local mutex");
+        assert_eq!(digits.len(), 16, "{digits}");
+        assert!(
+            digits
+                .chars()
+                .all(|digit| digit.is_ascii_hexdigit() && !digit.is_ascii_uppercase()),
+            "{digits}"
         );
     }
 }
