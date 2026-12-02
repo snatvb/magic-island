@@ -21,7 +21,6 @@ pub struct OpenCodeAnswer {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionTotals {
     pub model: Option<String>,
-    pub usage: TokenUsage,
     pub reported_cost: f64,
 }
 
@@ -298,10 +297,9 @@ mod tests {
         }
     }
 
-    fn totals(model: Option<&str>, input: u64, output: u64, reported_cost: f64) -> SessionTotals {
+    fn totals(model: Option<&str>, reported_cost: f64) -> SessionTotals {
         SessionTotals {
             model: model.map(str::to_string),
-            usage: usage(input, output),
             reported_cost,
         }
     }
@@ -1006,7 +1004,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 5)),
-            Some(totals(Some("gateway/unknown-x"), 0, 0, 8.0)),
+            Some(totals(Some("gateway/unknown-x"), 8.0)),
         ));
         let cost = session(&store, "s1").cost_total(&PriceTable::embedded());
         assert!(
@@ -1016,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn session_totals_price_with_the_own_price_on_the_session_tokens() {
+    fn an_own_price_never_re_prices_the_session_cost_opencode_reported() {
         let mut store = OpenCodeStore::default();
         store.apply_session(row_with_totals(
             "s1",
@@ -1025,7 +1023,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 5)),
-            Some(totals(Some("gateway/qwen3.8-flash-next"), 1_000_000, 0, 5.0)),
+            Some(totals(Some("gateway/qwen3.8-flash-next"), 5.0)),
         ));
         let mut prices = PriceTable::embedded();
         prices.set_overrides(std::collections::BTreeMap::from([(
@@ -1037,13 +1035,13 @@ mod tests {
         )]));
         let cost = session(&store, "s1").cost_total(&prices);
         assert!(
-            within(cost, 1.0),
-            "the own price must be the subtotal of the session's own tokens: {cost:?}"
+            within(cost, 5.0),
+            "the row is OpenCode's own session cost; an own price never re-prices it: {cost:?}"
         );
     }
 
     #[test]
-    fn session_totals_without_a_reported_cost_use_the_builtin_table() {
+    fn session_totals_without_a_reported_cost_fall_back_to_the_stored_answers() {
         let mut store = OpenCodeStore::default();
         store.apply_session(row_with_totals(
             "s1",
@@ -1052,10 +1050,20 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 5)),
-            Some(totals(Some("claude-opus-5-5"), 1_000_000, 0, 0.0)),
+            Some(totals(Some("claude-opus-5-5"), 0.0)),
+        ));
+        store.apply_answer(answer(
+            "s1",
+            "m1",
+            "claude-opus-5-5",
+            usage(1_000_000, 0),
+            0.0,
         ));
         let cost = session(&store, "s1").cost_total(&PriceTable::embedded());
-        assert!(within(cost, 4.0), "{cost:?}");
+        assert!(
+            within(cost, 4.0),
+            "OpenCode did not price the session: the row is the stored answers priced one by one: {cost:?}"
+        );
     }
 
     #[test]
@@ -1068,7 +1076,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 5)),
-            Some(totals(None, 1_000_000, 0, 3.0)),
+            Some(totals(None, 3.0)),
         ));
         let mut prices = PriceTable::embedded();
         prices.set_overrides(std::collections::BTreeMap::from([(
@@ -1099,7 +1107,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 1)),
-            Some(totals(Some("mystery-1"), 1_000_000, 0, 6.5)),
+            Some(totals(Some("mystery-1"), 6.5)),
         ));
         let session = session(&store, "s1");
         let prices = PriceTable::embedded();
@@ -1128,7 +1136,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 1)),
-            Some(totals(Some("mystery-1"), 1_000_000, 0, 0.0)),
+            Some(totals(Some("mystery-1"), 0.0)),
         ));
         let session = session(&store, "s1");
         let prices = PriceTable::embedded();
@@ -1162,7 +1170,7 @@ mod tests {
             None,
             Some(at(10, 1)),
             Some(at(10, 4)),
-            Some(totals(Some("claude-sonnet-5-5"), 0, 0, 2.0)),
+            Some(totals(Some("claude-sonnet-5-5"), 2.0)),
         ));
         let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
         assert!(
@@ -1188,7 +1196,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             Some(at(10, 5)),
-            Some(totals(Some("claude-opus-5-5"), 0, 0, 80.0)),
+            Some(totals(Some("claude-opus-5-5"), 80.0)),
         ));
         let session = session(&store, "s1");
         let prices = PriceTable::embedded();
@@ -1197,6 +1205,41 @@ mod tests {
         assert!(
             within(day, 4.0),
             "day and week sums must stay the per-answer rule of the stored week answers: {day:?}"
+        );
+    }
+
+    #[test]
+    fn a_child_opencode_did_not_price_sends_the_whole_row_to_the_stored_answers() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row_with_totals(
+            "p1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+            Some(totals(Some("claude-opus-5-5"), 9.0)),
+        ));
+        store.apply_session(row_with_totals(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(at(10, 1)),
+            Some(at(10, 4)),
+            Some(totals(Some("claude-opus-5-5"), 0.0)),
+        ));
+        store.apply_answer(answer(
+            "c1",
+            "m1",
+            "claude-opus-5-5",
+            usage(1_000_000, 0),
+            0.0,
+        ));
+        let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
+        assert!(
+            within(cost, 4.0),
+            "part of the session has no OpenCode price, so the row is the answers priced one by one: {cost:?}"
         );
     }
 
@@ -1210,7 +1253,7 @@ mod tests {
             None,
             None,
             None,
-            Some(totals(Some("gateway/m"), 0, 0, 1.0)),
+            Some(totals(Some("gateway/m"), 1.0)),
         ));
         assert!(within(
             session(&store, "p1").cost_total(&PriceTable::embedded()),
@@ -1223,7 +1266,7 @@ mod tests {
             None,
             None,
             None,
-            Some(totals(Some("gateway/m"), 0, 0, 2.0)),
+            Some(totals(Some("gateway/m"), 2.0)),
         ));
         let cost = session(&store, "p1").cost_total(&PriceTable::embedded());
         assert!(within(cost, 2.0), "{cost:?}");
@@ -1240,7 +1283,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             None,
-            Some(totals(Some("gateway/m"), 0, 0, 1.0)),
+            Some(totals(Some("gateway/m"), 1.0)),
         ));
         assert!(within(
             session(&store, "c1").cost_total(&PriceTable::embedded()),
@@ -1253,7 +1296,7 @@ mod tests {
             None,
             Some(at(10, 0)),
             None,
-            Some(totals(Some("gateway/m"), 0, 0, 1.5)),
+            Some(totals(Some("gateway/m"), 1.5)),
         ));
         assert_eq!(store.sessions().count(), 1);
         let cost = session(&store, "p1").cost_total(&PriceTable::embedded());

@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
 
 use agent_island_core::opencode::{
     OpenCodeAnswer, OpenCodeSessionRow, SessionTotals, parse_answer, parse_session_model,
 };
-use agent_island_core::pricing::TokenUsage;
 
-const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, model from session_v2 where time_updated >= ?1";
+const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated, cost, model from session_v2 where time_updated >= ?1";
 const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and time_created >= ?1";
 const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated >= ?2";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
@@ -202,43 +202,23 @@ fn session_from_row(
 }
 
 fn session_totals(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<SessionTotals>> {
-    let cost = row.get::<_, Option<f64>>(7)?;
-    let input = row.get::<_, Option<i64>>(8)?;
-    let output = row.get::<_, Option<i64>>(9)?;
-    let reasoning = row.get::<_, Option<i64>>(10)?;
-    let cache_read = row.get::<_, Option<i64>>(11)?;
-    let cache_write = row.get::<_, Option<i64>>(12)?;
-    let model = row.get::<_, Option<String>>(13)?;
-    let (
-        Some(cost),
-        Some(input),
-        Some(output),
-        Some(reasoning),
-        Some(cache_read),
-        Some(cache_write),
-    ) = (cost, input, output, reasoning, cache_read, cache_write)
-    else {
-        return Ok(None);
+    let cost = match row.get_ref(7)? {
+        ValueRef::Integer(value) => value as f64,
+        ValueRef::Real(value) => value,
+        _ => return Ok(None),
+    };
+    let model = match row.get_ref(8)? {
+        ValueRef::Text(text) => std::str::from_utf8(text).ok().and_then(parse_session_model),
+        _ => None,
     };
     Ok(Some(SessionTotals {
-        model: model.as_deref().and_then(parse_session_model),
-        usage: TokenUsage {
-            input: token_count(input),
-            output: token_count(output) + token_count(reasoning),
-            cache_read: token_count(cache_read),
-            cache_write_5m: token_count(cache_write),
-            cache_write_1h: 0,
-        },
+        model,
         reported_cost: if cost.is_finite() && cost > 0.0 {
             cost
         } else {
             0.0
         },
     }))
-}
-
-fn token_count(tokens: i64) -> u64 {
-    u64::try_from(tokens).unwrap_or_default()
 }
 
 fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAnswer>> {
@@ -526,16 +506,9 @@ mod tests {
         }
     }
 
-    fn totals(model: Option<&str>, input: i64, cost: f64) -> SessionTotals {
+    fn totals(model: Option<&str>, cost: f64) -> SessionTotals {
         SessionTotals {
             model: model.map(str::to_string),
-            usage: TokenUsage {
-                input: input as u64,
-                output: 0,
-                cache_read: 0,
-                cache_write_5m: 0,
-                cache_write_1h: 0,
-            },
             reported_cost: cost,
         }
     }
@@ -706,13 +679,6 @@ mod tests {
                         "s1",
                         SessionTotals {
                             model: Some("gateway/qwen3.8-flash-next".to_string()),
-                            usage: TokenUsage {
-                                input: 1_000_000,
-                                output: 25,
-                                cache_read: 7,
-                                cache_write_5m: 3,
-                                cache_write_1h: 0,
-                            },
                             reported_cost: 8.0,
                         }
                     )
@@ -726,7 +692,7 @@ mod tests {
                 ),
                 OpenCodeSessionRow {
                     busy: Some(utc("2026-11-25T12:00:00Z")),
-                    ..session_with_totals("s3", totals(None, 10, 0.0))
+                    ..session_with_totals("s3", totals(None, 0.0))
                 },
             ],
             "rows carry OpenCode's own totals; a negative cost clamps to zero and NULL totals read as none"
@@ -1188,6 +1154,48 @@ mod tests {
         reader.read_week(week_start()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:00:00Z"));
+    }
+
+    #[test]
+    fn an_odd_session_row_never_blanks_the_other_sessions() {
+        let dir = TempDir::new("odd-rows");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        for (id, cost, model) in [
+            ("good", "4.5", r#"'{"id":"m","providerID":"p"}'"#),
+            ("text-cost", "'x'", "null"),
+            ("number-model", "1.25", "42"),
+        ] {
+            writer
+                .execute(
+                    &format!(
+                        "insert into session_v2 (id, parent_id, directory, title, time_busy, \
+                         time_idle, time_updated, cost, model) \
+                         values ('{id}', null, 'd', 't', null, null, ?1, {cost}, {model})"
+                    ),
+                    params![base()],
+                )
+                .expect("the odd row inserts");
+        }
+        drop(writer);
+
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let rows = reader
+            .read_week(week_start())
+            .expect("odd rows never fail the read");
+        let read: Vec<(String, Option<SessionTotals>)> = rows
+            .sessions
+            .into_iter()
+            .map(|row| (row.id, row.totals))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                ("good".to_string(), Some(totals(Some("p/m"), 4.5))),
+                ("text-cost".to_string(), None),
+                ("number-model".to_string(), Some(totals(None, 1.25))),
+            ]
+        );
     }
 
     #[test]

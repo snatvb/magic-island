@@ -191,11 +191,16 @@ impl Session {
     }
 
     pub fn cost_total(&self, prices: &PriceTable) -> f64 {
+        self.agent_total()
+            .unwrap_or_else(|| self.cost(prices, |_| true))
+    }
+
+    fn agent_total(&self) -> Option<f64> {
         if self.totals.is_none() && self.children.is_empty() {
-            return self.cost(prices, |_| true);
+            return None;
         }
         self.all_totals()
-            .map(|totals| totals_cost(prices, totals))
+            .map(|totals| (totals.reported_cost > 0.0).then_some(totals.reported_cost))
             .sum()
     }
 
@@ -472,16 +477,6 @@ impl Session {
             self.opencode.insert(message_id.clone(), moved);
         }
         self.side_turns.insert(child.id.clone(), child.turn);
-    }
-}
-
-fn totals_cost(prices: &PriceTable, totals: &SessionTotals) -> f64 {
-    let reported = (totals.reported_cost > 0.0).then_some(totals.reported_cost);
-    match &totals.model {
-        Some(model) => prices
-            .cost_with_report(model, &totals.usage, Speed::Standard, reported)
-            .unwrap_or_default(),
-        None => reported.unwrap_or_default(),
     }
 }
 

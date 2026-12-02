@@ -2119,7 +2119,7 @@ mod tests {
             None,
             ms("2026-11-29T23:55:00Z"),
             &crate::opencode_source::fixtures::FixtureTotals {
-                cost: 0.0,
+                cost: 4.0,
                 input: 1_000_000,
                 output: 0,
                 reasoning: 0,
@@ -2143,7 +2143,7 @@ mod tests {
         since_sunday.forget_old();
         connection
             .execute(
-                "update session_v2 set time_updated = ?1, tokens_input = 2000000 where id = 'long'",
+                "update session_v2 set time_updated = ?1, cost = 8.0 where id = 'long'",
                 rusqlite::params![ms("2026-11-30T00:03:00Z")],
             )
             .expect("the session updates on Monday");
@@ -2383,7 +2383,7 @@ mod tests {
             Some(sunday + 1_000),
             sunday + 1_000,
             &crate::opencode_source::fixtures::FixtureTotals {
-                cost: 0.0,
+                cost: 4.0,
                 input: 1_000_000,
                 output: 0,
                 reasoning: 0,
@@ -2422,7 +2422,7 @@ mod tests {
         connection
             .execute(
                 "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2, \
-                 tokens_input = 2000000 where id = 'long'",
+                 cost = 8.0 where id = 'long'",
                 rusqlite::params![monday, monday + 1_000],
             )
             .expect("the session runs on Monday");
@@ -2505,7 +2505,7 @@ mod tests {
             .expect("the answer completes");
         connection
             .execute(
-                "update session_v2 set time_idle = ?1, time_updated = ?1, tokens_input = 1000000 \
+                "update session_v2 set time_idle = ?1, time_updated = ?1, cost = 4.0 \
                  where id = 'cross'",
                 rusqlite::params![done],
             )
@@ -2567,7 +2567,7 @@ mod tests {
             Some(october + 1_000),
             october + 1_000,
             &crate::opencode_source::fixtures::FixtureTotals {
-                cost: 0.0,
+                cost: 4.0,
                 input: 1_000_000,
                 output: 0,
                 reasoning: 0,
@@ -2604,7 +2604,7 @@ mod tests {
         connection
             .execute(
                 "update session_v2 set time_busy = ?1, time_idle = ?2, time_updated = ?2, \
-                 tokens_input = 2000000 where id = 'old'",
+                 cost = 8.0 where id = 'old'",
                 rusqlite::params![now, now + 1_000],
             )
             .expect("the session runs again on Wednesday");
@@ -2630,7 +2630,7 @@ mod tests {
     }
 
     #[test]
-    fn an_own_price_change_reprices_a_model_used_only_before_the_week() {
+    fn an_own_price_never_changes_the_row_of_a_session_opencode_priced() {
         let root = TempRoot::new("k5e-reprice");
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
@@ -2642,7 +2642,7 @@ mod tests {
             Some(ms("2026-11-25T10:05:00Z")),
             ms("2026-11-25T10:05:00Z"),
             &crate::opencode_source::fixtures::FixtureTotals {
-                cost: 0.0,
+                cost: 4.0,
                 input: 1_000_000,
                 output: 0,
                 reasoning: 0,
@@ -2671,15 +2671,15 @@ mod tests {
         let mut source = root.source(clock).with_opencode(db);
         source.cold_scan().expect("the scan reads");
         assert!(
-            within(k5d_row_cost(&source), 0.0),
-            "the model starts unpriced"
+            within(k5d_row_cost(&source), 4.0),
+            "the row is OpenCode's own session cost"
         );
 
         source.set_price_overrides(qwen_price(1.0));
 
         assert!(
-            within(k5d_row_cost(&source), 1.0),
-            "the row must follow the new own price without any re-read: {:?}",
+            within(k5d_row_cost(&source), 4.0),
+            "an own price changes the day and week sums, never OpenCode's session cost: {:?}",
             k5d_row_cost(&source)
         );
     }
