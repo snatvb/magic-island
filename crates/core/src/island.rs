@@ -64,9 +64,12 @@ struct Candidate {
 }
 
 pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
-    prices
-        .family_of(model_id)
-        .map_or_else(|| model_id.to_string(), |family| family.to_string())
+    if let Some(family) = prices.family_of(model_id) {
+        return family.to_string();
+    }
+    model_id
+        .rsplit_once('/')
+        .map_or_else(|| model_id.to_string(), |(_, tail)| tail.to_string())
 }
 
 pub fn build_snapshot<'a, Tz: TimeZone>(
@@ -689,6 +692,26 @@ mod tests {
         assert_eq!(short_model(&prices, "claude-haiku-5-5"), "haiku");
         assert_eq!(short_model(&prices, "CLAUDE-OPUS-9"), "opus");
         assert_eq!(short_model(&prices, "fable-opus-mix"), "fable");
+    }
+
+    #[test]
+    fn short_model_strips_the_provider_prefix_when_no_family_matches() {
+        let prices = PriceTable::embedded();
+        assert_eq!(
+            short_model(&prices, "gateway/qwen3.8-flash-next"),
+            "qwen3.8-flash-next"
+        );
+        assert_eq!(short_model(&prices, "plain-model"), "plain-model");
+        assert_eq!(short_model(&prices, "a/b/c"), "c");
+    }
+
+    #[test]
+    fn short_model_prefers_the_family_over_a_provider_prefix() {
+        let prices = PriceTable::embedded();
+        assert_eq!(
+            short_model(&prices, "anthropic/claude-sonnet-5-5"),
+            "sonnet"
+        );
     }
 
     #[test]

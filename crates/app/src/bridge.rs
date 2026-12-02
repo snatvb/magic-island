@@ -202,6 +202,7 @@ pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedV
                 cost: format_usd(row.cost_usd).as_str().into(),
                 timer: timer.as_str().into(),
                 running: row.running_since.is_some(),
+                provider: provider_key(row.provider).into(),
             }
         })
         .collect();
@@ -563,6 +564,7 @@ mod tests {
                 cost: "$29.99".into(),
                 timer: "03:41".into(),
                 running: true,
+                provider: "claude".into(),
             }]
         );
     }
@@ -584,8 +586,26 @@ mod tests {
                 cost: "$1.00".into(),
                 timer: "".into(),
                 running: false,
+                provider: "claude".into(),
             }]
         );
+    }
+
+    #[test]
+    fn a_row_view_carries_the_provider_key_of_its_session() {
+        let mut opencode = session_row(
+            "oc",
+            "qwen3.8-flash-next",
+            1.0,
+            None,
+            Some(utc("2026-11-25T05:00:00Z")),
+        );
+        opencode.provider = Provider::OpenCode;
+        let rows = expanded(vec![opencode], 0, Vec::new()).rows;
+        assert_eq!(rows[0].provider, "opencode");
+        let claude = session_row("cl", "opus", 1.0, None, Some(utc("2026-11-25T05:00:00Z")));
+        let rows = expanded(vec![claude], 0, Vec::new()).rows;
+        assert_eq!(rows[0].provider, "claude");
     }
 
     #[test]

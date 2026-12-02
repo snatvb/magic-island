@@ -108,6 +108,7 @@ export struct RowView {
     cost: string,
     timer: string,
     running: bool,
+    provider: string,
 }
 
 export struct BarView {
@@ -197,6 +198,11 @@ component LimitBar inherits Rectangle {
     }
 }
 
+component AgentIcon inherits Image {
+    in property <string> provider;
+    source: root.provider == "opencode" ? @image-url("assets/opencode.svg") : @image-url("assets/claude.svg");
+}
+
 component SessionRow inherits Rectangle {
     in property <RowView> session;
     height: 22px;
@@ -211,6 +217,14 @@ component SessionRow inherits Rectangle {
                 background: root.session.running ? Theme.green : Theme.tertiary;
             }
         }
+        VerticalLayout {
+            alignment: center;
+            AgentIcon {
+                provider: root.session.provider;
+                width: 12px;
+                height: 12px;
+            }
+        }
         Text {
             horizontal-stretch: 1;
             text: root.session.name;
@@ -220,10 +234,11 @@ component SessionRow inherits Rectangle {
             vertical-alignment: center;
         }
         Text {
-            width: 48px;
+            width: 72px;
             text: root.session.model;
             color: Theme.secondary;
             font-size: 12px;
+            overflow: elide;
             vertical-alignment: center;
         }
         Text {
@@ -320,12 +335,12 @@ export component IslandWindow inherits Window {
                     width: self.preferred-width;
                     padding-right: 8px;
                     spacing: 4px;
-                    for provider in root.providers : VerticalLayout {
+                    for provider-key in root.providers : VerticalLayout {
                         alignment: center;
-                        Image {
+                        AgentIcon {
+                            provider: provider-key;
                             width: 16px;
                             height: 16px;
-                            source: @image-url("assets/claude.svg");
                         }
                     }
                 }
