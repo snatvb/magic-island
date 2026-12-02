@@ -120,6 +120,9 @@ fn field_message(field: usize, error: PriceInputError) -> String {
     match error {
         PriceInputError::Negative => format!("{}: negative", FIELD_NAMES[field]),
         PriceInputError::NotANumber => format!("{}: not a number", FIELD_NAMES[field]),
+        PriceInputError::TooLarge => {
+            format!("{}: more than $10000 per 1M tokens", FIELD_NAMES[field])
+        }
     }
 }
 

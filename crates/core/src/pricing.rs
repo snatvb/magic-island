@@ -68,7 +68,10 @@ pub enum PriceSource {
 pub enum PriceInputError {
     Negative,
     NotANumber,
+    TooLarge,
 }
+
+pub const MAX_PRICE: f64 = 10_000.0;
 
 pub fn parse_price_input(text: &str) -> Result<f64, PriceInputError> {
     let trimmed = text.trim();
@@ -88,6 +91,9 @@ pub fn parse_price_input(text: &str) -> Result<f64, PriceInputError> {
     }
     if value < 0.0 {
         return Err(PriceInputError::Negative);
+    }
+    if value > MAX_PRICE {
+        return Err(PriceInputError::TooLarge);
     }
     Ok(value + 0.0)
 }
@@ -547,6 +553,24 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn price_input_accepts_the_bound_and_rejects_beyond_it() {
+        assert_eq!(parse_price_input("10000"), Ok(10000.0));
+        assert_eq!(parse_price_input("$10000"), Ok(10000.0));
+        assert_eq!(
+            parse_price_input("10000.01"),
+            Err(PriceInputError::TooLarge)
+        );
+        assert_eq!(parse_price_input("1e300"), Err(PriceInputError::TooLarge));
+    }
+
+    #[test]
+    fn a_negative_zero_price_is_stored_as_positive_zero() {
+        let parsed = parse_price_input("-0").expect("zero is a valid price");
+        assert_eq!(parsed, 0.0);
+        assert!(parsed.is_sign_positive());
     }
 
     #[test]

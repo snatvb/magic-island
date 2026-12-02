@@ -32,13 +32,18 @@ pub struct RingView {
     pub tone: RingTone,
 }
 
-const WARNING_USED: f64 = 70.0;
-const DANGER_USED: f64 = 90.0;
+const LOW_LEFT: f64 = 10.0;
+const WARNING_LEFT: f64 = 30.0;
+
+pub fn shown_left(used_percent: f64) -> f64 {
+    (100.0 - used_percent).clamp(0.0, 100.0).round() + 0.0
+}
 
 pub fn ring_view(used_percent: f64) -> RingView {
-    let tone = if used_percent >= DANGER_USED {
+    let left = shown_left(used_percent);
+    let tone = if left <= LOW_LEFT {
         RingTone::Danger
-    } else if used_percent >= WARNING_USED {
+    } else if left <= WARNING_LEFT {
         RingTone::Warning
     } else {
         RingTone::Calm
@@ -174,8 +179,6 @@ pub fn limit_label(kind: &LimitKind) -> &'static str {
     }
 }
 
-const LOW_LEFT: f64 = 10.0;
-
 pub fn bar_kind(kind: &LimitKind) -> i32 {
     match kind {
         LimitKind::FiveHour => 0,
@@ -204,15 +207,17 @@ pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedV
     let bars = snapshot
         .bars
         .iter()
-        .map(|bar| BarView {
-            label: format!("Claude {}", limit_label(&bar.kind)).into(),
-            left: format!("{}% left", bar.remaining_percent.round()).into(),
-            kind: bar_kind(&bar.kind),
-            low: bar.remaining_percent <= LOW_LEFT,
-            remaining: bar.remaining_percent as f32,
-            time_left: bar.time_left_percent as f32,
-            behind: bar.remaining_percent < bar.time_left_percent,
-            resets: format_reset(bar.resets_at - now).as_str().into(),
+        .map(|bar| {
+            let left = shown_left(100.0 - bar.remaining_percent);
+            BarView {
+                label: format!("Claude {}", limit_label(&bar.kind)).into(),
+                left: format!("{left}% left").into(),
+                kind: bar_kind(&bar.kind),
+                low: left <= LOW_LEFT,
+                remaining: bar.remaining_percent as f32,
+                time_left: bar.time_left_percent as f32,
+                resets: format_reset(bar.resets_at - now).as_str().into(),
+            }
         })
         .collect();
     ExpandedView {
@@ -325,13 +330,13 @@ mod tests {
     #[test]
     fn the_ring_shrinks_as_the_limit_is_used() {
         assert_eq!(ring_at(25.0), (75.0, RingTone::Calm));
-        assert_eq!(ring_at(69.9), (100.0 - 69.9, RingTone::Calm));
+        assert_eq!(ring_at(69.4), (100.0 - 69.4, RingTone::Calm));
     }
 
     #[test]
     fn the_ring_warns_from_seventy_percent_used() {
         assert_eq!(ring_at(70.0), (30.0, RingTone::Warning));
-        assert_eq!(ring_at(89.9), (100.0 - 89.9, RingTone::Warning));
+        assert_eq!(ring_at(89.4), (100.0 - 89.4, RingTone::Warning));
     }
 
     #[test]
@@ -348,6 +353,40 @@ mod tests {
     #[test]
     fn a_negative_reading_still_fills_the_ring_at_most_once() {
         assert_eq!(ring_at(-5.0), (100.0, RingTone::Calm));
+    }
+
+    #[test]
+    fn shown_left_never_shows_a_negative_or_minus_zero() {
+        assert_eq!(shown_left(100.4), 0.0);
+        assert!(shown_left(100.4).is_sign_positive());
+        assert_eq!(shown_left(130.0), 0.0);
+        assert!(shown_left(130.0).is_sign_positive());
+    }
+
+    #[test]
+    fn shown_left_shows_the_whole_percent_the_ring_is_drawn_at() {
+        assert_eq!(shown_left(89.6), 10.0);
+        assert_eq!(shown_left(89.4), 11.0);
+        assert_eq!(shown_left(0.0), 100.0);
+    }
+
+    #[test]
+    fn the_ring_turns_red_where_the_bar_says_ten_percent_left() {
+        assert_eq!(ring_view(89.6).tone, RingTone::Danger);
+        assert_eq!(ring_view(89.4).tone, RingTone::Warning);
+    }
+
+    #[test]
+    fn the_ring_turns_amber_where_the_bar_says_thirty_percent_left() {
+        assert_eq!(ring_view(69.6).tone, RingTone::Warning);
+        assert_eq!(ring_view(69.4).tone, RingTone::Calm);
+    }
+
+    #[test]
+    fn the_ring_tones_map_to_the_slint_colour_slots() {
+        assert_eq!(tone_index(RingTone::Calm), 0);
+        assert_eq!(tone_index(RingTone::Warning), 1);
+        assert_eq!(tone_index(RingTone::Danger), 2);
     }
 
     #[test]
@@ -554,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_behind_the_pace_is_flagged_and_names_its_reset() {
+    fn a_bar_names_its_window_and_when_it_resets() {
         let bars = expanded(
             Vec::new(),
             0,
@@ -575,14 +614,13 @@ mod tests {
                 low: false,
                 remaining: 38.0,
                 time_left: 55.0,
-                behind: true,
                 resets: "2h 45m".into(),
             }]
         );
     }
 
     #[test]
-    fn a_bar_ahead_of_the_pace_is_not_flagged() {
+    fn a_seven_day_bar_names_its_window_and_when_it_resets() {
         let bars = expanded(
             Vec::new(),
             0,
@@ -603,7 +641,6 @@ mod tests {
                 low: false,
                 remaining: 77.0,
                 time_left: 67.3,
-                behind: false,
                 resets: "4d 18h".into(),
             }]
         );
@@ -631,10 +668,24 @@ mod tests {
     }
 
     #[test]
+    fn an_overrun_bar_still_says_zero_percent_left() {
+        assert_eq!(bar_with_remaining(-0.4).left, "0% left");
+        assert_eq!(bar_with_remaining(-30.0).left, "0% left");
+    }
+
+    #[test]
     fn a_bar_turns_red_from_ten_percent_left() {
-        assert!(!bar_with_remaining(10.1).low);
+        assert!(!bar_with_remaining(10.6).low);
         assert!(bar_with_remaining(10.0).low);
         assert!(bar_with_remaining(0.0).low);
+    }
+
+    #[test]
+    fn the_bar_label_and_its_colour_agree_on_the_rounded_value() {
+        assert_eq!(bar_with_remaining(10.4).left, "10% left");
+        assert!(bar_with_remaining(10.4).low);
+        assert_eq!(bar_with_remaining(10.6).left, "11% left");
+        assert!(!bar_with_remaining(10.6).low);
     }
 
     #[test]
@@ -642,22 +693,6 @@ mod tests {
         assert_eq!(bar_kind(&LimitKind::FiveHour), 0);
         assert_eq!(bar_kind(&LimitKind::SevenDay), 1);
         assert_eq!(bar_kind(&LimitKind::SevenDayModel("opus".to_string())), 2);
-    }
-
-    #[test]
-    fn a_bar_exactly_on_the_pace_is_not_behind() {
-        let bars = expanded(
-            Vec::new(),
-            0,
-            vec![limit_bar(
-                LimitKind::FiveHour,
-                50.0,
-                50.0,
-                "2026-11-25T09:05:00Z",
-            )],
-        )
-        .bars;
-        assert!(!bars[0].behind);
     }
 
     #[test]

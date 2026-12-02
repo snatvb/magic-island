@@ -22,7 +22,7 @@ pub fn autostart_value(exe: &Path) -> String {
 }
 
 pub fn autostart_on(stored: Option<&str>, exe: &Path) -> bool {
-    stored == Some(autostart_value(exe).as_str())
+    stored.is_some_and(|stored| stored.to_lowercase() == autostart_value(exe).to_lowercase())
 }
 
 pub fn read_autostart() -> bool {
@@ -57,30 +57,64 @@ impl ClickPairing {
     }
 }
 
-fn wire_icon_clicks(tray: &IslandTray, open_settings: Rc<dyn Fn()>) {
-    let pairing = Rc::new(RefCell::new(ClickPairing::default()));
-    let single = Rc::new(Timer::default());
-    let weak = tray.as_weak();
-    tray.on_icon_clicked(move || {
-        let window = double_click_time();
-        match pairing.borrow_mut().click(Instant::now(), window) {
+pub fn toggled_shown(shown: bool) -> bool {
+    !shown
+}
+
+pub fn request_refresh(wake: &Sender<()>) {
+    let _ = wake.send(());
+}
+
+#[derive(Default)]
+pub struct IconClicks {
+    pairing: Rc<RefCell<ClickPairing>>,
+    single: Rc<Timer>,
+}
+
+impl IconClicks {
+    pub fn click(
+        &mut self,
+        now: Instant,
+        window: Duration,
+        mut on_single: impl FnMut() + 'static,
+        on_double: impl FnOnce(),
+    ) {
+        match self.pairing.borrow_mut().click(now, window) {
             IconClick::Second => {
-                single.stop();
-                open_settings();
+                self.single.stop();
+                on_double();
             }
             IconClick::First => {
-                let weak = weak.clone();
-                let pairing = Rc::clone(&pairing);
-                single.start(TimerMode::SingleShot, window, move || {
+                let pairing = Rc::clone(&self.pairing);
+                self.single.start(TimerMode::SingleShot, window, move || {
                     pairing.borrow_mut().expire();
-                    if let Some(tray) = weak.upgrade() {
-                        let shown = !tray.get_island_shown();
-                        tray.set_island_shown(shown);
-                        tray.invoke_toggle_island(shown);
-                    }
+                    on_single();
                 });
             }
         }
+    }
+}
+
+fn wire_icon_clicks(tray: &IslandTray, open_settings: Rc<dyn Fn()>) {
+    let clicks = Rc::new(RefCell::new(IconClicks::default()));
+    let weak = tray.as_weak();
+    tray.on_icon_clicked(move || {
+        let window = double_click_time();
+        let now = Instant::now();
+        let toggle_weak = weak.clone();
+        let open = Rc::clone(&open_settings);
+        clicks.borrow_mut().click(
+            now,
+            window,
+            move || {
+                if let Some(tray) = toggle_weak.upgrade() {
+                    let shown = toggled_shown(tray.get_island_shown());
+                    tray.set_island_shown(shown);
+                    tray.invoke_toggle_island(shown);
+                }
+            },
+            move || open(),
+        );
     });
 }
 
@@ -100,7 +134,7 @@ pub fn wire_tray(
     });
 
     tray.on_refresh_limits(move || {
-        let _ = wake.send(());
+        request_refresh(&wake);
     });
 
     let tray_for_autostart = tray.as_weak();
@@ -168,6 +202,7 @@ fn show_about(slot: &RefCell<Option<AboutWindow>>) {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use std::sync::mpsc;
 
     const WINDOW: Duration = Duration::from_millis(500);
 
@@ -245,5 +280,55 @@ mod tests {
             Some("\"D:\\other\\agent-island.exe\""),
             &exe()
         ));
+    }
+
+    #[test]
+    fn a_stored_path_that_differs_only_in_case_means_autostart_is_on() {
+        let other_case = PathBuf::from(r"j:\x\AGENT-ISLAND.EXE");
+        assert!(autostart_on(
+            Some("\"J:\\X\\agent-island.exe\""),
+            &other_case
+        ));
+    }
+
+    #[test]
+    fn hiding_a_shown_island_shows_a_hidden_one() {
+        assert!(!toggled_shown(true));
+        assert!(toggled_shown(false));
+    }
+
+    #[test]
+    fn the_refresh_menu_item_wakes_the_loop_exactly_once() {
+        let (wake, woken) = mpsc::channel();
+        request_refresh(&wake);
+        assert_eq!(woken.try_recv(), Ok(()));
+        assert!(woken.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_lone_click_leaves_the_single_click_timer_running() {
+        let mut clicks = IconClicks::default();
+        clicks.click(Instant::now(), WINDOW, || {}, || {});
+        assert!(clicks.single.running());
+        clicks.single.stop();
+    }
+
+    #[test]
+    fn a_second_quick_click_stops_the_single_click_timer_and_opens_settings() {
+        let start = Instant::now();
+        let mut clicks = IconClicks::default();
+        clicks.click(start, WINDOW, || {}, || {});
+        let opened = Rc::new(Cell::new(false));
+        let marked = Rc::clone(&opened);
+        clicks.click(
+            after(start, 100),
+            WINDOW,
+            || {},
+            move || {
+                marked.set(true);
+            },
+        );
+        assert!(!clicks.single.running());
+        assert!(opened.get());
     }
 }

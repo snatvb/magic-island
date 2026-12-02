@@ -108,17 +108,17 @@ fn read_string(key: HKEY, name: &str) -> io::Result<Option<String>> {
         return Ok(None);
     }
     outcome(status)?;
-    let units = without_terminator(&value[..size as usize / 2]);
+    let units = up_to_nul(&value[..size as usize / 2]);
     String::from_utf16(units)
         .map(Some)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-fn without_terminator(units: &[u16]) -> &[u16] {
-    if units.last() == Some(&0) {
-        return &units[..units.len() - 1];
+fn up_to_nul(units: &[u16]) -> &[u16] {
+    match units.iter().position(|unit| *unit == 0) {
+        Some(end) => &units[..end],
+        None => units,
     }
-    units
 }
 
 fn key_missing(status: WIN32_ERROR) -> bool {
@@ -170,6 +170,13 @@ mod tests {
                 let _ = RegDeleteTreeW(HKEY_CURRENT_USER, Some(&PCWSTR(tree.as_ptr())));
             }
         }
+    }
+
+    #[test]
+    fn a_string_ends_at_the_first_nul() {
+        assert_eq!(up_to_nul(&[0x61, 0x62, 0, 0x63, 0]), [0x61, 0x62]);
+        assert_eq!(up_to_nul(&[0x61, 0x62]), [0x61, 0x62]);
+        assert!(up_to_nul(&[0]).is_empty());
     }
 
     #[test]

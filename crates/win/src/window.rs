@@ -167,3 +167,13 @@ fn set_dword_attribute(window: WindowHandle, attribute: DWMWINDOWATTRIBUTE, valu
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_colourref_keeps_red_lowest_and_blue_highest() {
+        assert_eq!(colorref(0x11, 0x22, 0x33), 0x0033_2211);
+    }
+}
