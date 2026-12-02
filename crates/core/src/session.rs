@@ -24,15 +24,6 @@ pub enum Stream {
     Subagent(String),
 }
 
-impl Stream {
-    fn key(&self) -> Option<String> {
-        match self {
-            Stream::Main => None,
-            Stream::Subagent(name) => Some(name.clone()),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct StoredMessage {
     at: i64,
@@ -96,6 +87,7 @@ pub struct Session {
     cwd: Option<String>,
     model: Option<String>,
     turn: TurnState,
+    side_turns: BTreeMap<String, TurnState>,
     streams: BTreeMap<Option<String>, StreamState>,
     opencode: BTreeMap<String, StoredMessage>,
     model_ids: Vec<String>,
@@ -111,6 +103,7 @@ impl Session {
             cwd: None,
             model: None,
             turn: TurnState::default(),
+            side_turns: BTreeMap::new(),
             streams: BTreeMap::new(),
             opencode: BTreeMap::new(),
             model_ids: Vec::new(),
@@ -121,7 +114,7 @@ impl Session {
     pub fn apply(&mut self, stream: &Stream, line: ClaudeLine) {
         match stream {
             Stream::Main => self.apply_main(line),
-            Stream::Subagent(_) => self.apply_subagent(stream, line),
+            Stream::Subagent(name) => self.apply_subagent(name, line),
         }
     }
 
@@ -149,6 +142,27 @@ impl Session {
 
     pub fn turn(&self) -> &TurnState {
         &self.turn
+    }
+
+    pub fn running_since(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.turn.running_since(now).or_else(|| {
+            self.side_turns
+                .values()
+                .filter_map(|turn| turn.running_since(now))
+                .min()
+        })
+    }
+
+    pub fn last_activity(&self) -> Option<DateTime<Utc>> {
+        self.turn
+            .last_activity()
+            .into_iter()
+            .chain(
+                self.side_turns
+                    .values()
+                    .filter_map(TurnState::last_activity),
+            )
+            .max()
     }
 
     pub fn cost_total(&self, prices: &PriceTable) -> f64 {
@@ -184,12 +198,18 @@ impl Session {
     }
 
     pub fn reset_stream(&mut self, stream: &Stream) {
-        self.streams.remove(&stream.key());
-        if stream == &Stream::Main {
-            self.title = None;
-            self.cwd = None;
-            self.model = None;
-            self.turn = TurnState::default();
+        match stream {
+            Stream::Main => {
+                self.streams.remove(&None);
+                self.title = None;
+                self.cwd = None;
+                self.model = None;
+                self.turn = TurnState::default();
+            }
+            Stream::Subagent(name) => {
+                self.streams.remove(&Some(name.clone()));
+                self.side_turns.remove(name);
+            }
         }
     }
 
@@ -207,21 +227,10 @@ impl Session {
                 self.turn.apply(TurnEvent::Close(at));
             }
             ClaudeRecord::Assistant(message) => {
-                let closing = TURN_CLOSERS
-                    .iter()
-                    .any(|reason| message.stop_reason.as_deref() == Some(reason));
-                let model = message.model.clone();
-                let merged = self.count_message(&Stream::Main, &message);
-                let event = if closing {
-                    TurnEvent::Close(message.at)
-                } else if merged {
-                    TurnEvent::Touch(message.at)
-                } else {
-                    TurnEvent::Open(message.at)
-                };
-                self.turn.apply(event);
-                if model != SYNTHETIC_MODEL {
-                    self.model = Some(model);
+                let merged = self.count_message(None, &message);
+                self.turn.apply(assistant_event(&message, merged));
+                if message.model != SYNTHETIC_MODEL {
+                    self.model = Some(message.model);
                 }
             }
             ClaudeRecord::Title(title) => {
@@ -235,19 +244,39 @@ impl Session {
         }
     }
 
-    fn apply_subagent(&mut self, stream: &Stream, line: ClaudeLine) {
-        if let ClaudeRecord::Assistant(message) = &line.record {
-            self.count_message(stream, message);
-        }
-        if let Some(at) = record_time(&line.record) {
+    fn apply_subagent(&mut self, name: &str, line: ClaudeLine) {
+        if let Some(at) = record_at(&line.record) {
             self.turn.apply(TurnEvent::Touch(at));
+        }
+        match line.record {
+            ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
+                self.side_turn(name).apply(TurnEvent::Open(at));
+            }
+            ClaudeRecord::Interrupt { at } => {
+                self.side_turn(name).apply(TurnEvent::Close(at));
+            }
+            ClaudeRecord::Assistant(message) => {
+                let merged = self.count_message(Some(name), &message);
+                self.side_turn(name)
+                    .apply(assistant_event(&message, merged));
+            }
+            ClaudeRecord::Title(_) => {}
+            ClaudeRecord::Ignored { at } => {
+                if let Some(at) = at {
+                    self.side_turn(name).apply(TurnEvent::Touch(at));
+                }
+            }
         }
     }
 
-    fn count_message(&mut self, stream: &Stream, message: &AssistantMessage) -> bool {
+    fn side_turn(&mut self, name: &str) -> &mut TurnState {
+        self.side_turns.entry(name.to_string()).or_default()
+    }
+
+    fn count_message(&mut self, key: Option<&str>, message: &AssistantMessage) -> bool {
         let model = self.remember_model(&message.model);
         let stored = StoredMessage::new(message.at, model, message.speed, message.usage, 0.0);
-        let state = self.streams.entry(stream.key()).or_default();
+        let state = self.streams.entry(key.map(str::to_string)).or_default();
         let position = state.window.iter().position(|entry| {
             entry.same_key(
                 &message.message_id,
@@ -311,6 +340,17 @@ impl Session {
     }
 
     pub(crate) fn apply_opencode(&mut self, answer: &OpenCodeAnswer) {
+        self.store_opencode(answer);
+        self.turn.apply(TurnEvent::Touch(answer.at));
+    }
+
+    pub(crate) fn apply_opencode_child(&mut self, child: &str, answer: &OpenCodeAnswer) {
+        self.store_opencode(answer);
+        self.turn.apply(TurnEvent::Touch(answer.at));
+        self.side_turn(child).apply(TurnEvent::Touch(answer.at));
+    }
+
+    fn store_opencode(&mut self, answer: &OpenCodeAnswer) {
         let model = self.remember_model(&answer.model);
         self.model = Some(answer.model.clone());
         let stored = StoredMessage::new(
@@ -321,7 +361,6 @@ impl Session {
             answer.reported_cost,
         );
         self.opencode.insert(answer.message_id.clone(), stored);
-        self.turn.apply(TurnEvent::Touch(answer.at));
     }
 
     pub(crate) fn set_title(&mut self, title: &str) {
@@ -336,9 +375,19 @@ impl Session {
         self.turn.apply(event);
     }
 
+    pub(crate) fn apply_side_turn(&mut self, child: &str, event: TurnEvent) {
+        self.side_turn(child).apply(event);
+    }
+
     pub(crate) fn restart_turn(&mut self, at: DateTime<Utc>) {
         self.turn = TurnState::default();
         self.turn.apply(TurnEvent::Open(at));
+    }
+
+    pub(crate) fn restart_side_turn(&mut self, child: &str, at: DateTime<Utc>) {
+        let mut turn = TurnState::default();
+        turn.apply(TurnEvent::Open(at));
+        self.side_turns.insert(child.to_string(), turn);
     }
 
     pub(crate) fn absorb(&mut self, child: &Session) {
@@ -348,9 +397,20 @@ impl Session {
             let moved = StoredMessage { model, ..*stored };
             self.opencode.insert(message_id.clone(), moved);
         }
-        if let Some(last) = child.turn.last_activity() {
-            self.turn.apply(TurnEvent::Touch(last));
-        }
+        self.side_turns.insert(child.id.clone(), child.turn);
+    }
+}
+
+fn assistant_event(message: &AssistantMessage, merged: bool) -> TurnEvent {
+    let closing = TURN_CLOSERS
+        .iter()
+        .any(|reason| message.stop_reason.as_deref() == Some(reason));
+    if closing {
+        TurnEvent::Close(message.at)
+    } else if merged {
+        TurnEvent::Touch(message.at)
+    } else {
+        TurnEvent::Open(message.at)
     }
 }
 
@@ -358,7 +418,7 @@ fn last_path_component(cwd: &str) -> Option<&str> {
     cwd.split(['\\', '/']).rfind(|part| !part.is_empty())
 }
 
-fn record_time(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
+fn record_at(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
     match record {
         ClaudeRecord::Prompt { at }
         | ClaudeRecord::ToolResult { at }
@@ -760,7 +820,7 @@ mod tests {
             session.turn().running_since(at(10, 0, 40)),
             Some(at(10, 0, 0))
         );
-        assert_eq!(session.turn().last_activity(), Some(at(10, 0, 30)));
+        assert_eq!(session.last_activity(), Some(at(10, 0, 30)));
     }
 
     #[test]
@@ -772,6 +832,166 @@ mod tests {
             [ClaudeRecord::Prompt { at: at(10, 5, 0) }],
         );
         assert_eq!(session.turn().running_since(at(10, 6, 0)), None);
+    }
+
+    #[test]
+    fn subagent_run_keeps_session_running_after_main_turn_closed() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 0),
+                ),
+            ],
+        );
+        apply_subagent(
+            &mut session,
+            "a",
+            [
+                ClaudeRecord::Prompt { at: at(10, 1, 0) },
+                plain(at(10, 2, 0), "msg_2"),
+            ],
+        );
+        assert_eq!(session.running_since(at(10, 3, 0)), Some(at(10, 1, 0)));
+    }
+
+    #[test]
+    fn subagent_closing_message_stops_the_session() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 0),
+                ),
+            ],
+        );
+        apply_subagent(
+            &mut session,
+            "a",
+            [
+                ClaudeRecord::Prompt { at: at(10, 1, 0) },
+                plain(at(10, 2, 0), "msg_2"),
+            ],
+        );
+        assert_eq!(session.running_since(at(10, 3, 0)), Some(at(10, 1, 0)));
+        apply_subagent(
+            &mut session,
+            "a",
+            [assistant(
+                at(10, 4, 0),
+                "msg_3",
+                Some("req_1"),
+                OPUS,
+                Some("end_turn"),
+                usage(0, 0),
+            )],
+        );
+        assert_eq!(session.running_since(at(10, 5, 0)), None);
+        assert_eq!(session.last_activity(), Some(at(10, 4, 0)));
+    }
+
+    #[test]
+    fn main_turn_start_wins_and_the_side_turn_takes_over_after_it() {
+        let mut session = new_session();
+        apply_main(&mut session, [ClaudeRecord::Prompt { at: at(9, 59, 0) }]);
+        apply_subagent(
+            &mut session,
+            "a",
+            [ClaudeRecord::Prompt { at: at(10, 1, 0) }],
+        );
+        assert_eq!(session.running_since(at(10, 1, 30)), Some(at(9, 59, 0)));
+        apply_main(
+            &mut session,
+            [assistant(
+                at(10, 2, 0),
+                "msg_1",
+                Some("req_1"),
+                OPUS,
+                Some("end_turn"),
+                usage(0, 0),
+            )],
+        );
+        assert_eq!(session.running_since(at(10, 3, 0)), Some(at(10, 1, 0)));
+    }
+
+    #[test]
+    fn subagent_silent_for_ten_minutes_is_not_running() {
+        let mut session = new_session();
+        apply_subagent(
+            &mut session,
+            "a",
+            [ClaudeRecord::Prompt { at: at(10, 1, 0) }],
+        );
+        assert_eq!(session.running_since(at(10, 5, 0)), Some(at(10, 1, 0)));
+        assert_eq!(session.running_since(at(10, 11, 0)), None);
+    }
+
+    #[test]
+    fn subagent_records_keep_an_open_main_turn_alive_but_never_reopen_a_closed_one() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 1),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 0),
+                ),
+            ],
+        );
+        apply_subagent(
+            &mut session,
+            "a",
+            [
+                ClaudeRecord::Prompt { at: at(10, 1, 0) },
+                ClaudeRecord::ToolResult { at: at(10, 1, 30) },
+                ClaudeRecord::Ignored {
+                    at: Some(at(10, 2, 0)),
+                },
+                plain(at(10, 2, 30), "msg_2"),
+            ],
+        );
+        assert_eq!(session.turn().last_activity(), Some(at(10, 2, 30)));
+        assert_eq!(session.turn().running_since(at(10, 3, 0)), None);
+        assert_eq!(session.last_activity(), Some(at(10, 2, 30)));
+    }
+
+    #[test]
+    fn a_foreground_subagent_keeps_the_waiting_main_turn_running_past_ten_minutes() {
+        let mut session = new_session();
+        apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 0) }]);
+        apply_subagent(
+            &mut session,
+            "a",
+            [
+                ClaudeRecord::Prompt { at: at(10, 1, 0) },
+                plain(at(10, 8, 0), "msg_2"),
+                plain(at(10, 16, 0), "msg_3"),
+            ],
+        );
+        assert_eq!(
+            session.turn().running_since(at(10, 20, 0)),
+            Some(at(10, 0, 0))
+        );
+        assert_eq!(session.running_since(at(10, 20, 0)), Some(at(10, 0, 0)));
     }
 
     #[test]

@@ -65,16 +65,24 @@ fn price_texts(price: &ModelPrice) -> [String; FIELDS] {
     price_values(price).map(format_price)
 }
 
+fn rates_text(price: &ModelPrice) -> String {
+    format!(
+        "${} input · ${} output",
+        format_price(price.input),
+        format_price(price.output)
+    )
+}
+
+fn own_price_text(price: &ModelPrice) -> String {
+    format!("My price: {}", rates_text(price))
+}
+
 fn builtin_text(table: &PriceTable, model: &str, lookup: &PriceLookup) -> String {
     match lookup {
         PriceLookup::Free => "Free".to_string(),
         PriceLookup::Unknown => "Not in the built-in table, counted as $0".to_string(),
         PriceLookup::Priced { price, source } => {
-            let rates = format!(
-                "${} input · ${} output",
-                format_price(price.input),
-                format_price(price.output)
-            );
+            let rates = rates_text(price);
             match source {
                 PriceSource::Family => {
                     let family = table.family_of(model).unwrap_or_default();
@@ -111,12 +119,14 @@ pub fn price_rows(
             let own = overrides.get(model);
             PriceRow {
                 model: model.clone(),
-                builtin: if priced_by_agent {
-                    PRICED_BY_AGENT.to_string()
-                } else {
-                    builtin_text(table, model, &lookup)
+                builtin: match own {
+                    Some(price) => own_price_text(price),
+                    None if priced_by_agent => PRICED_BY_AGENT.to_string(),
+                    None => builtin_text(table, model, &lookup),
                 },
-                unpriced: matches!(lookup, PriceLookup::Unknown) && !priced_by_agent,
+                unpriced: own.is_none()
+                    && matches!(lookup, PriceLookup::Unknown)
+                    && !priced_by_agent,
                 custom: own.is_some(),
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
             }
@@ -631,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_no_log_has_run_keeps_the_zero_text_after_it_is_added_by_hand() {
+    fn a_model_no_log_has_run_shows_the_price_it_was_added_with() {
         let overrides = BTreeMap::from([(
             "openrouter/qwen3.8".to_string(),
             price(0.0, 0.0, 0.0, 0.0, 0.0),
@@ -642,8 +652,8 @@ mod tests {
             &PriceTable::embedded(),
             &BTreeSet::new(),
         );
-        assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
-        assert!(rows[0].unpriced);
+        assert_eq!(rows[0].builtin, "My price: $0 input · $0 output");
+        assert!(!rows[0].unpriced);
     }
 
     #[test]
@@ -702,6 +712,43 @@ mod tests {
     }
 
     #[test]
+    fn a_model_with_my_price_shows_it_in_the_subtitle_and_leaves_the_unpriced_group() {
+        let overrides = BTreeMap::from([(
+            "my-hand-model".to_string(),
+            price(1.551, 7.5, 0.2, 2.5, 4.0),
+        )]);
+        let rows = price_rows(
+            &seen(&["my-hand-model", "a-unknown"]),
+            &overrides,
+            &PriceTable::embedded(),
+            &seen(&["a-unknown"]),
+        );
+        let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
+        assert_eq!(models, ["a-unknown", "my-hand-model"]);
+        assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
+        assert!(rows[0].unpriced);
+        assert_eq!(rows[1].builtin, "My price: $1.551 input · $7.5 output");
+        assert!(!rows[1].unpriced);
+    }
+
+    #[test]
+    fn a_known_model_with_my_price_shows_the_own_price_too() {
+        let overrides = BTreeMap::from([(
+            "claude-opus-5-5".to_string(),
+            price(0.4, 0.8, 0.1, 1.25, 2.0),
+        )]);
+        let rows = price_rows(
+            &seen(&["claude-opus-5-5"]),
+            &overrides,
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+        );
+        assert_eq!(rows[0].model, "claude-opus-5-5");
+        assert_eq!(rows[0].builtin, "My price: $0.4 input · $0.8 output");
+        assert!(!rows[0].unpriced);
+    }
+
+    #[test]
     fn unknown_models_come_first_then_the_rest_by_name() {
         let overrides = BTreeMap::from([("zz-own".to_string(), price(1.0, 0.0, 0.0, 0.0, 0.0))]);
         let rows = price_rows(
@@ -721,9 +768,9 @@ mod tests {
             [
                 "a-unknown",
                 "b-unknown",
-                "zz-own",
                 "claude-opus-5-5",
-                "claude-sonnet-5-5"
+                "claude-sonnet-5-5",
+                "zz-own"
             ]
         );
     }

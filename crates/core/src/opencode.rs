@@ -86,6 +86,14 @@ pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<Op
 
 type LastRun = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
 
+fn restarts_after(previous: Option<LastRun>, busy: Option<DateTime<Utc>>) -> bool {
+    busy.is_some_and(|busy| {
+        previous
+            .as_ref()
+            .is_none_or(|(last, _)| *last != Some(busy))
+    })
+}
+
 #[derive(Debug, Default)]
 pub struct OpenCodeStore {
     sessions: BTreeMap<String, Session>,
@@ -100,20 +108,26 @@ impl OpenCodeStore {
             .as_deref()
             .filter(|parent| *parent != row.id)
             .map(|parent| self.resolve_parent(parent));
+        let previous = self.known.insert(row.id.clone(), (row.busy, row.idle));
+        let restarts = restarts_after(previous, row.busy);
         if let Some(parent) = parent {
             self.parents.insert(row.id.clone(), parent.clone());
-            self.known.remove(&row.id);
             if let Some(child) = self.sessions.remove(&row.id) {
                 self.entry(&parent).absorb(&child);
             }
+            if let Some(busy) = row.busy {
+                let session = self.entry(&parent);
+                if restarts {
+                    session.restart_side_turn(&row.id, busy);
+                } else {
+                    session.apply_side_turn(&row.id, TurnEvent::Open(busy));
+                }
+                if let Some(idle) = row.idle.filter(|idle| *idle >= busy) {
+                    session.apply_side_turn(&row.id, TurnEvent::Close(idle));
+                }
+            }
             return;
         }
-        let previous = self.known.insert(row.id.clone(), (row.busy, row.idle));
-        let restarts = row.busy.is_some_and(|busy| {
-            previous
-                .as_ref()
-                .is_none_or(|(last, _)| *last != Some(busy))
-        });
         let session = self.entry(&row.id);
         if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
             session.set_title(title);
@@ -138,8 +152,13 @@ impl OpenCodeStore {
     }
 
     pub fn apply_answer(&mut self, answer: OpenCodeAnswer) {
-        let id = self.resolve_parent(&answer.session_id);
-        self.entry(&id).apply_opencode(&answer);
+        let id = answer.session_id.clone();
+        let parent = self.resolve_parent(&id);
+        if parent == id {
+            self.entry(&id).apply_opencode(&answer);
+        } else {
+            self.entry(&parent).apply_opencode_child(&id, &answer);
+        }
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
@@ -151,11 +170,8 @@ impl OpenCodeStore {
             .sessions
             .values()
             .filter(|session| {
-                session.turn().running_since(now).is_none()
-                    && session
-                        .turn()
-                        .last_activity()
-                        .is_none_or(|last| last < before)
+                session.running_since(now).is_none()
+                    && session.last_activity().is_none_or(|last| last < before)
             })
             .map(|session| session.id().to_string())
             .collect();
@@ -575,6 +591,101 @@ mod tests {
     }
 
     #[test]
+    fn child_busy_row_keeps_the_parent_running() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "p1",
+            None,
+            None,
+            None,
+            Some(at(9, 50)),
+            Some(at(9, 55)),
+        ));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+        let parent = session(&store, "p1");
+        assert_eq!(parent.running_since(at(10, 5)), Some(at(10, 0)));
+    }
+
+    #[test]
+    fn child_idle_row_stops_the_parent() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+        assert_eq!(
+            session(&store, "p1").running_since(at(10, 3)),
+            Some(at(10, 0))
+        );
+        store.apply_session(row(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+        ));
+        let parent = session(&store, "p1");
+        assert_eq!(parent.running_since(at(10, 8)), None);
+        assert_eq!(parent.last_activity(), Some(at(10, 5)));
+    }
+
+    #[test]
+    fn newer_child_busy_restarts_its_run() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+        ));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 10)), None));
+        let parent = session(&store, "p1");
+        assert_eq!(parent.running_since(at(10, 15)), Some(at(10, 10)));
+    }
+
+    #[test]
+    fn child_answers_keep_a_waiting_parent_turn_running_past_ten_minutes() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("p1", None, None, None, Some(at(10, 0)), None));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 1)), None));
+        for (minute, id) in [(8, "m1"), (16, "m2")] {
+            store.apply_answer(OpenCodeAnswer {
+                at: at(10, minute),
+                ..answer("c1", id, "gateway/qwen3.8-flash-next", usage(1, 1), 0.0)
+            });
+        }
+        let parent = session(&store, "p1");
+        assert_eq!(parent.turn().running_since(at(10, 20)), Some(at(10, 0)));
+    }
+
+    #[test]
+    fn child_answers_never_open_the_parents_main_turn() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("c1", Some("p1"), None, None, None, None));
+        store.apply_answer(answer(
+            "c1",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(100, 20),
+            0.5,
+        ));
+        let parent = session(&store, "p1");
+        assert_eq!(parent.message_count(), 1);
+        assert_eq!(parent.turn().running_since(at(10, 1)), None);
+        assert_eq!(parent.last_activity(), Some(at(10, 0)));
+    }
+
+    #[test]
+    fn child_first_seen_top_level_keeps_its_run_when_moved_into_parent() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("c1", None, None, None, Some(at(10, 0)), None));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+        assert_eq!(store.sessions().count(), 1);
+        let parent = session(&store, "p1");
+        assert_eq!(parent.running_since(at(10, 5)), Some(at(10, 0)));
+    }
+
+    #[test]
     fn forget_inactive_drops_only_the_stale_idle_session() {
         let mut store = OpenCodeStore::default();
         store.apply_session(row(
@@ -607,5 +718,34 @@ mod tests {
         assert!(ids.contains(&"running"), "{ids:?}");
         assert!(ids.contains(&"recent"), "{ids:?}");
         assert!(!ids.contains(&"old"), "{ids:?}");
+    }
+
+    #[test]
+    fn forget_inactive_keeps_a_parent_with_a_running_child() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "p1",
+            None,
+            None,
+            None,
+            Some(stamp("2026-11-20T10:00:00.000Z")),
+            Some(stamp("2026-11-20T10:00:05.000Z")),
+        ));
+        store.apply_session(row(
+            "c1",
+            Some("p1"),
+            None,
+            None,
+            Some(stamp("2026-11-22T23:55:00.000Z")),
+            None,
+        ));
+        assert_eq!(
+            store.forget_inactive(
+                stamp("2026-11-23T00:00:00.000Z"),
+                stamp("2026-11-23T00:01:00.000Z")
+            ),
+            0
+        );
+        assert!(store.sessions().any(|session| session.id() == "p1"));
     }
 }

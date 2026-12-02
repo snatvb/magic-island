@@ -97,8 +97,8 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         week_usd += session.cost_between(prices, week_start, week_end);
         unpriced_models.extend(session.unpriced_models(prices));
         models_seen.extend(session.models_seen());
-        let running_since = session.turn().running_since(now);
-        let last_activity = session.turn().last_activity();
+        let running_since = session.running_since(now);
+        let last_activity = session.last_activity();
         let is_today = running_since.is_some()
             || last_activity.is_some_and(|at| at >= day_start && at < day_end);
         if !is_today {
@@ -267,6 +267,17 @@ mod tests {
     fn push(session: &mut Session, records: impl IntoIterator<Item = ClaudeRecord>) {
         for record in records {
             session.apply(&Stream::Main, line(record));
+        }
+    }
+
+    fn push_subagent(
+        session: &mut Session,
+        name: &str,
+        records: impl IntoIterator<Item = ClaudeRecord>,
+    ) {
+        let stream = Stream::Subagent(name.to_string());
+        for record in records {
+            session.apply(&stream, line(record));
         }
     }
 
@@ -459,6 +470,31 @@ mod tests {
                 assert_eq!(*count, 1);
                 assert!(within(*total_usd, 2.0), "{total_usd:?}");
             }
+            other => panic!("expected a running collapse, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_running_subagent_makes_an_idle_session_show_as_running() {
+        let mut quiet = finished("quiet", OPUS, utc("2026-12-02T11:50:00Z"), 1);
+        push_subagent(
+            &mut quiet,
+            "a",
+            [
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-02T11:56:00Z"),
+                },
+                assistant(utc("2026-12-02T11:57:00Z"), "msg_sub", OPUS, false, 0),
+            ],
+        );
+        let snapshot = snapshot(&[quiet], &[], "2026-12-02T11:59:00Z", 0);
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(
+            snapshot.rows[0].running_since,
+            Some(utc("2026-12-02T11:56:00Z"))
+        );
+        match &snapshot.collapsed {
+            Collapsed::Running { count, .. } => assert_eq!(*count, 1),
             other => panic!("expected a running collapse, got {other:?}"),
         }
     }

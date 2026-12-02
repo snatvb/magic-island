@@ -215,11 +215,8 @@ impl SessionStore {
             .sessions
             .values()
             .filter(|session| {
-                session.turn().running_since(now).is_none()
-                    && session
-                        .turn()
-                        .last_activity()
-                        .is_none_or(|last| last < before)
+                session.running_since(now).is_none()
+                    && session.last_activity().is_none_or(|last| last < before)
             })
             .map(|session| session.id().to_string())
             .collect();
@@ -857,6 +854,34 @@ mod tests {
         );
         let mut store = SessionStore::new(root.path.clone(), Vec::new());
         ingest(&mut store, &main);
+
+        assert_eq!(
+            store.forget_inactive(stamp(BEFORE), stamp("2026-11-23T00:01:00.000Z")),
+            0
+        );
+        assert_eq!(store.sessions().count(), 1);
+    }
+
+    #[test]
+    fn keeps_a_session_running_only_through_its_subagent() {
+        let root = TempRoot::new("forget-subagent-running");
+        let main = root.write(
+            "p/s1.jsonl",
+            &joined(&[
+                &dated_prompt("2026-11-22T23:50:00.000Z"),
+                &dated_assistant("2026-11-22T23:50:01.000Z", "msg_main", "end_turn", 0),
+            ]),
+        );
+        let sub = root.write(
+            "p/s1/subagents/a1.jsonl",
+            &joined(&[
+                &dated_prompt("2026-11-22T23:55:00.000Z"),
+                &dated_assistant("2026-11-22T23:58:00.000Z", "msg_sub", "tool_use", 0),
+            ]),
+        );
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &main);
+        ingest(&mut store, &sub);
 
         assert_eq!(
             store.forget_inactive(stamp(BEFORE), stamp("2026-11-23T00:01:00.000Z")),
