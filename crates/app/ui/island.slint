@@ -541,7 +541,9 @@ export struct PriceRowView {
 
 component IosInput inherits Rectangle {
     in property <string> value;
+    in property <string> placeholder;
     callback edited(string);
+    callback accepted(string);
     height: 32px;
     border-radius: 8px;
     clip: true;
@@ -561,12 +563,23 @@ component IosInput inherits Rectangle {
         edited => {
             root.edited(self.text);
         }
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+    if root.placeholder != "" && input.text == "" && !input.has-focus : Text {
+        x: 10px;
+        width: parent.width - 20px;
+        font-size: 14px;
+        color: Theme.tertiary;
+        vertical-alignment: center;
+        text: root.placeholder;
     }
     init => {
         input.text = root.value;
     }
     changed value => {
-        if !input.has-focus {
+        if !input.has-focus || root.value == "" {
             input.text = root.value;
         }
     }
@@ -731,9 +744,11 @@ export component SettingsWindow inherits Window {
     in property <[PriceRowView]> rows;
     in property <string> status;
     in property <bool> status-ok: true;
+    in-out property <string> new-model;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
+    callback add-model(string);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -811,6 +826,47 @@ export component SettingsWindow inherits Window {
                             text: "No models in this week's logs yet.";
                             color: Theme.secondary;
                             font-size: 14px;
+                        }
+                    }
+                    if root.rows.length > 0 : HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        add-input := IosInput {
+                            horizontal-stretch: 1;
+                            placeholder: "provider/model";
+                            value: root.new-model;
+                            edited(text) => {
+                                root.new-model = text;
+                            }
+                            accepted(text) => {
+                                root.add-model(text);
+                            }
+                        }
+                        Text {
+                            text: "Add";
+                            color: Theme.blue;
+                            font-size: 14px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            opacity: add-touch.pressed ? 0.6 : 1;
+                            animate opacity { duration: 100ms; easing: ease-out; }
+                            add-touch := TouchArea {
+                                clicked => {
+                                    root.add-model(root.new-model);
+                                }
+                            }
                         }
                     }
                 }

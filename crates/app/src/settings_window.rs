@@ -34,6 +34,8 @@ const FIELD_NAMES: [&str; FIELDS] = [
 
 const SYNTHETIC: &str = "<synthetic>";
 
+const PRICED_BY_AGENT: &str = "Priced by the agent that ran it";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceRow {
     pub model: String,
@@ -88,6 +90,7 @@ pub fn price_rows(
     models_seen: &BTreeSet<String>,
     overrides: &BTreeMap<String, ModelPrice>,
     table: &PriceTable,
+    unpriced: &BTreeSet<String>,
 ) -> Vec<PriceRow> {
     let models: BTreeSet<&String> = models_seen
         .iter()
@@ -98,6 +101,9 @@ pub fn price_rows(
         .into_iter()
         .map(|model| {
             let lookup = table.builtin_lookup(model);
+            let priced_by_agent = matches!(lookup, PriceLookup::Unknown)
+                && models_seen.contains(model)
+                && !unpriced.contains(model);
             let builtin_fields = match lookup {
                 PriceLookup::Priced { price, .. } => price_texts(&price),
                 _ => ["0"; FIELDS].map(str::to_string),
@@ -105,8 +111,12 @@ pub fn price_rows(
             let own = overrides.get(model);
             PriceRow {
                 model: model.clone(),
-                builtin: builtin_text(table, model, &lookup),
-                unpriced: matches!(lookup, PriceLookup::Unknown),
+                builtin: if priced_by_agent {
+                    PRICED_BY_AGENT.to_string()
+                } else {
+                    builtin_text(table, model, &lookup)
+                },
+                unpriced: matches!(lookup, PriceLookup::Unknown) && !priced_by_agent,
                 custom: own.is_some(),
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
             }
@@ -114,6 +124,32 @@ pub fn price_rows(
         .collect();
     rows.sort_by_key(|row| !row.unpriced);
     rows
+}
+
+fn new_model_row(
+    text: &str,
+    existing: &[PriceRow],
+    table: &PriceTable,
+) -> Result<PriceRow, String> {
+    let model = text.trim();
+    if model.is_empty() {
+        return Err("Type a model id, e.g. gateway/qwen3.8-flash-next".to_string());
+    }
+    if existing.iter().any(|row| row.model == model) {
+        return Err(format!("{model} is already in the list"));
+    }
+    let lookup = table.builtin_lookup(model);
+    let fields = match lookup {
+        PriceLookup::Priced { price, .. } => price_texts(&price),
+        _ => ["0"; FIELDS].map(str::to_string),
+    };
+    Ok(PriceRow {
+        model: model.to_string(),
+        builtin: builtin_text(table, model, &lookup),
+        unpriced: matches!(lookup, PriceLookup::Unknown),
+        custom: true,
+        fields,
+    })
 }
 
 fn field_message(field: usize, error: PriceInputError) -> String {
@@ -295,6 +331,10 @@ impl SettingsPanel {
         window.on_reset_position(move || {
             for_position.reset_position();
         });
+        let for_add = Rc::clone(self);
+        window.on_add_model(move |text| {
+            for_add.add_model(&text);
+        });
     }
 
     fn shown(&self) -> Option<SettingsWindow> {
@@ -309,22 +349,23 @@ impl SettingsPanel {
         }
     }
 
-    fn models_from_latest(&self) -> BTreeSet<String> {
+    fn latest_models(&self, models: fn(&IslandSnapshot) -> &BTreeSet<String>) -> BTreeSet<String> {
         self.latest
             .lock()
             .ok()
-            .and_then(|snapshot| {
-                snapshot
-                    .as_ref()
-                    .map(|snapshot| snapshot.models_seen.clone())
-            })
+            .and_then(|snapshot| snapshot.as_ref().map(models).cloned())
             .unwrap_or_default()
     }
 
     fn rebuild(&self) {
         self.refresh_prices_from_file();
         let prices = self.settings.borrow().prices.clone();
-        let rows = price_rows(&self.models_from_latest(), &prices, &PriceTable::embedded());
+        let rows = price_rows(
+            &self.latest_models(|snapshot| &snapshot.models_seen),
+            &prices,
+            &PriceTable::embedded(),
+            &self.latest_models(|snapshot| &snapshot.unpriced_models),
+        );
         let views: Vec<PriceRowView> = rows.iter().map(|row| row_view(row, "")).collect();
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
         *self.rows.borrow_mut() = rows;
@@ -394,6 +435,25 @@ impl SettingsPanel {
         self.refresh_row(index);
         self.pending.stop();
         self.autosave();
+    }
+
+    fn add_model(&self, text: &str) {
+        let table = PriceTable::embedded();
+        let existing = self.rows.borrow().clone();
+        let row = match new_model_row(text, &existing, &table) {
+            Ok(row) => row,
+            Err(message) => {
+                self.set_status(&message, false);
+                return;
+            }
+        };
+        self.rows.borrow_mut().push(row.clone());
+        self.errors.borrow_mut().push(String::new());
+        let _ = self.views.push_row(row_view(&row, ""));
+        self.autosave();
+        if let Some(window) = self.shown() {
+            window.set_new_model(SharedString::default());
+        }
     }
 
     fn autosave(&self) {
@@ -499,7 +559,12 @@ mod tests {
     }
 
     fn rows_for(models: &[&str]) -> Vec<PriceRow> {
-        price_rows(&seen(models), &BTreeMap::new(), &PriceTable::embedded())
+        price_rows(
+            &seen(models),
+            &BTreeMap::new(),
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+        )
     }
 
     #[test]
@@ -525,7 +590,12 @@ mod tests {
 
     #[test]
     fn an_unknown_model_is_marked_and_starts_from_zero() {
-        let rows = rows_for(&["qwen3.8-flash-next"]);
+        let rows = price_rows(
+            &seen(&["qwen3.8-flash-next"]),
+            &BTreeMap::new(),
+            &PriceTable::embedded(),
+            &seen(&["qwen3.8-flash-next"]),
+        );
         assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
         assert!(rows[0].unpriced);
         assert!(!rows[0].custom);
@@ -533,9 +603,98 @@ mod tests {
     }
 
     #[test]
+    fn a_model_the_agent_prices_itself_says_so_and_stays_with_the_priced_rows() {
+        let rows = price_rows(
+            &seen(&["claude-opus-5-5", "gateway/qwen3.8-flash-next"]),
+            &BTreeMap::new(),
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+        );
+        let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
+        assert_eq!(models, ["claude-opus-5-5", "gateway/qwen3.8-flash-next"]);
+        assert_eq!(rows[1].builtin, "Priced by the agent that ran it");
+        assert!(!rows[1].unpriced);
+        assert_eq!(rows[1].fields, ["0"; FIELDS]);
+    }
+
+    #[test]
+    fn a_model_no_agent_priced_goes_first_and_says_it_counts_as_zero() {
+        let rows = price_rows(
+            &seen(&["claude-opus-5-5", "gateway/qwen3.8-flash-next"]),
+            &BTreeMap::new(),
+            &PriceTable::embedded(),
+            &seen(&["gateway/qwen3.8-flash-next"]),
+        );
+        assert_eq!(rows[0].model, "gateway/qwen3.8-flash-next");
+        assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
+        assert!(rows[0].unpriced);
+    }
+
+    #[test]
+    fn a_model_no_log_has_run_keeps_the_zero_text_after_it_is_added_by_hand() {
+        let overrides = BTreeMap::from([(
+            "openrouter/qwen3.8".to_string(),
+            price(0.0, 0.0, 0.0, 0.0, 0.0),
+        )]);
+        let rows = price_rows(
+            &BTreeSet::new(),
+            &overrides,
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+        );
+        assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
+        assert!(rows[0].unpriced);
+    }
+
+    #[test]
+    fn a_model_added_by_hand_starts_switched_on_at_zero() {
+        let row = new_model_row("  openrouter/qwen3.8  ", &[], &PriceTable::embedded()).unwrap();
+        assert_eq!(row.model, "openrouter/qwen3.8");
+        assert!(row.custom);
+        assert!(row.unpriced);
+        assert_eq!(row.fields, ["0"; FIELDS]);
+        assert_eq!(row.builtin, "Not in the built-in table, counted as $0");
+    }
+
+    #[test]
+    fn a_model_added_by_hand_that_the_table_knows_starts_at_its_price() {
+        let row = new_model_row("claude-opus-5-5", &[], &PriceTable::embedded()).unwrap();
+        let known = rows_for(&["claude-opus-5-5"]);
+        assert!(row.custom);
+        assert!(!row.unpriced);
+        assert_ne!(row.fields, ["0"; FIELDS]);
+        assert_eq!(row.fields, known[0].fields);
+        assert_eq!(row.builtin, known[0].builtin);
+    }
+
+    #[test]
+    fn an_empty_model_id_is_refused_with_an_example() {
+        for text in ["", "   "] {
+            assert_eq!(
+                new_model_row(text, &[], &PriceTable::embedded()).unwrap_err(),
+                "Type a model id, e.g. gateway/qwen3.8-flash-next"
+            );
+        }
+    }
+
+    #[test]
+    fn a_model_id_that_is_already_a_row_is_refused() {
+        let existing = [row_with("openrouter/x", true, ["0"; FIELDS])];
+        assert_eq!(
+            new_model_row(" openrouter/x ", &existing, &PriceTable::embedded()).unwrap_err(),
+            "openrouter/x is already in the list"
+        );
+    }
+
+    #[test]
     fn a_model_with_my_price_shows_it_switched_on() {
         let overrides = BTreeMap::from([("my-model".to_string(), price(1.0, 2.0, 0.1, 1.25, 2.0))]);
-        let rows = price_rows(&BTreeSet::new(), &overrides, &PriceTable::embedded());
+        let rows = price_rows(
+            &BTreeSet::new(),
+            &overrides,
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+        );
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].model, "my-model");
         assert!(rows[0].custom);
@@ -554,6 +713,7 @@ mod tests {
             ]),
             &overrides,
             &PriceTable::embedded(),
+            &seen(&["a-unknown", "b-unknown"]),
         );
         let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
         assert_eq!(
@@ -1181,6 +1341,97 @@ mod tests {
                 .borrow()
                 .prices
                 .contains_key("claude-sonnet-5-5")
+        );
+        assert_eq!(events.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_model_added_by_hand_is_saved_and_stays_after_the_window_reopens() {
+        let scratch = Scratch::new("added-by-hand");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.add_model("openrouter/x");
+        assert_eq!(
+            prices_on_disk(&path).get("openrouter/x"),
+            Some(&price(0.0, 0.0, 0.0, 0.0, 0.0)),
+            "{}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+        let sent: Vec<DataEvent> = events.try_iter().collect();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(matches!(sent[0], DataEvent::Prices(_)));
+        assert_eq!(panel.status.borrow().0, "✓ Saved");
+        panel.rebuild();
+        let added = panel
+            .rows
+            .borrow()
+            .iter()
+            .find(|row| row.model == "openrouter/x")
+            .expect("the model added by hand is gone when the window reopens")
+            .clone();
+        assert!(added.custom, "My price is off after the window reopened");
+    }
+
+    #[test]
+    fn the_list_puts_the_snapshot_unpriced_model_first_and_calls_the_rest_agent_priced() {
+        let scratch = Scratch::new("snapshot-unpriced");
+        let path = scratch.file("session_filters = []\n");
+        let loaded = config::load_settings(Some(&path));
+        let (events, _received) = mpsc::channel();
+        let mut snapshot = snapshot_with(&[
+            "claude-opus-5-5",
+            "gateway/qwen3.8-flash-next",
+            "gateway/priced-by-agent",
+        ]);
+        snapshot.unpriced_models = seen(&["gateway/qwen3.8-flash-next"]);
+        let panel = SettingsPanel::new(
+            slint::Weak::default(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(loaded.settings)),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+        );
+        panel.rebuild();
+        let rows = panel.rows.borrow();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row.model.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "gateway/qwen3.8-flash-next",
+                "claude-opus-5-5",
+                "gateway/priced-by-agent"
+            ]
+        );
+        assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
+        assert!(rows[0].unpriced);
+        assert_eq!(rows[2].builtin, "Priced by the agent that ran it");
+        assert!(!rows[2].unpriced);
+    }
+
+    #[test]
+    fn adding_a_model_that_is_already_listed_writes_nothing_and_says_so() {
+        let scratch = Scratch::new("added-twice");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.add_model("openrouter/x");
+        let before = std::fs::read_to_string(&path).unwrap();
+        panel.add_model("openrouter/x");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let status = panel.status.borrow();
+        assert_eq!(status.0, "openrouter/x is already in the list");
+        assert!(!status.1);
+        assert_eq!(
+            panel
+                .rows
+                .borrow()
+                .iter()
+                .filter(|row| row.model == "openrouter/x")
+                .count(),
+            1
         );
         assert_eq!(events.try_iter().count(), 1);
     }
