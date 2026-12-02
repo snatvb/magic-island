@@ -94,6 +94,10 @@ fn restarts_after(previous: Option<LastRun>, busy: Option<DateTime<Utc>>) -> boo
     })
 }
 
+fn row_is_busy(busy: Option<DateTime<Utc>>, idle: Option<DateTime<Utc>>) -> bool {
+    busy.is_some_and(|busy| idle.is_none_or(|idle| idle < busy))
+}
+
 #[derive(Debug, Default)]
 pub struct OpenCodeStore {
     sessions: BTreeMap<String, Session>,
@@ -115,8 +119,8 @@ impl OpenCodeStore {
             if let Some(child) = self.sessions.remove(&row.id) {
                 self.entry(&parent).absorb(&child);
             }
+            let session = self.entry(&parent);
             if let Some(busy) = row.busy {
-                let session = self.entry(&parent);
                 if restarts {
                     session.restart_side_turn(&row.id, busy);
                 } else {
@@ -126,6 +130,7 @@ impl OpenCodeStore {
                     session.apply_side_turn(&row.id, TurnEvent::Close(idle));
                 }
             }
+            session.hold_side_turn(&row.id, row_is_busy(row.busy, row.idle));
             return;
         }
         let session = self.entry(&row.id);
@@ -149,6 +154,7 @@ impl OpenCodeStore {
                 session.apply_turn(TurnEvent::Close(idle));
             }
         }
+        session.hold_turn(row_is_busy(row.busy, row.idle));
     }
 
     pub fn apply_answer(&mut self, answer: OpenCodeAnswer) {
@@ -209,7 +215,9 @@ impl OpenCodeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::island::build_snapshot;
     use crate::pricing::PriceTable;
+    use chrono::Utc;
 
     fn stamp(text: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(text)
@@ -747,5 +755,76 @@ mod tests {
             0
         );
         assert!(store.sessions().any(|session| session.id() == "p1"));
+    }
+
+    #[test]
+    fn a_busy_opencode_session_stays_running_through_a_quiet_gap_of_more_than_ten_minutes() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+        store.apply_answer(answer("s1", "a1", "gateway/m", usage(0, 10), 0.1));
+        let session = session(&store, "s1");
+        assert_eq!(
+            session.running_since(at(10, 11)),
+            Some(at(10, 0)),
+            "the row says busy with no idle, yet after 10 quiet minutes the island shows it idle"
+        );
+    }
+
+    #[test]
+    fn a_row_and_a_late_answer_in_one_read_leave_the_busy_session_running() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+        store.apply_answer(answer("s1", "a1", "gateway/m", usage(0, 10), 0.1));
+        store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+        store.apply_answer(answer("s1", "a2", "gateway/m", usage(0, 10), 0.1));
+        let after_first_read = session(&store, "s1").running_since(at(10, 12));
+        store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+        store.apply_answer(OpenCodeAnswer {
+            at: at(10, 12),
+            ..answer("s1", "a2", "gateway/m", usage(0, 20), 0.1)
+        });
+        let after_second_read = session(&store, "s1").running_since(at(10, 12));
+        assert_eq!(
+            (after_first_read, after_second_read),
+            (Some(at(10, 0)), Some(at(10, 0))),
+            "the read order (rows, then answers) closes the busy turn for one read cycle"
+        );
+    }
+
+    #[test]
+    fn a_busy_child_row_keeps_the_parent_running_through_a_twenty_minute_quiet_gap() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "p1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 0)),
+        ));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 1)), None));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 1)), None));
+        let parent = session(&store, "p1");
+        assert_eq!(
+            parent.running_since(at(10, 21)),
+            Some(at(10, 1)),
+            "the child row is busy with no idle, yet a quiet gap stops the parent"
+        );
+    }
+
+    #[test]
+    fn a_model_reported_in_one_answer_and_not_in_another_still_flags_the_zero_answer() {
+        let store = store_with_answers([
+            answer("s1", "priced", "gateway/mixed", usage(0, 1_000), 0.5),
+            answer("s1", "free", "gateway/mixed", usage(0, 5_000_000), 0.0),
+        ]);
+        let prices = PriceTable::embedded();
+        let snapshot = build_snapshot(store.sessions(), &prices, &[], at(10, 5), &Utc);
+        assert!(within(snapshot.today_usd, 0.5), "{:?}", snapshot.today_usd);
+        assert!(
+            snapshot.unpriced_models.contains("gateway/mixed"),
+            "an answer of 5M tokens is counted as $0 and the model is not flagged: unpriced = {:?}",
+            snapshot.unpriced_models
+        );
     }
 }

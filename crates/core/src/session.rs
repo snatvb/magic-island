@@ -181,15 +181,13 @@ impl Session {
     }
 
     pub fn unpriced_models(&self, prices: &PriceTable) -> BTreeSet<String> {
-        self.models_seen()
-            .into_iter()
-            .filter(|model| prices.lookup(model, &TokenUsage::default()) == PriceLookup::Unknown)
-            .filter(|model| {
-                !self.stored_messages().any(|message| {
-                    &self.model_ids[message.model as usize] == model
-                        && message.reported_cost().is_some_and(|cost| cost > 0.0)
-                })
+        self.stored_messages()
+            .filter(|message| {
+                message.reported_cost().is_none()
+                    && prices.lookup(&self.model_ids[message.model as usize], &message.usage)
+                        == PriceLookup::Unknown
             })
+            .map(|message| self.model_ids[message.model as usize].clone())
             .collect()
     }
 
@@ -377,6 +375,14 @@ impl Session {
 
     pub(crate) fn apply_side_turn(&mut self, child: &str, event: TurnEvent) {
         self.side_turn(child).apply(event);
+    }
+
+    pub(crate) fn hold_turn(&mut self, held: bool) {
+        self.turn.hold(held);
+    }
+
+    pub(crate) fn hold_side_turn(&mut self, child: &str, held: bool) {
+        self.side_turn(child).hold(held);
     }
 
     pub(crate) fn restart_turn(&mut self, at: DateTime<Utc>) {
@@ -992,6 +998,14 @@ mod tests {
             Some(at(10, 0, 0))
         );
         assert_eq!(session.running_since(at(10, 20, 0)), Some(at(10, 0, 0)));
+    }
+
+    #[test]
+    fn claude_main_turn_still_idles_out_after_ten_minutes() {
+        let mut session = new_session();
+        apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 0) }]);
+        assert_eq!(session.running_since(at(10, 9, 59)), Some(at(10, 0, 0)));
+        assert_eq!(session.running_since(at(10, 10, 0)), None);
     }
 
     #[test]

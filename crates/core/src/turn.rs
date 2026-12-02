@@ -1,6 +1,7 @@
 use chrono::{DateTime, TimeDelta, Utc};
 
 pub const IDLE_TIMEOUT: TimeDelta = TimeDelta::minutes(10);
+pub const HELD_IDLE_TIMEOUT: TimeDelta = TimeDelta::minutes(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnEvent {
@@ -21,13 +22,19 @@ impl TurnEvent {
 pub struct TurnState {
     started: Option<DateTime<Utc>>,
     last: Option<DateTime<Utc>>,
+    held: bool,
 }
 
 impl TurnState {
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
+    }
+
     pub fn apply(&mut self, event: TurnEvent) {
         let t = event.at();
-        let idle_closed =
-            self.started.is_some() && self.last.is_some_and(|last| t - last >= IDLE_TIMEOUT);
+        let idle_closed = self.started.is_some()
+            && self.last.is_some_and(|last| t - last >= IDLE_TIMEOUT)
+            && !(self.held && matches!(event, TurnEvent::Touch(_)));
         match event {
             TurnEvent::Open(_) => {
                 if self.started.is_none() || idle_closed {
@@ -59,7 +66,12 @@ impl TurnState {
     pub fn running_since(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let started = self.started?;
         let last = self.last?;
-        (now - last < IDLE_TIMEOUT).then_some(started)
+        let timeout = if self.held {
+            HELD_IDLE_TIMEOUT
+        } else {
+            IDLE_TIMEOUT
+        };
+        (now - last < timeout).then_some(started)
     }
 
     pub fn last_activity(&self) -> Option<DateTime<Utc>> {
@@ -188,5 +200,59 @@ mod tests {
     fn touch_after_idle_gap_closes_turn_without_reopening() {
         let state = apply_all([TurnEvent::Open(m(0)), TurnEvent::Touch(m(12))]);
         assert_eq!(state.running_since(m(13)), None);
+    }
+
+    #[test]
+    fn a_held_turn_stays_running_past_the_idle_timeout() {
+        let mut state = TurnState::default();
+        state.hold(true);
+        state.apply(TurnEvent::Open(m(0)));
+        assert_eq!(state.running_since(m(11)), Some(m(0)));
+    }
+
+    #[test]
+    fn a_held_touch_does_not_close_the_turn() {
+        let mut state = TurnState::default();
+        state.apply(TurnEvent::Open(m(0)));
+        state.hold(true);
+        state.apply(TurnEvent::Touch(m(12)));
+        assert_eq!(state.running_since(m(13)), Some(m(0)));
+    }
+
+    #[test]
+    fn a_held_turn_silent_for_an_hour_is_not_running() {
+        let mut turn = TurnState::default();
+        turn.hold(true);
+        turn.apply(TurnEvent::Open(m(0)));
+        assert_eq!(turn.running_since(m(59)), Some(m(0)));
+        assert_eq!(turn.running_since(m(60)), None);
+    }
+
+    #[test]
+    fn a_held_turn_still_closes_on_close() {
+        let mut state = TurnState::default();
+        state.apply(TurnEvent::Open(m(0)));
+        state.hold(true);
+        state.apply(TurnEvent::Close(m(2)));
+        assert_eq!(state.running_since(m(3)), None);
+    }
+
+    #[test]
+    fn a_held_open_after_an_idle_gap_reopens_the_turn() {
+        let mut state = TurnState::default();
+        state.apply(TurnEvent::Open(m(0)));
+        state.hold(true);
+        state.apply(TurnEvent::Open(m(20)));
+        assert_eq!(state.running_since(m(21)), Some(m(20)));
+    }
+
+    #[test]
+    fn releasing_the_hold_restores_the_idle_rule() {
+        let mut state = TurnState::default();
+        state.hold(true);
+        state.apply(TurnEvent::Open(m(0)));
+        state.hold(false);
+        assert_eq!(state.running_since(m(9)), Some(m(0)));
+        assert_eq!(state.running_since(m(11)), None);
     }
 }
