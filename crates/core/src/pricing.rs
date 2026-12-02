@@ -236,6 +236,22 @@ impl PriceTable {
         }
     }
 
+    pub fn cost_with_report(
+        &self,
+        model_id: &str,
+        usage: &TokenUsage,
+        speed: Speed,
+        reported: Option<f64>,
+    ) -> Option<f64> {
+        if let Some(price) = self.overrides.get(model_id) {
+            return Some(price.subtotal(usage));
+        }
+        match reported {
+            Some(reported) if reported > 0.0 => Some(reported),
+            _ => self.cost_usd(model_id, usage, speed),
+        }
+    }
+
     pub fn family_of(&self, model_id: &str) -> Option<&str> {
         self.family_match(model_id).map(|(family, _entry)| family)
     }
@@ -612,5 +628,62 @@ mod tests {
             table.builtin_lookup("qwen3.8-flash-next"),
             PriceLookup::Unknown
         );
+    }
+
+    #[test]
+    fn cost_with_report_uses_the_reported_price_when_unpriced() {
+        let table = PriceTable::embedded();
+        let cost = table.cost_with_report(
+            "qwen3.8-flash-next",
+            &usage(1_000, 500, 0, 0, 0),
+            Speed::Standard,
+            Some(0.5),
+        );
+        assert_eq!(cost, Some(0.5));
+    }
+
+    #[test]
+    fn cost_with_report_ignores_zero_and_missing_reported() {
+        let table = PriceTable::embedded();
+        assert_eq!(
+            table.cost_with_report(
+                "claude-opus-5-5",
+                &usage(1_000_000, 0, 0, 0, 0),
+                Speed::Standard,
+                None
+            ),
+            Some(4.0)
+        );
+        assert_eq!(
+            table.cost_with_report(
+                "claude-opus-5-5",
+                &usage(1_000_000, 0, 0, 0, 0),
+                Speed::Standard,
+                Some(0.0)
+            ),
+            Some(4.0)
+        );
+        assert_eq!(
+            table.cost_with_report(
+                "qwen3.8-flash-next",
+                &usage(0, 0, 0, 0, 0),
+                Speed::Standard,
+                Some(0.0)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn cost_with_report_lets_the_override_beat_the_report() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(flat("qwen3.8-flash-next", 1.0));
+        let cost = table.cost_with_report(
+            "qwen3.8-flash-next",
+            &usage(1_000_000, 0, 0, 0, 0),
+            Speed::Standard,
+            Some(0.5),
+        );
+        assert_eq!(cost, Some(1.0));
     }
 }

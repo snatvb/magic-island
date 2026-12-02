@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use chrono::{DateTime, Utc};
 
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
+use crate::opencode::OpenCodeAnswer;
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
 use crate::turn::{TurnEvent, TurnState};
 
@@ -14,6 +15,7 @@ const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "ref
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Provider {
     Claude,
+    OpenCode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -37,6 +39,34 @@ struct StoredMessage {
     model: u32,
     speed: Speed,
     usage: TokenUsage,
+    reported_usd: f32,
+}
+
+impl StoredMessage {
+    fn new(
+        at: DateTime<Utc>,
+        model: u32,
+        speed: Speed,
+        usage: TokenUsage,
+        reported_cost: f64,
+    ) -> StoredMessage {
+        let reported_usd = if reported_cost.is_finite() && reported_cost > 0.0 {
+            reported_cost as f32
+        } else {
+            0.0
+        };
+        StoredMessage {
+            at: at.timestamp(),
+            model,
+            speed,
+            usage,
+            reported_usd,
+        }
+    }
+
+    fn reported_cost(&self) -> Option<f64> {
+        (self.reported_usd > 0.0).then_some(f64::from(self.reported_usd))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +97,7 @@ pub struct Session {
     model: Option<String>,
     turn: TurnState,
     streams: BTreeMap<Option<String>, StreamState>,
+    opencode: BTreeMap<String, StoredMessage>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
 }
@@ -81,6 +112,7 @@ impl Session {
             model: None,
             turn: TurnState::default(),
             streams: BTreeMap::new(),
+            opencode: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
         }
@@ -138,6 +170,12 @@ impl Session {
         self.models_seen()
             .into_iter()
             .filter(|model| prices.lookup(model, &TokenUsage::default()) == PriceLookup::Unknown)
+            .filter(|model| {
+                !self.stored_messages().any(|message| {
+                    &self.model_ids[message.model as usize] == model
+                        && message.reported_cost().is_some_and(|cost| cost > 0.0)
+                })
+            })
             .collect()
     }
 
@@ -208,12 +246,7 @@ impl Session {
 
     fn count_message(&mut self, stream: &Stream, message: &AssistantMessage) -> bool {
         let model = self.remember_model(&message.model);
-        let stored = StoredMessage {
-            at: message.at.timestamp(),
-            model,
-            speed: message.speed,
-            usage: message.usage,
-        };
+        let stored = StoredMessage::new(message.at, model, message.speed, message.usage, 0.0);
         let state = self.streams.entry(stream.key()).or_default();
         let position = state.window.iter().position(|entry| {
             entry.same_key(
@@ -255,7 +288,10 @@ impl Session {
     }
 
     fn stored_messages(&self) -> impl Iterator<Item = &StoredMessage> {
-        self.streams.values().flat_map(|state| &state.messages)
+        self.streams
+            .values()
+            .flat_map(|state| &state.messages)
+            .chain(self.opencode.values())
     }
 
     fn cost(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
@@ -263,14 +299,58 @@ impl Session {
             .filter(|message| within(message.at))
             .map(|message| {
                 prices
-                    .cost_usd(
+                    .cost_with_report(
                         &self.model_ids[message.model as usize],
                         &message.usage,
                         message.speed,
+                        message.reported_cost(),
                     )
                     .unwrap_or_default()
             })
             .sum()
+    }
+
+    pub(crate) fn apply_opencode(&mut self, answer: &OpenCodeAnswer) {
+        let model = self.remember_model(&answer.model);
+        self.model = Some(answer.model.clone());
+        let stored = StoredMessage::new(
+            answer.at,
+            model,
+            Speed::Standard,
+            answer.usage,
+            answer.reported_cost,
+        );
+        self.opencode.insert(answer.message_id.clone(), stored);
+        self.turn.apply(TurnEvent::Touch(answer.at));
+    }
+
+    pub(crate) fn set_title(&mut self, title: &str) {
+        self.title = Some(title.to_string());
+    }
+
+    pub(crate) fn set_cwd(&mut self, cwd: &str) {
+        self.cwd = Some(cwd.to_string());
+    }
+
+    pub(crate) fn apply_turn(&mut self, event: TurnEvent) {
+        self.turn.apply(event);
+    }
+
+    pub(crate) fn restart_turn(&mut self, at: DateTime<Utc>) {
+        self.turn = TurnState::default();
+        self.turn.apply(TurnEvent::Open(at));
+    }
+
+    pub(crate) fn absorb(&mut self, child: &Session) {
+        for (message_id, stored) in &child.opencode {
+            let name = &child.model_ids[stored.model as usize];
+            let model = self.remember_model(name);
+            let moved = StoredMessage { model, ..*stored };
+            self.opencode.insert(message_id.clone(), moved);
+        }
+        if let Some(last) = child.turn.last_activity() {
+            self.turn.apply(TurnEvent::Touch(last));
+        }
     }
 }
 
@@ -903,5 +983,16 @@ mod tests {
         let session = new_session();
         assert_eq!(session.provider(), Provider::Claude);
         assert_eq!(session.id(), ID);
+    }
+
+    #[test]
+    fn claude_stored_messages_have_no_reported_cost() {
+        let mut session = new_session();
+        apply_main(&mut session, [plain(at(10, 0, 0), "msg_1")]);
+        assert!(
+            session
+                .stored_messages()
+                .all(|message| message.reported_cost().is_none())
+        );
     }
 }

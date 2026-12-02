@@ -1,0 +1,611 @@
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+
+use crate::pricing::TokenUsage;
+use crate::session::{Provider, Session};
+use crate::turn::TurnEvent;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenCodeAnswer {
+    pub session_id: String,
+    pub message_id: String,
+    pub at: DateTime<Utc>,
+    pub completed: Option<DateTime<Utc>>,
+    pub model: String,
+    pub usage: TokenUsage,
+    pub reported_cost: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenCodeSessionRow {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub directory: Option<String>,
+    pub title: Option<String>,
+    pub busy: Option<DateTime<Utc>>,
+    pub idle: Option<DateTime<Utc>>,
+}
+
+fn timestamp(value: Option<&Value>) -> Option<DateTime<Utc>> {
+    value
+        .and_then(Value::as_i64)
+        .and_then(DateTime::from_timestamp_millis)
+}
+
+fn token_count(tokens: Option<&Value>, keys: &[&str]) -> u64 {
+    let Some(mut node) = tokens else {
+        return 0;
+    };
+    for key in keys {
+        let Some(next) = node.get(*key) else {
+            return 0;
+        };
+        node = next;
+    }
+    node.as_u64().unwrap_or_default()
+}
+
+pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<OpenCodeAnswer> {
+    let parsed: Value = serde_json::from_str(data).ok()?;
+    let time = parsed.get("time").filter(|time| time.is_object())?;
+    let at = timestamp(time.get("created"))?;
+    let model = parsed.get("model").filter(|model| model.is_object())?;
+    let model_id = model
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())?;
+    let name = match model.get("providerID").and_then(Value::as_str) {
+        Some(provider) if !provider.is_empty() => format!("{provider}/{model_id}"),
+        _ => model_id.to_string(),
+    };
+    let tokens = parsed.get("tokens").filter(|tokens| tokens.is_object());
+    let usage = TokenUsage {
+        input: token_count(tokens, &["input"]),
+        output: token_count(tokens, &["output"]) + token_count(tokens, &["reasoning"]),
+        cache_read: token_count(tokens, &["cache", "read"]),
+        cache_write_5m: token_count(tokens, &["cache", "write"]),
+        cache_write_1h: 0,
+    };
+    let reported_cost = parsed
+        .get("cost")
+        .and_then(Value::as_f64)
+        .filter(|cost| cost.is_finite() && *cost > 0.0)
+        .unwrap_or_default();
+    Some(OpenCodeAnswer {
+        session_id: session_id.to_string(),
+        message_id: message_id.to_string(),
+        at,
+        completed: timestamp(time.get("completed")),
+        model: name,
+        usage,
+        reported_cost,
+    })
+}
+
+type LastRun = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+
+#[derive(Debug, Default)]
+pub struct OpenCodeStore {
+    sessions: BTreeMap<String, Session>,
+    parents: HashMap<String, String>,
+    known: HashMap<String, LastRun>,
+}
+
+impl OpenCodeStore {
+    pub fn apply_session(&mut self, row: OpenCodeSessionRow) {
+        let parent = row
+            .parent_id
+            .as_deref()
+            .filter(|parent| *parent != row.id)
+            .map(|parent| self.resolve_parent(parent));
+        if let Some(parent) = parent {
+            self.parents.insert(row.id.clone(), parent.clone());
+            self.known.remove(&row.id);
+            if let Some(child) = self.sessions.remove(&row.id) {
+                self.entry(&parent).absorb(&child);
+            }
+            return;
+        }
+        let previous = self.known.insert(row.id.clone(), (row.busy, row.idle));
+        let restarts = row.busy.is_some_and(|busy| {
+            previous
+                .as_ref()
+                .is_none_or(|(last, _)| *last != Some(busy))
+        });
+        let session = self.entry(&row.id);
+        if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
+            session.set_title(title);
+        }
+        if let Some(directory) = row
+            .directory
+            .as_deref()
+            .filter(|directory| !directory.is_empty())
+        {
+            session.set_cwd(directory);
+        }
+        if let Some(busy) = row.busy {
+            if restarts {
+                session.restart_turn(busy);
+            } else {
+                session.apply_turn(TurnEvent::Open(busy));
+            }
+            if let Some(idle) = row.idle.filter(|idle| *idle >= busy) {
+                session.apply_turn(TurnEvent::Close(idle));
+            }
+        }
+    }
+
+    pub fn apply_answer(&mut self, answer: OpenCodeAnswer) {
+        let id = self.resolve_parent(&answer.session_id);
+        self.entry(&id).apply_opencode(&answer);
+    }
+
+    pub fn sessions(&self) -> impl Iterator<Item = &Session> {
+        self.sessions.values()
+    }
+
+    pub fn forget_inactive(&mut self, before: DateTime<Utc>, now: DateTime<Utc>) -> usize {
+        let stale: Vec<String> = self
+            .sessions
+            .values()
+            .filter(|session| {
+                session.turn().running_since(now).is_none()
+                    && session
+                        .turn()
+                        .last_activity()
+                        .is_none_or(|last| last < before)
+            })
+            .map(|session| session.id().to_string())
+            .collect();
+        for id in &stale {
+            self.sessions.remove(id);
+            self.known.remove(id);
+            self.parents.remove(id);
+        }
+        self.parents.retain(|_, parent| !stale.contains(parent));
+        self.parents.shrink_to_fit();
+        self.known.shrink_to_fit();
+        stale.len()
+    }
+
+    fn entry(&mut self, id: &str) -> &mut Session {
+        self.sessions
+            .entry(id.to_string())
+            .or_insert_with(|| Session::new(Provider::OpenCode, id.to_string()))
+    }
+
+    fn resolve_parent(&self, id: &str) -> String {
+        let mut current = id.to_string();
+        let mut hops = 0;
+        while let Some(parent) = self.parents.get(&current) {
+            if parent == &current || hops >= 8 {
+                break;
+            }
+            current = parent.clone();
+            hops += 1;
+        }
+        current
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pricing::PriceTable;
+
+    fn stamp(text: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(text)
+            .expect("valid timestamp")
+            .with_timezone(&Utc)
+    }
+
+    fn at(hour: u32, minute: u32) -> DateTime<Utc> {
+        stamp(&format!("2026-11-30T{hour:02}:{minute:02}:00.000Z"))
+    }
+
+    const FULL: &str = r#"{"time":{"created":1764670000000,"firstToken":1764670001000,"streamed":1764670002000,"completed":1764670003000},
+     "agent":"build","model":{"id":"qwen3.8-flash-next","providerID":"gateway","variant":"max"},
+     "finish":"stop","rawFinish":"stop","cost":0.0123,
+     "tokens":{"input":1200,"output":300,"reasoning":50,"cache":{"read":9000,"write":400}},
+     "content":[],"snapshot":{"start":"x","end":"y","files":[]}}"#;
+
+    fn row(
+        id: &str,
+        parent_id: Option<&str>,
+        directory: Option<&str>,
+        title: Option<&str>,
+        busy: Option<DateTime<Utc>>,
+        idle: Option<DateTime<Utc>>,
+    ) -> OpenCodeSessionRow {
+        OpenCodeSessionRow {
+            id: id.to_string(),
+            parent_id: parent_id.map(str::to_string),
+            directory: directory.map(str::to_string),
+            title: title.map(str::to_string),
+            busy,
+            idle,
+        }
+    }
+
+    fn answer(
+        session_id: &str,
+        message_id: &str,
+        model: &str,
+        usage: TokenUsage,
+        reported: f64,
+    ) -> OpenCodeAnswer {
+        OpenCodeAnswer {
+            session_id: session_id.to_string(),
+            message_id: message_id.to_string(),
+            at: at(10, 0),
+            completed: Some(at(10, 1)),
+            model: model.to_string(),
+            usage,
+            reported_cost: reported,
+        }
+    }
+
+    fn usage(input: u64, output: u64) -> TokenUsage {
+        TokenUsage {
+            input,
+            output,
+            ..TokenUsage::default()
+        }
+    }
+
+    fn priced_table() -> PriceTable {
+        PriceTable::from_json(
+            r#"{"models":{"test-model":{"input":1.0,"output":1.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{}}"#,
+        )
+        .expect("valid price table")
+    }
+
+    fn within(cost: f64, expected: f64) -> bool {
+        (cost - expected).abs() < 1e-9
+    }
+
+    fn store_with_answers(answers: impl IntoIterator<Item = OpenCodeAnswer>) -> OpenCodeStore {
+        let mut store = OpenCodeStore::default();
+        for answer in answers {
+            store.apply_answer(answer);
+        }
+        store
+    }
+
+    fn session<'a>(store: &'a OpenCodeStore, id: &str) -> &'a Session {
+        store
+            .sessions()
+            .find(|session| session.id() == id)
+            .expect("session present")
+    }
+
+    #[test]
+    fn parse_full_answer() {
+        let parsed = parse_answer("s1", "m1", FULL).expect("valid answer");
+        assert_eq!(parsed.session_id, "s1");
+        assert_eq!(parsed.message_id, "m1");
+        assert_eq!(parsed.model, "gateway/qwen3.8-flash-next");
+        assert_eq!(
+            parsed.usage,
+            TokenUsage {
+                input: 1200,
+                output: 350,
+                cache_read: 9000,
+                cache_write_5m: 400,
+                cache_write_1h: 0,
+            }
+        );
+        assert!(
+            within(parsed.reported_cost, 0.0123),
+            "{:?}",
+            parsed.reported_cost
+        );
+        assert_eq!(parsed.at, stamp("2025-12-02T10:06:40.000Z"));
+        assert_eq!(parsed.completed, Some(stamp("2025-12-02T10:06:43.000Z")));
+    }
+
+    #[test]
+    fn parse_answer_without_completion() {
+        let json = r#"{"time":{"created":1764670000000},"model":{"id":"m","providerID":"p"},"tokens":{"output":5}}"#;
+        let parsed = parse_answer("s1", "m1", json).expect("valid answer");
+        assert_eq!(parsed.completed, None);
+        assert_eq!(parsed.usage.output, 5);
+        assert!(
+            within(parsed.reported_cost, 0.0),
+            "{:?}",
+            parsed.reported_cost
+        );
+    }
+
+    #[test]
+    fn parse_answer_without_provider_id() {
+        let json = r#"{"time":{"created":1764670000000},"model":{"id":"qwen3.8-flash-next"}}"#;
+        let parsed = parse_answer("s1", "m1", json).expect("valid answer");
+        assert_eq!(parsed.model, "qwen3.8-flash-next");
+    }
+
+    #[test]
+    fn parse_answer_cost_missing_negative_or_text_is_zero() {
+        for json in [
+            r#"{"time":{"created":1764670000000},"model":{"id":"m"}}"#,
+            r#"{"time":{"created":1764670000000},"model":{"id":"m"},"cost":-1}"#,
+            r#"{"time":{"created":1764670000000},"model":{"id":"m"},"cost":"x"}"#,
+        ] {
+            let parsed = parse_answer("s1", "m1", json).expect("valid answer");
+            assert!(
+                within(parsed.reported_cost, 0.0),
+                "{json} -> {:?}",
+                parsed.reported_cost
+            );
+        }
+    }
+
+    #[test]
+    fn parse_answer_rejects_invalid_json() {
+        assert!(parse_answer("s1", "m1", "{").is_none());
+    }
+
+    #[test]
+    fn parse_answer_rejects_missing_created() {
+        let json = r#"{"time":{"completed":1764670003000},"model":{"id":"m"}}"#;
+        assert!(parse_answer("s1", "m1", json).is_none());
+    }
+
+    #[test]
+    fn parse_answer_rejects_missing_or_empty_model_id() {
+        for json in [
+            r#"{"time":{"created":1764670000000}}"#,
+            r#"{"time":{"created":1764670000000},"model":{}}"#,
+            r#"{"time":{"created":1764670000000},"model":{"id":""}}"#,
+        ] {
+            assert!(parse_answer("s1", "m1", json).is_none(), "{json}");
+        }
+    }
+
+    #[test]
+    fn parse_answer_ignores_unknown_fields_everywhere() {
+        let json = r#"{"alien":1,"time":{"created":1764670000000,"alien":"x"},"model":{"id":"m","providerID":"p","alien":true},"tokens":{"input":7,"alien":[1,2],"cache":{"read":3,"alien":null}},"weird":{"a":{"b":2}}}"#;
+        let parsed = parse_answer("s1", "m1", json).expect("valid answer");
+        assert_eq!(parsed.model, "p/m");
+        assert_eq!(parsed.usage.input, 7);
+        assert_eq!(parsed.usage.cache_read, 3);
+    }
+
+    #[test]
+    fn streaming_answer_with_same_id_counts_once_and_costs_the_last() {
+        let first = r#"{"time":{"created":1764670000000},"model":{"id":"test-model"},"tokens":{"output":100}}"#;
+        let second = r#"{"time":{"created":1764670000000},"model":{"id":"test-model"},"tokens":{"output":300}}"#;
+        let mut store = OpenCodeStore::default();
+        for json in [first, second] {
+            let parsed = parse_answer("s1", "m1", json).expect("valid answer");
+            store.apply_answer(parsed);
+        }
+        let session = session(&store, "s1");
+        assert_eq!(session.message_count(), 1);
+        let cost = session.cost_total(&priced_table());
+        assert!(within(cost, 300.0e-6), "{cost:?}");
+    }
+
+    #[test]
+    fn reported_price_is_used_when_the_model_is_unpriced() {
+        let store = store_with_answers([answer(
+            "s1",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(100, 20),
+            0.5,
+        )]);
+        let session = session(&store, "s1");
+        let prices = PriceTable::embedded();
+        let cost = session.cost_total(&prices);
+        assert!(within(cost, 0.5), "{cost:?}");
+        assert!(session.unpriced_models(&prices).is_empty());
+    }
+
+    #[test]
+    fn override_beats_the_reported_price() {
+        let store = store_with_answers([answer(
+            "s1",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(1_000_000, 0),
+            0.5,
+        )]);
+        let mut prices = PriceTable::embedded();
+        prices.set_overrides(std::collections::BTreeMap::from([(
+            "gateway/qwen3.8-flash-next".to_string(),
+            crate::pricing::ModelPrice {
+                input: 2.0,
+                ..crate::pricing::ModelPrice::default()
+            },
+        )]));
+        let cost = session(&store, "s1").cost_total(&prices);
+        assert!(within(cost, 2.0), "{cost:?}");
+    }
+
+    #[test]
+    fn zero_reported_price_falls_back_to_the_builtin_table() {
+        let store = store_with_answers([answer(
+            "s1",
+            "m1",
+            "claude-opus-5-5",
+            usage(1_000_000, 0),
+            0.0,
+        )]);
+        let cost = session(&store, "s1").cost_total(&PriceTable::embedded());
+        assert!(within(cost, 4.0), "{cost:?}");
+    }
+
+    #[test]
+    fn zero_reported_price_on_an_unknown_model_costs_nothing_and_is_unpriced() {
+        let store = store_with_answers([answer("s1", "m1", "gateway/unknown-x", usage(0, 500), 0.0)]);
+        let session = session(&store, "s1");
+        let prices = PriceTable::embedded();
+        let cost = session.cost_total(&prices);
+        assert!(within(cost, 0.0), "{cost:?}");
+        assert_eq!(
+            session.unpriced_models(&prices),
+            std::collections::BTreeSet::from(["gateway/unknown-x".to_string()])
+        );
+    }
+
+    #[test]
+    fn session_busy_without_idle_is_running() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+        let session = session(&store, "s1");
+        assert_eq!(session.provider(), Provider::OpenCode);
+        assert_eq!(session.turn().running_since(at(10, 5)), Some(at(10, 0)));
+    }
+
+    #[test]
+    fn session_busy_and_idle_is_not_running() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+        ));
+        let session = session(&store, "s1");
+        assert_eq!(session.turn().running_since(at(10, 8)), None);
+        assert_eq!(session.turn().last_activity(), Some(at(10, 5)));
+    }
+
+    #[test]
+    fn a_run_that_ends_in_the_same_millisecond_it_started_is_not_running() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 0)),
+        ));
+        let session = session(&store, "s1");
+        assert_eq!(session.turn().running_since(at(10, 1)), None);
+    }
+
+    #[test]
+    fn newer_busy_reopens_the_turn_at_its_own_time() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "s1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+        ));
+        store.apply_session(row("s1", None, None, None, Some(at(10, 10)), None));
+        let session = session(&store, "s1");
+        assert_eq!(session.turn().running_since(at(10, 15)), Some(at(10, 10)));
+    }
+
+    #[test]
+    fn subagent_row_routes_answers_to_the_parent_and_yields_only_the_parent() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("c1", Some("p1"), None, None, None, None));
+        store.apply_answer(answer(
+            "c1",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(100, 20),
+            0.5,
+        ));
+        assert_eq!(store.sessions().count(), 1);
+        let parent = session(&store, "p1");
+        assert_eq!(parent.message_count(), 1);
+        let cost = parent.cost_total(&PriceTable::embedded());
+        assert!(within(cost, 0.5), "{cost:?}");
+    }
+
+    #[test]
+    fn answer_before_its_session_row_is_kept_and_the_row_fills_the_rest() {
+        let mut store = store_with_answers([answer(
+            "s1",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(100, 20),
+            0.5,
+        )]);
+        store.apply_session(row(
+            "s1",
+            None,
+            Some("J:\\proj\\demo"),
+            Some("Fix the build"),
+            Some(at(10, 0)),
+            None,
+        ));
+        let session = session(&store, "s1");
+        assert_eq!(session.name(), "Fix the build");
+        assert_eq!(session.message_count(), 1);
+        assert_eq!(session.turn().running_since(at(10, 5)), Some(at(10, 0)));
+    }
+
+    #[test]
+    fn subagent_answer_before_its_row_moves_into_the_parent() {
+        let mut store = store_with_answers([answer(
+            "c1",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(100, 20),
+            0.5,
+        )]);
+        store.apply_session(row(
+            "p1",
+            None,
+            None,
+            None,
+            Some(at(10, 0)),
+            Some(at(10, 5)),
+        ));
+        store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+        assert_eq!(store.sessions().count(), 1);
+        let parent = session(&store, "p1");
+        assert_eq!(parent.message_count(), 1);
+        let cost = parent.cost_total(&PriceTable::embedded());
+        assert!(within(cost, 0.5), "{cost:?}");
+        assert_eq!(parent.turn().running_since(at(10, 8)), None);
+    }
+
+    #[test]
+    fn forget_inactive_drops_only_the_stale_idle_session() {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row(
+            "old",
+            None,
+            None,
+            None,
+            Some(stamp("2026-11-20T10:00:00.000Z")),
+            Some(stamp("2026-11-20T10:00:05.000Z")),
+        ));
+        store.apply_session(row(
+            "running",
+            None,
+            None,
+            None,
+            Some(stamp("2026-11-25T06:19:00.000Z")),
+            None,
+        ));
+        store.apply_answer(answer(
+            "recent",
+            "m1",
+            "gateway/qwen3.8-flash-next",
+            usage(100, 20),
+            0.5,
+        ));
+        let before = stamp("2026-11-23T00:00:00.000Z");
+        let now = stamp("2026-11-25T06:20:00.000Z");
+        assert_eq!(store.forget_inactive(before, now), 1);
+        let ids: Vec<&str> = store.sessions().map(|session| session.id()).collect();
+        assert!(ids.contains(&"running"), "{ids:?}");
+        assert!(ids.contains(&"recent"), "{ids:?}");
+        assert!(!ids.contains(&"old"), "{ids:?}");
+    }
+}

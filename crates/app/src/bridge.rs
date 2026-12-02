@@ -65,6 +65,7 @@ fn tone_index(tone: RingTone) -> i32 {
 pub fn provider_key(provider: Provider) -> &'static str {
     match provider {
         Provider::Claude => "claude",
+        Provider::OpenCode => "opencode",
     }
 }
 

@@ -4,6 +4,7 @@ pub mod island;
 pub mod limits;
 pub mod money;
 pub mod motion;
+pub mod opencode;
 pub mod pricing;
 pub mod scan;
 pub mod session;
