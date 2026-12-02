@@ -107,15 +107,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
             if !part.db.is_file() {
                 return;
             }
-            match OpenCodeReader::open(&part.db) {
-                Ok(reader) => part.reader = Some(reader),
-                Err(error) => {
-                    warn_once(part, &error.to_string());
-                    return;
-                }
-            }
+            let week = week_start((self.clock)(), &self.tz);
+            part.reader = Some(OpenCodeReader::new(part.db.clone(), week));
         }
-        let reader = part.reader.as_mut().expect("the reader was just opened");
+        let reader = part.reader.as_mut().expect("the reader was just created");
         let outcome = match mode {
             OpencodeRead::Week(week_start) => reader.read_week(week_start),
             OpencodeRead::New => reader.read_new(),
@@ -130,10 +125,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                     part.store.apply_answer(answer);
                 }
             }
-            Err(error) => {
-                part.reader = None;
-                warn_once(part, &error.to_string());
-            }
+            Err(error) => warn_once(part, &error.to_string()),
         }
     }
 
@@ -1981,5 +1973,267 @@ mod tests {
         assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
         drop(events);
         handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn an_opencode_database_created_after_the_island_started_is_read() {
+        let root = TempRoot::new("opencode-late-db");
+        let db = opencode_db_in(&root);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        assert!(within(source.snapshot().today_usd, 0.0));
+
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            None,
+            ms("2026-11-25T10:04:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:04:00Z",
+            "2026-11-25T10:04:30Z",
+        );
+        for _ in 0..3 {
+            source.read_opencode(OpencodeRead::New);
+        }
+
+        assert!(
+            within(source.snapshot().today_usd, 4.0),
+            "OpenCode installed while the island runs is never shown: today = {:?}",
+            source.snapshot().today_usd
+        );
+    }
+
+    #[test]
+    fn opencode_data_resumes_after_a_lock_longer_than_the_busy_timeout() {
+        let root = TempRoot::new("opencode-resume");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        connection
+            .execute_batch("pragma journal_mode = delete")
+            .expect("the journal switches to delete");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            Some(ms("2026-11-25T10:01:00Z")),
+            ms("2026-11-25T10:01:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:00:00Z",
+            "2026-11-25T10:01:00Z",
+        );
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        assert!(within(source.snapshot().today_usd, 4.0));
+
+        connection
+            .execute_batch("begin exclusive")
+            .expect("the write lock holds");
+        source.read_opencode(OpencodeRead::New);
+        connection
+            .execute_batch("commit;")
+            .expect("the writer commits");
+        completed_opus_answer(
+            &connection,
+            "m2",
+            "s1",
+            "2026-11-25T10:04:00Z",
+            "2026-11-25T10:04:30Z",
+        );
+        for _ in 0..3 {
+            source.read_opencode(OpencodeRead::New);
+        }
+
+        assert!(
+            within(source.snapshot().today_usd, 8.0),
+            "after one failed read the island never reads OpenCode again: today = {:?}",
+            source.snapshot().today_usd
+        );
+    }
+
+    #[test]
+    fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
+        let root = TempRoot::new("opencode-uptime");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "long",
+            ms("2026-11-29T23:50:00Z"),
+            None,
+            ms("2026-11-29T23:55:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "sunday",
+            "long",
+            "2026-11-29T23:55:00Z",
+            "2026-11-29T23:55:00Z",
+        );
+
+        let (seconds, clock) = movable_clock(utc("2026-11-29T23:56:00Z"));
+        let mut since_sunday = root.source(clock).with_opencode(db.clone());
+        since_sunday.cold_scan().expect("the scan succeeds");
+        seconds.store(utc("2026-11-30T00:01:00Z").timestamp(), Ordering::SeqCst);
+        since_sunday.forget_old();
+        connection
+            .execute(
+                "update session_v2 set time_updated = ?1 where id = 'long'",
+                rusqlite::params![ms("2026-11-30T00:03:00Z")],
+            )
+            .expect("the session updates on Monday");
+        completed_opus_answer(
+            &connection,
+            "monday",
+            "long",
+            "2026-11-30T00:03:00Z",
+            "2026-11-30T00:03:00Z",
+        );
+        seconds.store(utc("2026-11-30T00:05:00Z").timestamp(), Ordering::SeqCst);
+        since_sunday.read_opencode(OpencodeRead::New);
+
+        let (_, clock) = movable_clock(utc("2026-11-30T00:05:00Z"));
+        let mut since_monday = root.source(clock).with_opencode(db.clone());
+        since_monday.cold_scan().expect("the scan succeeds");
+
+        let row_cost = |source: &DataSource<Utc>| {
+            source
+                .snapshot()
+                .rows
+                .iter()
+                .find(|row| row.provider == Provider::OpenCode)
+                .expect("the opencode session shows up")
+                .cost_usd
+        };
+        assert!(
+            within(row_cost(&since_monday), 8.0),
+            "an island started on Monday must show the whole session, Sunday answers included: {:?}",
+            row_cost(&since_monday)
+        );
+        assert!(
+            within(row_cost(&since_sunday), row_cost(&since_monday)),
+            "one running session costs {:?} for the island that ran over midnight and {:?} for one restarted on Monday",
+            row_cost(&since_sunday),
+            row_cost(&since_monday)
+        );
+    }
+
+    #[test]
+    fn a_week_without_opencode_activity_does_not_load_the_session_history() {
+        let root = TempRoot::new("opencode-history");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        connection.execute_batch("begin").expect("the batch starts");
+        for session in 0..1_500_i64 {
+            let at = ms("2026-06-01T00:00:00Z") + session * 3_600_000;
+            crate::opencode_source::fixtures::insert_session(
+                &connection,
+                &format!("old{session}"),
+                at,
+                Some(at + 60_000),
+                at + 60_000,
+            );
+        }
+        connection
+            .execute_batch("commit;")
+            .expect("the batch commits");
+        drop(connection);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        let after_cold = source
+            .opencode
+            .as_ref()
+            .expect("opencode is wired")
+            .store
+            .sessions()
+            .count();
+
+        source.read_opencode(OpencodeRead::New);
+
+        let after_first_tick = source
+            .opencode
+            .as_ref()
+            .expect("opencode is wired")
+            .store
+            .sessions()
+            .count();
+        assert_eq!(
+            (after_cold, after_first_tick),
+            (0, 0),
+            "with no session updated this week, the first read_new must not read every session_v2 row ever written"
+        );
+    }
+
+    #[test]
+    fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
+        let root = TempRoot::new("opencode-forget");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "idle",
+            ms("2026-11-25T05:00:00Z"),
+            Some(ms("2026-11-25T05:05:00Z")),
+            ms("2026-11-25T05:05:00Z"),
+        );
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "live",
+            ms("2026-11-30T11:55:00Z"),
+            None,
+            ms("2026-11-30T11:56:00Z"),
+        );
+        drop(connection);
+        let (seconds, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
+        let mut source = root.source(clock).with_opencode(db);
+        source.cold_scan().expect("the scan succeeds");
+        let before = source.snapshot();
+        assert_eq!(before.rows.len(), 2, "{:?}", before.rows);
+
+        seconds.store(utc("2026-11-30T12:00:00Z").timestamp(), Ordering::SeqCst);
+        assert_eq!(source.forget_old(), 1);
+
+        let after = source.snapshot();
+        assert_eq!(after.rows.len(), 1, "{:?}", after.rows);
+        assert_eq!(
+            after.rows[0].running_since,
+            Some(utc("2026-11-30T11:55:00Z")),
+            "the running session must survive the sweep"
+        );
+    }
+
+    #[test]
+    fn a_write_to_the_wal_file_reaches_the_loop_as_an_opencode_change() {
+        let root = TempRoot::new("opencode-wal-notify");
+        let db = opencode_db_in(&root);
+        let (events, receiver) = mpsc::channel::<DataEvent>();
+        let watcher = attach_opencode_watcher(&db, events).expect("the database folder is watched");
+        let wal = root.path.join("opencode.db-wal");
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut byte = 0_u8;
+        let seen = loop {
+            byte = byte.wrapping_add(1);
+            fs::write(&wal, [byte]).expect("the wal file is written");
+            match receiver.recv_timeout(Duration::from_millis(100)) {
+                Ok(event) => break event,
+                Err(RecvTimeoutError::Disconnected) => panic!("the event channel is gone"),
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
+                    panic!("no OpenCodeChanged event arrived for the wal file")
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        };
+        assert_eq!(seen, DataEvent::OpenCodeChanged);
+        drop(watcher);
     }
 }

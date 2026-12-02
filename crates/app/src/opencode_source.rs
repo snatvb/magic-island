@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -8,9 +8,8 @@ use rusqlite::{Connection, OpenFlags, params};
 use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, parse_answer};
 
 const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated from session_v2 where time_updated >= ?1";
-const SESSIONS_AFTER: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated from session_v2 where time_updated > ?1";
-const ANSWERS_SINCE: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant'";
-const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated > ?2";
+const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and session_id in (select id from session_v2 where time_updated >= ?1)";
+const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated >= ?2";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
 
@@ -29,111 +28,84 @@ struct FetchedAnswer {
 }
 
 pub struct OpenCodeReader {
-    connection: Connection,
+    path: PathBuf,
     week_read: bool,
-    week_from: i64,
+    week_start: i64,
     session_updated: Option<i64>,
     answer_updated: Option<i64>,
     newest_created: Option<i64>,
     streaming: BTreeMap<(String, String), i64>,
 }
 
+fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(connection)
+}
+
 impl OpenCodeReader {
-    pub fn open(path: &Path) -> rusqlite::Result<OpenCodeReader> {
-        let connection = Connection::open_with_flags(
+    pub fn new(path: PathBuf, week_start: DateTime<Utc>) -> OpenCodeReader {
+        OpenCodeReader {
             path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        connection.busy_timeout(BUSY_TIMEOUT)?;
-        Ok(OpenCodeReader {
-            connection,
             week_read: false,
-            week_from: 0,
+            week_start: week_start.timestamp_millis(),
             session_updated: None,
             answer_updated: None,
             newest_created: None,
             streaming: BTreeMap::new(),
-        })
+        }
     }
 
     pub fn read_week(&mut self, week_start: DateTime<Utc>) -> rusqlite::Result<OpenCodeRows> {
-        let from = week_start.timestamp_millis();
-        let sessions = self.read_sessions(SESSIONS_SINCE, from)?;
-        let answers = self.read_answers(ANSWERS_SINCE, from, None)?;
-        self.week_read = true;
-        self.week_from = from;
-        Ok(OpenCodeRows { sessions, answers })
+        self.read_week_from(week_start.timestamp_millis())
     }
 
     pub fn read_new(&mut self) -> rusqlite::Result<OpenCodeRows> {
         if !self.week_read {
-            return Ok(OpenCodeRows::default());
+            return self.read_week_from(self.week_start);
         }
-        let sessions =
-            self.read_sessions(SESSIONS_AFTER, self.session_updated.unwrap_or_default())?;
-        let answers = self.read_answers(
-            ANSWERS_AFTER,
-            self.floor(),
-            Some(self.answer_updated.unwrap_or_default()),
-        )?;
-        Ok(OpenCodeRows { sessions, answers })
+        let floor = self.floor();
+        let session_from = self.session_updated.unwrap_or(self.week_start);
+        let answer_from = self.answer_updated.unwrap_or(self.week_start);
+        let connection = open_read_only(&self.path)?;
+        let sessions = fetch_sessions(&connection, session_from)?;
+        let answers = fetch_new_answers(&connection, floor, answer_from)?;
+        drop(connection);
+        self.remember(&sessions, &answers);
+        Ok(OpenCodeRows {
+            sessions: sessions.into_iter().map(|(row, _)| row).collect(),
+            answers: answers.into_iter().filter_map(|item| item.answer).collect(),
+        })
     }
 
-    fn read_sessions(&mut self, sql: &str, from: i64) -> rusqlite::Result<Vec<OpenCodeSessionRow>> {
-        let mut statement = self.connection.prepare(sql)?;
-        let mut rows = Vec::new();
-        for fetched in statement.query_map(params![from], Self::session_from_row)? {
-            let (row, updated) = fetched?;
-            if let Some(updated) = updated {
-                self.session_updated = Some(self.session_updated.unwrap_or(updated).max(updated));
-            }
-            if let Some(row) = row {
-                rows.push(row);
-            }
-        }
-        Ok(rows)
+    fn read_week_from(&mut self, from: i64) -> rusqlite::Result<OpenCodeRows> {
+        let connection = open_read_only(&self.path)?;
+        let sessions = fetch_sessions(&connection, from)?;
+        let answers = fetch_week_answers(&connection, from)?;
+        drop(connection);
+        self.remember(&sessions, &answers);
+        self.week_read = true;
+        self.week_start = from;
+        Ok(OpenCodeRows {
+            sessions: sessions.into_iter().map(|(row, _)| row).collect(),
+            answers: answers.into_iter().filter_map(|item| item.answer).collect(),
+        })
     }
 
-    fn session_from_row(
-        row: &rusqlite::Row<'_>,
-    ) -> rusqlite::Result<(Option<OpenCodeSessionRow>, Option<i64>)> {
-        let updated = row.get::<_, Option<i64>>(6)?;
-        let Some(id) = row.get::<_, Option<String>>(0)? else {
-            return Ok((None, updated));
-        };
-        Ok((
-            Some(OpenCodeSessionRow {
-                id,
-                parent_id: row.get(1)?,
-                directory: row.get(2)?,
-                title: row.get(3)?,
-                busy: row
-                    .get::<_, Option<i64>>(4)?
-                    .and_then(DateTime::from_timestamp_millis),
-                idle: row
-                    .get::<_, Option<i64>>(5)?
-                    .and_then(DateTime::from_timestamp_millis),
-            }),
-            updated,
-        ))
-    }
-
-    fn read_answers(
+    fn remember(
         &mut self,
-        sql: &str,
-        from: i64,
-        updated_after: Option<i64>,
-    ) -> rusqlite::Result<Vec<OpenCodeAnswer>> {
-        let mut statement = self.connection.prepare(sql)?;
-        let fetched = match updated_after {
-            Some(after) => statement.query_map(params![from, after], Self::answer_from_row)?,
-            None => statement.query_map(params![from], Self::answer_from_row)?,
-        };
-        let mut answers = Vec::new();
-        for item in fetched {
-            let Some(item) = item? else {
-                continue;
-            };
+        sessions: &[(OpenCodeSessionRow, Option<i64>)],
+        answers: &[FetchedAnswer],
+    ) {
+        for (_, updated) in sessions {
+            if let Some(updated) = updated {
+                self.session_updated = Some(self.session_updated.unwrap_or(*updated).max(*updated));
+            }
+        }
+        for item in answers {
             self.answer_updated = Some(
                 self.answer_updated
                     .unwrap_or(item.updated)
@@ -147,47 +119,108 @@ impl OpenCodeReader {
             if item.completed {
                 self.streaming.remove(&item.identity);
             } else {
-                self.streaming.insert(item.identity, item.created);
-            }
-            if let Some(answer) = item.answer {
-                answers.push(answer);
+                self.streaming.insert(item.identity.clone(), item.created);
             }
         }
         forget_abandoned(&mut self.streaming, self.newest_created);
-        Ok(answers)
-    }
-
-    fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAnswer>> {
-        let id = row.get::<_, Option<String>>(0)?;
-        let session_id = row.get::<_, Option<String>>(1)?;
-        let created = row.get::<_, Option<i64>>(2)?;
-        let updated = row.get::<_, Option<i64>>(3)?;
-        let data = row.get::<_, Option<String>>(4)?;
-        let (Some(id), Some(session_id), Some(created), Some(updated)) =
-            (id, session_id, created, updated)
-        else {
-            return Ok(None);
-        };
-        let answer = data
-            .as_deref()
-            .and_then(|data| parse_answer(&session_id, &id, data));
-        let completed = answer
-            .as_ref()
-            .is_some_and(|answer| answer.completed.is_some())
-            || answer.is_none();
-        Ok(Some(FetchedAnswer {
-            identity: (session_id, id),
-            created,
-            updated,
-            completed,
-            answer,
-        }))
     }
 
     fn floor(&self) -> i64 {
         let streaming = self.streaming.values().copied().min();
-        streaming.or(self.newest_created).unwrap_or(self.week_from)
+        streaming.or(self.newest_created).unwrap_or(self.week_start)
     }
+}
+
+fn fetch_sessions(
+    connection: &Connection,
+    from: i64,
+) -> rusqlite::Result<Vec<(OpenCodeSessionRow, Option<i64>)>> {
+    let mut statement = connection.prepare(SESSIONS_SINCE)?;
+    let mut rows = Vec::new();
+    for fetched in statement.query_map(params![from], session_from_row)? {
+        let (row, updated) = fetched?;
+        if let Some(row) = row {
+            rows.push((row, updated));
+        }
+    }
+    Ok(rows)
+}
+
+fn fetch_week_answers(connection: &Connection, from: i64) -> rusqlite::Result<Vec<FetchedAnswer>> {
+    let mut statement = connection.prepare(WEEK_ANSWERS)?;
+    collect_answers(statement.query_map(params![from], answer_from_row)?)
+}
+
+fn fetch_new_answers(
+    connection: &Connection,
+    from: i64,
+    updated_from: i64,
+) -> rusqlite::Result<Vec<FetchedAnswer>> {
+    let mut statement = connection.prepare(ANSWERS_AFTER)?;
+    collect_answers(statement.query_map(params![from, updated_from], answer_from_row)?)
+}
+
+fn collect_answers(
+    fetched: impl Iterator<Item = rusqlite::Result<Option<FetchedAnswer>>>,
+) -> rusqlite::Result<Vec<FetchedAnswer>> {
+    let mut answers = Vec::new();
+    for item in fetched {
+        if let Some(item) = item? {
+            answers.push(item);
+        }
+    }
+    Ok(answers)
+}
+
+fn session_from_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<(Option<OpenCodeSessionRow>, Option<i64>)> {
+    let updated = row.get::<_, Option<i64>>(6)?;
+    let Some(id) = row.get::<_, Option<String>>(0)? else {
+        return Ok((None, updated));
+    };
+    Ok((
+        Some(OpenCodeSessionRow {
+            id,
+            parent_id: row.get(1)?,
+            directory: row.get(2)?,
+            title: row.get(3)?,
+            busy: row
+                .get::<_, Option<i64>>(4)?
+                .and_then(DateTime::from_timestamp_millis),
+            idle: row
+                .get::<_, Option<i64>>(5)?
+                .and_then(DateTime::from_timestamp_millis),
+        }),
+        updated,
+    ))
+}
+
+fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAnswer>> {
+    let id = row.get::<_, Option<String>>(0)?;
+    let session_id = row.get::<_, Option<String>>(1)?;
+    let created = row.get::<_, Option<i64>>(2)?;
+    let updated = row.get::<_, Option<i64>>(3)?;
+    let data = row.get::<_, Option<String>>(4)?;
+    let (Some(id), Some(session_id), Some(created), Some(updated)) =
+        (id, session_id, created, updated)
+    else {
+        return Ok(None);
+    };
+    let answer = data
+        .as_deref()
+        .and_then(|data| parse_answer(&session_id, &id, data));
+    let completed = answer
+        .as_ref()
+        .is_some_and(|answer| answer.completed.is_some())
+        || answer.is_none();
+    Ok(Some(FetchedAnswer {
+        identity: (session_id, id),
+        created,
+        updated,
+        completed,
+        answer,
+    }))
 }
 
 fn forget_abandoned(streaming: &mut BTreeMap<(String, String), i64>, newest: Option<i64>) {
@@ -246,7 +279,8 @@ pub(crate) mod fixtures {
                      time_updated integer,
                      data text
                  );
-                 create index session_message_time_created on session_message (time_created);",
+                 create index session_message_time_created_idx on session_message (time_created);
+                 create index session_message_session_time_created_id_idx on session_message (session_id, time_created, id);",
             )
             .expect("the fixture tables exist");
         if with_account {
@@ -313,7 +347,10 @@ pub(crate) mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::fixtures::{answer_data, create_fixture_db, insert_answer, insert_session};
-    use super::{OpenCodeReader, OpenCodeRows, is_opencode_change};
+    use super::{
+        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, is_opencode_change,
+        open_read_only,
+    };
     use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow};
     use agent_island_core::pricing::TokenUsage;
     use chrono::{DateTime, Utc};
@@ -356,6 +393,14 @@ mod tests {
 
     fn ms(instant: &str) -> i64 {
         utc(instant).timestamp_millis()
+    }
+
+    fn base() -> i64 {
+        ms("2026-11-25T10:00:00Z")
+    }
+
+    fn at(millis: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp_millis(millis).expect("a timestamp inside the chrono range")
     }
 
     fn week_start() -> DateTime<Utc> {
@@ -412,8 +457,28 @@ mod tests {
         event
     }
 
+    fn message_ids(answers: &[OpenCodeAnswer]) -> Vec<&str> {
+        answers
+            .iter()
+            .map(|answer| answer.message_id.as_str())
+            .collect()
+    }
+
+    fn query_plan(db: &Path, sql: &str, params: &[&dyn rusqlite::ToSql]) -> String {
+        let connection = Connection::open(db).expect("the fixture opens for a plan");
+        let mut statement = connection
+            .prepare(&format!("explain query plan {sql}"))
+            .expect("the query plan explains");
+        let detail: Vec<String> = statement
+            .query_map(params, |row| row.get::<_, String>(3))
+            .expect("the plan reads")
+            .map(Result::unwrap)
+            .collect();
+        detail.join(" | ")
+    }
+
     #[test]
-    fn read_week_returns_the_week_sessions_and_parsed_answers() {
+    fn read_week_reads_whole_sessions_updated_this_week() {
         let dir = TempDir::new("read-week");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
@@ -433,21 +498,6 @@ mod tests {
         );
         insert_answer(
             &connection,
-            "m1",
-            "s1",
-            "assistant",
-            ms("2026-11-25T10:00:00Z"),
-            ms("2026-11-25T10:01:00Z"),
-            &answer_data(
-                ms("2026-11-25T10:00:00Z"),
-                Some(ms("2026-11-25T10:01:00Z")),
-                "claude-opus-5-5",
-                1_000_000,
-                0,
-            ),
-        );
-        insert_answer(
-            &connection,
             "m0",
             "s1",
             "assistant",
@@ -458,6 +508,21 @@ mod tests {
                 Some(ms("2026-11-20T10:01:00Z")),
                 "claude-opus-5-5",
                 1,
+                0,
+            ),
+        );
+        insert_answer(
+            &connection,
+            "m1",
+            "s1",
+            "assistant",
+            ms("2026-11-25T10:00:00Z"),
+            ms("2026-11-25T10:01:00Z"),
+            &answer_data(
+                ms("2026-11-25T10:00:00Z"),
+                Some(ms("2026-11-25T10:01:00Z")),
+                "claude-opus-5-5",
+                1_000_000,
                 0,
             ),
         );
@@ -481,7 +546,7 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens read-only");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         let rows = reader.read_week(week_start()).expect("the week reads");
 
         assert_eq!(
@@ -496,19 +561,30 @@ mod tests {
         );
         assert_eq!(
             rows.answers,
-            vec![answer(
-                "s1",
-                "m1",
-                "2026-11-25T10:00:00Z",
-                Some("2026-11-25T10:01:00Z"),
-                "claude/claude-opus-5-5",
-                1_000_000,
-            )]
+            vec![
+                answer(
+                    "s1",
+                    "m0",
+                    "2026-11-20T10:00:00Z",
+                    Some("2026-11-20T10:01:00Z"),
+                    "claude/claude-opus-5-5",
+                    1,
+                ),
+                answer(
+                    "s1",
+                    "m1",
+                    "2026-11-25T10:00:00Z",
+                    Some("2026-11-25T10:01:00Z"),
+                    "claude/claude-opus-5-5",
+                    1_000_000,
+                ),
+            ],
+            "a session updated this week must show all of its answers, not only the ones created this week"
         );
     }
 
     #[test]
-    fn read_new_reads_nothing_before_the_first_week_read() {
+    fn read_new_reads_the_week_when_the_week_was_never_read() {
         let dir = TempDir::new("new-before-week");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
@@ -536,19 +612,36 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
-        assert_eq!(
-            reader.read_new().expect("nothing to read"),
-            OpenCodeRows::default()
-        );
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let rows = reader
+            .read_new()
+            .expect("the first read_new reads the week itself");
 
-        let rows = reader.read_week(week_start()).expect("the week reads");
-        assert_eq!(rows.sessions.len(), 1);
-        assert_eq!(rows.answers.len(), 1);
+        assert_eq!(
+            rows.sessions,
+            vec![session_row(
+                "s1",
+                "J:\\proj\\demo",
+                "Fix the build",
+                Some("2026-11-25T10:00:00Z"),
+                None,
+            )]
+        );
+        assert_eq!(
+            rows.answers,
+            vec![answer(
+                "s1",
+                "m1",
+                "2026-11-25T10:00:00Z",
+                Some("2026-11-25T10:01:00Z"),
+                "claude/claude-opus-5-5",
+                1,
+            )]
+        );
     }
 
     #[test]
-    fn read_new_after_an_insert_returns_only_the_new_answer() {
+    fn read_new_returns_the_new_answer_and_repeats_the_rows_at_the_mark() {
         let dir = TempDir::new("new-insert");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
@@ -575,7 +668,7 @@ mod tests {
             ),
         );
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
 
         insert_answer(
@@ -596,18 +689,36 @@ mod tests {
         let rows = reader.read_new().expect("the new answer reads");
 
         assert_eq!(
-            rows,
-            OpenCodeRows {
-                sessions: Vec::new(),
-                answers: vec![answer(
+            rows.sessions,
+            vec![session_row(
+                "s1",
+                "J:\\proj\\demo",
+                "Fix the build",
+                Some("2026-11-25T10:00:00Z"),
+                None,
+            )]
+        );
+        assert_eq!(
+            rows.answers,
+            vec![
+                answer(
+                    "s1",
+                    "m1",
+                    "2026-11-25T10:00:00Z",
+                    Some("2026-11-25T10:01:00Z"),
+                    "claude/claude-opus-5-5",
+                    1,
+                ),
+                answer(
                     "s1",
                     "m2",
                     "2026-11-25T10:10:00Z",
                     Some("2026-11-25T10:11:00Z"),
                     "claude/claude-opus-5-5",
                     1,
-                )],
-            }
+                ),
+            ],
+            "the row at the mark is read once more, which is harmless: sessions and answers are keyed by id"
         );
     }
 
@@ -633,7 +744,7 @@ mod tests {
             &answer_data(ms("2026-11-25T10:00:00Z"), None, "claude-opus-5-5", 5, 0),
         );
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
 
         connection
@@ -679,7 +790,7 @@ mod tests {
             ms("2026-11-25T10:05:00Z"),
         );
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
 
         connection
@@ -704,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn read_new_with_nothing_changed_returns_empty_rows() {
+    fn read_new_repeats_the_rows_at_the_mark_of_an_unchanged_database() {
         let dir = TempDir::new("new-unchanged");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
@@ -732,15 +843,31 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
+
+        let first = reader.read_new().expect("nothing changed");
+        let second = reader.read_new().expect("nothing changed");
+        assert_eq!(first, second);
         assert_eq!(
-            reader.read_new().expect("nothing changed"),
-            OpenCodeRows::default()
-        );
-        assert_eq!(
-            reader.read_new().expect("nothing changed"),
-            OpenCodeRows::default()
+            first,
+            OpenCodeRows {
+                sessions: vec![session_row(
+                    "s1",
+                    "J:\\proj\\demo",
+                    "Fix the build",
+                    Some("2026-11-25T10:00:00Z"),
+                    None,
+                )],
+                answers: vec![answer(
+                    "s1",
+                    "m1",
+                    "2026-11-25T10:00:00Z",
+                    Some("2026-11-25T10:01:00Z"),
+                    "claude/claude-opus-5-5",
+                    1,
+                )],
+            }
         );
     }
 
@@ -781,7 +908,7 @@ mod tests {
             ),
         );
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
 
         insert_answer(
@@ -800,7 +927,7 @@ mod tests {
             ),
         );
         let middle = reader.read_new().expect("the later answer reads");
-        assert_eq!(middle.answers.len(), 1);
+        assert_eq!(message_ids(&middle.answers), ["m-new", "m-later"]);
 
         connection
             .execute(
@@ -819,17 +946,13 @@ mod tests {
             .expect("the old answer completes");
         let rows = reader.read_new().expect("the old answer reads again");
 
-        assert_eq!(
-            rows.answers,
-            vec![answer(
-                "s1",
-                "m-old",
-                "2026-11-25T10:00:00Z",
-                Some("2026-11-25T10:40:00Z"),
-                "claude/claude-opus-5-5",
-                1,
-            )]
-        );
+        assert_eq!(message_ids(&rows.answers), ["m-old", "m-later"]);
+        let old = rows
+            .answers
+            .iter()
+            .find(|answer| answer.message_id == "m-old")
+            .expect("the slow answer is read");
+        assert_eq!(old.completed, Some(utc("2026-11-25T10:40:00Z")));
     }
 
     #[test]
@@ -856,7 +979,7 @@ mod tests {
                 &answer_data(at, Some(at + 1000), "claude-opus-5-5", 1, 0),
             );
         }
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:29:00Z"));
@@ -898,7 +1021,7 @@ mod tests {
                 0,
             ),
         );
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         reader.read_week(week_start()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:00:00Z"));
@@ -918,7 +1041,7 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
         let rows = reader.read_week(week_start()).expect("the week reads");
         assert_eq!(rows.sessions.len(), 1);
     }
@@ -937,7 +1060,7 @@ mod tests {
                  insert into session_v2 (id, time_updated) values ('s9', 1);",
             )
             .expect("the write transaction holds");
-        let mut reader = OpenCodeReader::open(&db).expect("the fixture opens");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
 
         let started = Instant::now();
         let outcome = reader.read_week(week_start());
@@ -949,6 +1072,345 @@ mod tests {
         );
         let _ = outcome;
         writer.execute_batch("commit;").expect("the writer commits");
+    }
+
+    #[test]
+    fn read_new_reads_a_database_created_after_the_reader_was_made() {
+        let dir = TempDir::new("late-database");
+        let db = dir.db("opencode");
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+
+        let connection = create_fixture_db(&db, true);
+        insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            None,
+            ms("2026-11-25T10:05:00Z"),
+        );
+        insert_answer(
+            &connection,
+            "m1",
+            "s1",
+            "assistant",
+            ms("2026-11-25T10:00:00Z"),
+            ms("2026-11-25T10:01:00Z"),
+            &answer_data(
+                ms("2026-11-25T10:00:00Z"),
+                Some(ms("2026-11-25T10:01:00Z")),
+                "claude-opus-5-5",
+                1,
+                0,
+            ),
+        );
+        drop(connection);
+
+        let rows = reader
+            .read_new()
+            .expect("a database created after the reader was made still reads");
+        assert_eq!(rows.sessions.len(), 1);
+        assert_eq!(rows.answers.len(), 1);
+    }
+
+    #[test]
+    fn read_new_reads_the_week_after_a_week_read_that_failed_on_a_locked_database() {
+        let dir = TempDir::new("locked-week");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        writer
+            .execute_batch("pragma journal_mode = delete; begin exclusive;")
+            .expect("the write lock holds");
+        insert_session(
+            &writer,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            None,
+            ms("2026-11-25T10:05:00Z"),
+        );
+        insert_answer(
+            &writer,
+            "m1",
+            "s1",
+            "assistant",
+            ms("2026-11-25T10:00:00Z"),
+            ms("2026-11-25T10:01:00Z"),
+            &answer_data(
+                ms("2026-11-25T10:00:00Z"),
+                Some(ms("2026-11-25T10:01:00Z")),
+                "claude-opus-5-5",
+                1,
+                0,
+            ),
+        );
+
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        assert!(
+            reader.read_week(week_start()).is_err(),
+            "a week read during a held write lock must fail"
+        );
+        writer.execute_batch("commit;").expect("the writer commits");
+
+        let rows = reader
+            .read_new()
+            .expect("the week still reads after the failed read");
+        assert_eq!(rows.sessions.len(), 1);
+        assert_eq!(rows.answers.len(), 1);
+    }
+
+    #[test]
+    fn a_session_updated_in_the_same_millisecond_as_the_mark_is_read() {
+        let dir = TempDir::new("same-ms-session");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        insert_session(&writer, "a", base(), None, base() + 100);
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        reader.read_week(week_start()).expect("the week reads");
+
+        insert_session(&writer, "b", base(), None, base() + 200);
+        reader.read_new().expect("the new session reads");
+        writer
+            .execute(
+                "update session_v2 set time_idle = ?2, time_updated = ?2 where id = ?1",
+                params!["a", base() + 200],
+            )
+            .expect("session a closes");
+
+        let rows = reader.read_new().expect("the closed session reads");
+        let closed = rows
+            .sessions
+            .iter()
+            .find(|row| row.id == "a")
+            .expect("a session updated in the same millisecond as the mark is read");
+        assert_eq!(closed.idle, Some(at(base() + 200)));
+    }
+
+    #[test]
+    fn a_completion_written_in_the_same_millisecond_as_the_newest_update_is_read() {
+        let dir = TempDir::new("same-ms");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        insert_session(&writer, "s1", base(), None, base());
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        reader.read_week(week_start()).expect("the week reads");
+
+        insert_answer(
+            &writer,
+            "slow",
+            "s1",
+            "assistant",
+            base() + 10,
+            base() + 10,
+            &answer_data(base() + 10, None, "claude-opus-5-5", 0, 1),
+        );
+        insert_answer(
+            &writer,
+            "fast",
+            "s1",
+            "assistant",
+            base() + 20,
+            base() + 30,
+            &answer_data(base() + 20, Some(base() + 30), "claude-opus-5-5", 0, 1),
+        );
+        reader.read_new().expect("both answers read");
+        writer
+            .execute(
+                "update session_message set time_updated = ?2, data = ?3 where id = ?1",
+                params![
+                    "slow",
+                    base() + 30,
+                    answer_data(base() + 10, Some(base() + 30), "claude-opus-5-5", 0, 1_000)
+                ],
+            )
+            .expect("the slow answer completes in the newest millisecond");
+
+        let rows = reader.read_new().expect("the completion reads");
+        let slow = rows
+            .answers
+            .iter()
+            .find(|answer| answer.message_id == "slow")
+            .expect("a completion written in the same millisecond as the newest update is read");
+        assert_eq!(slow.usage.output, 1_000);
+        assert_eq!(slow.completed, Some(at(base() + 30)));
+    }
+
+    #[test]
+    fn an_answer_inserted_after_a_newer_one_is_read_when_stamped_at_the_mark() {
+        let dir = TempDir::new("out-of-order");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        insert_session(&writer, "s1", base(), None, base());
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        reader.read_week(week_start()).expect("the week reads");
+
+        insert_answer(
+            &writer,
+            "newer",
+            "s1",
+            "assistant",
+            base() + 20,
+            base() + 20,
+            &answer_data(base() + 20, Some(base() + 20), "claude-opus-5-5", 0, 1),
+        );
+        reader.read_new().expect("the newer answer reads");
+        insert_answer(
+            &writer,
+            "later",
+            "s1",
+            "assistant",
+            base() + 20,
+            base() + 20,
+            &answer_data(base() + 20, Some(base() + 20), "claude-opus-5-5", 0, 1_000),
+        );
+
+        let rows = reader.read_new().expect("the later answer reads");
+        let later = rows
+            .answers
+            .iter()
+            .find(|answer| answer.message_id == "later")
+            .expect("an answer inserted after a newer one but stamped at the mark is read");
+        assert_eq!(later.usage.output, 1_000);
+    }
+
+    #[test]
+    fn the_database_can_be_deleted_after_a_read() {
+        let dir = TempDir::new("delete");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        insert_session(&writer, "s1", base(), None, base());
+        drop(writer);
+
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        reader.read_week(week_start()).expect("the week reads");
+        reader.read_new().expect("the new rows read");
+
+        fs::remove_file(&db).expect(
+            "OpenCode cannot delete or replace opencode.db while the island runs: the reader holds the file",
+        );
+    }
+
+    #[test]
+    fn a_week_without_activity_does_not_load_the_session_history() {
+        let dir = TempDir::new("history");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        writer.execute_batch("begin").expect("the batch starts");
+        for session in 0..20 {
+            let at = ms("2026-06-01T00:00:00Z") + session * 3_600_000;
+            insert_session(
+                &writer,
+                &format!("old{session}"),
+                at,
+                Some(at + 60_000),
+                at + 60_000,
+            );
+        }
+        writer.execute_batch("commit;").expect("the batch commits");
+        drop(writer);
+
+        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let week = reader.read_week(week_start()).expect("the week reads");
+        assert_eq!(week, OpenCodeRows::default());
+
+        let new = reader.read_new().expect("nothing happened this week");
+        assert_eq!(
+            new,
+            OpenCodeRows::default(),
+            "a week without OpenCode activity must not load the session history"
+        );
+    }
+
+    #[test]
+    fn the_read_only_connection_refuses_a_write() {
+        let dir = TempDir::new("read-only");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        insert_session(&writer, "s1", base(), None, base());
+        drop(writer);
+
+        let connection = open_read_only(&db).expect("the connection opens the way the reader does");
+        let outcome = connection.execute("insert into session_v2 (id) values ('evil')", []);
+        assert!(
+            outcome.is_err(),
+            "a write through the reader path succeeded"
+        );
+    }
+
+    #[test]
+    fn the_week_answer_query_uses_the_session_time_created_index() {
+        let dir = TempDir::new("plan-week");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, false);
+        drop(writer);
+
+        let plan = query_plan(&db, WEEK_ANSWERS, &[&0_i64]);
+        eprintln!("k5a week answers plan: {plan}");
+        assert!(
+            plan.contains("USING INDEX session_message_session_time_created_id_idx")
+                || plan
+                    .contains("USING COVERING INDEX session_message_session_time_created_id_idx"),
+            "the week answers query does not use the session index: {plan}"
+        );
+    }
+
+    #[test]
+    fn the_incremental_answer_query_uses_the_time_created_index() {
+        let dir = TempDir::new("plan-new");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, false);
+        drop(writer);
+
+        let plan = query_plan(&db, ANSWERS_AFTER, &[&0_i64, &0_i64]);
+        eprintln!("k5a incremental answers plan: {plan}");
+        assert!(
+            plan.contains("USING INDEX session_message_time_created_idx"),
+            "the incremental answers query does not use the time_created index: {plan}"
+        );
+    }
+
+    #[test]
+    fn a_connection_open_costs_less_than_a_millisecond() {
+        let dir = TempDir::new("open-cost");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, true);
+        insert_session(&writer, "s1", base(), None, base());
+        insert_answer(
+            &writer,
+            "m1",
+            "s1",
+            "assistant",
+            base(),
+            base(),
+            &answer_data(base(), Some(base()), "claude-opus-5-5", 1, 0),
+        );
+        drop(writer);
+
+        for _ in 0..3 {
+            let connection = open_read_only(&db).expect("the fixture opens");
+            let rows: i64 = connection
+                .query_row("select count(*) from session_message", [], |row| row.get(0))
+                .expect("the warm-up query reads");
+            assert_eq!(rows, 1);
+        }
+        let started = Instant::now();
+        for _ in 0..100 {
+            let connection = open_read_only(&db).expect("the fixture opens");
+            drop(connection);
+        }
+        let per_open = started.elapsed() / 100;
+        eprintln!("k5a: a read-only connection open costs {per_open:?}");
+
+        let started = Instant::now();
+        for _ in 0..100 {
+            let connection = open_read_only(&db).expect("the fixture opens");
+            let rows: i64 = connection
+                .query_row("select count(*) from session_message", [], |row| row.get(0))
+                .expect("the query reads");
+            assert_eq!(rows, 1);
+            drop(connection);
+        }
+        let per_read = started.elapsed() / 100;
+        eprintln!("k5a: open plus one query costs {per_read:?}");
+        assert!(per_open < Duration::from_millis(1), "{per_open:?}");
     }
 
     #[test]
