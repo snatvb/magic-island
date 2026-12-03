@@ -1551,6 +1551,36 @@ mod tests {
     }
 
     #[test]
+    fn the_change_stamp_differs_after_a_write_that_reuses_a_restarted_wal() {
+        let dir = TempDir::new("stamp-restart");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, false);
+        for n in 0..20 {
+            insert_session(&writer, &format!("s{n}"), base(), None, base() + n);
+        }
+        let checkpointer = Connection::open(&db).expect("a second connection opens");
+        checkpointer
+            .query_row("pragma wal_checkpoint(RESTART)", [], |_| Ok(()))
+            .expect("the checkpoint restarts the wal");
+        let wal = dir.path.join("opencode.db-wal");
+        let wal_before = fs::metadata(&wal).expect("the wal stays").len();
+        let before = change_stamp(&db).expect("the shm header is there");
+
+        insert_session(&writer, "late", base(), None, base() + 100);
+
+        assert_eq!(
+            fs::metadata(&wal).expect("the wal stays").len(),
+            wal_before,
+            "the write reuses the start of the restarted wal without growing it"
+        );
+        assert_ne!(
+            before,
+            change_stamp(&db).expect("the shm header is still there"),
+            "a commit that leaves the wal length alone still changes the stamp"
+        );
+    }
+
+    #[test]
     fn the_change_stamp_is_none_when_the_database_has_no_shm_file() {
         let dir = TempDir::new("stamp-none");
         let db = dir.db("opencode");

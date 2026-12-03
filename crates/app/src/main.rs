@@ -17,6 +17,8 @@ mod position;
 mod presence_driver;
 mod settings_window;
 mod t3_source;
+#[cfg(test)]
+mod test_platform;
 mod tray;
 
 use std::cell::{Cell, RefCell};
@@ -225,7 +227,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     island.show()?;
-    slint::run_event_loop_until_quit()?;
+    let ran = slint::run_event_loop_until_quit();
+    settings_panel.flush_pending();
+    ran?;
     drop(island_tray);
     drop(data_events);
     Ok(())

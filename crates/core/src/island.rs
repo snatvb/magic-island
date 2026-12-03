@@ -292,8 +292,10 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let roots = thread_roots(&sessions, links, week_start, now);
     let mut members: Vec<Vec<&Session>> = vec![Vec::new(); sessions.len()];
     for (session, root) in sessions.iter().zip(roots) {
-        let today = session.cost_between(prices, day_start, day_end);
-        let week = session.cost_between(prices, week_start, week_end);
+        let today_shares = session.cost_by_model_between(prices, day_start, day_end);
+        let week_shares = session.cost_by_model_between(prices, week_start, week_end);
+        let today: f64 = today_shares.iter().map(|(_, usd)| usd).sum();
+        let week: f64 = week_shares.iter().map(|(_, usd)| usd).sum();
         today_usd += today;
         week_usd += week;
         let agent = match session.provider() {
@@ -302,16 +304,8 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         };
         *today_by_agent.entry(agent).or_default() += today;
         *week_by_agent.entry(agent).or_default() += week;
-        for (model, usd) in session.cost_by_model_between(prices, day_start, day_end) {
-            *today_by_model
-                .entry(short_model(prices, &model))
-                .or_default() += usd;
-        }
-        for (model, usd) in session.cost_by_model_between(prices, week_start, week_end) {
-            *week_by_model
-                .entry(short_model(prices, &model))
-                .or_default() += usd;
-        }
+        add_model_shares(&mut today_by_model, prices, &today_shares);
+        add_model_shares(&mut week_by_model, prices, &week_shares);
         unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
         reported_models.extend(session.reported_models(week_start));
@@ -412,6 +406,16 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     }
 }
 
+fn add_model_shares(
+    totals: &mut BTreeMap<String, f64>,
+    prices: &PriceTable,
+    shares: &[(String, f64)],
+) {
+    for (model, usd) in shares {
+        *totals.entry(short_model(prices, model)).or_default() += usd;
+    }
+}
+
 fn sorted_shares<K>(totals: BTreeMap<K, f64>) -> Vec<Share>
 where
     K: Ord + AsRef<str>,
@@ -459,7 +463,7 @@ mod tests {
     use super::*;
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
     use crate::opencode::{OpenCodeAnswer, SessionTotals};
-    use crate::pricing::{Speed, TokenUsage};
+    use crate::pricing::{ModelPrice, Speed, TokenUsage};
     use crate::session::Stream;
     use chrono::FixedOffset;
 
@@ -1126,20 +1130,20 @@ mod tests {
             "thread",
         );
         let late = titled(
-            opencode_running("ses_late", utc("2026-12-02T11:58:00Z"), 1),
+            opencode_running("ses_alpha", utc("2026-12-02T11:58:00Z"), 1),
             "late",
         );
         let early = titled(
-            opencode_running("ses_early", utc("2026-12-02T11:57:00Z"), 1),
+            opencode_running("ses_omega", utc("2026-12-02T11:57:00Z"), 1),
             "early",
         );
         let links = [
             link(
-                (Provider::OpenCode, "ses_late"),
+                (Provider::OpenCode, "ses_alpha"),
                 (Provider::Claude, "parent"),
             ),
             link(
-                (Provider::OpenCode, "ses_early"),
+                (Provider::OpenCode, "ses_omega"),
                 (Provider::Claude, "parent"),
             ),
         ];
@@ -1893,5 +1897,246 @@ mod tests {
             snapshot.today_usd
         ));
         assert!(within(snapshot.today_usd, 3.0));
+    }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, bound: u64) -> u64 {
+            self.next() % bound
+        }
+    }
+
+    const CLAUDE_MODELS: [&str; 6] = [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+        "vendor/claude-opus-5-5-beta",
+        "qwen3.8-flash-next",
+        "<synthetic>",
+    ];
+
+    const OPENCODE_MODELS: [&str; 5] = [
+        "gateway/claude-opus-5-5",
+        "gateway/claude-sonnet-5-5",
+        "gateway/qwen3.8-flash-next",
+        "openrouter/glm-9",
+        "gateway/my-own",
+    ];
+
+    fn random_prices() -> PriceTable {
+        let entry = r#"{"input":1.0,"output":3.0,"cache_read":0.1,"cache_write_5m":1.25,"cache_write_1h":2.0}"#;
+        let mut table = PriceTable::from_json(&format!(
+            r#"{{"models":{{"claude-opus-5-5":{entry},"claude-sonnet-5-5":{entry},"claude-haiku-5-5":{entry}}},"families":{{"opus":"claude-opus-5-5","sonnet":"claude-sonnet-5-5","haiku":"claude-haiku-5-5"}}}}"#
+        ))
+        .expect("valid price table");
+        table.set_overrides(BTreeMap::from([
+            (
+                "gateway/my-own".to_string(),
+                ModelPrice {
+                    input: 0.7,
+                    output: 0.0,
+                    cache_read: 0.0,
+                    cache_write_5m: 0.0,
+                    cache_write_1h: 0.0,
+                },
+            ),
+            (
+                "claude-haiku-5-5".to_string(),
+                ModelPrice {
+                    input: 0.3,
+                    output: 0.0,
+                    cache_read: 0.0,
+                    cache_write_5m: 0.0,
+                    cache_write_1h: 0.0,
+                },
+            ),
+        ]));
+        table
+    }
+
+    fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Session> {
+        let span = 10 * 24 * 3600;
+        let mut sessions = Vec::new();
+        for index in 0..count {
+            if rng.below(3) == 0 {
+                let id = format!("ses_{index}");
+                let mut session = Session::new(Provider::OpenCode, id.clone());
+                for answer in 0..(1 + rng.below(12)) {
+                    let at = now - TimeDelta::seconds(rng.below(span) as i64);
+                    let reported = if rng.below(2) == 0 {
+                        0.0
+                    } else {
+                        rng.below(5000) as f64 / 1000.0
+                    };
+                    session.apply_opencode(&OpenCodeAnswer {
+                        session_id: id.clone(),
+                        message_id: format!("m{index}_{answer}"),
+                        at,
+                        completed: Some(at),
+                        model: OPENCODE_MODELS[rng.below(OPENCODE_MODELS.len() as u64) as usize]
+                            .to_string(),
+                        usage: usage(rng.below(3_000_000)),
+                        reported_cost: reported,
+                    });
+                }
+                sessions.push(session);
+            } else {
+                let mut session = Session::new(Provider::Claude, format!("cl_{index}"));
+                for message in 0..(1 + rng.below(12)) {
+                    let at = now - TimeDelta::seconds(rng.below(span) as i64);
+                    let model = CLAUDE_MODELS[rng.below(CLAUDE_MODELS.len() as u64) as usize];
+                    let records = [
+                        ClaudeRecord::Prompt {
+                            at: at - TimeDelta::seconds(1),
+                        },
+                        assistant(
+                            at,
+                            &format!("msg_{index}_{message}"),
+                            model,
+                            true,
+                            rng.below(3_000_000),
+                        ),
+                    ];
+                    if rng.below(4) == 0 {
+                        push_subagent(&mut session, "agent-a", records);
+                    } else {
+                        push(&mut session, records);
+                    }
+                }
+                sessions.push(session);
+            }
+        }
+        sessions
+    }
+
+    fn assert_shares_well_formed(shares: &[Share], expected: f64, what: &str) {
+        let sum = share_sum(shares);
+        assert!(
+            (sum - expected).abs() <= 1e-9,
+            "{what}: shares sum {sum} != total {expected}, diff {}",
+            sum - expected
+        );
+        let seen: BTreeSet<&str> = shares.iter().map(|share| share.label.as_str()).collect();
+        assert_eq!(seen.len(), shares.len(), "{what}: duplicate labels");
+        for pair in shares.windows(2) {
+            assert!(
+                pair[0].usd > pair[1].usd
+                    || (pair[0].usd == pair[1].usd && pair[0].label < pair[1].label),
+                "{what}: order {pair:?}"
+            );
+        }
+        assert!(shares.iter().all(|share| share.usd > 0.0), "{what}: zero");
+    }
+
+    #[test]
+    fn random_session_sets_keep_shares_and_totals_in_both_windows() {
+        let prices = random_prices();
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        for round in 0..300 {
+            let hours = (rng.below(27) as i32) - 12;
+            let now =
+                utc("2026-12-02T12:00:00Z") + TimeDelta::minutes(rng.below(7 * 24 * 60) as i64);
+            let count = 1 + rng.below(25) as usize;
+            let sessions = random_sessions(&mut rng, now, count);
+            let snapshot = build_snapshot(&sessions, &[], &prices, &[], now, &tz(hours));
+            let what = format!("round {round}");
+            assert_shares_well_formed(
+                &snapshot.week_models,
+                snapshot.week_usd,
+                &format!("{what} week models"),
+            );
+            assert_shares_well_formed(
+                &snapshot.week_agents,
+                snapshot.week_usd,
+                &format!("{what} week agents"),
+            );
+            assert_shares_well_formed(
+                &snapshot.today_models,
+                snapshot.today_usd,
+                &format!("{what} today models"),
+            );
+            assert_shares_well_formed(
+                &snapshot.today_agents,
+                snapshot.today_usd,
+                &format!("{what} today agents"),
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_exactly_at_the_week_and_day_start_is_counted() {
+        let at_week_start = finished("cl", OPUS, utc("2026-11-30T00:00:00Z"), 2);
+        let at_day_start = finished("cl2", OPUS, utc("2026-12-02T00:00:00Z"), 1);
+        let snapshot = build_snapshot(
+            &[at_week_start, at_day_start],
+            &[],
+            &random_prices(),
+            &[],
+            utc("2026-12-02T12:00:00Z"),
+            &tz(0),
+        );
+        assert!(
+            (snapshot.week_usd - 3.0).abs() < 1e-9,
+            "{}",
+            snapshot.week_usd
+        );
+        assert_shares_well_formed(&snapshot.week_models, snapshot.week_usd, "week");
+        assert_shares_well_formed(&snapshot.today_models, snapshot.today_usd, "today");
+    }
+
+    #[test]
+    fn claude_and_opencode_labels_merge_by_short_name() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let claude = finished("cl", "qwen3.8-flash-next", utc("2026-12-02T10:00:00Z"), 0);
+        let mut oc = Session::new(Provider::OpenCode, "ses_x".to_string());
+        oc.apply_opencode(&OpenCodeAnswer {
+            session_id: "ses_x".to_string(),
+            message_id: "m1".to_string(),
+            at: utc("2026-12-02T09:00:00Z"),
+            completed: Some(utc("2026-12-02T09:00:00Z")),
+            model: "gateway/qwen3.8-flash-next".to_string(),
+            usage: usage(1),
+            reported_cost: 2.0,
+        });
+        oc.apply_opencode(&OpenCodeAnswer {
+            session_id: "ses_x".to_string(),
+            message_id: "m2".to_string(),
+            at: utc("2026-12-02T09:30:00Z"),
+            completed: Some(utc("2026-12-02T09:30:00Z")),
+            model: "gateway/claude-opus-5-5".to_string(),
+            usage: usage(dollars(1)),
+            reported_cost: 0.0,
+        });
+        let mut cl2 = finished("cl2", OPUS, utc("2026-12-02T08:00:00Z"), 3);
+        push(
+            &mut cl2,
+            [
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-02T08:30:00Z"),
+                },
+                assistant(
+                    utc("2026-12-02T08:31:00Z"),
+                    "msg_q",
+                    "qwen3.8-flash-next",
+                    true,
+                    dollars(5),
+                ),
+            ],
+        );
+        let snapshot = build_snapshot(&[claude, oc, cl2], &[], &random_prices(), &[], now, &tz(0));
+        let labelled: Vec<(&str, f64)> = snapshot
+            .week_models
+            .iter()
+            .map(|share| (share.label.as_str(), share.usd))
+            .collect();
+        assert_eq!(labelled, vec![("opus", 4.0), ("qwen3.8-flash-next", 2.0)]);
     }
 }

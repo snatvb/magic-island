@@ -117,40 +117,53 @@ pub fn save_target(path: Option<PathBuf>, loaded: &LoadedSettings) -> Option<Pat
     }
 }
 
-pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
+fn save_field(
+    path: &Path,
+    not_saved: &str,
+    rewrite: impl Fn(&str) -> Option<String>,
+    fresh: impl FnOnce() -> String,
+) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(path) {
-        Ok(text) => with_position(&text, position).ok_or_else(|| {
+        Ok(text) => rewrite(&text).ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "settings file is not valid TOML; the position was not saved",
+                format!("settings file is not valid TOML; {not_saved}"),
             )
         })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
-            position: position.clone(),
-            ..Settings::default()
-        }
-        .to_toml(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fresh(),
         Err(error) => return Err(error),
     };
     write_atomically(path, &text)
 }
 
+pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the position was not saved",
+        |text| with_position(text, position),
+        || {
+            Settings {
+                position: position.clone(),
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
 pub fn save_share_rings(path: &Path, rings: ShareRings) -> std::io::Result<()> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => with_share_rings(&text, rings).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "settings file is not valid TOML; the share rings were not saved",
-            )
-        })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
-            share_rings: rings,
-            ..Settings::default()
-        }
-        .to_toml(),
-        Err(error) => return Err(error),
-    };
-    write_atomically(path, &text)
+    save_field(
+        path,
+        "the share rings were not saved",
+        |text| with_share_rings(text, rings),
+        || {
+            Settings {
+                share_rings: rings,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
 }
 
 pub fn save_prices(

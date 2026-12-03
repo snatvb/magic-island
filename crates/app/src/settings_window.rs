@@ -97,12 +97,24 @@ fn builtin_text(table: &PriceTable, model: &str, lookup: &PriceLookup) -> String
     }
 }
 
+#[cfg(test)]
 pub fn price_rows(
     models_seen: &BTreeSet<String>,
     overrides: &BTreeMap<String, ModelPrice>,
     table: &PriceTable,
     unpriced: &BTreeSet<String>,
     reported: &BTreeSet<String>,
+) -> Vec<PriceRow> {
+    price_rows_with_snapshot(models_seen, overrides, table, unpriced, reported, true)
+}
+
+pub fn price_rows_with_snapshot(
+    models_seen: &BTreeSet<String>,
+    overrides: &BTreeMap<String, ModelPrice>,
+    table: &PriceTable,
+    unpriced: &BTreeSet<String>,
+    reported: &BTreeSet<String>,
+    snapshot_arrived: bool,
 ) -> Vec<PriceRow> {
     let models: BTreeSet<&String> = models_seen
         .iter()
@@ -133,7 +145,7 @@ pub fn price_rows(
                     && unpriced.contains(model),
                 custom: own.is_some(),
                 added: false,
-                removable: !models_seen.contains(model),
+                removable: snapshot_arrived && !models_seen.contains(model),
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
             }
         })
@@ -336,10 +348,7 @@ impl SettingsPanel {
                 }
             }
         }
-        if self.pending.running() {
-            self.pending.stop();
-            self.autosave();
-        }
+        self.flush_pending();
         self.set_status("", true);
         self.rebuild();
         if let Some(window) = slot.borrow().as_ref() {
@@ -398,15 +407,23 @@ impl SettingsPanel {
             .unwrap_or_default()
     }
 
+    fn snapshot_arrived(&self) -> bool {
+        self.latest
+            .lock()
+            .map(|snapshot| snapshot.is_some())
+            .unwrap_or(false)
+    }
+
     fn rebuild(&self) {
         self.refresh_prices_from_file();
         let prices = self.settings.borrow().prices.clone();
-        let rows = price_rows(
+        let rows = price_rows_with_snapshot(
             &self.latest_models(|snapshot| &snapshot.models_seen),
             &prices,
             &PriceTable::embedded(),
             &self.latest_models(|snapshot| &snapshot.unpriced_models),
             &self.latest_models(|snapshot| &snapshot.reported_models),
+            self.snapshot_arrived(),
         );
         let views: Vec<PriceRowView> = rows.iter().map(|row| row_view(row, "")).collect();
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
@@ -479,8 +496,18 @@ impl SettingsPanel {
         self.autosave();
     }
 
+    pub fn flush_pending(&self) {
+        if self.pending.running() {
+            self.pending.stop();
+            self.autosave();
+        }
+    }
+
     fn add_model(&self, text: &str) {
         self.set_status("", true);
+        if self.removed.borrow().contains(text.trim()) {
+            self.flush_pending();
+        }
         let table = PriceTable::embedded();
         let existing = self.rows.borrow().clone();
         let row = match new_model_row(text, &existing, &table) {
@@ -519,9 +546,7 @@ impl SettingsPanel {
         self.rows.borrow_mut().remove(index);
         self.errors.borrow_mut().remove(index);
         let _ = self.views.remove_row(index);
-        if self.built_from.borrow().contains_key(&model) {
-            self.removed.borrow_mut().insert(model.clone());
-        }
+        self.removed.borrow_mut().insert(model.clone());
         self.set_status(&format!("Removed {model}"), true);
         let me = self.me.borrow().clone();
         self.pending
@@ -648,6 +673,9 @@ impl SettingsPanel {
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
+        }
+        if let Some(window) = self.shown() {
+            window.set_share_rings(rings.to_u8() as i32);
         }
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
@@ -2155,5 +2183,205 @@ mod tests {
         let on_disk = prices_on_disk(&path);
         assert!(!on_disk.contains_key("my-hand-model"));
         assert_eq!(on_disk["claude-opus-5"], price(5.0, 25.0, 0.5, 6.25, 10.0));
+    }
+
+    const OWNED_HAND: &str = "[prices.\"my-hand-model\"]\ninput = 1.5\noutput = 7.5\ncache_read = 0.2\ncache_write_5m = 2.5\ncache_write_1h = 4.0\n";
+
+    fn settle(panel: &SettingsPanel) {
+        panel.pending.stop();
+        panel.autosave();
+    }
+
+    #[test]
+    fn the_segmented_control_follows_the_choice_at_once() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("segmented-follow");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(window.get_share_rings(), 2);
+        window.invoke_share_rings_changed(0);
+        assert_eq!(panel.rings.mode.load(Ordering::Relaxed), 0);
+        assert_eq!(
+            Settings::from_toml(&std::fs::read_to_string(&path).unwrap())
+                .unwrap()
+                .share_rings,
+            ShareRings::Off
+        );
+        assert_eq!(
+            window.get_share_rings(),
+            0,
+            "the rings are Off and saved, but the control still highlights Week"
+        );
+    }
+
+    #[test]
+    fn each_segment_selects_its_mode_and_the_control_starts_at_the_saved_one() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("segments-start-at-saved");
+        let path = scratch.file("share_rings = \"off\"\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window.get_share_rings(),
+            0,
+            "the file says Off and the control starts elsewhere"
+        );
+        for (index, mode) in [
+            (1, ShareRings::Today),
+            (2, ShareRings::Week),
+            (0, ShareRings::Off),
+        ] {
+            window.invoke_share_rings_changed(index);
+            assert_eq!(panel.settings.borrow().share_rings, mode, "segment {index}");
+            assert_eq!(
+                ShareRings::from_u8(panel.rings.mode.load(Ordering::Relaxed)),
+                mode,
+                "segment {index}"
+            );
+            assert_eq!(
+                window.get_share_rings(),
+                index,
+                "segment {index} did not move the highlight"
+            );
+            assert_eq!(
+                Settings::from_toml(&std::fs::read_to_string(&path).unwrap())
+                    .unwrap()
+                    .share_rings,
+                mode,
+                "segment {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rings_choice_redraws_the_open_panel_at_once() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("rings-redraw");
+        let path = scratch.file("session_filters = []\n");
+        let mut snapshot = snapshot_with(&[]);
+        snapshot.week_usd = 5.0;
+        snapshot.week_models = vec![agent_island_core::island::Share {
+            label: "opus".to_string(),
+            usd: 5.0,
+        }];
+        snapshot.week_agents = vec![agent_island_core::island::Share {
+            label: "Claude".to_string(),
+            usd: 5.0,
+        }];
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(Settings::default())),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                clock: fixed_clock(),
+            },
+        );
+        panel.set_share_rings(ShareRings::Week);
+        assert!(island.get_shares_visible());
+        panel.set_share_rings(ShareRings::Off);
+        assert!(
+            !island.get_shares_visible(),
+            "Off did not hide the open panel's rings"
+        );
+        assert_eq!(panel.status.borrow().0, "✓ Saved");
+    }
+
+    #[test]
+    fn a_removal_and_add_of_the_same_model_before_the_save_writes_no_all_zero_price() {
+        let scratch = Scratch::new("remove-add-before-save");
+        let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.remove_model(row_of(&panel, "my-hand-model") as i32);
+        panel.add_model("my-hand-model");
+        panel.pending.stop();
+        assert!(
+            !prices_on_disk(&path).contains_key("my-hand-model"),
+            "remove + Add wrote {:?}",
+            prices_on_disk(&path).get("my-hand-model")
+        );
+        assert_eq!(
+            panel.status.borrow().0,
+            "Type the price for my-hand-model",
+            "the re-added row reads differently than it does after a save"
+        );
+    }
+
+    #[test]
+    fn a_removal_and_add_of_the_same_model_after_the_save_writes_nothing() {
+        let scratch = Scratch::new("remove-add-after-save");
+        let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.remove_model(row_of(&panel, "my-hand-model") as i32);
+        settle(&panel);
+        panel.add_model("my-hand-model");
+        panel.pending.stop();
+        assert!(!prices_on_disk(&path).contains_key("my-hand-model"));
+        assert_eq!(panel.status.borrow().0, "Type the price for my-hand-model");
+    }
+
+    #[test]
+    fn no_own_price_row_shows_a_removal_before_the_first_snapshot() {
+        let scratch = Scratch::new("no-snapshot-removal");
+        let path = scratch.file(OPUS_OWN);
+        let loaded = config::load_settings(Some(&path));
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            slint::Weak::default(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(loaded.settings)),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(None)),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                clock: fixed_clock(),
+            },
+        );
+        panel.rebuild();
+        assert!(
+            !panel.rows.borrow()[row_of(&panel, "claude-opus-5")].removable,
+            "with no snapshot yet every own price shows a ×, including the model in use"
+        );
+    }
+
+    #[test]
+    fn flushing_the_pending_save_writes_the_removal_before_quit() {
+        let scratch = Scratch::new("flush-on-quit");
+        let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.remove_model(row_of(&panel, "my-hand-model") as i32);
+        assert!(panel.pending.running());
+        assert!(prices_on_disk(&path).contains_key("my-hand-model"));
+        panel.flush_pending();
+        assert!(!panel.pending.running());
+        assert!(!prices_on_disk(&path).contains_key("my-hand-model"));
+    }
+
+    #[test]
+    fn a_removal_is_saved_by_the_timer_without_the_window() {
+        crate::test_platform::install();
+        slint::platform::update_timers_and_animations();
+        let scratch = Scratch::new("removal-timer");
+        let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.remove_model(row_of(&panel, "my-hand-model") as i32);
+        assert!(panel.pending.running());
+        assert!(prices_on_disk(&path).contains_key("my-hand-model"));
+        std::thread::sleep(SAVE_AFTER + Duration::from_millis(200));
+        slint::platform::update_timers_and_animations();
+        assert!(!prices_on_disk(&path).contains_key("my-hand-model"));
     }
 }

@@ -192,7 +192,7 @@ impl Session {
 
     pub fn cost_total(&self, prices: &PriceTable) -> f64 {
         self.agent_total()
-            .unwrap_or_else(|| self.cost(prices, |_| true))
+            .unwrap_or_else(|| self.total_between(prices, |_| true))
     }
 
     fn agent_total(&self) -> Option<f64> {
@@ -206,7 +206,7 @@ impl Session {
 
     pub fn cost_between(&self, prices: &PriceTable, from: DateTime<Utc>, to: DateTime<Utc>) -> f64 {
         let (from, to) = (from.timestamp(), to.timestamp());
-        self.cost(prices, |at| at >= from && at < to)
+        self.total_between(prices, |at| at >= from && at < to)
     }
 
     pub fn cost_by_model_between(
@@ -216,23 +216,7 @@ impl Session {
         to: DateTime<Utc>,
     ) -> Vec<(String, f64)> {
         let (from, to) = (from.timestamp(), to.timestamp());
-        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
-        for message in self
-            .stored_messages()
-            .filter(|message| message.at >= from && message.at < to)
-        {
-            let model = self.model_ids[message.model as usize].as_str();
-            let cost = prices
-                .cost_with_report(
-                    model,
-                    &message.usage,
-                    message.speed,
-                    message.reported_cost(),
-                )
-                .unwrap_or_default();
-            *totals.entry(model).or_default() += cost;
-        }
-        totals
+        self.costs_by_model(prices, |at| at >= from && at < to)
             .into_iter()
             .map(|(model, usd)| (model.to_string(), usd))
             .collect()
@@ -413,20 +397,32 @@ impl Session {
             .chain(self.opencode.values())
     }
 
-    fn cost(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
-        self.stored_messages()
-            .filter(|message| within(message.at))
-            .map(|message| {
-                prices
-                    .cost_with_report(
-                        &self.model_ids[message.model as usize],
-                        &message.usage,
-                        message.speed,
-                        message.reported_cost(),
-                    )
-                    .unwrap_or_default()
-            })
+    fn total_between(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
+        self.costs_by_model(prices, within)
+            .into_iter()
+            .map(|(_, usd)| usd)
             .sum()
+    }
+
+    fn costs_by_model(
+        &self,
+        prices: &PriceTable,
+        within: impl Fn(i64) -> bool,
+    ) -> Vec<(&str, f64)> {
+        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
+        for message in self.stored_messages().filter(|message| within(message.at)) {
+            let model = self.model_ids[message.model as usize].as_str();
+            let cost = prices
+                .cost_with_report(
+                    model,
+                    &message.usage,
+                    message.speed,
+                    message.reported_cost(),
+                )
+                .unwrap_or_default();
+            *totals.entry(model).or_default() += cost;
+        }
+        totals.into_iter().collect()
     }
 
     pub(crate) fn apply_opencode(&mut self, answer: &OpenCodeAnswer) {
