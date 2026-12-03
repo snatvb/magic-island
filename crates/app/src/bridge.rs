@@ -557,6 +557,7 @@ pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ShareRowProbe;
     use agent_island_core::island::{LimitBar, LimitRing, SessionRow};
     use agent_island_core::limits::{LimitKind, PaceVerdict};
     use std::collections::BTreeSet;
@@ -1557,6 +1558,103 @@ mod tests {
         assert_eq!(view.model_legend[0].amount, "$955");
         assert_eq!(view.model_legend[1].amount, "$9.40");
         assert_eq!(view.model_legend[2].amount, "<$0.01");
+    }
+
+    fn legend_row(label: &str, amount: &str, percent: &str) -> LegendEntry {
+        LegendEntry {
+            label: label.into(),
+            amount: amount.into(),
+            percent: percent.into(),
+            colour: slint::Color::from_rgb_u8(255, 255, 255),
+        }
+    }
+
+    fn set_rows(probe: &ShareRowProbe, rows: Vec<LegendEntry>) {
+        probe.set_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+    }
+
+    fn label_room(probe: &ShareRowProbe, label: &str) -> f32 {
+        set_rows(probe, vec![legend_row(label, "$0", "1%")]);
+        crate::test_platform::render_last_window(640, 200);
+        probe.get_names_preferred()
+    }
+
+    fn assert_legend(room: f32, rows: Vec<LegendEntry>, whole: &[&str], elided_head: Option<&str>) {
+        let probe = ShareRowProbe::new().expect("legend probe on the software platform");
+        probe.set_room(room);
+        set_rows(&probe, rows);
+        crate::test_platform::render_last_window(640, 200);
+        let names = probe.get_names_width();
+        assert!(names > 0.0, "the name column was given no room at all");
+        for label in whole {
+            let wanted = label_room(&probe, label);
+            eprintln!("DEBUG label={label:?} wanted={wanted}");
+            assert!(
+                names >= wanted,
+                "{label:?} must be shown in full: it needs {wanted}px, the name column has {names}px of the {room}px legend room"
+            );
+        }
+        if let Some(head) = elided_head {
+            let wanted = label_room(&probe, head);
+            assert!(
+                names >= wanted,
+                "the elided name must keep at least its first five characters: {head:?} needs {wanted}px, the name column has {names}px of the {room}px legend room"
+            );
+        }
+    }
+
+    #[test]
+    fn money_legend_columns_size_to_their_widest_value_and_elide_only_the_long_name() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let room = island.get_share_pair_width();
+        assert_legend(
+            room,
+            vec![
+                legend_row("opus", "$1014", "98%"),
+                legend_row("qwen3.8-flash-next", "$9.51", "<1%"),
+                legend_row("sonnet", "$3.96", "<1%"),
+                legend_row("haiku", "$3.00", "<1%"),
+            ],
+            &["opus", "sonnet", "haiku"],
+            Some("qwen3"),
+        );
+        assert_legend(
+            room,
+            vec![
+                legend_row("Claude", "$1021", "98%"),
+                legend_row("OpenCode", "$9.51", "<1%"),
+            ],
+            &["Claude", "OpenCode"],
+            None,
+        );
+    }
+
+    #[test]
+    fn token_legend_columns_size_to_their_widest_value_and_elide_only_the_long_name() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let room = island.get_share_pair_width();
+        assert_legend(
+            room,
+            vec![
+                legend_row("opus", "62M", "76%"),
+                legend_row("qwen3.8-flash-next", "17M", "21%"),
+                legend_row("sonnet", "1.8M", "2%"),
+                legend_row("haiku", "727k", "<1%"),
+            ],
+            &["opus", "sonnet", "haiku"],
+            Some("qwen3"),
+        );
+        assert_legend(
+            room,
+            vec![
+                legend_row("Claude", "62M", "76%"),
+                legend_row("OpenCode", "17M", "21%"),
+            ],
+            &["Claude", "OpenCode"],
+            None,
+        );
     }
 
     #[test]

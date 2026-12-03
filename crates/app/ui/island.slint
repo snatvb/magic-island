@@ -148,47 +148,57 @@ component ShareRing inherits Rectangle {
     }
 }
 
-component ShareLegend inherits VerticalLayout {
+component ShareLegend inherits HorizontalLayout {
     in property <[LegendEntry]> entries;
-    alignment: center;
-    for entry in root.entries : HorizontalLayout {
-        spacing: 5px;
-        VerticalLayout {
-            alignment: center;
+    out property <length> names-width: names.width;
+    out property <length> names-preferred: names.preferred-width;
+    spacing: 6px;
+    markers := VerticalLayout {
+        alignment: center;
+        width: 7px;
+        for entry in root.entries : Rectangle {
+            height: 15px;
             Rectangle {
                 width: 7px;
                 height: 7px;
+                y: (parent.height - self.height) / 2;
                 border-radius: 2px;
                 background: entry.colour;
             }
         }
-        Text {
-            horizontal-stretch: 1;
+    }
+    names := VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        for entry in root.entries : Text {
             text: entry.label;
             color: Theme.secondary;
             font-size: 11px;
+            height: 15px;
             overflow: elide;
             vertical-alignment: center;
         }
-        Text {
-            width: 52px;
+    }
+    amounts := VerticalLayout {
+        alignment: center;
+        width: self.preferred-width;
+        for entry in root.entries : Text {
             text: entry.amount;
             color: Theme.secondary;
             font-size: 11px;
+            height: 15px;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        Text {
-            text: "·";
-            color: Theme.tertiary;
-            font-size: 11px;
-            vertical-alignment: center;
-        }
-        Text {
-            width: 34px;
+    }
+    percents := VerticalLayout {
+        alignment: center;
+        width: self.preferred-width;
+        for entry in root.entries : Text {
             text: entry.percent;
             color: Theme.tertiary;
             font-size: 11px;
+            height: 15px;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
@@ -198,12 +208,30 @@ component ShareLegend inherits VerticalLayout {
 component SharePair inherits HorizontalLayout {
     in property <[ShareSlice]> slices;
     in property <[LegendEntry]> entries;
+    out property <length> names-width: legend.names-width;
+    out property <length> names-preferred: legend.names-preferred;
     spacing: 8px;
-    ShareRing {
-        slices: root.slices;
+    VerticalLayout {
+        alignment: center;
+        ring := ShareRing {
+            slices: root.slices;
+        }
     }
-    ShareLegend {
+    legend := ShareLegend {
         horizontal-stretch: 1;
+        entries: root.entries;
+    }
+}
+
+export component ShareRowProbe inherits Window {
+    default-font-family: "Bahnschrift";
+    in property <[LegendEntry]> entries;
+    in property <length> room;
+    out property <length> names-width: pair.names-width;
+    out property <length> names-preferred: pair.names-preferred;
+    pair := SharePair {
+        width: root.room;
+        slices: [];
         entries: root.entries;
     }
 }
@@ -395,6 +423,8 @@ export component IslandWindow inherits Window {
     property <length> panel-padding: 14px;
     out property <length> footer-width: footer.preferred-width;
     out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
+    property <length> shares-spacing: 12px;
+    out property <length> share-pair-width: (root.expanded-width - root.panel-padding * 2 - root.shares-spacing) / 2;
     out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
     out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
@@ -514,7 +544,7 @@ export component IslandWindow inherits Window {
                 }
                 Rectangle { height: 1px; background: Theme.fill; }
                 if root.shares-visible : HorizontalLayout {
-                    spacing: 12px;
+                    spacing: root.shares-spacing;
                     SharePair {
                         horizontal-stretch: 1;
                         slices: root.model-slices;
