@@ -33,7 +33,10 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
         }
     }
     for row in &snapshot.rows {
-        render_row(&mut text, row);
+        render_row(&mut text, "row", row);
+        for child in &row.children {
+            render_row(&mut text, "  sub", child);
+        }
     }
     let _ = writeln!(text, "hidden {}", snapshot.hidden_rows);
     for bar in &snapshot.bars {
@@ -52,7 +55,7 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
     text
 }
 
-fn render_row(text: &mut String, row: &SessionRow) {
+fn render_row(text: &mut String, label: &str, row: &SessionRow) {
     let state = if row.running_since.is_some() {
         "running"
     } else {
@@ -65,7 +68,7 @@ fn render_row(text: &mut String, row: &SessionRow) {
     };
     let _ = writeln!(
         text,
-        "row {} {state} since={} last={} cost={} model={model} name={}",
+        "{label} {} {state} since={} last={} cost={} model={model} name={}",
         bridge::provider_key(row.provider),
         time_text(row.running_since),
         time_text(row.last_activity),
@@ -157,6 +160,7 @@ mod tests {
             cost_usd,
             running_since: state_at.map(utc),
             last_activity: last_at.map(utc),
+            children: Vec::new(),
         }
     }
 
@@ -230,6 +234,33 @@ mod tests {
         let text = render_snapshot(&snapshot);
         assert!(
             text.contains("row claude idle since=- last=- cost=$0.00 model=- name=x\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_child_prints_a_sub_line_under_its_row() {
+        let mut child = row(
+            Some("2026-11-25T06:09:00Z"),
+            Some("2026-11-25T06:12:00Z"),
+            2.50,
+            "qwen3.8-flash-next",
+            "qwen",
+        );
+        child.provider = Provider::OpenCode;
+        let mut parent = row(
+            Some("2026-11-25T06:05:00Z"),
+            Some("2026-11-25T06:12:00Z"),
+            4.50,
+            "opus",
+            "My thread",
+        );
+        parent.children = vec![child];
+        let text = render_snapshot(&base(vec![parent]));
+        assert!(
+            text.contains(
+                "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n  sub opencode running since=2026-11-25T06:09:00Z last=2026-11-25T06:12:00Z cost=$2.50 model=qwen3.8-flash-next name=qwen\n"
+            ),
             "{text}"
         );
     }

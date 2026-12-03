@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use agent_island_core::island::{Collapsed, IslandSnapshot};
+use agent_island_core::island::{Collapsed, IslandSnapshot, SessionRow};
 use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
@@ -180,6 +180,23 @@ pub fn limit_label(kind: &LimitKind) -> &'static str {
     }
 }
 
+const MAX_SUB_ROWS: usize = 3;
+
+fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>) -> RowView {
+    let timer = row
+        .running_since
+        .map_or_else(String::new, |since| format_turn(now - since));
+    RowView {
+        name: row.name.as_str().into(),
+        model: row.model.as_str().into(),
+        cost: format_usd(row.cost_usd).as_str().into(),
+        timer: timer.as_str().into(),
+        running: sub || row.running_since.is_some(),
+        provider: provider_key(row.provider).into(),
+        sub,
+    }
+}
+
 pub fn bar_kind(kind: &LimitKind) -> i32 {
     match kind {
         LimitKind::FiveHour => 0,
@@ -189,23 +206,16 @@ pub fn bar_kind(kind: &LimitKind) -> i32 {
 }
 
 pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
-    let rows = snapshot
-        .rows
-        .iter()
-        .map(|row| {
-            let timer = row
-                .running_since
-                .map_or_else(String::new, |since| format_turn(now - since));
-            RowView {
-                name: row.name.as_str().into(),
-                model: row.model.as_str().into(),
-                cost: format_usd(row.cost_usd).as_str().into(),
-                timer: timer.as_str().into(),
-                running: row.running_since.is_some(),
-                provider: provider_key(row.provider).into(),
-            }
-        })
-        .collect();
+    let mut rows: Vec<RowView> = Vec::new();
+    for row in &snapshot.rows {
+        rows.push(row_view(row, false, now));
+        rows.extend(
+            row.children
+                .iter()
+                .take(MAX_SUB_ROWS)
+                .map(|child| row_view(child, true, now)),
+        );
+    }
     let bars = snapshot
         .bars
         .iter()
@@ -446,6 +456,24 @@ mod tests {
             cost_usd,
             running_since,
             last_activity,
+            children: Vec::new(),
+        }
+    }
+
+    fn child_row(
+        name: &str,
+        cost_usd: f64,
+        running_since: Option<&str>,
+        last_activity: &str,
+    ) -> SessionRow {
+        SessionRow {
+            provider: Provider::OpenCode,
+            name: name.to_string(),
+            model: "qwen3.8-flash-next".to_string(),
+            cost_usd,
+            running_since: running_since.map(utc),
+            last_activity: Some(utc(last_activity)),
+            children: Vec::new(),
         }
     }
 
@@ -567,6 +595,7 @@ mod tests {
                 timer: "03:41".into(),
                 running: true,
                 provider: "claude".into(),
+                sub: false,
             }]
         );
     }
@@ -589,6 +618,7 @@ mod tests {
                 timer: "".into(),
                 running: false,
                 provider: "claude".into(),
+                sub: false,
             }]
         );
     }
@@ -608,6 +638,105 @@ mod tests {
         let claude = session_row("cl", "opus", 1.0, None, Some(utc("2026-11-25T05:00:00Z")));
         let rows = expanded(vec![claude], 0, Vec::new()).rows;
         assert_eq!(rows[0].provider, "claude");
+    }
+
+    #[test]
+    fn a_row_with_running_children_emits_sub_rows_after_it() {
+        let mut thread = session_row(
+            "thread",
+            "opus",
+            5.0,
+            Some(utc("2026-11-25T06:16:19Z")),
+            Some(utc("2026-11-25T06:19:58Z")),
+        );
+        thread.children = vec![
+            child_row(
+                "qwen one",
+                2.0,
+                Some("2026-11-25T06:18:19Z"),
+                "2026-11-25T06:19:00Z",
+            ),
+            child_row(
+                "qwen two",
+                1.0,
+                Some("2026-11-25T06:19:19Z"),
+                "2026-11-25T06:19:58Z",
+            ),
+        ];
+        assert_eq!(
+            expanded(vec![thread], 0, Vec::new()).rows,
+            vec![
+                RowView {
+                    name: "thread".into(),
+                    model: "opus".into(),
+                    cost: "$5.00".into(),
+                    timer: "03:41".into(),
+                    running: true,
+                    provider: "claude".into(),
+                    sub: false,
+                },
+                RowView {
+                    name: "qwen one".into(),
+                    model: "qwen3.8-flash-next".into(),
+                    cost: "$2.00".into(),
+                    timer: "01:41".into(),
+                    running: true,
+                    provider: "opencode".into(),
+                    sub: true,
+                },
+                RowView {
+                    name: "qwen two".into(),
+                    model: "qwen3.8-flash-next".into(),
+                    cost: "$1.00".into(),
+                    timer: "00:41".into(),
+                    running: true,
+                    provider: "opencode".into(),
+                    sub: true,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn only_the_first_three_children_get_a_sub_row() {
+        let mut thread = session_row(
+            "thread",
+            "opus",
+            5.0,
+            Some(utc("2026-11-25T06:16:19Z")),
+            Some(utc("2026-11-25T06:19:58Z")),
+        );
+        thread.children = (0..4)
+            .map(|n| {
+                child_row(
+                    &format!("c{n}"),
+                    1.0,
+                    (n != 1).then_some("2026-11-25T06:19:19Z"),
+                    "2026-11-25T06:19:58Z",
+                )
+            })
+            .collect();
+        let rows = expanded(vec![thread], 0, Vec::new()).rows;
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].name, "thread");
+        assert!(!rows[0].sub);
+        assert_eq!(
+            rows[1..]
+                .iter()
+                .map(|view| view.name.to_string())
+                .collect::<Vec<String>>(),
+            vec!["c0".to_string(), "c1".to_string(), "c2".to_string()]
+        );
+        assert!(rows[1..].iter().all(|view| view.sub));
+        assert_eq!(rows[2].timer, "");
+        assert!(rows[2].running, "a sub row is always shown running");
+    }
+
+    #[test]
+    fn a_row_without_children_emits_one_view_that_is_not_a_sub_row() {
+        let rows = expanded(vec![running_row("thread")], 0, Vec::new()).rows;
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].sub);
     }
 
     #[test]

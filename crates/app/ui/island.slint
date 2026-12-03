@@ -109,6 +109,7 @@ export struct RowView {
     timer: string,
     running: bool,
     provider: string,
+    sub: bool,
 }
 
 export struct BarView {
@@ -205,10 +206,20 @@ component AgentIcon inherits Image {
 
 component SessionRow inherits Rectangle {
     in property <RowView> session;
-    height: 22px;
+    height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
         spacing: 8px;
-        VerticalLayout {
+        if root.session.sub : VerticalLayout {
+            alignment: center;
+            padding-left: 14px;
+            Text {
+                text: "└";
+                color: Theme.tertiary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        if !root.session.sub : VerticalLayout {
             alignment: center;
             Rectangle {
                 width: 6px;
@@ -221,15 +232,15 @@ component SessionRow inherits Rectangle {
             alignment: center;
             AgentIcon {
                 provider: root.session.provider;
-                width: 12px;
-                height: 12px;
+                width: root.session.sub ? 10px : 12px;
+                height: root.session.sub ? 10px : 12px;
             }
         }
         Text {
             horizontal-stretch: 1;
             text: root.session.name;
-            color: Theme.label;
-            font-size: 13px;
+            color: root.session.sub ? Theme.secondary : Theme.label;
+            font-size: root.session.sub ? 12px : 13px;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -252,9 +263,9 @@ component SessionRow inherits Rectangle {
         Text {
             width: 64px;
             text: root.session.cost;
-            color: Theme.label;
-            font-size: 13px;
-            font-weight: 600;
+            color: root.session.sub ? Theme.secondary : Theme.label;
+            font-size: root.session.sub ? 12px : 13px;
+            font-weight: root.session.sub ? 400 : 600;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
