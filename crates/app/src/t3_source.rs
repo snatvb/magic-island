@@ -280,6 +280,10 @@ mod tests {
     const AT: &str = "2026-12-02T10:00:00.000Z";
 
     fn read_beside_an_odd_codex_thread(name: &str, payload: &str) -> Vec<SessionLink> {
+        read_beside_an_odd_thread(name, "codex", payload)
+    }
+
+    fn read_beside_an_odd_thread(name: &str, provider: &str, payload: &str) -> Vec<SessionLink> {
         let dir = TempDir::new(name);
         let db = create_t3_db(&dir.db());
         insert_link(
@@ -289,13 +293,13 @@ mod tests {
             AT,
         );
         db.execute(
-            "insert into orchestration_v2_projection_provider_threads values ('t-odd', 'codex', 'codex', ?1)",
-            params![payload],
+            "insert into orchestration_v2_projection_provider_threads values ('t-odd', ?1, ?1, ?2)",
+            params![provider, payload],
         )
         .unwrap();
         db.execute(
-            "insert into orchestration_v2_projection_subagents values ('t-parent', 't-odd', 'codex', 'app_owned', ?1)",
-            params![AT],
+            "insert into orchestration_v2_projection_subagents values ('t-parent', 't-odd', ?1, 'app_owned', ?2)",
+            params![provider, AT],
         )
         .unwrap();
         drop(db);
@@ -326,6 +330,22 @@ mod tests {
             read_beside_an_odd_codex_thread("malformed", "not json"),
             only_the_good_link()
         );
+    }
+
+    #[test]
+    fn a_numeric_id_of_a_known_provider_keeps_the_good_link() {
+        let links = read_beside_an_odd_thread(
+            "known-numeric-id",
+            "opencode",
+            r#"{"nativeThreadRef":{"nativeId":12345}}"#,
+        );
+        assert!(links.contains(&only_the_good_link()[0]), "{links:?}");
+    }
+
+    #[test]
+    fn malformed_json_in_a_known_thread_keeps_the_good_link() {
+        let links = read_beside_an_odd_thread("known-malformed", "claudeAgent", "not json");
+        assert_eq!(links, only_the_good_link());
     }
 
     #[test]

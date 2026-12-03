@@ -1244,6 +1244,92 @@ mod tests {
         assert_eq!(snapshot.rows[0].model, "opus");
     }
 
+    #[test]
+    fn a_chain_whose_top_is_from_last_week_roots_at_the_highest_eligible() {
+        let leaf = opencode_finished("ses_leaf", utc("2026-12-02T11:20:00Z"), 4);
+        let middle = finished("middle", OPUS, utc("2026-12-01T11:00:00Z"), 2);
+        let top = finished("top", OPUS, utc("2026-11-27T11:00:00Z"), 50);
+        let links = [
+            link(
+                (Provider::OpenCode, "ses_leaf"),
+                (Provider::Claude, "middle"),
+            ),
+            link((Provider::Claude, "middle"), (Provider::Claude, "top")),
+        ];
+        let snapshot = linked(&[leaf, middle, top], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "middle");
+        assert!(within(snapshot.rows[0].cost_usd, 6.0));
+        assert!(within(snapshot.week_usd, 6.0));
+    }
+
+    #[test]
+    fn a_cycle_with_one_eligible_member_roots_at_it() {
+        let old = finished("aa", OPUS, utc("2026-11-27T11:00:00Z"), 50);
+        let fresh = finished("bb", OPUS, utc("2026-12-02T11:00:00Z"), 2);
+        let entry = opencode_finished("ses_e", utc("2026-12-02T11:30:00Z"), 4);
+        let links = [
+            link((Provider::Claude, "aa"), (Provider::Claude, "bb")),
+            link((Provider::Claude, "bb"), (Provider::Claude, "aa")),
+            link((Provider::OpenCode, "ses_e"), (Provider::Claude, "aa")),
+        ];
+        let snapshot = linked(&[old, fresh, entry], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "bb");
+        assert!(within(snapshot.rows[0].cost_usd, 6.0));
+    }
+
+    #[test]
+    fn a_cycle_of_last_week_members_leaves_its_entry_its_own_row() {
+        let a = finished("aa", OPUS, utc("2026-11-27T11:00:00Z"), 50);
+        let b = finished("bb", OPUS, utc("2026-11-27T12:00:00Z"), 60);
+        let entry = opencode_finished("ses_e", utc("2026-12-02T11:30:00Z"), 4);
+        let links = [
+            link((Provider::Claude, "aa"), (Provider::Claude, "bb")),
+            link((Provider::Claude, "bb"), (Provider::Claude, "aa")),
+            link((Provider::OpenCode, "ses_e"), (Provider::Claude, "aa")),
+        ];
+        let snapshot = linked(&[a, b, entry], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].provider, Provider::OpenCode);
+        assert!(within(snapshot.rows[0].cost_usd, 4.0));
+    }
+
+    #[test]
+    fn a_parent_running_across_monday_midnight_stays_the_root() {
+        let parent = running("parent", OPUS, utc("2026-11-29T23:59:30Z"), 2);
+        let child = opencode_running("ses_child", utc("2026-11-30T00:00:30Z"), 3);
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-11-30T00:01:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "parent");
+        let (_, total, count) = running_collapse(&snapshot);
+        assert_eq!(count, 1);
+        assert!(within(total, 5.0));
+    }
+
+    #[test]
+    fn a_parent_active_exactly_at_the_week_start_is_a_root() {
+        let parent = finished("parent", OPUS, utc("2026-11-30T00:00:00Z"), 2);
+        let child = opencode_finished("ses_child", utc("2026-12-02T11:00:00Z"), 3);
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert_eq!(snapshot.rows[0].name, "parent");
+        assert!(within(snapshot.rows[0].cost_usd, 5.0));
+    }
+
+    #[test]
+    fn a_last_week_child_adds_nothing_to_a_today_parent() {
+        let parent = finished("parent", OPUS, utc("2026-12-02T11:00:00Z"), 2);
+        let child = opencode_finished("ses_child", utc("2026-11-28T11:00:00Z"), 40);
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+        assert!(
+            within(snapshot.rows[0].cost_usd, 2.0),
+            "{:?}",
+            snapshot.rows
+        );
+    }
+
     fn long_chain(length: usize, closed: bool) -> (Vec<Session>, Vec<SessionLink>) {
         let sessions = (0..length)
             .map(|n| {

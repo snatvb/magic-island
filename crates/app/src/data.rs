@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io;
@@ -36,10 +36,21 @@ struct OpenCodePart {
     warned: bool,
 }
 
+type SessionKey = (Provider, String);
+
 struct T3Part {
     db: PathBuf,
     links: Vec<SessionLink>,
+    unlinked: HashMap<SessionKey, Instant>,
     warned: bool,
+}
+
+impl T3Part {
+    fn forget_linked(&mut self) {
+        let links = &self.links;
+        self.unlinked
+            .retain(|key, _| !links.iter().any(|link| &link.child == key));
+    }
 }
 
 enum OpencodeRead {
@@ -87,6 +98,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             t3: Some(T3Part {
                 db,
                 links: Vec::new(),
+                unlinked: HashMap::new(),
                 warned: false,
             }),
             ..self
@@ -105,6 +117,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         match read_links(&part.db, week) {
             Ok(links) => {
                 part.links = links;
+                part.forget_linked();
                 part.warned = false;
             }
             Err(error) => {
@@ -211,15 +224,28 @@ impl<Tz: TimeZone> DataSource<Tz> {
             .chain(self.opencode.iter().flat_map(|part| part.store.sessions()))
     }
 
-    fn session_keys(&self) -> HashSet<(Provider, String)> {
+    fn session_keys(&self) -> HashSet<SessionKey> {
         self.sessions()
             .map(|session| (session.provider(), session.id().to_string()))
             .collect()
     }
 
-    fn has_session_beyond(&self, known: &HashSet<(Provider, String)>) -> bool {
+    fn sessions_beyond(&self, known: &HashSet<SessionKey>) -> Vec<SessionKey> {
         self.sessions()
-            .any(|session| !known.contains(&(session.provider(), session.id().to_string())))
+            .map(|session| (session.provider(), session.id().to_string()))
+            .filter(|key| !known.contains(key))
+            .collect()
+    }
+
+    fn awaits_links(&mut self, fresh: Vec<SessionKey>, now: Instant, wait: Duration) -> bool {
+        let Some(part) = self.t3.as_mut() else {
+            return false;
+        };
+        part.unlinked
+            .extend(fresh.into_iter().map(|key| (key, now)));
+        part.unlinked
+            .retain(|_, appeared| now.duration_since(*appeared) < wait);
+        !part.unlinked.is_empty()
     }
 
     pub fn snapshot(&self) -> IslandSnapshot {
@@ -255,6 +281,7 @@ pub enum DataEvent {
 pub struct LoopTimings {
     pub batch: Duration,
     pub idle_rebuild: Duration,
+    pub link_wait: Duration,
 }
 
 impl Default for LoopTimings {
@@ -262,6 +289,7 @@ impl Default for LoopTimings {
         LoopTimings {
             batch: Duration::from_millis(250),
             idle_rebuild: Duration::from_secs(30),
+            link_wait: Duration::from_secs(30),
         }
     }
 }
@@ -410,7 +438,8 @@ pub fn run_loop<Tz: TimeZone>(
         if opencode_changed {
             source.read_opencode(OpencodeRead::New);
         }
-        let relink = source.has_session_beyond(&known);
+        let fresh = source.sessions_beyond(&known);
+        let relink = source.awaits_links(fresh, Instant::now(), timings.link_wait);
         let maintained = maintenance_if_due(
             &mut source,
             &mut on_maintenance,
@@ -882,6 +911,7 @@ mod tests {
         LoopTimings {
             batch: Duration::from_millis(batch),
             idle_rebuild: Duration::from_millis(idle_rebuild),
+            ..LoopTimings::default()
         }
     }
 
@@ -3262,5 +3292,204 @@ mod tests {
         assert_eq!(after.rows.len(), 2, "{:?}", after.rows);
         drop(events);
         handle.join().expect("the loop thread ends");
+    }
+
+    fn claude_thread(
+        thread: &'static str,
+        id: &'static str,
+    ) -> crate::t3_source::fixtures::Thread<'static> {
+        crate::t3_source::fixtures::Thread {
+            thread,
+            provider: "claudeAgent",
+            native_id: Some(id),
+        }
+    }
+
+    #[test]
+    fn a_new_claude_child_from_files_folds_in_the_same_update() {
+        let fixture = linked_fixture("t3-claude-kid");
+        let db = crate::t3_source::fixtures::create_t3_db(&fixture.t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            2
+        );
+
+        crate::t3_source::fixtures::insert_link(
+            &db,
+            &claude_thread("t-parent", "parent"),
+            &claude_thread("t-kid", "kid"),
+            "2026-11-25T10:02:00.000Z",
+        );
+        drop(db);
+        fixture.root.write(
+            "p/kid.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-25T10:02:00.000Z"),
+                opus_line("2026-11-25T10:03:00.000Z", "msg_k", "end_turn")
+            ),
+            None,
+        );
+        events
+            .send(changed(vec![fixture.root.path.join("p/kid.jsonl")]))
+            .unwrap();
+
+        let after = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(after.rows.len(), 2, "{:?}", after.rows);
+        assert!(
+            after.rows.iter().all(|row| row.name != "kid"),
+            "{:?}",
+            after.rows
+        );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    fn rows_by_cost(snapshot: &IslandSnapshot) -> Vec<(String, f64)> {
+        snapshot
+            .rows
+            .iter()
+            .map(|row| (row.name.clone(), row.cost_usd))
+            .collect()
+    }
+
+    fn second_child_answer(connection: &rusqlite::Connection) {
+        completed_opus_answer(
+            connection,
+            "m2",
+            "ses_qwen",
+            "2026-11-25T10:04:10Z",
+            "2026-11-25T10:04:20Z",
+        );
+    }
+
+    #[test]
+    fn a_link_written_after_the_child_appeared_folds_on_the_childs_next_update() {
+        let (fixture, connection) = linked_source_without_the_child("t3-late-link");
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            1
+        );
+        add_the_child(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            2
+        );
+
+        link_qwen_to_parent(&fixture.t3);
+        second_child_answer(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+
+        let next = next_snapshot(&snapshots, Duration::from_secs(2));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert_eq!(next.rows.len(), 1, "{:?}", rows_by_cost(&next));
+        assert_eq!(next.rows[0].name, "parent");
+        assert!(
+            within(next.rows[0].cost_usd, 12.0),
+            "{:?}",
+            rows_by_cost(&next)
+        );
+    }
+
+    fn rollback_journal_t3(path: &Path) -> rusqlite::Connection {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute_batch(
+            "pragma journal_mode = delete;
+             create table orchestration_v2_projection_subagents (thread_id text, child_thread_id text, provider text, origin text, updated_at text);
+             create table orchestration_v2_projection_provider_threads (thread_id text primary key, provider text, driver text, payload_json text);",
+        )
+        .unwrap();
+        db
+    }
+
+    fn lock_exclusively(db: &rusqlite::Connection) {
+        db.execute_batch(
+            "begin exclusive; insert into orchestration_v2_projection_subagents values ('x', 'y', 'z', 'app_owned', 'w');",
+        )
+        .unwrap();
+    }
+
+    fn one_locked_read(path: &Path) -> Duration {
+        let started = Instant::now();
+        let outcome = read_links(path, utc("2026-11-23T00:00:00Z"));
+        assert!(outcome.is_err());
+        started.elapsed()
+    }
+
+    #[test]
+    fn a_new_session_in_a_maintenance_update_reads_t3_once() {
+        let (fixture, connection) = linked_source_without_the_child("t3-read-once");
+        let t3 = rollback_journal_t3(&fixture.t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        lock_exclusively(&t3);
+        let one_read = one_locked_read(&fixture.t3);
+        let maintenance = Arc::new(AtomicUsize::new(0));
+        let (events, snapshots, handle) =
+            spawn_loop_counting(source, loop_timings(400, 300), Arc::clone(&maintenance));
+        let _ = next_snapshot(&snapshots, Duration::from_secs(2));
+        let waited = Instant::now();
+        while maintenance_count(&maintenance) == 0 && waited.elapsed() < Duration::from_secs(5) {
+            std::thread::yield_now();
+        }
+        let before = maintenance_count(&maintenance);
+
+        add_the_child(&connection);
+        let sent = Instant::now();
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        let _ = next_snapshot(&snapshots, Duration::from_secs(6));
+        let took = sent.elapsed();
+        let after = maintenance_count(&maintenance);
+
+        t3.execute_batch("rollback").unwrap();
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert_eq!(after, before + 1);
+        assert!(
+            took < Duration::from_millis(400) + one_read * 3 / 2,
+            "two T3 reads in one update: {} ms, one read {} ms",
+            took.as_millis(),
+            one_read.as_millis()
+        );
+    }
+
+    #[test]
+    fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
+        let (fixture, connection) = linked_source_without_the_child("t3-link-wait");
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let timings = LoopTimings {
+            link_wait: Duration::from_millis(200),
+            ..loop_timings(20, 60_000)
+        };
+        let (events, snapshots, handle) = spawn_loop(source, timings);
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            1
+        );
+        add_the_child(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            2
+        );
+        thread::sleep(Duration::from_millis(400));
+
+        link_qwen_to_parent(&fixture.t3);
+        second_child_answer(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+
+        let next = next_snapshot(&snapshots, Duration::from_secs(2));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert_eq!(next.rows.len(), 2, "{:?}", rows_by_cost(&next));
     }
 }
