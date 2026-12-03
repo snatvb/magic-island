@@ -265,7 +265,8 @@ fn missing_logs_folder() {
 
     let (stdout, stderr, code) = fixture.dump(&missing_logs(&fixture.root), &settings);
 
-    assert_eq!(stdout, EMPTY_OUTPUT);
+    let expected = EMPTY_OUTPUT.replace("month $0.00\n", "month —\n");
+    assert_eq!(stdout, expected);
     assert_eq!(code, Some(0));
     assert!(stderr.contains("logs folder not readable"), "{stderr}");
 }

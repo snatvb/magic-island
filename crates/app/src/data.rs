@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
-use chrono::{DateTime, Days, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use notify::Watcher;
 
 use agent_island_core::island::{
-    IslandSnapshot, LedgerSyncPlan, SessionLink, build_snapshot, fill_month, ledger_sync_plan,
-    week_start,
+    IslandSnapshot, LEDGER_GRACE_SECONDS, LedgerSyncPlan, SessionLink, build_snapshot, fill_month,
+    ledger_sync_plan, week_start,
 };
 use agent_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
 use agent_island_core::limits::LimitWindow;
@@ -78,6 +78,7 @@ pub struct DataSource<Tz: TimeZone> {
     backfill_retry: Option<Instant>,
     ledger_warned: bool,
     backfill_tx: Option<Sender<Vec<(NaiveDate, LedgerDay)>>>,
+    backfill_join: Option<std::thread::JoinHandle<()>>,
 }
 
 pub struct LedgerConfig {
@@ -103,6 +104,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             backfill_retry: None,
             ledger_warned: false,
             backfill_tx: None,
+            backfill_join: None,
         }
     }
 
@@ -179,13 +181,16 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub fn cold_scan(&mut self) -> io::Result<ScanReport> {
         let started = Instant::now();
-        let week = week_start((self.clock)(), &self.tz);
-        self.read_opencode(OpencodeRead::Week(week));
+        let window = self.memory_window_start();
+        self.read_opencode(OpencodeRead::Week(window));
         self.read_t3();
-        let since = SystemTime::from(week);
+        let since = SystemTime::from(window);
         let paths = cold_scan_paths(self.store.root(), since)?;
         for path in &paths {
             let _ = self.store.ingest(path);
+        }
+        if self.ledger.is_some() {
+            self.memory_since = Some(window);
         }
         Ok(ScanReport {
             files: paths.len(),
@@ -197,7 +202,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
         })
     }
 
+    fn memory_window_start(&self) -> DateTime<Utc> {
+        let now = (self.clock)();
+        week_start(now - TimeDelta::seconds(LEDGER_GRACE_SECONDS), &self.tz)
+    }
+
     fn read_opencode(&mut self, mode: OpencodeRead) {
+        let window = self.memory_window_start();
+        let keep_from = self.memory_since.unwrap_or(window);
         let Some(part) = self.opencode.as_mut() else {
             return;
         };
@@ -205,8 +217,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             if !part.db.is_file() {
                 return;
             }
-            let week = week_start((self.clock)(), &self.tz);
-            part.reader = Some(OpenCodeReader::new(part.db.clone(), week));
+            part.reader = Some(OpenCodeReader::new(part.db.clone(), window));
         }
         let reader = part.reader.as_mut().expect("the reader was just created");
         let stamp = change_stamp(&part.db);
@@ -224,8 +235,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 for row in rows.sessions {
                     part.store.apply_session(row);
                 }
-                let week = week_start((self.clock)(), &self.tz);
-                for answer in rows.answers.into_iter().filter(|answer| answer.at >= week) {
+                for answer in rows
+                    .answers
+                    .into_iter()
+                    .filter(|answer| answer.at >= keep_from)
+                {
                     part.store.apply_answer(answer);
                 }
             }
@@ -374,6 +388,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub fn finish_ledger_backfill(&mut self, days: Vec<(NaiveDate, LedgerDay)>) {
         self.backfill_running = false;
+        self.backfill_join = None;
         self.backfill_retry = Some(Instant::now() + LEDGER_BACKFILL_RETRY);
         self.remember_ledger_days(days);
     }
@@ -432,27 +447,39 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let now = (self.clock)();
         let week = week_start(now, &self.tz);
         let plan = ledger_sync_plan(now, &self.tz, ledger, memory_since, week);
-        let Some(first) = plan.backfill_from else {
+        if plan.backfill_dates.is_empty() {
             self.backfill_retry = None;
             return;
-        };
-        let dates = backfill_dates(first, memory_since, &self.tz);
-        if dates.is_empty() {
-            return;
         }
-        let since = day_bounds(first, &self.tz).0;
+        let dates = plan.backfill_dates;
+        let since = day_bounds(dates[0], &self.tz).0;
         let root = self.store.root().to_path_buf();
         let filters = self.store.filters().to_vec();
         let prices = self.prices.clone();
         let db = self.opencode.as_ref().map(|part| part.db.clone());
         let tz = self.tz.clone();
         self.backfill_running = true;
-        std::thread::spawn(move || {
+        let join = std::thread::spawn(move || {
             agent_island_win::run_in_background_mode();
             let days =
                 collect_backfill_days(&root, &filters, db.as_deref(), &prices, &tz, since, &dates);
             let _ = sender.send(days);
         });
+        self.backfill_join = Some(join);
+    }
+
+    pub fn note_backfill_stopped(&mut self) -> bool {
+        let dead = self.backfill_running
+            && self
+                .backfill_join
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished);
+        if !dead {
+            return false;
+        }
+        self.backfill_join = None;
+        self.finish_ledger_backfill(Vec::new());
+        true
     }
 
     pub fn run_ledger_backfill_sync(&mut self) {
@@ -462,14 +489,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let now = (self.clock)();
         let week = week_start(now, &self.tz);
         let plan = ledger_sync_plan(now, &self.tz, ledger, memory_since, week);
-        let Some(first) = plan.backfill_from else {
-            return;
-        };
-        let dates = backfill_dates(first, memory_since, &self.tz);
-        if dates.is_empty() {
+        if plan.backfill_dates.is_empty() {
             return;
         }
-        let since = day_bounds(first, &self.tz).0;
+        let dates = plan.backfill_dates;
+        let since = day_bounds(dates[0], &self.tz).0;
         let root = self.store.root().to_path_buf();
         let filters = self.store.filters().to_vec();
         let prices = self.prices.clone();
@@ -528,20 +552,20 @@ impl<Tz: TimeZone> DataSource<Tz> {
     pub fn snapshot(&self) -> IslandSnapshot {
         let sessions = self.sessions();
         let links = self.t3.as_ref().map_or(&[][..], |part| &part.links);
-        let mut snapshot = build_snapshot(
-            sessions,
-            links,
-            &self.prices,
-            &self.limits,
-            (self.clock)(),
-            &self.tz,
-        );
+        let now = (self.clock)();
+        let mut snapshot =
+            build_snapshot(sessions, links, &self.prices, &self.limits, now, &self.tz);
         if let Some(ledger) = self.ledger.as_ref() {
+            let memory_since = self
+                .memory_since
+                .unwrap_or_else(|| week_start(now, &self.tz));
             fill_month(
                 &mut snapshot,
+                self.sessions(),
                 ledger,
                 &self.prices,
-                (self.clock)(),
+                memory_since,
+                now,
                 &self.tz,
             );
         }
@@ -560,22 +584,6 @@ const LEDGER_RETENTION_DAYS: u64 = 35;
 const LEDGER_BACKFILL_RETRY: Duration = Duration::from_secs(3600);
 const BACKFILL_POLL: Duration = Duration::from_millis(100);
 
-fn backfill_dates<Tz: TimeZone>(
-    first: NaiveDate,
-    memory_since: DateTime<Utc>,
-    tz: &Tz,
-) -> Vec<NaiveDate> {
-    let mut dates = Vec::new();
-    let mut date = first;
-    while day_bounds(date, tz).0 < memory_since {
-        dates.push(date);
-        date = date
-            .checked_add_days(Days::new(1))
-            .expect("date stays inside the chrono range");
-    }
-    dates
-}
-
 fn collect_backfill_days<Tz: TimeZone>(
     root: &Path,
     filters: &[String],
@@ -586,20 +594,36 @@ fn collect_backfill_days<Tz: TimeZone>(
     dates: &[NaiveDate],
 ) -> Vec<(NaiveDate, LedgerDay)> {
     let mut store = SessionStore::new(root.to_path_buf(), filters.to_vec());
-    if let Ok(paths) = cold_scan_paths(root, SystemTime::from(since)) {
-        for path in &paths {
-            let _ = store.ingest(path);
+    let paths = match cold_scan_paths(root, SystemTime::from(since)) {
+        Ok(paths) => paths,
+        Err(error) => {
+            eprintln!("ledger backfill: {error}");
+            return Vec::new();
+        }
+    };
+    for path in &paths {
+        if let Err(error) = store.ingest(path)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!("ledger backfill: {error}");
+            return Vec::new();
         }
     }
     let mut opencode = OpenCodeStore::default();
-    if let Some(db) = db
-        && let Ok(rows) = OpenCodeReader::new(db.to_path_buf(), since).read_week(since)
-    {
-        for row in rows.sessions {
-            opencode.apply_session(row);
-        }
-        for row in rows.answers {
-            opencode.apply_answer(row);
+    if let Some(db) = db {
+        match OpenCodeReader::new(db.to_path_buf(), since).read_week(since) {
+            Ok(rows) => {
+                for row in rows.sessions {
+                    opencode.apply_session(row);
+                }
+                for row in rows.answers {
+                    opencode.apply_answer(row);
+                }
+            }
+            Err(error) => {
+                eprintln!("ledger backfill: {error}");
+                return Vec::new();
+            }
         }
     }
     dates
@@ -806,7 +830,8 @@ pub fn run_loop<Tz>(
                 if had_backfill {
                     source.finish_ledger_backfill(backfilled);
                 }
-                if read || had_backfill {
+                let died = !had_backfill && source.note_backfill_stopped();
+                if read || had_backfill || died {
                     let snapshot = source.snapshot();
                     if snapshot != last {
                         on_snapshot(snapshot.clone());
@@ -1077,6 +1102,7 @@ mod tests {
     use agent_island_core::island::{Collapsed, LimitRing};
     use agent_island_core::limits::LimitKind;
     use agent_island_core::session::Provider;
+    use chrono::Days;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -4921,13 +4947,14 @@ mod tests {
 
         seconds.store(utc("2026-11-30T00:01:00Z").timestamp(), Ordering::SeqCst);
         source.maintain_ledger();
-        assert_eq!(
-            source.snapshot().month_usd,
-            None,
-            "Sunday is still inside the grace period"
+        let early = source.snapshot();
+        assert!(
+            within(early.month_usd.expect("memory still holds Sunday"), 4.0),
+            "Sunday is inside the grace period and memory has not been forgotten: {:?}",
+            early.month_usd
         );
 
-        seconds.store(utc("2026-11-30T00:03:00Z").timestamp(), Ordering::SeqCst);
+        seconds.store(utc("2026-11-30T00:31:00Z").timestamp(), Ordering::SeqCst);
         source.maintain_ledger();
         let snapshot = source.snapshot();
         assert!(
@@ -4949,5 +4976,801 @@ mod tests {
         let (_, clock) = movable_clock(utc("2026-12-02T12:00:00Z"));
         let source = root.source(clock);
         assert_eq!(source.snapshot().month_usd, None);
+    }
+
+    fn filled_ledger<Tz: TimeZone>(
+        tz: &Tz,
+        from: NaiveDate,
+        to: NaiveDate,
+        skip: &[NaiveDate],
+    ) -> Ledger {
+        let mut ledger = Ledger::new(PriceTable::embedded().tiers(), Vec::new());
+        let mut date = from;
+        while date < to {
+            if !skip.contains(&date) {
+                let (start, end) = day_bounds(date, tz);
+                ledger.insert(
+                    date,
+                    LedgerDay {
+                        start,
+                        end,
+                        rows: Vec::new(),
+                    },
+                );
+            }
+            date = date.succ_opt().expect("a next day");
+        }
+        ledger
+    }
+
+    fn day_of(instant: &str) -> NaiveDate {
+        utc(instant).date_naive()
+    }
+
+    fn month_truth<Tz: TimeZone>(
+        root: &Path,
+        db: Option<&Path>,
+        tz: &Tz,
+        now: DateTime<Utc>,
+    ) -> f64 {
+        let today = now.with_timezone(tz).date_naive();
+        let first = today - TimeDelta::days(29);
+        let (start, _) = day_bounds(first, tz);
+        let mut store = SessionStore::new(root.to_path_buf(), Vec::new());
+        for path in cold_scan_paths(root, SystemTime::UNIX_EPOCH).expect("the fixture root exists")
+        {
+            let _ = store.ingest(&path);
+        }
+        let mut opencode = OpenCodeStore::default();
+        if let Some(db) = db {
+            let rows = OpenCodeReader::new(db.to_path_buf(), start)
+                .read_week(start)
+                .expect("the fixture database reads");
+            for row in rows.sessions {
+                opencode.apply_session(row);
+            }
+            for row in rows.answers {
+                opencode.apply_answer(row);
+            }
+        }
+        let prices = PriceTable::embedded();
+        store
+            .sessions()
+            .chain(opencode.sessions())
+            .map(|session| session.cost_between(&prices, start, now + TimeDelta::days(8)))
+            .sum()
+    }
+
+    fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
+        let root = TempRoot::new(name);
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-29T23:00:00Z"),
+            None,
+            ms("2026-11-29T23:00:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-29T23:00:00Z",
+            "2026-11-29T23:01:00Z",
+        );
+        let evening = utc("2026-11-29T23:59:00Z");
+        let (seconds, clock) = movable_clock(evening);
+        let mut source = root
+            .source(clock)
+            .with_opencode(db.clone())
+            .with_ledger(LedgerConfig {
+                path: None,
+                ledger: filled_ledger(
+                    &Utc,
+                    day_of("2026-10-20T00:00:00Z"),
+                    day_of("2026-11-23T00:00:00Z"),
+                    &[],
+                ),
+                memory_since: week_start(evening, &Utc),
+            });
+        source.cold_scan().expect("the scan succeeds");
+
+        completed_opus_answer(&connection, "m2", "s1", "2026-11-29T23:59:40Z", finished);
+        seconds.store(utc(read_at).timestamp(), Ordering::SeqCst);
+        source.read_opencode(OpencodeRead::New);
+        seconds.store(utc("2026-11-30T00:31:00Z").timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+
+        let now = utc("2026-11-30T00:31:00Z");
+        let expected = month_truth(&root.path, Some(&db), &Utc, now);
+        let month = source.snapshot().month_usd.expect("the month is known");
+        assert!(
+            within(month, expected),
+            "Sunday was captured without the answer read after midnight: month {month} vs truth {expected}"
+        );
+    }
+
+    #[test]
+    fn an_opencode_answer_finished_after_midnight_stays_in_sunday() {
+        opencode_midnight(
+            "oc-midnight",
+            "2026-11-30T00:00:20Z",
+            "2026-11-30T00:00:30Z",
+        );
+    }
+
+    #[test]
+    fn an_opencode_answer_read_before_midnight_stays_in_sunday() {
+        opencode_midnight(
+            "oc-midnight-control",
+            "2026-11-29T23:59:50Z",
+            "2026-11-29T23:59:55Z",
+        );
+    }
+
+    fn opencode_lock(name: &str, locked: bool) {
+        let root = TempRoot::new(name);
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        connection
+            .execute_batch("pragma journal_mode = delete")
+            .expect("the journal switches to delete");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-22T10:00:00Z"),
+            Some(ms("2026-11-22T10:02:00Z")),
+            ms("2026-11-22T10:02:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-22T10:00:00Z",
+            "2026-11-22T10:01:00Z",
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root
+            .source(clock)
+            .with_opencode(db.clone())
+            .with_ledger(LedgerConfig {
+                path: None,
+                ledger: filled_ledger(
+                    &Utc,
+                    day_of("2026-11-03T00:00:00Z"),
+                    day_of("2026-11-30T00:00:00Z"),
+                    &[day_of("2026-11-22T00:00:00Z")],
+                ),
+                memory_since: week_start(now, &Utc),
+            });
+        if locked {
+            connection
+                .execute_batch("begin exclusive")
+                .expect("the write lock holds");
+        }
+        source.run_ledger_backfill_sync();
+        if locked {
+            connection
+                .execute_batch("commit;")
+                .expect("the writer commits");
+        }
+        source.run_ledger_backfill_sync();
+
+        let expected = month_truth(&root.path, Some(&db), &Utc, now);
+        assert!(within(expected, 4.0), "{expected}");
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_none_or(|usd| within(usd, expected)),
+            "the locked read became a final day: month {month:?} vs truth {expected}"
+        );
+        assert!(month.is_some(), "the month stays unknown");
+    }
+
+    #[test]
+    fn a_backfill_during_an_opencode_lock_is_not_stored_as_final() {
+        opencode_lock("oc-lock", true);
+    }
+
+    #[test]
+    fn a_backfill_without_an_opencode_lock_reads_opencode() {
+        opencode_lock("oc-lock-control", false);
+    }
+
+    #[cfg(windows)]
+    fn log_lock(name: &str, locked: bool) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = TempRoot::new(name);
+        root.write(
+            "p/far.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-22T10:00:00.000Z"),
+                opus_line("2026-11-22T10:01:00.000Z", "msg_far", "end_turn")
+            ),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-11-03T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[day_of("2026-11-22T00:00:00Z")],
+            ),
+            memory_since: week_start(now, &Utc),
+        });
+        let lock = locked.then(|| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(root.path.join("p/far.jsonl"))
+                .expect("the exclusive open succeeds")
+        });
+        source.run_ledger_backfill_sync();
+        drop(lock);
+        source.run_ledger_backfill_sync();
+
+        let expected = month_truth(&root.path, None, &Utc, now);
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_none_or(|usd| within(usd, expected)),
+            "a log the backfill could not open became a final day: month {month:?} vs truth {expected}"
+        );
+        assert!(month.is_some(), "the month stays unknown");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backfill_over_a_locked_log_is_not_stored_as_final() {
+        log_lock("file-lock", true);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backfill_over_an_open_log_reads_it() {
+        log_lock("file-lock-control", false);
+    }
+
+    fn zone_east(name: &str, memory_since: DateTime<Utc>) {
+        let root = TempRoot::new(name);
+        let east = chrono::FixedOffset::east_opt(3 * 3600).expect("valid offset");
+        root.write(
+            "p/a.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-30T05:00:00.000Z"),
+                opus_line("2026-11-30T05:01:00.000Z", "msg_a", "end_turn")
+            ),
+            Some(epoch("2026-11-30T05:01:00Z")),
+        );
+        let (seconds, clock) = movable_clock(utc("2026-11-30T07:00:00Z"));
+        let mut source = DataSource::new(
+            SessionStore::new(root.path.clone(), Vec::new()),
+            PriceTable::embedded(),
+            clock,
+            east,
+        )
+        .with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &east,
+                day_of("2026-11-01T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[day_of("2026-11-29T00:00:00Z")],
+            ),
+            memory_since,
+        });
+        source.cold_scan().expect("the scan succeeds");
+        source.run_ledger_backfill_sync();
+        let stored_today = source
+            .ledger
+            .as_ref()
+            .is_some_and(|ledger| ledger.contains_day(day_of("2026-11-30T00:00:00Z"), &east));
+
+        let path = root.path.join("p/a.jsonl");
+        append_line(&path, &prompt("2026-11-30T18:00:00.000Z"));
+        append_line(
+            &path,
+            &opus_line("2026-11-30T18:01:00.000Z", "msg_b", "end_turn"),
+        );
+        source.ingest_changed(vec![path]);
+
+        let later = utc("2026-12-07T07:00:00Z");
+        seconds.store(later.timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        let expected = month_truth(&root.path, None, &east, later);
+        assert!(within(expected, 8.0), "{expected}");
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_none_or(|usd| within(usd, expected)),
+            "Monday was backfilled while still open (stored today: {stored_today}): month {month:?} vs truth {expected}"
+        );
+        assert!(month.is_some(), "the month stays unknown");
+    }
+
+    #[test]
+    fn a_zone_change_east_never_backfills_the_open_day() {
+        zone_east("zone-east", utc("2026-11-30T00:00:00Z"));
+    }
+
+    #[test]
+    fn the_same_zone_all_along_keeps_monday_whole() {
+        zone_east("zone-east-control", utc("2026-11-29T21:00:00Z"));
+    }
+
+    fn built_before(name: &str, built: &str) {
+        let root = TempRoot::new(name);
+        root.write(
+            "p/w.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-25T10:00:00.000Z"),
+                opus_line("2026-11-25T10:01:00.000Z", "msg_w", "end_turn")
+            ),
+            Some(epoch("2026-11-25T10:01:00Z")),
+        );
+        let built = utc(built);
+        let (seconds, clock) = movable_clock(built);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-23T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(built, &Utc),
+        });
+        let scanned = utc("2026-11-30T00:31:00Z");
+        seconds.store(scanned.timestamp(), Ordering::SeqCst);
+        source.cold_scan().expect("the scan succeeds");
+        source.run_ledger_backfill_sync();
+        source.maintain_ledger();
+
+        let expected = month_truth(&root.path, None, &Utc, scanned);
+        assert!(within(expected, 4.0), "{expected}");
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_none_or(|usd| within(usd, expected)),
+            "last week was captured from a memory that starts this Monday: month {month:?} vs truth {expected}"
+        );
+        assert!(month.is_some(), "the month stays unknown");
+    }
+
+    #[test]
+    fn a_source_built_before_monday_and_scanned_after_keeps_last_week() {
+        built_before("built-sunday", "2026-11-29T23:59:59Z");
+    }
+
+    #[test]
+    fn a_source_built_and_scanned_on_monday_keeps_last_week() {
+        built_before("built-monday", "2026-11-30T00:31:00Z");
+    }
+
+    fn streaming(name: &str, last_line: &str, captured: &str) {
+        let root = TempRoot::new(name);
+        let path = root.path.join("p/s.jsonl");
+        root.write(
+            "p/s.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-29T23:59:00.000Z"),
+                assistant(
+                    "2026-11-29T23:59:30.000Z",
+                    "msg_s",
+                    "claude-opus-5-5",
+                    "",
+                    1_000_000,
+                    10
+                )
+            ),
+            Some(epoch("2026-11-29T23:59:30Z")),
+        );
+        let evening = utc("2026-11-29T23:59:40Z");
+        let (seconds, clock) = movable_clock(evening);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-23T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(evening, &Utc),
+        });
+        source.cold_scan().expect("the scan succeeds");
+        let finish = |source: &mut DataSource<Utc>| {
+            append_line(
+                &path,
+                &assistant(
+                    last_line,
+                    "msg_s",
+                    "claude-opus-5-5",
+                    "end_turn",
+                    1_000_000,
+                    200_000,
+                ),
+            );
+            source.ingest_changed(vec![path.clone()]);
+        };
+        let early = last_line < captured;
+        if early {
+            finish(&mut source);
+        }
+        seconds.store(utc(captured).timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        if !early {
+            finish(&mut source);
+        }
+        let now = utc("2026-11-30T00:35:00Z");
+        seconds.store(now.timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+
+        let expected = month_truth(&root.path, None, &Utc, now);
+        let month = source.snapshot().month_usd.expect("the month is known");
+        assert!(
+            within(month, expected),
+            "Sunday was frozen while its last answer was still streaming: month {month} vs truth {expected}"
+        );
+    }
+
+    #[test]
+    fn a_sunday_answer_still_streaming_after_two_minutes_is_not_frozen() {
+        streaming(
+            "streaming",
+            "2026-11-30T00:04:00.000Z",
+            "2026-11-30T00:02:30Z",
+        );
+    }
+
+    #[test]
+    fn a_sunday_answer_finished_inside_the_grace_is_whole() {
+        streaming(
+            "streaming-control",
+            "2026-11-30T00:01:30.000Z",
+            "2026-11-30T00:02:30Z",
+        );
+    }
+
+    fn locked_opencode_db(root: &TempRoot) -> (PathBuf, rusqlite::Connection) {
+        let db = root.path.join("opencode.db");
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        connection
+            .execute_batch("pragma journal_mode = delete;")
+            .expect("rollback journal");
+        let at = ms("2026-11-22T10:00:00Z");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "ses_far",
+            at,
+            Some(at + 60_000),
+            at + 60_000,
+        );
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "m_far",
+            "ses_far",
+            "assistant",
+            at,
+            at + 1_000,
+            &crate::opencode_source::fixtures::answer_data(
+                at,
+                Some(at + 1_000),
+                "claude-opus-5-5",
+                1_000_000,
+                0,
+            ),
+        );
+        (db, connection)
+    }
+
+    fn far_day() -> NaiveDate {
+        day_of("2026-11-22T00:00:00Z")
+    }
+
+    fn month_with_opencode(root: &TempRoot, db: &Path) -> DataSource<Utc> {
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        root.source(clock)
+            .with_opencode(db.to_path_buf())
+            .with_ledger(LedgerConfig {
+                path: None,
+                ledger: preseeded_ledger(now, &[far_day()]),
+                memory_since: week_start(now, &Utc),
+            })
+    }
+
+    #[test]
+    fn a_locked_opencode_db_during_the_backfill_is_retried_later() {
+        let free = TempRoot::new("oc-free");
+        let (free_db, free_connection) = locked_opencode_db(&free);
+        drop(free_connection);
+        let mut control = month_with_opencode(&free, &free_db);
+        control.run_ledger_backfill_sync();
+        let expected = control.snapshot().month_usd.expect("control month");
+
+        let locked = TempRoot::new("oc-locked");
+        let (db, connection) = locked_opencode_db(&locked);
+        connection
+            .execute_batch("begin exclusive;")
+            .expect("exclusive lock");
+        let mut source = month_with_opencode(&locked, &db);
+        source.run_ledger_backfill_sync();
+        connection.execute_batch("commit;").expect("unlock");
+        drop(connection);
+
+        let (tx, rx) = mpsc::channel();
+        source.attach_backfill_tx(tx);
+        source.backfill_retry = None;
+        source.start_ledger_backfill();
+        let restarted = rx.recv_timeout(Duration::from_secs(5)).is_ok();
+        let month = source.snapshot().month_usd;
+        assert!(expected > 0.0);
+        assert!(
+            restarted || month.is_some_and(|usd| within(usd, expected)),
+            "a backfill that could not read OpenCode stored the day as complete: month {month:?}, \
+             expected {expected}"
+        );
+    }
+
+    #[test]
+    fn a_logs_root_missing_during_the_backfill_stores_no_complete_days() {
+        let root = TempRoot::missing("root-missing");
+        let days = collect_backfill_days(
+            &root.path,
+            &[],
+            None,
+            &PriceTable::embedded(),
+            &Utc,
+            utc("2026-11-22T00:00:00Z"),
+            &[far_day()],
+        );
+        assert!(
+            days.is_empty(),
+            "an unreadable logs folder still produced {} empty day(s) for the ledger",
+            days.len()
+        );
+    }
+
+    #[test]
+    fn a_dead_backfill_does_not_keep_the_loop_polling() {
+        let root = TempRoot::new("dead-backfill");
+        let marker = root.path.join("opencode.db");
+        fs::write(&marker, b"").expect("marker file");
+        let now = utc("2026-12-02T12:00:00Z");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let clock: Clock = Box::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            now
+        });
+        let mut source = root
+            .source(clock)
+            .with_opencode(marker)
+            .with_ledger(LedgerConfig {
+                path: None,
+                ledger: preseeded_ledger(now, &[]),
+                memory_since: week_start(now, &Utc),
+            });
+        source.backfill_running = true;
+        let (events, _snapshots, handle) = spawn_loop(source, LoopTimings::default());
+        std::thread::sleep(Duration::from_millis(300));
+        let before = calls.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_secs(2));
+        let wakes = calls.load(Ordering::SeqCst) - before;
+        drop(events);
+        handle.join().expect("the loop ends");
+        assert!(
+            wakes < 3,
+            "with no backfill thread left the loop still wakes {wakes} times in 2 s"
+        );
+    }
+
+    #[test]
+    fn idle_maintenance_does_not_rewrite_the_ledger() {
+        let root = TempRoot::new("idle-save");
+        let path = root.path.join("days.json");
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: Some(path.clone()),
+            ledger: preseeded_ledger(now, &[]),
+            memory_since: week_start(now, &Utc),
+        });
+        source.cold_scan().expect("scan");
+        source.maintain_ledger();
+        let _ = fs::remove_file(&path);
+        for _ in 0..5 {
+            source.maintain_ledger();
+            source.start_ledger_backfill();
+        }
+        assert!(
+            !path.exists(),
+            "an idle maintenance tick rewrote the ledger file"
+        );
+    }
+
+    #[test]
+    fn a_save_into_a_blocked_folder_keeps_the_month_in_memory() {
+        let root = TempRoot::new("blocked");
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let blocker = root.path.join("not-a-folder");
+        fs::write(&blocker, b"x").expect("blocker file");
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: Some(blocker.join("days.json")),
+            ledger: preseeded_ledger(now, &[far_day()]),
+            memory_since: week_start(now, &Utc),
+        });
+        source.run_ledger_backfill_sync();
+        assert!(source.ledger_warned, "the failed save was not reported");
+        assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_held_ledger_file_fails_once_and_the_next_save_lands() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = TempRoot::new("held");
+        let path = root.path.join("days.json");
+        fs::write(&path, "old").expect("old file");
+        let reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1)
+            .open(&path)
+            .expect("held without delete sharing");
+        let held = crate::config::write_atomically(&path, "new");
+        let temp_left = root.path.join("days.json.tmp").exists();
+        drop(reader);
+        let later = crate::config::write_atomically(&path, "newer");
+        let text = fs::read_to_string(&path).expect("file");
+        assert!(held.is_err());
+        assert!(!temp_left);
+        assert!(later.is_ok());
+        assert_eq!(text, "newer");
+    }
+
+    #[test]
+    fn two_starts_run_one_backfill() {
+        let root = TempRoot::new("one-backfill");
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[far_day()]),
+            memory_since: week_start(now, &Utc),
+        });
+        let (tx, rx) = mpsc::channel();
+        source.attach_backfill_tx(tx);
+        source.start_ledger_backfill();
+        source.start_ledger_backfill();
+        let first = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
+        assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+        source.finish_ledger_backfill(first);
+        source.start_ledger_backfill();
+        assert!(!source.backfill_running, "a second backfill started");
+        assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
+    }
+
+    #[test]
+    fn a_cold_scan_after_monday_midnight_keeps_sunday_money() {
+        let root = TempRoot::new("midnight-start");
+        root.write(
+            "p/sun.jsonl",
+            &dated_session("2026-11-29", "msg_sun"),
+            Some(epoch("2026-11-29T10:01:00Z")),
+        );
+        let sunday = day_of("2026-11-29T00:00:00Z");
+        let built = utc("2026-11-29T23:59:59Z");
+        let (seconds, clock) = movable_clock(built);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(utc("2026-11-30T00:31:00Z"), &[sunday]),
+            memory_since: week_start(built, &Utc),
+        });
+        seconds.store(utc("2026-11-30T00:00:01Z").timestamp(), Ordering::SeqCst);
+        source.cold_scan().expect("scan");
+        seconds.store(utc("2026-11-30T00:31:00Z").timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_some_and(|usd| within(usd, 4.0)),
+            "Sunday was captured from a memory that never read it: month {month:?}"
+        );
+    }
+
+    #[test]
+    fn a_logs_dir_run_keeps_a_memory_ledger() {
+        let root = TempRoot::new("logs-dir");
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let options = crate::cli::Options {
+            logs_dir: Some(root.path.clone()),
+            now: Some(utc("2026-12-02T12:00:00Z")),
+            ..crate::cli::Options::default()
+        };
+        let settings = agent_island_core::settings::Settings::default();
+        let mut source =
+            crate::config::source_from_options(&options, &settings).expect("a source from options");
+        source.cold_scan().expect("scan");
+        source.run_ledger_backfill_sync();
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_some(),
+            "a --logs-dir run has no ledger at all, the 30-day total stays a dash"
+        );
+    }
+
+    #[test]
+    fn the_backfill_reads_opencode_answers() {
+        let root = TempRoot::new("oc-read");
+        let (db, connection) = locked_opencode_db(&root);
+        drop(connection);
+        let mut source = month_with_opencode(&root, &db);
+        let (tx, rx) = mpsc::channel();
+        source.attach_backfill_tx(tx);
+        source.start_ledger_backfill();
+        let days = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
+        source.finish_ledger_backfill(days);
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_some_and(|usd| usd > 0.0),
+            "the backfill lost the OpenCode answer: {month:?}"
+        );
+    }
+
+    #[test]
+    fn the_backfill_skips_filtered_folders() {
+        let root = TempRoot::new("filters");
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        root.write(
+            "x--t3-scratch-y/scratch.jsonl",
+            &dated_session("2026-11-22", "msg_scratch"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = DataSource::new(
+            SessionStore::new(root.path.clone(), vec!["--t3-scratch-".to_string()]),
+            PriceTable::embedded(),
+            clock,
+            Utc,
+        )
+        .with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[far_day()]),
+            memory_since: week_start(now, &Utc),
+        });
+        let (tx, rx) = mpsc::channel();
+        source.attach_backfill_tx(tx);
+        source.start_ledger_backfill();
+        let days = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
+        source.finish_ledger_backfill(days);
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_some_and(|usd| within(usd, 4.0)),
+            "the backfill counted a filtered folder: {month:?}"
+        );
     }
 }

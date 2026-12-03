@@ -267,15 +267,24 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
-    let memory_since = week_start(clock(), &Local);
+    let memory_since = week_start(
+        clock() - chrono::TimeDelta::seconds(agent_island_core::island::LEDGER_GRACE_SECONDS),
+        &Local,
+    );
     let mut source = DataSource::new(store, prices.clone(), clock, Local);
-    if let Some(path) = ledger_file(options) {
-        source = source.with_ledger(LedgerConfig {
+    let ledger = match ledger_file(options) {
+        Some(path) => LedgerConfig {
             path: Some(path.clone()),
             ledger: load_ledger(&path, &prices, &settings.session_filters),
             memory_since,
-        });
-    }
+        },
+        None => LedgerConfig {
+            path: None,
+            ledger: Ledger::new(prices.tiers(), settings.session_filters.clone()),
+            memory_since,
+        },
+    };
+    source = source.with_ledger(ledger);
     if let Some(db) = t3_db(
         options.t3_db.as_deref(),
         options.logs_dir.as_deref(),

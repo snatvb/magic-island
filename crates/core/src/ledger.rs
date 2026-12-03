@@ -107,7 +107,7 @@ fn local_midnight<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> DateTime<Utc> {
     }
 }
 
-fn row_cost(prices: &PriceTable, row: &LedgerRow) -> f64 {
+pub(crate) fn row_cost(prices: &PriceTable, row: &LedgerRow) -> f64 {
     prices.cost_of_row(
         &row.model,
         &row.tokens,
@@ -140,11 +140,15 @@ impl Ledger {
         self.days.remove(&date);
     }
 
-    pub fn contains_day<Tz: TimeZone>(&self, date: NaiveDate, tz: &Tz) -> bool {
+    pub fn stored_day<Tz: TimeZone>(&self, date: NaiveDate, tz: &Tz) -> Option<&LedgerDay> {
         let (start, end) = day_bounds(date, tz);
         self.days
             .get(&date)
-            .is_some_and(|day| day.start == start && day.end == end)
+            .filter(|day| day.start == start && day.end == end)
+    }
+
+    pub fn contains_day<Tz: TimeZone>(&self, date: NaiveDate, tz: &Tz) -> bool {
+        self.stored_day(date, tz).is_some()
     }
 
     pub fn prune_before(&mut self, date: NaiveDate) {
@@ -671,6 +675,18 @@ mod tests {
                 naive(2026, 11, 30)
             ]
         );
+    }
+
+    #[test]
+    fn contains_day_and_stored_day_follow_the_zone_bounds_after_a_zone_move() {
+        let prices = PriceTable::embedded();
+        let sessions = sessions();
+        let ledger = ledger_for(&prices, &sessions);
+        let date = naive(2026, 11, 30);
+        assert!(ledger.contains_day(date, &tz(0)));
+        assert!(ledger.stored_day(date, &tz(0)).is_some());
+        assert!(!ledger.contains_day(date, &tz(3)));
+        assert!(ledger.stored_day(date, &tz(3)).is_none());
     }
 
     #[test]

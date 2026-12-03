@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::{DateTime, Datelike, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc};
 
-use crate::ledger::{Ledger, day_bounds};
+use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
@@ -275,11 +275,11 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     tz: &Tz,
 ) -> IslandSnapshot {
     let today = now.with_timezone(tz).date_naive();
-    let day_start = local_midnight(tz, today);
-    let day_end = local_midnight(tz, add_days(today, 1));
+    let day_start = day_bounds(today, tz).0;
+    let day_end = day_bounds(add_days(today, 1), tz).0;
     let days_from_monday = i64::from(today.weekday().num_days_from_monday());
     let week_start = week_start(now, tz);
-    let week_end = local_midnight(tz, add_days(today, 7 - days_from_monday));
+    let week_end = day_bounds(add_days(today, 7 - days_from_monday), tz).0;
 
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut today_usd = 0.0;
@@ -439,42 +439,51 @@ where
     shares
 }
 
-pub fn fill_month<Tz: TimeZone>(
+pub fn fill_month<'a, Tz: TimeZone>(
     snapshot: &mut IslandSnapshot,
+    sessions: impl Iterator<Item = &'a Session>,
     ledger: &Ledger,
     prices: &PriceTable,
+    memory_since: DateTime<Utc>,
     now: DateTime<Utc>,
     tz: &Tz,
 ) {
-    let week = week_start(now, tz);
-    let month_start = add_days(now.with_timezone(tz).date_naive(), -(LEDGER_MONTH_DAYS - 1));
-    let month_end = week.with_timezone(tz).date_naive();
-    if !ledger.missing(month_start, month_end, tz).is_empty() {
+    let today = now.with_timezone(tz).date_naive();
+    let window_start = add_days(today, -(LEDGER_MONTH_DAYS - 1));
+    let sessions: Vec<&Session> = sessions.collect();
+    let mut total = 0.0;
+    let mut models: BTreeMap<String, f64> = BTreeMap::new();
+    let mut agents: BTreeMap<String, f64> = BTreeMap::new();
+    let mut incomplete = false;
+    for offset in 0..LEDGER_MONTH_DAYS {
+        let date = add_days(window_start, offset);
+        let (start, end) = day_bounds(date, tz);
+        let rows: Vec<LedgerRow> = match ledger.stored_day(date, tz) {
+            Some(day) => day.rows.clone(),
+            None => {
+                if date < today && start < memory_since {
+                    incomplete = true;
+                }
+                summarize_day(sessions.iter().copied(), prices, start, end).rows
+            }
+        };
+        for row in &rows {
+            let usd = row_cost(prices, row);
+            total += usd;
+            *models.entry(short_model(prices, &row.model)).or_default() += usd;
+            *agents
+                .entry(provider_label(row.provider).to_string())
+                .or_default() += usd;
+        }
+    }
+    if incomplete {
         snapshot.month_usd = None;
         snapshot.month_models.clear();
         snapshot.month_agents.clear();
         return;
     }
-    snapshot.month_usd = Some(snapshot.week_usd + ledger.cost(prices, month_start, month_end));
-    let mut models: BTreeMap<String, f64> = BTreeMap::new();
-    add_model_shares(
-        &mut models,
-        prices,
-        &ledger.costs_by_model(prices, month_start, month_end),
-    );
-    for share in &snapshot.week_models {
-        *models.entry(share.label.clone()).or_default() += share.usd;
-    }
+    snapshot.month_usd = Some(total);
     snapshot.month_models = sorted_shares(models);
-    let mut agents: BTreeMap<String, f64> = BTreeMap::new();
-    for (provider, usd) in ledger.costs_by_provider(prices, month_start, month_end) {
-        *agents
-            .entry(provider_label(provider).to_string())
-            .or_default() += usd;
-    }
-    for share in &snapshot.week_agents {
-        *agents.entry(share.label.clone()).or_default() += share.usd;
-    }
     snapshot.month_agents = sorted_shares(agents);
 }
 
@@ -490,7 +499,7 @@ pub struct LedgerSyncPlan {
     pub memory_forget: DateTime<Utc>,
     pub ledger_prune_before: NaiveDate,
     pub capture_dates: Vec<NaiveDate>,
-    pub backfill_from: Option<NaiveDate>,
+    pub backfill_dates: Vec<NaiveDate>,
 }
 
 pub fn ledger_sync_plan<Tz: TimeZone>(
@@ -502,20 +511,19 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
 ) -> LedgerSyncPlan {
     let today = now.with_timezone(tz).date_naive();
     let window_start = add_days(today, -(LEDGER_MONTH_DAYS - 1));
-    let week_start_date = week_start.with_timezone(tz).date_naive();
     let mut capture_dates = Vec::new();
+    let mut backfill_dates = Vec::new();
     let mut first_open = None;
-    let mut backfill_from = None;
-    for date in ledger.missing(window_start, week_start_date, tz) {
+    for date in ledger.missing(window_start, today, tz) {
         let (start, end) = day_bounds(date, tz);
-        if start < memory_since {
-            if backfill_from.is_none() {
-                backfill_from = Some(date);
+        if end.timestamp() + LEDGER_GRACE_SECONDS > now.timestamp() {
+            if first_open.is_none() {
+                first_open = Some(date);
             }
-        } else if end.timestamp() + LEDGER_GRACE_SECONDS <= now.timestamp() {
+        } else if start < memory_since {
+            backfill_dates.push(date);
+        } else {
             capture_dates.push(date);
-        } else if first_open.is_none() {
-            first_open = Some(date);
         }
     }
     LedgerSyncPlan {
@@ -525,33 +533,19 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
         },
         ledger_prune_before: add_days(today, -LEDGER_RETENTION_DAYS),
         capture_dates,
-        backfill_from,
+        backfill_dates,
     }
 }
 
+pub const LEDGER_GRACE_SECONDS: i64 = 30 * 60;
+
 const LEDGER_MONTH_DAYS: i64 = 30;
 const LEDGER_RETENTION_DAYS: i64 = 35;
-const LEDGER_GRACE_SECONDS: i64 = 120;
 
 pub fn week_start<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
     let today = now.with_timezone(tz).date_naive();
     let days_from_monday = i64::from(today.weekday().num_days_from_monday());
-    local_midnight(tz, add_days(today, -days_from_monday))
-}
-
-fn local_midnight<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> DateTime<Utc> {
-    let midnight = date
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight always exists as a naive time");
-    let mut shift = TimeDelta::zero();
-    loop {
-        match tz.from_local_datetime(&(midnight + shift)) {
-            LocalResult::Single(local) | LocalResult::Ambiguous(local, _) => {
-                return local.with_timezone(&Utc);
-            }
-            LocalResult::None => shift += TimeDelta::hours(1),
-        }
-    }
+    day_bounds(add_days(today, -days_from_monday), tz).0
 }
 
 fn add_days(date: NaiveDate, days: i64) -> NaiveDate {
@@ -579,6 +573,10 @@ mod tests {
 
     fn tz(hours: i32) -> FixedOffset {
         FixedOffset::east_opt(hours * 3600).expect("valid offset")
+    }
+
+    fn naive(year: i32, month: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(year, month, day).expect("valid date")
     }
 
     fn prices() -> PriceTable {
@@ -1777,8 +1775,10 @@ mod tests {
         let ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
         fill_month(
             &mut snapshot,
+            sessions.iter(),
             &ledger,
             &share_prices(),
+            utc("2026-11-30T00:00:00Z"),
             utc("2026-12-02T12:00:00Z"),
             &tz(0),
         );
@@ -1807,8 +1807,10 @@ mod tests {
         let ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
         fill_month(
             &mut snapshot,
+            sessions.iter(),
             &ledger,
             &share_prices(),
+            utc("2026-11-30T00:00:00Z"),
             utc("2026-12-02T12:00:00Z"),
             &tz(0),
         );
@@ -1827,8 +1829,10 @@ mod tests {
         ledger.remove(utc("2026-11-24T12:00:00Z").date_naive());
         fill_month(
             &mut snapshot,
+            sessions.iter(),
             &ledger,
             &share_prices(),
+            utc("2026-11-30T00:00:00Z"),
             utc("2026-12-02T12:00:00Z"),
             &tz(0),
         );
@@ -1859,8 +1863,10 @@ mod tests {
         ledger.insert(utc("2026-12-01T12:00:00Z").date_naive(), outside.clone());
         fill_month(
             &mut snapshot,
+            sessions.iter(),
             &ledger,
             &share_prices(),
+            utc("2026-11-30T00:00:00Z"),
             utc("2026-12-02T12:00:00Z"),
             &tz(0),
         );
@@ -1897,7 +1903,7 @@ mod tests {
     #[test]
     fn sync_plan_forgets_to_the_week_start_once_yesterday_is_captured() {
         let plan = ledger_sync_plan(
-            utc("2026-11-30T00:03:00Z"),
+            utc("2026-11-30T00:31:00Z"),
             &tz(0),
             &Ledger::new(BTreeMap::new(), Vec::new()),
             utc("2026-11-23T00:00:00Z"),
@@ -1920,10 +1926,21 @@ mod tests {
             utc("2026-11-30T00:00:00Z"),
         );
         assert_eq!(
-            plan.backfill_from,
-            Some(utc("2026-11-03T12:00:00Z").date_naive())
+            plan.backfill_dates.first(),
+            Some(&utc("2026-11-03T12:00:00Z").date_naive())
         );
-        assert!(plan.capture_dates.is_empty());
+        assert_eq!(
+            plan.backfill_dates.last(),
+            Some(&utc("2026-11-29T12:00:00Z").date_naive())
+        );
+        assert_eq!(plan.backfill_dates.len(), 27);
+        assert_eq!(
+            plan.capture_dates,
+            vec![
+                utc("2026-11-30T12:00:00Z").date_naive(),
+                utc("2026-12-01T12:00:00Z").date_naive()
+            ]
+        );
     }
 
     #[test]
@@ -1935,7 +1952,7 @@ mod tests {
             utc("2026-11-03T00:00:00Z"),
             utc("2026-11-30T00:00:00Z"),
         );
-        assert_eq!(plan.backfill_from, None);
+        assert!(plan.backfill_dates.is_empty());
         assert!(!plan.capture_dates.is_empty());
     }
 
@@ -1965,8 +1982,66 @@ mod tests {
             utc("2026-11-30T00:00:00Z"),
         );
         assert!(plan.capture_dates.is_empty());
-        assert_eq!(plan.backfill_from, None);
+        assert!(plan.backfill_dates.is_empty());
         assert_eq!(plan.memory_forget, utc("2026-11-30T00:00:00Z"));
+    }
+
+    #[test]
+    fn the_plan_backfills_sunday_on_monday_before_the_grace() {
+        let now = utc("2026-11-30T00:00:30Z");
+        let week = week_start(now, &tz(0));
+        let mut ledger = Ledger::new(PriceTable::embedded().tiers(), Vec::new());
+        let mut date = naive(2026, 11, 1);
+        while date < naive(2026, 11, 29) {
+            let (start, end) = day_bounds(date, &tz(0));
+            ledger.insert(
+                date,
+                LedgerDay {
+                    start,
+                    end,
+                    rows: Vec::new(),
+                },
+            );
+            date = add_days(date, 1);
+        }
+        let plan = ledger_sync_plan(now, &tz(0), &ledger, week, week);
+        assert_eq!(plan.capture_dates, Vec::<NaiveDate>::new());
+        assert!(
+            plan.backfill_dates.is_empty(),
+            "Sunday ended 30 s ago and goes to a one-shot backfill without the grace"
+        );
+        assert_eq!(plan.memory_forget, naive_midnight(2026, 11, 29));
+    }
+
+    #[test]
+    fn closed_days_of_this_week_are_captured_as_the_brief_says() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let week = week_start(now, &tz(0));
+        let mut ledger = Ledger::new(PriceTable::embedded().tiers(), Vec::new());
+        let mut date = naive(2026, 11, 1);
+        while date < naive(2026, 11, 30) {
+            let (start, end) = day_bounds(date, &tz(0));
+            ledger.insert(
+                date,
+                LedgerDay {
+                    start,
+                    end,
+                    rows: Vec::new(),
+                },
+            );
+            date = add_days(date, 1);
+        }
+        let plan = ledger_sync_plan(now, &tz(0), &ledger, week, week);
+        assert_eq!(
+            plan.capture_dates,
+            vec![naive(2026, 11, 30), naive(2026, 12, 1)],
+            "closed days of the current week stay out of the ledger until Monday"
+        );
+    }
+
+    fn naive_midnight(year: i32, month: u32, day: u32) -> DateTime<Utc> {
+        let (start, _) = day_bounds(naive(year, month, day), &tz(0));
+        start
     }
 
     fn month_sessions() -> Vec<Session> {
@@ -2024,12 +2099,10 @@ mod tests {
     fn full_ledger(sessions: &[Session], now: &str) -> Ledger {
         let zone = tz(0);
         let prices = share_prices();
-        let week_start_date = week_start(utc(now), &zone)
-            .with_timezone(&zone)
-            .date_naive();
+        let today = utc(now).date_naive();
         let mut ledger = Ledger::new(prices.tiers(), Vec::new());
-        let mut date = add_days(utc(now).date_naive(), -(LEDGER_MONTH_DAYS - 1));
-        while date < week_start_date {
+        let mut date = add_days(today, -(LEDGER_MONTH_DAYS - 1));
+        while date < today {
             let (start, end) = day_bounds(date, &zone);
             ledger.insert(date, summarize_day(sessions.iter(), &prices, start, end));
             date = add_days(date, 1);
