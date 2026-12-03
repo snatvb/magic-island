@@ -4241,4 +4241,97 @@ mod tests {
             read.today_usd
         );
     }
+
+    #[test]
+    fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
+        use crate::opencode_source::fixtures::{
+            answer_data, create_fixture_db, insert_answer, insert_session,
+        };
+        use crate::t3_source::fixtures::{Thread, create_t3_db, insert_link};
+        let root = TempRoot::new("late-link-published");
+        root.write(
+            "p/parent.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-25T10:00:00.000Z"),
+                opus_line("2026-11-25T10:01:00.000Z", "msg_p", "tool_use")
+            ),
+            None,
+        );
+        let db = opencode_db_in(&root);
+        let writer = create_fixture_db(&db, false);
+        let t3_path = root.path.join("statev2.sqlite");
+        let t3 = create_t3_db(&t3_path);
+        let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
+        let mut source = root
+            .source(clock)
+            .with_opencode(db.clone())
+            .with_t3(t3_path.clone());
+        source.cold_scan().expect("the scan succeeds");
+        let timings = LoopTimings {
+            batch: Duration::from_millis(20),
+            idle_rebuild: Duration::from_millis(10_000),
+            opencode_poll: Duration::from_millis(50),
+            link_wait: Duration::from_millis(5_000),
+        };
+        let (events, snapshots, handle) = spawn_loop(source, timings);
+        let _ = next_snapshot(&snapshots, Duration::from_secs(2));
+        insert_session(
+            &writer,
+            "ses_kid",
+            ms("2026-11-25T10:04:00Z"),
+            None,
+            ms("2026-11-25T10:04:00Z"),
+        );
+        let at = ms("2026-11-25T10:04:30Z");
+        insert_answer(
+            &writer,
+            "m_kid",
+            "ses_kid",
+            "assistant",
+            at,
+            at + 5,
+            &answer_data(at, None, "claude-opus-5-5", 1_000, 0),
+        );
+        let mut two_rows = false;
+        let read = Instant::now();
+        while read.elapsed() < Duration::from_secs(3) && !two_rows {
+            if let Ok(snapshot) = snapshots.recv_timeout(Duration::from_millis(20)) {
+                two_rows = snapshot.rows.len() == 2;
+            }
+        }
+        assert!(
+            two_rows,
+            "the new OpenCode session never showed as its own row"
+        );
+        insert_link(
+            &t3,
+            &Thread {
+                thread: "t-parent",
+                provider: "claudeAgent",
+                native_id: Some("parent"),
+            },
+            &Thread {
+                thread: "t-kid",
+                provider: "opencode",
+                native_id: Some("ses_kid"),
+            },
+            "2026-11-25T10:04:00.000Z",
+        );
+        let linked = Instant::now();
+        let mut folded = None;
+        while linked.elapsed() < Duration::from_secs(4) && folded.is_none() {
+            if let Ok(snapshot) = snapshots.recv_timeout(Duration::from_millis(20))
+                && snapshot.rows.len() == 1
+            {
+                folded = Some(linked.elapsed());
+            }
+        }
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert!(
+            folded.is_some_and(|after| after < Duration::from_secs(1)),
+            "a late T3 link read by a quiet poll stayed off the island until the tick: {folded:?}"
+        );
+    }
 }

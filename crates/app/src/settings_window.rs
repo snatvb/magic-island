@@ -235,7 +235,9 @@ pub fn collect_changes(rows: &[PriceRow], base: &BTreeMap<String, ModelPrice>) -
             },
             (true, Some(price)) => match merged_price(&row.fields, Some(price)) {
                 Ok(parsed) => {
-                    if parsed != *price {
+                    if row.added && price_values(&parsed).iter().all(|value| *value == 0.0) {
+                        changes.insert(row.model.clone(), None);
+                    } else if parsed != *price {
                         changes.insert(row.model.clone(), Some(parsed));
                     }
                     String::new()
@@ -2383,5 +2385,37 @@ mod tests {
         std::thread::sleep(SAVE_AFTER + Duration::from_millis(200));
         slint::platform::update_timers_and_animations();
         assert!(!prices_on_disk(&path).contains_key("my-hand-model"));
+    }
+
+    #[test]
+    fn a_remove_and_add_while_the_file_is_broken_never_writes_an_all_zero_price() {
+        let scratch = Scratch::new("readd-broken");
+        let good = format!(
+            "{OPUS_OWN}[prices.\"my-hand-model\"]\ninput = 1.5\noutput = 7.5\ncache_read = 0.2\ncache_write_5m = 2.5\ncache_write_1h = 4.0\n"
+        );
+        let path = scratch.file(&good);
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.remove_model(row_of(&panel, "my-hand-model") as i32);
+        std::fs::write(&path, "this = = is not toml\n").unwrap();
+        panel.add_model("my-hand-model");
+        panel.pending.stop();
+        std::fs::write(&path, &good).unwrap();
+        let opus = row_of(&panel, "claude-opus-5");
+        panel.edit(opus as i32, 0, "6".to_string());
+        panel.pending.stop();
+        panel.autosave();
+        let on_disk = prices_on_disk(&path);
+        assert_ne!(
+            on_disk.get("my-hand-model"),
+            Some(&ModelPrice {
+                input: 0.0,
+                output: 0.0,
+                cache_read: 0.0,
+                cache_write_5m: 0.0,
+                cache_write_1h: 0.0
+            }),
+            "a remove + Add made while the file was broken wrote an all-zero own price once it was fixed"
+        );
     }
 }
