@@ -298,28 +298,29 @@ fn money_amount(usd: f64) -> String {
     if usd > 0.0 && usd < 0.005 {
         return "<$0.01".to_string();
     }
-    if usd < 10.0 {
-        return format!("${usd:.2}");
+    let cents = (usd * 100.0).round();
+    if cents < 1_000.0 {
+        return format!("${:.2}", cents / 100.0);
     }
-    format!("${usd:.0}")
+    format!("${:.0}", cents / 100.0)
 }
 
 pub(crate) fn token_amount(tokens: u64) -> String {
     if tokens < 1_000 {
         return format!("{tokens}");
     }
-    let value = tokens as f64;
-    let (scaled, suffix) = if value < 1_000_000.0 {
-        (value / 1_000.0, 'k')
-    } else if value < 1_000_000_000.0 {
-        (value / 1_000_000.0, 'M')
+    let (scaled, suffix) = if tokens < 999_500 {
+        (tokens as f64 / 1_000.0, 'k')
+    } else if tokens < 999_500_000 {
+        (tokens as f64 / 1_000_000.0, 'M')
     } else {
-        (value / 1_000_000_000.0, 'B')
+        (tokens as f64 / 1_000_000_000.0, 'B')
     };
-    if scaled < 10.0 {
-        format!("{scaled:.1}{suffix}")
+    let tenths = (scaled * 10.0).round();
+    if tenths >= 100.0 {
+        format!("{:.0}{suffix}", scaled.round())
     } else {
-        format!("{scaled:.0}{suffix}")
+        format!("{:.1}{suffix}", tenths / 10.0)
     }
 }
 
@@ -598,7 +599,6 @@ pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ShareRowProbe;
     use agent_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
     use agent_island_core::limits::{LimitKind, PaceVerdict};
     use agent_island_core::settings::{LimitRingMode, OuterRing};
@@ -1745,101 +1745,216 @@ mod tests {
         assert_eq!(view.model_legend[2].amount, "<$0.01");
     }
 
-    fn legend_row(label: &str, amount: &str, percent: &str) -> LegendEntry {
-        LegendEntry {
-            label: label.into(),
-            amount: amount.into(),
-            percent: percent.into(),
-            colour: slint::Color::from_rgb_u8(255, 255, 255),
-        }
-    }
-
-    fn set_rows(probe: &ShareRowProbe, rows: Vec<LegendEntry>) {
-        probe.set_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
-    }
-
-    fn label_room(probe: &ShareRowProbe, label: &str) -> f32 {
-        set_rows(probe, vec![legend_row(label, "$0", "1%")]);
+    fn shares_window(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandWindow {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let snapshot = month_snapshot(models, agents);
+        let view = expanded_view(
+            &snapshot,
+            utc("2026-11-25T06:20:00Z"),
+            ShareRings::Money,
+            SharePeriod::Month,
+        );
+        show_expanded(&island, &view);
         crate::test_platform::render_last_window(640, 200);
-        probe.get_names_preferred()
-    }
-
-    fn assert_legend(room: f32, rows: Vec<LegendEntry>, whole: &[&str], elided_head: Option<&str>) {
-        let probe = ShareRowProbe::new().expect("legend probe on the software platform");
-        probe.set_room(room);
-        set_rows(&probe, rows);
-        crate::test_platform::render_last_window(640, 200);
-        let names = probe.get_names_width();
-        assert!(names > 0.0, "the name column was given no room at all");
-        for label in whole {
-            let wanted = label_room(&probe, label);
-            eprintln!("DEBUG label={label:?} wanted={wanted}");
-            assert!(
-                names >= wanted,
-                "{label:?} must be shown in full: it needs {wanted}px, the name column has {names}px of the {room}px legend room"
-            );
-        }
-        if let Some(head) = elided_head {
-            let wanted = label_room(&probe, head);
-            assert!(
-                names >= wanted,
-                "the elided name must keep at least its first five characters: {head:?} needs {wanted}px, the name column has {names}px of the {room}px legend room"
-            );
-        }
+        island
     }
 
     #[test]
-    fn money_legend_columns_size_to_their_widest_value_and_elide_only_the_long_name() {
-        crate::test_platform::install();
-        let island = IslandWindow::new().expect("island on the software platform");
-        let room = island.get_share_pair_width();
-        assert_legend(
-            room,
-            vec![
-                legend_row("opus", "$1014", "98%"),
-                legend_row("qwen3.8-flash-next", "$9.51", "<1%"),
-                legend_row("sonnet", "$3.96", "<1%"),
-                legend_row("haiku", "$3.00", "<1%"),
+    fn the_two_share_pairs_split_the_panel_width_evenly() {
+        let island = shares_window(
+            &[
+                ("opus", 1014.4),
+                ("qwen3.8-flash-next", 9.51),
+                ("sonnet", 3.96),
+                ("haiku", 3.0),
             ],
-            &["opus", "sonnet", "haiku"],
-            Some("qwen3"),
+            &[("Claude", 1021.0), ("OpenCode", 9.51)],
         );
-        assert_legend(
-            room,
-            vec![
-                legend_row("Claude", "$1021", "98%"),
-                legend_row("OpenCode", "$9.51", "<1%"),
-            ],
-            &["Claude", "OpenCode"],
-            None,
+        let models = island.get_model_pair_width();
+        let agents = island.get_agent_pair_width();
+        assert!(models > 0.0, "the model pair was given no width");
+        assert!(agents > 0.0, "the agent pair was given no width");
+        assert!(
+            (models - agents).abs() < 0.01,
+            "the model pair took {models}px and the agent pair {agents}px: the halves must be equal"
         );
     }
 
     #[test]
-    fn token_legend_columns_size_to_their_widest_value_and_elide_only_the_long_name() {
-        crate::test_platform::install();
-        let island = IslandWindow::new().expect("island on the software platform");
-        let room = island.get_share_pair_width();
-        assert_legend(
-            room,
-            vec![
-                legend_row("opus", "62M", "76%"),
-                legend_row("qwen3.8-flash-next", "17M", "21%"),
-                legend_row("sonnet", "1.8M", "2%"),
-                legend_row("haiku", "727k", "<1%"),
-            ],
-            &["opus", "sonnet", "haiku"],
-            Some("qwen3"),
+    fn both_legends_show_every_name_in_full_at_the_real_panel_width() {
+        let island = shares_window(
+            &[("opus", 1014.4), ("sonnet", 3.96), ("haiku", 3.0)],
+            &[("Claude", 1021.0), ("OpenCode", 9.51)],
         );
-        assert_legend(
-            room,
-            vec![
-                legend_row("Claude", "62M", "76%"),
-                legend_row("OpenCode", "17M", "21%"),
-            ],
-            &["Claude", "OpenCode"],
-            None,
+        assert!(
+            island.get_model_names_width() >= island.get_model_names_preferred() - 0.01,
+            "a model name is elided: the column is {}px, the widest name needs {}px",
+            island.get_model_names_width(),
+            island.get_model_names_preferred(),
         );
+        assert!(
+            island.get_agent_names_width() >= island.get_agent_names_preferred() - 0.01,
+            "an agent name is elided: the column is {}px, the widest name needs {}px",
+            island.get_agent_names_width(),
+            island.get_agent_names_preferred(),
+        );
+    }
+
+    #[test]
+    fn a_wider_amount_elides_the_agent_name_rather_than_overflowing_the_pair() {
+        let island = shares_window(
+            &[("opus", 12345.4)],
+            &[("Claude", 12345.4), ("OpenCode", 1234.0)],
+        );
+        assert!(
+            island.get_agent_names_width() < island.get_agent_names_preferred(),
+            "the name column was given its full {}px even though the amounts are too wide: \
+             an elided name would be cut and untested",
+            island.get_agent_names_preferred(),
+        );
+    }
+
+    #[test]
+    fn the_amount_columns_take_no_more_room_than_their_widest_amount() {
+        let island = shares_window(
+            &[("opus", 1014.4), ("sonnet", 3.96), ("haiku", 3.0)],
+            &[("Claude", 1021.0), ("OpenCode", 9.51)],
+        );
+        assert!(
+            island.get_model_amounts_width() > 0.0,
+            "the model amount column was given no width"
+        );
+        assert!(
+            island.get_model_amounts_width() <= island.get_model_amounts_preferred() + 0.01,
+            "the model amount column took {}px, its widest amount needs only {}px",
+            island.get_model_amounts_width(),
+            island.get_model_amounts_preferred(),
+        );
+        assert!(
+            island.get_agent_amounts_width() <= island.get_agent_amounts_preferred() + 0.01,
+            "the agent amount column took {}px, its widest amount needs only {}px",
+            island.get_agent_amounts_width(),
+            island.get_agent_amounts_preferred(),
+        );
+    }
+
+    #[test]
+    fn compact_token_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
+        let shown: Vec<String> = [
+            999_u64,
+            1_000,
+            9_949,
+            9_950,
+            9_999,
+            10_000,
+            999_499,
+            999_500,
+            999_999,
+            1_000_000,
+            9_999_999,
+            999_999_999,
+            1_000_000_000,
+        ]
+        .into_iter()
+        .map(token_amount)
+        .collect();
+        assert_eq!(
+            shown,
+            [
+                "999", "1.0k", "9.9k", "10k", "10k", "10k", "999k", "1.0M", "1.0M", "1.0M", "10M",
+                "1.0B", "1.0B"
+            ]
+            .map(String::from)
+        );
+    }
+
+    #[test]
+    fn compact_money_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
+        let shown: Vec<String> = [
+            0.001_f64, 0.0049, 0.005, 0.01, 9.99, 9.994, 9.995, 9.999, 10.0, 12345.4, 99999.5,
+        ]
+        .into_iter()
+        .map(money_amount)
+        .collect();
+        assert_eq!(
+            shown,
+            [
+                "<$0.01", "<$0.01", "$0.01", "$0.01", "$9.99", "$9.99", "$9.99", "$10", "$10",
+                "$12345", "$100000"
+            ]
+            .map(String::from)
+        );
+        assert_eq!(money_amount(0.0), "$0.00");
+    }
+
+    #[test]
+    fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mode() {
+        let paid = [("opus", 6.0), ("sonnet", 3.0), ("qwen3.8-flash-next", 0.4)];
+        let mixed = {
+            let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+            snapshot.week_models = vec![
+                Share {
+                    label: "opus".to_string(),
+                    usd: 6.0,
+                    tokens: 60_000,
+                },
+                Share {
+                    label: "sonnet".to_string(),
+                    usd: 3.0,
+                    tokens: 30_000,
+                },
+                Share {
+                    label: "qwen3.8-flash-next".to_string(),
+                    usd: 0.4,
+                    tokens: 4_000,
+                },
+                Share {
+                    label: "free".to_string(),
+                    usd: 0.0,
+                    tokens: 90_000,
+                },
+            ];
+            snapshot.week_agents = vec![
+                Share {
+                    label: "Claude".to_string(),
+                    usd: 9.4,
+                    tokens: 93_000,
+                },
+                Share {
+                    label: "OpenCode".to_string(),
+                    usd: 0.0,
+                    tokens: 91_000,
+                },
+            ];
+            snapshot
+        };
+        let without_free = {
+            let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+            snapshot.week_models = paid
+                .into_iter()
+                .map(|(label, usd)| Share {
+                    label: label.to_string(),
+                    usd,
+                    tokens: 0,
+                })
+                .collect();
+            snapshot.week_agents = vec![Share {
+                label: "Claude".to_string(),
+                usd: 9.4,
+                tokens: 0,
+            }];
+            snapshot
+        };
+        assert_eq!(
+            rings(&mixed, ShareRings::Money, SharePeriod::Week),
+            rings(&without_free, ShareRings::Money, SharePeriod::Week),
+            "a model that cost nothing changes what the money mode shows"
+        );
+        let token_view = rings(&mixed, ShareRings::Tokens, SharePeriod::Week);
+        assert_eq!(token_view.model_legend.len(), 4);
+        assert_eq!(token_view.model_legend[0].label, "free");
     }
 
     #[test]

@@ -2027,6 +2027,7 @@ mod tests {
                 unreported: TokenUsage::default(),
                 reported_usd: 0.0,
             }],
+            claude_absent: false,
         };
         ledger.insert(utc("2026-11-02T12:00:00Z").date_naive(), outside.clone());
         ledger.insert(utc("2026-12-01T12:00:00Z").date_naive(), outside.clone());
@@ -2184,6 +2185,7 @@ mod tests {
                     start,
                     end,
                     rows: Vec::new(),
+                    claude_absent: false,
                 },
             );
             date = add_days(date, 1);
@@ -2211,6 +2213,7 @@ mod tests {
                     start,
                     end,
                     rows: Vec::new(),
+                    claude_absent: false,
                 },
             );
             date = add_days(date, 1);
@@ -2237,6 +2240,7 @@ mod tests {
                     start,
                     end,
                     rows: Vec::new(),
+                    claude_absent: false,
                 },
             );
             date = add_days(date, 1);
@@ -2269,6 +2273,7 @@ mod tests {
                     start,
                     end,
                     rows: Vec::new(),
+                    claude_absent: false,
                 },
             );
             date = add_days(date, 1);
@@ -2853,6 +2858,7 @@ mod tests {
                 unreported: TokenUsage::default(),
                 reported_usd: 0.0,
             }],
+            claude_absent: false,
         };
         ledger.insert(utc("2026-11-24T12:00:00Z").date_naive(), stored_day);
         fill_month(

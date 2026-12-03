@@ -24,6 +24,12 @@ pub struct LedgerDay {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub rows: Vec<LedgerRow>,
+    #[serde(default, skip_serializing_if = "kept_on_disk")]
+    pub claude_absent: bool,
+}
+
+fn kept_on_disk(absent: &bool) -> bool {
+    !*absent
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -74,6 +80,7 @@ pub fn summarize_day<'a>(
         start,
         end,
         rows: rows.into_values().collect(),
+        claude_absent: false,
     }
 }
 
@@ -153,6 +160,12 @@ impl Ledger {
 
     pub fn prune_before(&mut self, date: NaiveDate) {
         self.days.retain(|kept, _| *kept >= date);
+    }
+
+    pub fn drop_claude_absent(&mut self) -> bool {
+        let kept = self.days.len();
+        self.days.retain(|_, day| !day.claude_absent);
+        self.days.len() != kept
     }
 
     pub fn len(&self) -> usize {
@@ -728,6 +741,7 @@ mod tests {
                 start: utc("2026-11-29T00:00:00Z"),
                 end: utc("2026-11-30T00:00:00Z"),
                 rows: Vec::new(),
+                claude_absent: false,
             },
         );
         ledger.prune_before(naive(2026, 11, 30));
@@ -786,6 +800,7 @@ mod tests {
                         reported_usd: 0.0,
                     },
                 ],
+                claude_absent: false,
             },
         );
         ledger.insert(
@@ -802,8 +817,52 @@ mod tests {
                     unreported: TokenUsage::default(),
                     reported_usd: 0.03,
                 }],
+                claude_absent: false,
             },
         );
         ledger
+    }
+
+    fn absent_day() -> LedgerDay {
+        let (start, end) = day_bounds(naive(2026, 12, 2), &tz(0));
+        LedgerDay {
+            start,
+            end,
+            rows: Vec::new(),
+            claude_absent: true,
+        }
+    }
+
+    #[test]
+    fn drop_claude_absent_leaves_real_days_and_reports_whether_anything_left() {
+        let mut ledger = json_ledger();
+        assert!(!ledger.drop_claude_absent());
+        ledger.insert(naive(2026, 12, 2), absent_day());
+        assert!(
+            ledger
+                .missing(naive(2026, 12, 2), naive(2026, 12, 3), &tz(0))
+                .is_empty()
+        );
+        assert!(ledger.drop_claude_absent());
+        assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
+        assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
+        assert!(ledger.stored_day(naive(2026, 12, 1), &tz(0)).is_some());
+    }
+
+    #[test]
+    fn an_absent_day_survives_the_saved_json_and_an_unmarked_day_needs_no_flag() {
+        let mut ledger = json_ledger();
+        ledger.insert(naive(2026, 12, 2), absent_day());
+        let parsed =
+            Ledger::from_json(&ledger.to_json()).expect("the flag survives the round trip");
+        assert_eq!(parsed, ledger);
+        let legacy = Ledger::from_json(LEDGER_JSON).expect("json without the flag still parses");
+        assert!(
+            !legacy
+                .stored_day(naive(2026, 11, 30), &tz(0))
+                .expect("the day")
+                .claude_absent
+        );
+        assert_eq!(legacy, json_ledger());
     }
 }

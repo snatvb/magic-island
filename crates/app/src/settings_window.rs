@@ -805,6 +805,7 @@ mod tests {
     use agent_island_core::pricing::TokenUsage;
     use agent_island_core::settings::{LimitRingMode, OuterRing, Placement};
     use chrono::{DateTime, Utc};
+    use slint::platform::{PointerEventButton, WindowEvent};
     use std::path::Path;
     use std::sync::mpsc;
 
@@ -2608,6 +2609,109 @@ mod tests {
             !window.get_share_period_dimmed(),
             "Period stayed dim after the rings came back"
         );
+    }
+
+    fn click(window: &SettingsWindow, x: f32, y: f32) {
+        let position = slint::LogicalPosition::new(x, y);
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        window.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        window.window().dispatch_event(WindowEvent::PointerExited);
+    }
+
+    const RIGHT_SEGMENT_X: f32 = 650.0;
+    const LEFT_SEGMENT_X: f32 = 480.0;
+
+    fn period_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        for step in 0..240 {
+            let y = 80.0 + step as f32 * 2.0;
+            click(window, RIGHT_SEGMENT_X, y);
+            if panel.settings.borrow().share_rings != ShareRings::Money {
+                window.invoke_share_rings_changed(ShareRings::Money.to_u8() as i32);
+            }
+            if panel.settings.borrow().share_period == SharePeriod::Month {
+                return Some(y);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn the_controls_start_at_the_values_an_old_file_migrates_to() {
+        crate::test_platform::install();
+        for (text, rings, period, dimmed) in [
+            ("share_rings = \"today\"\n", 1, 0, false),
+            ("share_rings = \"month\"\n", 1, 2, false),
+            ("share_rings = \"off\"\n", 0, 1, true),
+            (
+                "share_rings = \"off\"\nshare_period = \"month\"\n",
+                0,
+                2,
+                true,
+            ),
+            (
+                "share_rings = \"tokens\"\nshare_period = \"today\"\n",
+                2,
+                0,
+                false,
+            ),
+            (
+                "share_rings = \"week\"\nshare_period = \"today\"\n",
+                1,
+                0,
+                false,
+            ),
+            ("", 1, 1, false),
+        ] {
+            let scratch = Scratch::new("k9-start");
+            let path = scratch.file(text);
+            let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+            let window = SettingsWindow::new().expect("settings window on the software platform");
+            panel.attach(&window);
+            assert_eq!(
+                (
+                    window.get_share_rings(),
+                    window.get_share_period(),
+                    window.get_share_period_dimmed()
+                ),
+                (rings, period, dimmed),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_dimmed_period_control_changes_nothing() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("k9-period-click");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        crate::test_platform::render_last_window(720, 640);
+        let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
+        click(&window, LEFT_SEGMENT_X, y);
+        let live = panel.settings.borrow().share_period;
+        window.invoke_share_rings_changed(ShareRings::Off.to_u8() as i32);
+        window.invoke_share_period_changed(SharePeriod::Month.to_u8() as i32);
+        let before_off = std::fs::read_to_string(&path).unwrap();
+        crate::test_platform::render_last_window(720, 640);
+        click(&window, LEFT_SEGMENT_X, y);
+        let dimmed = panel.settings.borrow().share_period;
+        let after_off = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(live, SharePeriod::Today, "the control click did not land");
+        assert_eq!(dimmed, SharePeriod::Month, "a dimmed Period took a click");
+        assert_eq!(before_off, after_off, "a click on the dimmed control saved");
     }
 
     #[test]

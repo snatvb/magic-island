@@ -1299,6 +1299,7 @@ mod tests {
                 start,
                 end,
                 rows: Vec::new(),
+                claude_absent: false,
             },
         );
         ledger

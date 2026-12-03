@@ -201,11 +201,11 @@ fn join_models(models: &BTreeSet<String>) -> String {
 }
 
 fn join_shares(shares: &[Share]) -> String {
-    if shares.is_empty() {
+    let paid: Vec<&Share> = shares.iter().filter(|share| share.usd > 0.0).collect();
+    if paid.is_empty() {
         return "-".to_string();
     }
-    shares
-        .iter()
+    paid.iter()
         .map(|share| format!("{}={}", share.label, format_usd(share.usd)))
         .collect::<Vec<String>>()
         .join(",")
@@ -589,6 +589,46 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("agent_tokens -\n"), "{text}");
+    }
+
+    #[test]
+    fn the_money_lines_leave_out_models_that_cost_nothing_while_the_token_lines_keep_them() {
+        let mut snapshot = empty_snapshot();
+        snapshot.week_models = vec![
+            Share {
+                label: "opus".to_string(),
+                usd: 6.0,
+                tokens: 1_000,
+            },
+            Share {
+                label: "qwen".to_string(),
+                usd: 0.0,
+                tokens: 9_000,
+            },
+        ];
+        snapshot.week_agents = vec![
+            Share {
+                label: "Claude".to_string(),
+                usd: 6.0,
+                tokens: 10_000,
+            },
+            Share {
+                label: "OpenCode".to_string(),
+                usd: 0.0,
+                tokens: 1_000,
+            },
+        ];
+        let text = dump(&snapshot);
+        assert!(text.contains("models opus=$6.00\n"), "{text}");
+        assert!(text.contains("agents Claude=$6.00\n"), "{text}");
+        assert!(
+            text.contains("model_tokens qwen=9.0k,opus=1.0k\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("agent_tokens Claude=10k,OpenCode=1.0k\n"),
+            "{text}"
+        );
     }
 
     #[test]

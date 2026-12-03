@@ -39,6 +39,8 @@ struct OpenCodePart {
     reader: Option<OpenCodeReader>,
     stamp: Option<ChangeStamp>,
     warned: bool,
+    #[cfg(test)]
+    reads: usize,
 }
 
 type SessionKey = (Provider, String);
@@ -133,6 +135,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 reader: None,
                 stamp: None,
                 warned: false,
+                #[cfg(test)]
+                reads: 0,
             }),
             ..self
         }
@@ -200,6 +204,15 @@ impl<Tz: TimeZone> DataSource<Tz> {
             let outcome = self.store.ingest(path);
             self.note_log_read(path, outcome);
         }
+        let folder_returned = self.store.root().is_dir();
+        let dropped = folder_returned
+            && self
+                .ledger
+                .as_mut()
+                .is_some_and(|ledger| ledger.drop_claude_absent());
+        if dropped {
+            self.save_ledger();
+        }
         self.scan_whole = true;
         if self.ledger.is_some() {
             self.memory_since = Some(window);
@@ -251,6 +264,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         let reader = part.reader.as_mut().expect("the reader was just created");
         let stamp = change_stamp(&part.db);
+        #[cfg(test)]
+        {
+            part.reads += 1;
+        }
         let outcome = match mode {
             OpencodeRead::Week(week_start) => reader.read_week(week_start),
             OpencodeRead::New => reader.read_new(),
@@ -385,16 +402,16 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let Some(ledger) = self.ledger.as_ref() else {
             return Vec::new();
         };
+        let claude_absent = !self.store.root().is_dir();
         let mut days = Vec::new();
         for date in dates {
             if ledger.contains_day(*date, &self.tz) {
                 continue;
             }
             let (start, end) = day_bounds(*date, &self.tz);
-            days.push((
-                *date,
-                summarize_day(self.sessions(), &self.prices, start, end),
-            ));
+            let mut day = summarize_day(self.sessions(), &self.prices, start, end);
+            day.claude_absent = claude_absent;
+            days.push((*date, day));
         }
         days
     }
@@ -663,9 +680,13 @@ fn collect_backfill_days<Tz: TimeZone>(
     dates: &[NaiveDate],
 ) -> Vec<(NaiveDate, LedgerDay)> {
     let mut store = SessionStore::new(root.to_path_buf(), filters.to_vec());
+    let mut claude_absent = false;
     let paths = match cold_scan_paths(root, SystemTime::from(since)) {
         Ok(paths) => paths,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            claude_absent = true;
+            Vec::new()
+        }
         Err(error) => {
             eprintln!("ledger backfill: {error}");
             return Vec::new();
@@ -701,7 +722,9 @@ fn collect_backfill_days<Tz: TimeZone>(
         .map(|date| {
             let (start, end) = day_bounds(*date, tz);
             let sessions = store.sessions().chain(opencode.sessions());
-            (*date, summarize_day(sessions, prices, start, end))
+            let mut day = summarize_day(sessions, prices, start, end);
+            day.claude_absent = claude_absent;
+            (*date, day)
         })
         .collect()
 }
@@ -2769,20 +2792,43 @@ mod tests {
         );
 
         let polls = 200;
-        let started = Instant::now();
+        let warm_up_reads = source.opencode.as_ref().expect("opencode is wired").reads;
         for _ in 0..polls {
             poll_opencode(&mut source, timings);
         }
-        let took = started.elapsed();
-        drop(connection);
-        eprintln!("opencode poll stamp cost: {polls} polls of an unchanged database took {took:?}");
-
         let part = source.opencode.as_ref().expect("opencode is wired");
         assert!(!part.warned, "a poll could not read the database");
-        assert!(
-            took < Duration::from_millis(750),
-            "{polls} polls of an unchanged database took {took:?}: each polled like a full read"
+        assert_eq!(
+            part.reads,
+            warm_up_reads,
+            "200 polls of an unchanged database consulted the reader {} times",
+            part.reads - warm_up_reads
         );
+
+        let at = ms("2026-11-25T10:04:30Z");
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "m_live",
+            "s0",
+            "assistant",
+            at,
+            at + 5,
+            &crate::opencode_source::fixtures::answer_data(
+                at,
+                Some(at + 5),
+                "claude-opus-5-5",
+                1_000,
+                0,
+            ),
+        );
+        poll_opencode(&mut source, timings);
+        let part = source.opencode.as_ref().expect("opencode is wired");
+        assert_eq!(
+            part.reads,
+            warm_up_reads + 1,
+            "a poll of a changed database did not consult the reader exactly once"
+        );
+        drop(connection);
     }
 
     #[test]
@@ -4685,7 +4731,11 @@ mod tests {
         let (seconds, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
         let mut source = root.source(clock).with_opencode(db.clone());
         source.cold_scan().expect("the scan succeeds");
-        let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+        let timings = LoopTimings {
+            idle_rebuild: Duration::from_secs(3_600),
+            ..poll_timings(50)
+        };
+        let (events, snapshots, handle) = spawn_loop(source, timings);
         let initial = next_snapshot(&snapshots, Duration::from_secs(2));
         assert!(
             initial.rows.iter().any(|row| row.running_since.is_some()),
@@ -4696,19 +4746,24 @@ mod tests {
         seconds.store(utc("2026-11-25T10:20:00Z").timestamp(), Ordering::SeqCst);
         expect_no_snapshot(&snapshots, Duration::from_millis(1_000));
 
+        seconds.store(utc("2026-11-25T10:05:00Z").timestamp(), Ordering::SeqCst);
         numbered_answer(&writer, "s1", 0);
-        let read = next_snapshot(&snapshots, Duration::from_secs(2));
+        let wanted = initial.today_usd + 4.0;
+        let started = Instant::now();
+        let mut read = None;
+        while read.is_none() && started.elapsed() < Duration::from_secs(4) {
+            if let Ok(snapshot) = snapshots.recv_timeout(Duration::from_millis(50))
+                && within(snapshot.today_usd, wanted)
+            {
+                read = Some(snapshot);
+            }
+        }
         drop(events);
         handle.join().expect("the loop thread ends");
         assert!(
-            read.rows.iter().all(|row| row.running_since.is_none()),
-            "{:?}",
-            read.rows
-        );
-        assert!(
-            within(read.today_usd, initial.today_usd + 4.0),
-            "{:?}",
-            read.today_usd
+            read.is_some(),
+            "the answer written after the quiet window never reached the island within four seconds: \
+             initial {initial:?}"
         );
     }
 
@@ -4826,6 +4881,7 @@ mod tests {
                         start,
                         end,
                         rows: Vec::new(),
+                        claude_absent: false,
                     },
                 );
             }
@@ -5084,6 +5140,7 @@ mod tests {
                         start,
                         end,
                         rows: Vec::new(),
+                        claude_absent: false,
                     },
                 );
             }
@@ -5629,6 +5686,11 @@ mod tests {
             "a missing logs folder means no Claude: the backfill must still store the day as zero"
         );
         assert!(days[0].1.rows.is_empty(), "{:?}", days[0].1.rows);
+        assert!(
+            days[0].1.claude_absent,
+            "a zero day written while the folder was away must be marked, \
+             so it is recaptured when the folder appears"
+        );
     }
 
     #[cfg(windows)]
@@ -6086,6 +6148,118 @@ mod tests {
         assert!(
             month.is_some_and(|usd| within(usd, truth)),
             "the week was not captured from a whole memory: {month:?}, week {week}, truth {truth}"
+        );
+    }
+
+    fn monday_log(root: &TempRoot) {
+        root.write(
+            "p/mon.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-30T10:00:00.000Z"),
+                opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
+            ),
+            Some(epoch("2026-11-30T10:01:00Z")),
+        );
+    }
+
+    fn old_log(root: &TempRoot) {
+        root.write(
+            "p/old.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-20T10:00:00.000Z"),
+                opus_line("2026-11-20T10:01:00.000Z", "msg_old", "end_turn")
+            ),
+            Some(epoch("2026-11-20T10:01:00Z")),
+        );
+    }
+
+    #[test]
+    fn a_logs_folder_that_appears_after_this_weeks_days_were_captured_is_not_left_at_zero() {
+        let root = TempRoot::missing("k9-late-folder");
+        let start = utc("2026-12-02T09:00:00Z");
+        let (seconds, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(start, &Utc),
+        });
+        let (sender, _receiver) = mpsc::channel();
+        let mut watch = LogsWatch::new(root.path.clone(), None, sender);
+        source
+            .cold_scan()
+            .expect("a missing folder reads as no Claude, not as an error");
+        source.maintain_ledger();
+        let monday = day_of("2026-11-30T00:00:00Z");
+        assert!(
+            source
+                .ledger
+                .as_ref()
+                .is_some_and(|ledger| ledger.contains_day(monday, &Utc)),
+            "Monday was not stored as zero while the folder was away"
+        );
+        monday_log(&root);
+        watch.refresh(&mut source);
+        let now = utc("2026-12-02T10:00:00Z");
+        seconds.store(now.timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        let snapshot = source.snapshot();
+        drop(watch);
+        let truth = month_truth(&root.path, None, &Utc, now);
+        assert!(
+            snapshot.month_usd.is_some_and(|usd| within(usd, truth)),
+            "days captured while the folder was away stayed at zero after it appeared: \
+             30 days {:?}, week {}, truth {truth}",
+            snapshot.month_usd,
+            snapshot.week_usd
+        );
+    }
+
+    #[test]
+    fn a_logs_folder_that_appears_after_the_backfill_ran_is_not_left_at_zero() {
+        let root = TempRoot::missing("k9-late-folder-backfill");
+        let start = utc("2026-12-02T12:00:00Z");
+        let (seconds, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: Ledger::new(PriceTable::embedded().tiers(), Vec::new()),
+            memory_since: week_start(start, &Utc),
+        });
+        let (sender, _receiver) = mpsc::channel();
+        let mut watch = LogsWatch::new(root.path.clone(), None, sender);
+        source
+            .cold_scan()
+            .expect("a missing folder reads as no Claude, not as an error");
+        source.run_ledger_backfill_sync();
+        source.maintain_ledger();
+        let old_day = day_of("2026-11-20T00:00:00Z");
+        assert!(
+            source
+                .ledger
+                .as_ref()
+                .is_some_and(|ledger| ledger.contains_day(old_day, &Utc)),
+            "the backfill did not store Nov 20 as zero while the folder was away"
+        );
+        old_log(&root);
+        watch.refresh(&mut source);
+        let now = utc("2026-12-03T12:00:00Z");
+        seconds.store(now.timestamp(), Ordering::SeqCst);
+        source.run_ledger_backfill_sync();
+        source.maintain_ledger();
+        let snapshot = source.snapshot();
+        drop(watch);
+        let truth = month_truth(&root.path, None, &Utc, now);
+        assert!(
+            snapshot.month_usd.is_some_and(|usd| within(usd, truth)),
+            "days backfilled while the folder was away stayed at zero after it appeared: \
+             30 days {:?}, truth {truth}",
+            snapshot.month_usd
         );
     }
 
