@@ -273,10 +273,9 @@ fn missing_logs_folder() {
 
     let (stdout, stderr, code) = fixture.dump(&missing_logs(&fixture.root), &settings);
 
-    let expected = EMPTY_OUTPUT.replace("month $0.00\n", "month —\n");
-    assert_eq!(stdout, expected);
+    assert_eq!(stdout, EMPTY_OUTPUT);
     assert_eq!(code, Some(0));
-    assert!(stderr.contains("logs folder not readable"), "{stderr}");
+    assert!(stderr.contains("cold scan: 0 files"), "{stderr}");
 }
 
 #[test]

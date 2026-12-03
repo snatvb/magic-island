@@ -191,7 +191,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let since = SystemTime::from(window);
         self.scan_whole = false;
         self.failed_reads.clear();
-        let paths = cold_scan_paths(self.store.root(), since)?;
+        let paths = match cold_scan_paths(self.store.root(), since) {
+            Ok(paths) => paths,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(error),
+        };
         for path in &paths {
             let outcome = self.store.ingest(path);
             self.note_log_read(path, outcome);
@@ -307,6 +311,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     pub fn maintain_ledger(&mut self) -> usize {
+        self.retry_failed_reads();
         let now = (self.clock)();
         let plan = self.sync_plan(now);
         let mut changed = false;
@@ -328,6 +333,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
             self.save_ledger();
         }
         dropped
+    }
+
+    fn retry_failed_reads(&mut self) {
+        for path in self.failed_reads.clone() {
+            let outcome = self.store.ingest(&path);
+            self.note_log_read(&path, outcome);
+        }
     }
 
     pub fn capture_ledger_days(&mut self) {
@@ -653,6 +665,7 @@ fn collect_backfill_days<Tz: TimeZone>(
     let mut store = SessionStore::new(root.to_path_buf(), filters.to_vec());
     let paths = match cold_scan_paths(root, SystemTime::from(since)) {
         Ok(paths) => paths,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
             eprintln!("ledger backfill: {error}");
             return Vec::new();
@@ -1404,12 +1417,15 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_root_fails_the_scan_but_the_snapshot_still_works() {
+    fn a_missing_root_scans_as_no_claude_sessions() {
         let root = TempRoot::missing("no-root");
         let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
         let mut source = root.source(clock);
 
-        assert!(source.cold_scan().is_err());
+        let report = source
+            .cold_scan()
+            .expect("a logs folder that was never there means no Claude");
+        assert_eq!(report.files, 0);
         let snapshot = source.snapshot();
         assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
         assert!(snapshot.rows.is_empty());
@@ -5584,8 +5600,30 @@ mod tests {
     }
 
     #[test]
-    fn a_logs_root_missing_during_the_backfill_stores_no_complete_days() {
+    fn a_logs_root_missing_during_the_backfill_stores_zero_days() {
         let root = TempRoot::missing("root-missing");
+        let days = collect_backfill_days(
+            &root.path,
+            &[],
+            None,
+            &PriceTable::embedded(),
+            &Utc,
+            utc("2026-11-22T00:00:00Z"),
+            &[far_day()],
+        );
+        assert_eq!(
+            days.len(),
+            1,
+            "a missing logs folder means no Claude: the backfill must still store the day as zero"
+        );
+        assert!(days[0].1.rows.is_empty(), "{:?}", days[0].1.rows);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unreadable_logs_root_during_the_backfill_stores_no_complete_days() {
+        let root = TempRoot::new("root-denied-backfill");
+        let _denied = DeniedFolder::new(&root.path);
         let days = collect_backfill_days(
             &root.path,
             &[],
@@ -5994,22 +6032,17 @@ mod tests {
         assert!(month + 1e-9 >= week && within(month, truth));
     }
 
-    fn root_appears(name: &str, missing_at_start: bool) -> (Option<f64>, f64, f64) {
-        let root = TempRoot::missing(name);
-        let monday = || {
-            root.write(
-                "p/mon.jsonl",
-                &format!(
-                    "{}\n{}",
-                    prompt("2026-11-30T10:00:00.000Z"),
-                    opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
-                ),
-                Some(epoch("2026-11-30T10:01:00Z")),
-            );
-        };
-        if !missing_at_start {
-            monday();
-        }
+    fn folder_present(name: &str) -> (Option<f64>, f64, f64) {
+        let root = TempRoot::new(name);
+        root.write(
+            "p/mon.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-30T10:00:00.000Z"),
+                opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
+            ),
+            Some(epoch("2026-11-30T10:01:00Z")),
+        );
         let start = utc("2026-12-02T09:00:00Z");
         let (seconds, clock) = movable_clock(start);
         let mut source = root.source(clock).with_ledger(LedgerConfig {
@@ -6022,12 +6055,8 @@ mod tests {
             ),
             memory_since: week_start(start - TimeDelta::minutes(30), &Utc),
         });
-        source.cold_scan().ok();
+        source.cold_scan().expect("the folder reads");
         source.maintain_ledger();
-        if missing_at_start {
-            monday();
-            source.cold_scan().expect("the folder is back");
-        }
         let now = utc("2026-12-02T10:00:00Z");
         seconds.store(now.timestamp(), Ordering::SeqCst);
         source.maintain_ledger();
@@ -6040,20 +6069,109 @@ mod tests {
     }
 
     #[test]
-    fn a_logs_folder_missing_at_the_start_does_not_freeze_this_week_at_zero() {
-        let (month, week, truth) = root_appears("root-late", true);
-        assert!(
-            month.is_none_or(|usd| within(usd, truth)),
-            "days were captured from a memory that never read the folder: 30 days {month:?}, week {week}, truth {truth}"
-        );
-    }
-
-    #[test]
     fn a_logs_folder_present_from_the_start_captures_this_week() {
-        let (month, week, truth) = root_appears("root-present", false);
+        let (month, week, truth) = folder_present("root-present");
         assert!(
             month.is_some_and(|usd| within(usd, truth)),
             "the week was not captured from a whole memory: {month:?}, week {week}, truth {truth}"
+        );
+    }
+
+    #[cfg(windows)]
+    struct DeniedFolder {
+        path: PathBuf,
+    }
+
+    #[cfg(windows)]
+    impl DeniedFolder {
+        fn new(path: &Path) -> DeniedFolder {
+            run_icacls(path, &["/deny", "*S-1-1-0:(OI)(CI)(RX)"]);
+            DeniedFolder {
+                path: path.to_path_buf(),
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for DeniedFolder {
+        fn drop(&mut self) {
+            run_icacls(&self.path, &["/remove:d", "*S-1-1-0"]);
+        }
+    }
+
+    #[cfg(windows)]
+    fn run_icacls(path: &Path, args: &[&str]) {
+        let output = std::process::Command::new("icacls")
+            .arg(path)
+            .args(args)
+            .output()
+            .expect("icacls runs");
+        assert!(
+            output.status.success(),
+            "icacls {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+
+    #[cfg(windows)]
+    fn folder_denied_at_start(name: &str) -> (Option<f64>, f64, f64) {
+        let root = TempRoot::new(name);
+        let start = utc("2026-12-02T09:00:00Z");
+        let (seconds, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(start - TimeDelta::minutes(30), &Utc),
+        });
+        let monday = utc("2026-11-30T00:00:00Z").date_naive();
+        let denied = DeniedFolder::new(&root.path);
+        assert!(
+            source.cold_scan().is_err(),
+            "an unreadable logs folder must not read as no Claude"
+        );
+        source.maintain_ledger();
+        assert!(
+            !source
+                .ledger
+                .as_ref()
+                .is_some_and(|ledger| ledger.contains_day(monday, &Utc)),
+            "Monday was captured as final from a memory that could not read the folder"
+        );
+        drop(denied);
+        root.write(
+            "p/mon.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-30T10:00:00.000Z"),
+                opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
+            ),
+            Some(epoch("2026-11-30T10:01:00Z")),
+        );
+        source.cold_scan().expect("the folder reads");
+        let now = utc("2026-12-02T10:00:00Z");
+        seconds.store(now.timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        let snapshot = source.snapshot();
+        (
+            snapshot.month_usd,
+            snapshot.week_usd,
+            month_truth(&root.path, None, &Utc, now),
+        )
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_logs_folder_unreadable_at_the_start_does_not_freeze_this_week_at_zero() {
+        let (month, week, truth) = folder_denied_at_start("root-denied");
+        assert!(
+            month.is_some_and(|usd| within(usd, truth)),
+            "the week stayed wrong after the folder became readable: 30 days {month:?}, week {week}, truth {truth}"
         );
     }
 
@@ -6177,5 +6295,289 @@ mod tests {
         drop(events);
         handle.join().expect("the loop ends");
         assert!(wakes < 3, "the loop still polls: {wakes}");
+    }
+
+    fn opencode_only(name: &str, ledger: Ledger, days: i64) -> (Option<f64>, f64, usize) {
+        let root = TempRoot::missing(name);
+        let folder = TempRoot::new(&format!("{name}-oc"));
+        let db = folder.path.join("opencode.db");
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-30T10:00:00Z"),
+            Some(ms("2026-11-30T10:01:00Z")),
+            ms("2026-11-30T10:01:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-30T10:00:00Z",
+            "2026-11-30T10:01:00Z",
+        );
+        drop(connection);
+        let start = utc("2026-12-02T12:00:00Z");
+        let (seconds, clock) = movable_clock(start);
+        let mut source = root
+            .source(clock)
+            .with_opencode(db)
+            .with_ledger(LedgerConfig {
+                path: None,
+                ledger,
+                memory_since: week_start(start, &Utc),
+            });
+        let report = source
+            .cold_scan()
+            .expect("a logs folder that was never there means no Claude");
+        assert_eq!(
+            report.files, 0,
+            "no Claude logs folder means no Claude files"
+        );
+        source.run_ledger_backfill_sync();
+        source.maintain_ledger();
+        let mut now = start;
+        for step in 0..days * 4 {
+            now += TimeDelta::hours(6);
+            seconds.store(now.timestamp(), Ordering::SeqCst);
+            if step % 4 == 0 {
+                source.run_ledger_backfill_sync();
+            }
+            source.maintain_ledger();
+        }
+        let snapshot = source.snapshot();
+        let today = now.date_naive();
+        let missing = source.ledger.as_ref().map_or(0, |ledger| {
+            ledger
+                .missing(today - TimeDelta::days(29), today, &Utc)
+                .len()
+        });
+        (snapshot.month_usd, snapshot.week_usd, missing)
+    }
+
+    #[test]
+    fn an_opencode_only_user_sees_this_week_in_the_month() {
+        let ledger = filled_ledger(
+            &Utc,
+            day_of("2026-10-25T00:00:00Z"),
+            day_of("2026-11-30T00:00:00Z"),
+            &[],
+        );
+        let (month, week, missing) = opencode_only("oc-only", ledger, 0);
+        assert!(
+            month.is_some_and(|usd| within(usd, week)),
+            "a user without a Claude logs folder: 30 days {month:?}, week {week}, {missing} days missing"
+        );
+    }
+
+    #[test]
+    fn an_opencode_only_user_gets_a_month_within_thirty_five_days() {
+        let empty = Ledger::new(PriceTable::embedded().tiers(), Vec::new());
+        let (month, _, missing) = opencode_only("oc-only-long", empty, 35);
+        assert!(
+            month.is_some(),
+            "35 days of running without a Claude logs folder and the month is still a dash ({missing} days missing)"
+        );
+    }
+
+    #[cfg(windows)]
+    #[derive(Clone, Copy, PartialEq)]
+    enum LiveRead {
+        Open,
+        LockedOnce,
+        LockedThenDeleted,
+        LockedThenVanishedOnAModify,
+        LockedThenWrittenAgain,
+    }
+
+    #[cfg(windows)]
+    struct LiveOutcome {
+        month: Option<f64>,
+        truth: f64,
+        sessions: usize,
+        tuesday_stored: bool,
+    }
+
+    #[cfg(windows)]
+    fn ledger_has_day(source: &DataSource<Utc>, instant: &str) -> bool {
+        source
+            .ledger
+            .as_ref()
+            .is_some_and(|ledger| ledger.contains_day(utc(instant).date_naive(), &Utc))
+    }
+
+    #[cfg(windows)]
+    fn live_read(name: &str, mode: LiveRead, days: i64) -> LiveOutcome {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = TempRoot::new(name);
+        root.write(
+            "p/mon.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-30T10:00:00.000Z"),
+                opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
+            ),
+            Some(epoch("2026-11-30T10:01:00Z")),
+        );
+        let start = utc("2026-12-01T12:00:00Z");
+        let (seconds, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(start, &Utc),
+        });
+        source.cold_scan().expect("the scan succeeds");
+        seconds.store(utc("2026-12-01T13:00:00Z").timestamp(), Ordering::SeqCst);
+        root.write(
+            "p/tue.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-12-01T12:59:00.000Z"),
+                opus_line("2026-12-01T13:00:00.000Z", "msg_tue", "end_turn")
+            ),
+            Some(epoch("2026-12-01T13:00:00Z")),
+        );
+        let tuesday = root.path.join("p/tue.jsonl");
+        let exclusive = || {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&tuesday)
+                .expect("the exclusive open succeeds")
+        };
+        let locked_first = mode != LiveRead::Open;
+        let lock = locked_first.then(exclusive);
+        source.ingest_changed([tuesday.clone()]);
+        drop(lock);
+        if mode == LiveRead::LockedThenDeleted {
+            fs::remove_file(&tuesday).expect("the log is deleted");
+            let event = notify::Event::new(notify::EventKind::Remove(RemoveKind::File))
+                .add_path(tuesday.clone());
+            source.ingest_changed(changed_logs(&event));
+        }
+        if mode == LiveRead::LockedThenVanishedOnAModify {
+            fs::remove_file(&tuesday).expect("the log is deleted");
+            source.ingest_changed([tuesday.clone()]);
+        }
+        if mode == LiveRead::LockedThenWrittenAgain {
+            root.write(
+                "p/tue.jsonl",
+                &format!(
+                    "{}\n{}\n{}",
+                    prompt("2026-12-01T12:59:00.000Z"),
+                    opus_line("2026-12-01T13:00:00.000Z", "msg_tue", "end_turn"),
+                    opus_line("2026-12-01T13:05:00.000Z", "msg_tue_2", "end_turn")
+                ),
+                Some(epoch("2026-12-01T13:05:00Z")),
+            );
+            source.ingest_changed([tuesday.clone()]);
+        }
+        let mut now = utc("2026-12-01T13:00:00Z");
+        for step in 0..days * 4 {
+            now += TimeDelta::hours(6);
+            seconds.store(now.timestamp(), Ordering::SeqCst);
+            if step % 4 == 1 {
+                let day = now.format("%Y-%m-%d").to_string();
+                let relative = format!("p/d{step}.jsonl");
+                root.write(
+                    &relative,
+                    &format!(
+                        "{}\n{}",
+                        prompt(&format!("{day}T11:00:00.000Z")),
+                        opus_line(
+                            &format!("{day}T11:01:00.000Z"),
+                            &format!("msg_{step}"),
+                            "end_turn"
+                        )
+                    ),
+                    Some(epoch(&format!("{day}T11:01:00Z"))),
+                );
+                source.ingest_changed([root.path.join(relative)]);
+            }
+            source.maintain_ledger();
+        }
+        let snapshot = source.snapshot();
+        LiveOutcome {
+            month: snapshot.month_usd,
+            truth: month_truth(&root.path, None, &Utc, now),
+            sessions: source.store.sessions().count(),
+            tuesday_stored: ledger_has_day(&source, "2026-12-01T00:00:00Z"),
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_log_locked_once_during_a_live_read_does_not_dash_the_month_for_good() {
+        let outcome = live_read("live-locked", LiveRead::LockedOnce, 21);
+        assert!(
+            outcome.month.is_some(),
+            "one failed read of a log that is never written again keeps the 30 days a dash for 21 days"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_deleted_log_after_a_failed_read_does_not_dash_the_month() {
+        let outcome = live_read("live-deleted", LiveRead::LockedThenDeleted, 21);
+        assert!(
+            outcome.month.is_some_and(|usd| within(usd, outcome.truth)),
+            "a deleted log stays a failed read: 30 days {:?}, truth {}",
+            outcome.month,
+            outcome.truth
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_live_read_is_not_counted_short() {
+        let outcome = live_read("live-short", LiveRead::LockedOnce, 3);
+        assert!(
+            outcome.month.is_none_or(|usd| within(usd, outcome.truth)),
+            "a log the live read could not open was counted short: 30 days {:?}, truth {}",
+            outcome.month,
+            outcome.truth
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_log_written_again_brings_the_month_back() {
+        let outcome = live_read("live-rewritten", LiveRead::LockedThenWrittenAgain, 3);
+        assert!(
+            outcome.month.is_some_and(|usd| within(usd, outcome.truth)) && outcome.tuesday_stored,
+            "a successful re-read did not clear the failure: 30 days {:?}, truth {}",
+            outcome.month,
+            outcome.truth
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_log_that_vanishes_before_its_next_read_brings_the_month_back() {
+        let outcome = live_read("live-vanished", LiveRead::LockedThenVanishedOnAModify, 3);
+        assert!(
+            outcome.month.is_some_and(|usd| within(usd, outcome.truth)),
+            "a vanished log stayed a failed read: 30 days {:?}, truth {}",
+            outcome.month,
+            outcome.truth
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_read_does_not_keep_old_sessions_in_memory() {
+        let open = live_read("live-open-mem", LiveRead::Open, 21);
+        let locked = live_read("live-locked-mem", LiveRead::LockedOnce, 21);
+        assert!(
+            locked.sessions <= open.sessions + 1,
+            "a failed read holds {} sessions in memory against {}",
+            locked.sessions,
+            open.sessions
+        );
     }
 }
