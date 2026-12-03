@@ -121,6 +121,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 part.warned = false;
             }
             Err(error) => {
+                part.unlinked.clear();
                 if !part.warned {
                     eprintln!("t3: {error}");
                     part.warned = true;
@@ -3491,5 +3492,117 @@ mod tests {
         drop(events);
         handle.join().expect("the loop thread ends");
         assert_eq!(next.rows.len(), 2, "{:?}", rows_by_cost(&next));
+    }
+
+    fn opencode_thread(
+        thread: &'static str,
+        id: &'static str,
+    ) -> crate::t3_source::fixtures::Thread<'static> {
+        crate::t3_source::fixtures::Thread {
+            thread,
+            provider: "opencode",
+            native_id: Some(id),
+        }
+    }
+
+    fn link_qwen_to_parent_in(db: &rusqlite::Connection) {
+        crate::t3_source::fixtures::insert_link(
+            db,
+            &claude_thread("t-parent", "parent"),
+            &opencode_thread("t-qwen", "ses_qwen"),
+            "2026-11-25T10:02:00.000Z",
+        );
+    }
+
+    fn timed_parent_update(
+        fixture: &LinkedFixture,
+        events: &Sender<DataEvent>,
+        snapshots: &Receiver<IslandSnapshot>,
+        message: &str,
+    ) -> Duration {
+        append_line(
+            &fixture.root.path.join("p/parent.jsonl"),
+            &opus_line("2026-11-25T10:04:30.000Z", message, "end_turn"),
+        );
+        let sent = Instant::now();
+        events
+            .send(changed(vec![fixture.root.path.join("p/parent.jsonl")]))
+            .unwrap();
+        let _ = next_snapshot(snapshots, Duration::from_secs(6));
+        sent.elapsed()
+    }
+
+    #[test]
+    fn a_late_link_folds_the_child_when_the_t3_file_already_exists() {
+        let (fixture, connection) = linked_source_without_the_child("t3-late-existing");
+        let db = crate::t3_source::fixtures::create_t3_db(&fixture.t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            1
+        );
+        add_the_child(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        assert_eq!(
+            next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
+            2
+        );
+
+        link_qwen_to_parent_in(&db);
+        second_child_answer(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+
+        let next = next_snapshot(&snapshots, Duration::from_secs(2));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert_eq!(next.rows.len(), 1, "{:?}", rows_by_cost(&next));
+    }
+
+    #[test]
+    fn a_linked_child_stops_t3_reads_at_once() {
+        let (fixture, connection) = linked_source_without_the_child("t3-linked-stops");
+        let t3 = rollback_journal_t3(&fixture.t3);
+        link_qwen_to_parent_in(&t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        let _ = next_snapshot(&snapshots, Duration::from_secs(2));
+        add_the_child(&connection);
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        let folded = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(folded.rows.len(), 1, "{:?}", rows_by_cost(&folded));
+
+        lock_exclusively(&t3);
+        let next = timed_parent_update(&fixture, &events, &snapshots, "msg_after_link");
+        t3.execute_batch("rollback").unwrap();
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert!(next < Duration::from_millis(500), "{next:?}");
+    }
+
+    #[test]
+    fn a_locked_t3_costs_one_busy_wait_not_one_per_update() {
+        let (fixture, connection) = linked_source_without_the_child("t3-locked-once");
+        let t3 = rollback_journal_t3(&fixture.t3);
+        let mut source = linked_source(&fixture);
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+        let _ = next_snapshot(&snapshots, Duration::from_secs(2));
+        lock_exclusively(&t3);
+
+        add_the_child(&connection);
+        let appeared = Instant::now();
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        let _ = next_snapshot(&snapshots, Duration::from_secs(6));
+        let first = appeared.elapsed();
+        let later = timed_parent_update(&fixture, &events, &snapshots, "msg_later");
+
+        t3.execute_batch("rollback").unwrap();
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert!(first >= Duration::from_millis(900), "{first:?}");
+        assert!(later < Duration::from_millis(500), "{later:?}");
     }
 }
