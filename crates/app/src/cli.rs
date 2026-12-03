@@ -16,6 +16,7 @@ pub struct Options {
     pub demo_width: bool,
     pub opencode_db: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
+    pub ledger: Option<PathBuf>,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -63,6 +64,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--fake-limits" => {
                 let path = arguments.next().ok_or("--fake-limits needs a path")?;
                 options.fake_limits = Some(PathBuf::from(path));
+            }
+            "--ledger" => {
+                let path = arguments.next().ok_or("--ledger needs a path")?;
+                options.ledger = Some(PathBuf::from(path));
             }
             unknown => {
                 return Err(format!("unknown argument: {unknown}"));
@@ -114,6 +119,17 @@ mod tests {
     fn logs_dir_takes_a_path() {
         let options = parse_strs(&["--logs-dir", "D:\\logs"]).unwrap();
         assert_eq!(options.logs_dir, Some(PathBuf::from("D:\\logs")));
+    }
+
+    #[test]
+    fn ledger_takes_a_path() {
+        let options = parse_strs(&["--ledger", "D:\\days.json"]).unwrap();
+        assert_eq!(options.ledger, Some(PathBuf::from("D:\\days.json")));
+    }
+
+    #[test]
+    fn ledger_without_value_fails() {
+        assert!(parse_strs(&["--ledger"]).is_err());
     }
 
     #[test]
@@ -200,6 +216,7 @@ mod tests {
                 demo_width: false,
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
+                ledger: None,
             }
         );
     }

@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use agent_island_core::island::week_start;
+use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
     Position, Settings, ShareRings, with_position, with_price_changes, with_share_rings,
@@ -10,7 +12,7 @@ use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
 
 use crate::cli::Options;
-use crate::data::{Clock, DataSource};
+use crate::data::{Clock, DataSource, LedgerConfig};
 
 pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if let Some(path) = flag {
@@ -75,6 +77,34 @@ pub fn settings_path(
 
 pub fn settings_file(options: &Options) -> Option<PathBuf> {
     settings_path(options.settings.as_deref(), environment)
+}
+
+pub fn ledger_path(
+    flag: Option<&Path>,
+    settings_flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if let Some(settings) = settings_flag {
+        return Some(settings.parent()?.join("days.json"));
+    }
+    if logs_dir_flag.is_some() {
+        return None;
+    }
+    let local_app_data = non_empty(&env, "LOCALAPPDATA")?;
+    Some(local_app_data.join("agent-island").join("days.json"))
+}
+
+pub fn ledger_file(options: &Options) -> Option<PathBuf> {
+    ledger_path(
+        options.ledger.as_deref(),
+        options.settings.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    )
 }
 
 #[derive(Debug)]
@@ -197,7 +227,7 @@ fn added_prices(changes: &BTreeMap<String, Option<ModelPrice>>) -> BTreeMap<Stri
         .collect()
 }
 
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     let temporary = temporary_sibling(path);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -237,7 +267,15 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
-    let mut source = DataSource::new(store, prices, clock, Local);
+    let memory_since = week_start(clock(), &Local);
+    let mut source = DataSource::new(store, prices.clone(), clock, Local);
+    if let Some(path) = ledger_file(options) {
+        source = source.with_ledger(LedgerConfig {
+            path: Some(path.clone()),
+            ledger: load_ledger(&path, &prices, &settings.session_filters),
+            memory_since,
+        });
+    }
     if let Some(db) = t3_db(
         options.t3_db.as_deref(),
         options.logs_dir.as_deref(),
@@ -253,6 +291,14 @@ pub fn source_from_options(
         Some(db) => Ok(source.with_opencode(db)),
         None => Ok(source),
     }
+}
+
+pub(crate) fn load_ledger(path: &Path, prices: &PriceTable, filters: &[String]) -> Ledger {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| Ledger::from_json(&text).ok())
+        .filter(|ledger| ledger.fits(&prices.tiers(), filters))
+        .unwrap_or_else(|| Ledger::new(prices.tiers(), filters.to_vec()))
 }
 
 fn environment(name: &str) -> Option<OsString> {
@@ -1021,5 +1067,108 @@ mod tests {
                 .all(|digit| digit.is_ascii_hexdigit() && !digit.is_ascii_uppercase()),
             "{digits}"
         );
+    }
+
+    #[test]
+    fn the_ledger_flag_wins_over_every_other_rule() {
+        let found = ledger_path(
+            Some(Path::new("D:\\custom\\days.json")),
+            Some(Path::new("D:\\cfg\\settings.toml")),
+            Some(Path::new("D:\\logs")),
+            env(&[("LOCALAPPDATA", "C:\\Users\\x\\AppData\\Local")]),
+        );
+        assert_eq!(found, Some(path("D:\\custom\\days.json")));
+    }
+
+    #[test]
+    fn the_ledger_sits_next_to_an_explicit_settings_file() {
+        let found = ledger_path(
+            None,
+            Some(Path::new("D:\\cfg\\settings.toml")),
+            None,
+            env(&[]),
+        );
+        assert_eq!(found, Some(path("D:\\cfg\\days.json")));
+    }
+
+    #[test]
+    fn a_logs_dir_run_keeps_the_ledger_in_memory_only() {
+        let found = ledger_path(
+            None,
+            None,
+            Some(Path::new("D:\\logs")),
+            env(&[("LOCALAPPDATA", "C:\\Users\\x\\AppData\\Local")]),
+        );
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_default_run_puts_the_ledger_under_localappdata() {
+        let found = ledger_path(
+            None,
+            None,
+            None,
+            env(&[("LOCALAPPDATA", "C:\\Users\\x\\AppData\\Local")]),
+        );
+        assert_eq!(
+            found,
+            Some(path(
+                "C:\\Users\\x\\AppData\\Local\\agent-island\\days.json"
+            ))
+        );
+    }
+
+    #[test]
+    fn no_localappdata_means_no_ledger_file() {
+        assert_eq!(ledger_path(None, None, None, env(&[])), None);
+    }
+
+    #[test]
+    fn a_garbage_ledger_file_is_replaced_by_a_fresh_one() {
+        let dir = TempDir::new("ledger-garbage");
+        let file = dir.write("days.json", "not json at all");
+        let prices = PriceTable::embedded();
+        let filters = vec!["p/**/*.jsonl".to_string()];
+        assert!(load_ledger(&file, &prices, &filters).is_empty());
+    }
+
+    #[test]
+    fn a_ledger_written_with_other_filters_is_rebuilt() {
+        let dir = TempDir::new("ledger-filters");
+        let prices = PriceTable::embedded();
+        let kept = dir.write(
+            "kept.json",
+            &ledger_with_one_day(Ledger::new(
+                prices.tiers(),
+                vec!["p/**/*.jsonl".to_string()],
+            ))
+            .to_json(),
+        );
+        let foreign = dir.write(
+            "foreign.json",
+            &ledger_with_one_day(Ledger::new(
+                prices.tiers(),
+                vec!["other/**/*.jsonl".to_string()],
+            ))
+            .to_json(),
+        );
+        let filters = vec!["p/**/*.jsonl".to_string()];
+        assert_eq!(load_ledger(&kept, &prices, &filters).len(), 1);
+        assert!(load_ledger(&foreign, &prices, &filters).is_empty());
+    }
+
+    fn ledger_with_one_day(mut ledger: Ledger) -> Ledger {
+        use agent_island_core::ledger::{LedgerDay, day_bounds};
+        let today = Utc::now().date_naive();
+        let (start, end) = day_bounds(today, &Utc);
+        ledger.insert(
+            today,
+            LedgerDay {
+                start,
+                end,
+                rows: Vec::new(),
+            },
+        );
+        ledger
     }
 }

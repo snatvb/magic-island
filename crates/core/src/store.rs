@@ -150,6 +150,10 @@ impl SessionStore {
         &self.root
     }
 
+    pub fn filters(&self) -> &[String] {
+        &self.filters
+    }
+
     pub fn ingest(&mut self, path: &Path) -> io::Result<bool> {
         let (session_id, stream) = match classify_path(&self.root, path, &self.filters) {
             LogFile::Session { session_id, stream } => (session_id, stream),

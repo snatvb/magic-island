@@ -136,8 +136,27 @@ impl Ledger {
         self.days.insert(date, day);
     }
 
+    pub fn remove(&mut self, date: NaiveDate) {
+        self.days.remove(&date);
+    }
+
+    pub fn contains_day<Tz: TimeZone>(&self, date: NaiveDate, tz: &Tz) -> bool {
+        let (start, end) = day_bounds(date, tz);
+        self.days
+            .get(&date)
+            .is_some_and(|day| day.start == start && day.end == end)
+    }
+
     pub fn prune_before(&mut self, date: NaiveDate) {
         self.days.retain(|kept, _| *kept >= date);
+    }
+
+    pub fn len(&self) -> usize {
+        self.days.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.days.is_empty()
     }
 
     pub fn missing<Tz: TimeZone>(&self, from: NaiveDate, to: NaiveDate, tz: &Tz) -> Vec<NaiveDate> {

@@ -62,7 +62,7 @@ const DEFAULT_OUTPUT: &str = concat!(
     "ring -\n",
     "today $5.50\n",
     "week $7.50\n",
-    "month —\n",
+    "month $9.50\n",
     "models opus=$6.00,sonnet=$1.00,haiku=$0.50\n",
     "agents Claude=$7.50\n",
     "unpriced qwen3.8-flash-next\n",
@@ -75,7 +75,7 @@ const EMPTY_OUTPUT: &str = concat!(
     "ring -\n",
     "today $0.00\n",
     "week $0.00\n",
-    "month —\n",
+    "month $0.00\n",
     "models -\n",
     "agents -\n",
     "unpriced -\n",
@@ -200,7 +200,7 @@ fn empty_filters_show_scratch_folder() {
             "ring -\n",
             "today $9.50\n",
             "week $11.50\n",
-            "month —\n",
+            "month $13.50\n",
             "models opus=$10.00,sonnet=$1.00,haiku=$0.50\n",
             "agents Claude=$11.50\n",
             "unpriced qwen3.8-flash-next\n",
@@ -231,7 +231,7 @@ fn price_overrides_apply() {
             "ring -\n",
             "today $6.50\n",
             "week $8.50\n",
-            "month —\n",
+            "month $10.50\n",
             "models opus=$6.00,sonnet=$2.00,haiku=$0.50\n",
             "agents Claude=$8.50\n",
             "unpriced -\n",
@@ -312,7 +312,7 @@ fn fake_limits_show_bars_and_ring() {
             "ring five-hour used=60.0\n",
             "today $5.50\n",
             "week $7.50\n",
-            "month —\n",
+            "month $9.50\n",
             "models opus=$6.00,sonnet=$1.00,haiku=$0.50\n",
             "agents Claude=$7.50\n",
             "unpriced qwen3.8-flash-next\n",
@@ -427,7 +427,7 @@ fn opencode_db_fixture_adds_its_session_to_the_dump() {
             "ring -\n",
             "today $9.50\n",
             "week $11.50\n",
-            "month —\n",
+            "month $13.50\n",
             "models opus=$10.00,sonnet=$1.00,haiku=$0.50\n",
             "agents Claude=$7.50,OpenCode=$4.00\n",
             "unpriced qwen3.8-flash-next\n",
@@ -511,11 +511,92 @@ fn a_t3_link_folds_the_opencode_child_into_its_claude_thread() {
             "ring -\n",
             "today $9.50\n",
             "week $11.50\n",
-            "month —\n",
+            "month $13.50\n",
             "models opus=$10.00,sonnet=$1.00,haiku=$0.50\n",
             "agents Claude=$7.50,OpenCode=$4.00\n",
             "unpriced qwen3.8-flash-next\n",
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )
     );
+}
+
+#[test]
+fn the_dump_backfills_a_missing_day_and_shows_the_month() {
+    let fixture = Fixture::new("month-backfill");
+    let today = chrono::Local::now().date_naive();
+    let then = today
+        .checked_sub_signed(chrono::TimeDelta::days(10))
+        .expect("the test date is inside the chrono range");
+    let day = then.format("%Y-%m-%d").to_string();
+    let log = format!(
+        concat!(
+            "{{\"type\":\"user\",\"timestamp\":\"{day}T10:00:00.000Z\",\"cwd\":\"J:\\\\proj\\\\old\",\"message\":{{\"role\":\"user\",\"content\":\"Old\"}}}}\n",
+            "{{\"type\":\"assistant\",\"timestamp\":\"{day}T10:01:00.000Z\",\"requestId\":\"req_o1\",\"message\":{{\"id\":\"msg_o1\",\"model\":\"claude-opus-5-5\",\"stop_reason\":\"end_turn\",\"usage\":{{\"input_tokens\":1000000,\"output_tokens\":0}}}}}}\n"
+        ),
+        day = day
+    );
+    let old = fixture.write("J--proj-old/oooo9999.jsonl", &log);
+    fixture.set_mtime(&old, &format!("{day}T10:01:00Z"));
+    let settings = fixture.write("settings.toml", "session_filters = [\"**/*.jsonl\"]\n");
+
+    let now = format!("{}T21:00:00Z", today.format("%Y-%m-%d"));
+    let now_utc = chrono::DateTime::parse_from_rfc3339(&now)
+        .expect("valid timestamp")
+        .with_timezone(&chrono::Utc);
+    let ledger_path = fixture.root.join("ledger\\days.json");
+    fs::create_dir_all(ledger_path.parent().unwrap()).unwrap();
+    fs::write(&ledger_path, preseeded_ledger_json(now_utc, then)).unwrap();
+
+    let (stdout, _stderr, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &[
+            "--no-limits",
+            "--now",
+            &now,
+            "--ledger",
+            ledger_path.to_str().unwrap(),
+        ],
+    );
+
+    assert_eq!(code, Some(0), "{_stderr}");
+    assert!(stdout.contains("week $0.00\n"), "{stdout}");
+    assert!(stdout.contains("month $4.00\n"), "{stdout}");
+
+    let written = fs::read_to_string(&ledger_path).expect("the dump persists the ledger");
+    let reloaded = agent_island_core::ledger::Ledger::from_json(&written).expect("it parses");
+    assert!(reloaded.contains_day(then, &chrono::Local));
+}
+
+fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::NaiveDate) -> String {
+    use agent_island_core::ledger::{Ledger, LedgerDay, day_bounds};
+    use agent_island_core::pricing::PriceTable;
+
+    let prices = PriceTable::embedded();
+    let mut ledger = Ledger::new(prices.tiers(), vec!["**/*.jsonl".to_string()]);
+    let week_start_day = agent_island_core::island::week_start(now, &chrono::Local)
+        .with_timezone(&chrono::Local)
+        .date_naive();
+    let mut date = now
+        .with_timezone(&chrono::Local)
+        .date_naive()
+        .checked_sub_signed(chrono::TimeDelta::days(29))
+        .expect("the test window is inside the chrono range");
+    while date < week_start_day {
+        if date != skip {
+            let (start, end) = day_bounds(date, &chrono::Local);
+            ledger.insert(
+                date,
+                LedgerDay {
+                    start,
+                    end,
+                    rows: vec![],
+                },
+            );
+        }
+        date = date
+            .checked_add_signed(chrono::TimeDelta::days(1))
+            .expect("the test window is inside the chrono range");
+    }
+    ledger.to_json()
 }

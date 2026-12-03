@@ -130,7 +130,7 @@ pub enum PriceLookup {
     Unknown,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Entry {
     #[serde(flatten)]
     base: ModelPrice,
@@ -140,7 +140,7 @@ struct Entry {
     long_context: Option<Tier>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Tier {
     above_prompt_tokens: u64,
     #[serde(flatten)]
@@ -178,6 +178,7 @@ impl Entry {
     }
 }
 
+#[derive(Clone)]
 pub struct PriceTable {
     models: BTreeMap<String, Entry>,
     families: BTreeMap<String, String>,
