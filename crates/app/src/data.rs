@@ -225,6 +225,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
             .chain(self.opencode.iter().flat_map(|part| part.store.sessions()))
     }
 
+    fn has_running_opencode_session(&self) -> bool {
+        let now = (self.clock)();
+        self.opencode
+            .iter()
+            .flat_map(|part| part.store.sessions())
+            .any(|session| session.running_since(now).is_some())
+    }
+
     fn session_keys(&self) -> HashSet<SessionKey> {
         self.sessions()
             .map(|session| (session.provider(), session.id().to_string()))
@@ -283,6 +291,7 @@ pub struct LoopTimings {
     pub batch: Duration,
     pub idle_rebuild: Duration,
     pub link_wait: Duration,
+    pub opencode_poll: Duration,
 }
 
 impl Default for LoopTimings {
@@ -291,6 +300,7 @@ impl Default for LoopTimings {
             batch: Duration::from_millis(250),
             idle_rebuild: Duration::from_secs(30),
             link_wait: Duration::from_secs(30),
+            opencode_poll: Duration::from_secs(2),
         }
     }
 }
@@ -369,6 +379,20 @@ fn maintenance_if_due<Tz: TimeZone>(
     true
 }
 
+fn anything_running<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSource<Tz>) -> bool {
+    published.rows.iter().any(|row| row.running_since.is_some())
+        || source.has_running_opencode_session()
+}
+
+fn poll_opencode<Tz: TimeZone>(source: &mut DataSource<Tz>, timings: LoopTimings) {
+    let known = source.session_keys();
+    source.read_opencode(OpencodeRead::New);
+    let fresh = source.sessions_beyond(&known);
+    if source.awaits_links(fresh, Instant::now(), timings.link_wait) {
+        source.read_t3();
+    }
+}
+
 pub fn run_loop<Tz: TimeZone>(
     mut source: DataSource<Tz>,
     events: Receiver<DataEvent>,
@@ -379,17 +403,35 @@ pub fn run_loop<Tz: TimeZone>(
     let mut last = source.snapshot();
     on_snapshot(last.clone());
     let mut last_maintenance = Instant::now();
+    let mut last_opencode_read = Instant::now();
     loop {
-        let first = match events.recv_timeout(timings.idle_rebuild) {
+        let polling =
+            source.opencode_db().is_some_and(|db| db.is_file()) && anything_running(&last, &source);
+        let timeout = if polling {
+            timings.idle_rebuild.min(
+                timings
+                    .opencode_poll
+                    .saturating_sub(last_opencode_read.elapsed()),
+            )
+        } else {
+            timings.idle_rebuild
+        };
+        let first = match events.recv_timeout(timeout) {
             Ok(event) => event,
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
-                maintenance_if_due(
+                let maintained = maintenance_if_due(
                     &mut source,
                     &mut on_maintenance,
                     &mut last_maintenance,
                     timings,
                 );
+                if maintained {
+                    last_opencode_read = Instant::now();
+                } else if polling && last_opencode_read.elapsed() >= timings.opencode_poll {
+                    poll_opencode(&mut source, timings);
+                    last_opencode_read = Instant::now();
+                }
                 let snapshot = source.snapshot();
                 if snapshot != last {
                     on_snapshot(snapshot.clone());
@@ -438,6 +480,7 @@ pub fn run_loop<Tz: TimeZone>(
         let count = source.ingest_changed(paths);
         if opencode_changed {
             source.read_opencode(OpencodeRead::New);
+            last_opencode_read = Instant::now();
         }
         let fresh = source.sessions_beyond(&known);
         let relink = source.awaits_links(fresh, Instant::now(), timings.link_wait);
@@ -449,6 +492,9 @@ pub fn run_loop<Tz: TimeZone>(
         );
         if relink && !maintained {
             source.read_t3();
+        }
+        if maintained {
+            last_opencode_read = Instant::now();
         }
         let snapshot = source.snapshot();
         eprintln!("{}", update_message(count, started.elapsed()));
@@ -912,6 +958,15 @@ mod tests {
         LoopTimings {
             batch: Duration::from_millis(batch),
             idle_rebuild: Duration::from_millis(idle_rebuild),
+            ..LoopTimings::default()
+        }
+    }
+
+    fn poll_timings(poll: u64) -> LoopTimings {
+        LoopTimings {
+            batch: Duration::from_millis(20),
+            idle_rebuild: Duration::from_millis(10_000),
+            opencode_poll: Duration::from_millis(poll),
             ..LoopTimings::default()
         }
     }
@@ -2079,6 +2134,171 @@ mod tests {
     }
 
     #[test]
+    fn a_running_agent_pulls_a_new_opencode_answer_in_without_an_event() {
+        let root = TempRoot::new("opencode-poll-answer");
+        root.write(
+            "p/s1.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-25T10:00:00.000Z"),
+                opus_line("2026-11-25T10:01:00.000Z", "msg_m", "tool_use")
+            ),
+            None,
+        );
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(initial.rows.len(), 1, "{:?}", initial.rows);
+        assert_eq!(
+            initial.rows[0].running_since,
+            Some(utc("2026-11-25T10:00:00Z"))
+        );
+
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:04:00Z"),
+            Some(ms("2026-11-25T10:04:30Z")),
+            ms("2026-11-25T10:04:30Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:04:00Z",
+            "2026-11-25T10:04:30Z",
+        );
+
+        let updated = loop {
+            let snapshot = next_snapshot(&snapshots, Duration::from_secs(3));
+            if within(snapshot.today_usd, 8.0) {
+                break snapshot;
+            }
+        };
+        assert_eq!(updated.rows.len(), 2, "{:?}", updated.rows);
+        assert!(within(updated.today_usd, 8.0), "{:?}", updated.today_usd);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn an_opencode_session_going_idle_shows_in_the_snapshot_without_an_event() {
+        let root = TempRoot::new("opencode-poll-idle");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            None,
+            ms("2026-11-25T10:00:30Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:00:00Z",
+            "2026-11-25T10:00:30Z",
+        );
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(initial.rows.len(), 1, "{:?}", initial.rows);
+        assert_eq!(
+            initial.rows[0].running_since,
+            Some(utc("2026-11-25T10:00:00Z"))
+        );
+
+        connection
+            .execute(
+                "update session_v2 set time_idle = ?1, time_updated = ?1 where id = 's1'",
+                rusqlite::params![ms("2026-11-25T10:05:00Z")],
+            )
+            .expect("the session goes idle");
+
+        let settled = next_snapshot(&snapshots, Duration::from_secs(3));
+        assert_eq!(settled.rows[0].running_since, None, "{:?}", settled.rows);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn an_idle_island_never_reads_the_opencode_database() {
+        let root = TempRoot::new("opencode-poll-quiet");
+        root.write(
+            "p/s1.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-25T10:00:00.000Z"),
+                opus_line("2026-11-25T10:01:00.000Z", "msg_a", "end_turn")
+            ),
+            None,
+        );
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        connection
+            .execute_batch("pragma journal_mode = delete")
+            .expect("the journal switches to delete");
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms("2026-11-25T10:00:00Z"),
+            Some(ms("2026-11-25T10:01:00Z")),
+            ms("2026-11-25T10:01:00Z"),
+        );
+        completed_opus_answer(
+            &connection,
+            "m1",
+            "s1",
+            "2026-11-25T10:00:00Z",
+            "2026-11-25T10:01:00Z",
+        );
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+        let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+
+        let initial = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert!(within(initial.today_usd, 8.0), "{:?}", initial.today_usd);
+        assert!(
+            initial.rows.iter().all(|row| row.running_since.is_none()),
+            "{:?}",
+            initial.rows
+        );
+
+        connection
+            .execute_batch("begin exclusive")
+            .expect("the write lock holds");
+        thread::sleep(Duration::from_millis(400));
+
+        let file = root.path.join("p/s1.jsonl");
+        append_line(
+            &file,
+            &opus_line("2026-11-25T10:03:00.000Z", "msg_b", "end_turn"),
+        );
+        let sent = Instant::now();
+        events.send(changed(vec![file])).unwrap();
+        let updated = next_snapshot(&snapshots, Duration::from_secs(3));
+        let took = sent.elapsed();
+
+        connection
+            .execute_batch("commit;")
+            .expect("the writer commits");
+        drop(events);
+        handle.join().expect("the loop thread ends");
+        assert!(within(updated.today_usd, 12.0), "{:?}", updated.today_usd);
+        assert!(
+            took < Duration::from_millis(500),
+            "the idle loop waited on the locked database: {took:?}"
+        );
+    }
+
+    #[test]
     fn an_opencode_database_created_after_the_island_started_is_read() {
         let root = TempRoot::new("opencode-late-db");
         let db = opencode_db_in(&root);
@@ -3066,6 +3286,70 @@ mod tests {
                 .any(|model| model == "gateway/qwen3.8-flash-next"),
             "the totals-priced model must read as priced by the agent: {:?}",
             snapshot.reported_models
+        );
+    }
+
+    #[test]
+    fn twenty_new_reads_of_a_loaded_opencode_database_are_measured() {
+        let root = TempRoot::new("opencode-poll-cost");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let at = ms("2026-11-25T10:00:00Z");
+        connection.execute_batch("begin").expect("the batch starts");
+        for session in 0..50 {
+            let id = format!("s{session}");
+            crate::opencode_source::fixtures::insert_session(&connection, &id, at, Some(at), at);
+            for answer in 0..100 {
+                crate::opencode_source::fixtures::insert_answer(
+                    &connection,
+                    &format!("m{session}_{answer:03}"),
+                    &id,
+                    "assistant",
+                    at,
+                    at,
+                    &crate::opencode_source::fixtures::answer_data(
+                        at,
+                        None,
+                        "claude-opus-5-5",
+                        1,
+                        0,
+                    ),
+                );
+            }
+        }
+        connection
+            .execute_batch("commit;")
+            .expect("the batch commits");
+        drop(connection);
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+
+        let mut runs: Vec<Duration> = Vec::new();
+        for _ in 0..20 {
+            let started = Instant::now();
+            source.read_opencode(OpencodeRead::New);
+            runs.push(started.elapsed());
+        }
+        runs.sort();
+        eprintln!(
+            "opencode poll cost: 20 new reads of 50 sessions and 5 000 answers, median {:?}, max {:?}",
+            runs[10], runs[19]
+        );
+
+        assert_eq!(
+            source
+                .opencode
+                .as_ref()
+                .expect("opencode is wired")
+                .store
+                .sessions()
+                .count(),
+            50
+        );
+        assert!(
+            runs[19] < Duration::from_secs(2),
+            "a poll read must not crawl: {:?}",
+            runs[19]
         );
     }
 
