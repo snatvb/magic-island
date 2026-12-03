@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::opencode::{OpenCodeAnswer, SessionTotals};
@@ -11,6 +11,11 @@ const DEDUP_WINDOW: usize = 16;
 const SYNTHETIC_MODEL: &str = "<synthetic>";
 const ID_NAME_PREFIX: usize = 8;
 const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "refusal"];
+const NO_OFFSET: i32 = i32::MIN;
+const MIN_ANSWER_MS: i64 = 1_000;
+
+pub const ANSWER_SPEED_WINDOW: TimeDelta = TimeDelta::minutes(5);
+pub const OUTPUT_RATE_WINDOW: TimeDelta = TimeDelta::seconds(60);
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -27,6 +32,25 @@ pub enum Stream {
     Subagent(String),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AnswerSpeed {
+    pub output_tokens: u64,
+    pub answer_ms: i64,
+}
+
+impl AnswerSpeed {
+    pub fn joined(&self, other: &AnswerSpeed) -> AnswerSpeed {
+        AnswerSpeed {
+            output_tokens: self.output_tokens + other.output_tokens,
+            answer_ms: self.answer_ms + other.answer_ms,
+        }
+    }
+
+    pub fn tokens_per_second(&self) -> Option<f64> {
+        (self.answer_ms > 0).then_some(self.output_tokens as f64 * 1_000.0 / self.answer_ms as f64)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct StoredMessage {
     at: i64,
@@ -34,6 +58,8 @@ struct StoredMessage {
     speed: Speed,
     usage: TokenUsage,
     cost: Cost,
+    started_offset_ms: i32,
+    ended_offset_ms: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,14 +92,38 @@ impl StoredMessage {
         speed: Speed,
         usage: TokenUsage,
         reported_cost: f64,
+        opened_at_ms: Option<i64>,
+        completed_at_ms: Option<i64>,
     ) -> StoredMessage {
+        let base_ms = at.timestamp() * 1_000;
         StoredMessage {
             at: at.timestamp(),
             model,
             speed,
             usage,
             cost: Cost::from_report(reported_cost),
+            started_offset_ms: offset_from(base_ms, opened_at_ms),
+            ended_offset_ms: offset_from(base_ms, completed_at_ms),
         }
+    }
+
+    fn extend_to(&mut self, at: DateTime<Utc>) {
+        let candidate = offset_from(self.at * 1_000, Some(at.timestamp_millis()));
+        if candidate != NO_OFFSET && candidate > self.ended_offset_ms {
+            self.ended_offset_ms = candidate;
+        }
+    }
+
+    fn started_ms(&self) -> Option<i64> {
+        self.moment(self.started_offset_ms)
+    }
+
+    fn ended_ms(&self) -> Option<i64> {
+        self.moment(self.ended_offset_ms)
+    }
+
+    fn moment(&self, offset: i32) -> Option<i64> {
+        (offset != NO_OFFSET).then(|| self.at * 1_000 + i64::from(offset))
     }
 
     fn reported_cost(&self) -> Option<f64> {
@@ -82,6 +132,13 @@ impl StoredMessage {
             Cost::Priced => None,
         }
     }
+}
+
+fn offset_from(base_ms: i64, at_ms: Option<i64>) -> i32 {
+    let Some(at_ms) = at_ms else {
+        return NO_OFFSET;
+    };
+    (at_ms - base_ms).clamp(i64::from(i32::MIN) + 1, i64::from(i32::MAX)) as i32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,6 +167,7 @@ impl WindowEntry {
 struct StreamState {
     messages: Vec<StoredMessage>,
     window: VecDeque<WindowEntry>,
+    last_record_ms: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -238,6 +296,38 @@ impl Session {
             })
     }
 
+    pub fn answer_speed_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> AnswerSpeed {
+        let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
+        let mut speed = AnswerSpeed::default();
+        for message in self.stored_messages() {
+            let (Some(started), Some(ended)) = (message.started_ms(), message.ended_ms()) else {
+                continue;
+            };
+            if ended < from || ended > to {
+                continue;
+            }
+            let duration = ended - started;
+            if duration < MIN_ANSWER_MS {
+                continue;
+            }
+            speed.output_tokens += message.usage.output;
+            speed.answer_ms += duration;
+        }
+        speed
+    }
+
+    pub fn output_tokens_ended_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> u64 {
+        let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
+        self.stored_messages()
+            .filter(|message| {
+                message
+                    .ended_ms()
+                    .is_some_and(|ended| ended >= from && ended <= to)
+            })
+            .map(|message| message.usage.output)
+            .sum()
+    }
+
     pub fn cost_by_model_between(
         &self,
         prices: &PriceTable,
@@ -333,6 +423,7 @@ impl Session {
         {
             self.cwd = Some(cwd);
         }
+        let touched = record_at(&line.record);
         match line.record {
             ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
                 self.turn.apply(TurnEvent::Open(at));
@@ -356,10 +447,12 @@ impl Session {
                 }
             }
         }
+        self.note_record(None, touched);
     }
 
     fn apply_subagent(&mut self, name: &str, line: ClaudeLine) {
-        if let Some(at) = record_at(&line.record) {
+        let touched = record_at(&line.record);
+        if let Some(at) = touched {
             self.turn.apply(TurnEvent::Touch(at));
         }
         match line.record {
@@ -381,6 +474,16 @@ impl Session {
                 }
             }
         }
+        self.note_record(Some(name), touched);
+    }
+
+    fn note_record(&mut self, key: Option<&str>, at: Option<DateTime<Utc>>) {
+        if let Some(at) = at {
+            self.streams
+                .entry(key.map(str::to_string))
+                .or_default()
+                .last_record_ms = Some(at.timestamp_millis());
+        }
     }
 
     fn side_turn(&mut self, name: &str) -> &mut TurnState {
@@ -389,7 +492,6 @@ impl Session {
 
     fn count_message(&mut self, key: Option<&str>, message: &AssistantMessage) -> bool {
         let model = self.remember_model(&message.model);
-        let stored = StoredMessage::new(message.at, model, message.speed, message.usage, 0.0);
         let state = self.streams.entry(key.map(str::to_string)).or_default();
         let position = state.window.iter().position(|entry| {
             entry.same_key(
@@ -404,9 +506,19 @@ impl Session {
                 .expect("position comes from the same window");
             let existing = &mut state.messages[entry.index];
             existing.usage = existing.usage.max_each(message.usage);
+            existing.extend_to(message.at);
             state.window.push_front(entry);
             return true;
         }
+        let stored = StoredMessage::new(
+            message.at,
+            model,
+            message.speed,
+            message.usage,
+            0.0,
+            state.last_record_ms,
+            Some(message.at.timestamp_millis()),
+        );
         let index = state.messages.len();
         state.messages.push(stored);
         state.window.push_front(WindowEntry {
@@ -503,6 +615,8 @@ impl Session {
             Speed::Standard,
             answer.usage,
             answer.reported_cost,
+            Some(answer.at.timestamp_millis()),
+            answer.completed.map(|at| at.timestamp_millis()),
         );
         self.opencode.insert(answer.message_id.clone(), stored);
     }
@@ -1397,10 +1511,241 @@ mod tests {
         assert_eq!(session.turn().last_activity(), None);
     }
 
+    fn stamp(text: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(text)
+            .expect("valid timestamp")
+            .with_timezone(&Utc)
+    }
+
+    fn opencode_answer(
+        message_id: &str,
+        at: DateTime<Utc>,
+        completed: Option<DateTime<Utc>>,
+        output: u64,
+    ) -> OpenCodeAnswer {
+        OpenCodeAnswer {
+            session_id: ID.to_string(),
+            message_id: message_id.to_string(),
+            at,
+            completed,
+            model: OPUS.to_string(),
+            usage: usage(0, output),
+            reported_cost: 0.0,
+        }
+    }
+
+    #[test]
+    fn answer_speed_runs_from_the_record_before_it_to_the_last_merged_line() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 5),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 100),
+                ),
+                assistant(
+                    at(10, 0, 15),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 150),
+                ),
+                ClaudeRecord::ToolResult { at: at(10, 0, 16) },
+                assistant(
+                    at(10, 0, 20),
+                    "msg_2",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 50),
+                ),
+            ],
+        );
+        let first = session.answer_speed_between(at(9, 55, 16), at(10, 0, 16));
+        assert_eq!(
+            first.output_tokens, 150,
+            "the merged line's usage is the answer's"
+        );
+        assert_eq!(
+            first.answer_ms, 15_000,
+            "from the prompt to the last merged line"
+        );
+        assert_eq!(first.tokens_per_second(), Some(10.0));
+        let both = session.answer_speed_between(at(9, 55, 20), at(10, 0, 20));
+        assert_eq!(both.output_tokens, 200);
+        assert_eq!(
+            both.answer_ms, 19_000,
+            "the second answer starts at the tool result"
+        );
+        assert!(within(
+            both.tokens_per_second().unwrap_or_default(),
+            200_000.0 / 19_000.0
+        ));
+        assert_eq!(
+            session.output_tokens_ended_between(at(9, 59, 16), at(10, 0, 16)),
+            150
+        );
+    }
+
+    #[test]
+    fn an_answer_without_a_preceding_record_has_no_duration_yet_feeds_the_pill() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [assistant(
+                at(10, 0, 0),
+                "msg_1",
+                Some("req_1"),
+                OPUS,
+                None,
+                usage(0, 100),
+            )],
+        );
+        assert_eq!(
+            session
+                .answer_speed_between(at(9, 55, 0), at(10, 0, 10))
+                .tokens_per_second(),
+            None
+        );
+        assert_eq!(
+            session.output_tokens_ended_between(at(9, 59, 10), at(10, 0, 10)),
+            100
+        );
+    }
+
+    #[test]
+    fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
+        let mut session = Session::new(Provider::OpenCode, ID.to_string());
+        session.apply_opencode(&opencode_answer("m1", at(10, 0, 0), None, 100));
+        assert_eq!(
+            session
+                .answer_speed_between(at(9, 55, 0), at(10, 0, 10))
+                .tokens_per_second(),
+            None
+        );
+        assert_eq!(
+            session.output_tokens_ended_between(at(9, 59, 0), at(10, 0, 10)),
+            0,
+            "an answer without completed is not an ended one"
+        );
+        session.apply_opencode(&opencode_answer(
+            "m1",
+            at(10, 0, 0),
+            Some(at(10, 0, 10)),
+            100,
+        ));
+        assert!(within(
+            session
+                .answer_speed_between(at(9, 55, 10), at(10, 0, 10))
+                .tokens_per_second()
+                .unwrap_or_default(),
+            10.0
+        ));
+        assert_eq!(
+            session.output_tokens_ended_between(at(9, 59, 10), at(10, 0, 10)),
+            100
+        );
+    }
+
+    #[test]
+    fn the_pill_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
+        let mut session = Session::new(Provider::OpenCode, ID.to_string());
+        let now = at(10, 1, 0);
+        session.apply_opencode(&opencode_answer(
+            "edge",
+            at(10, 0, 0),
+            Some(at(10, 0, 0)),
+            60,
+        ));
+        session.apply_opencode(&opencode_answer(
+            "gone",
+            at(10, 0, 0),
+            Some(stamp("2026-11-30T10:00:00.000Z") - chrono::TimeDelta::milliseconds(1)),
+            600,
+        ));
+        assert_eq!(
+            session.output_tokens_ended_between(now - chrono::TimeDelta::seconds(60), now),
+            60
+        );
+    }
+
+    #[test]
+    fn the_row_window_closes_at_five_minutes_and_skips_answers_without_a_usable_duration() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(9, 58, 0),
+                    "msg_0",
+                    Some("req_0"),
+                    OPUS,
+                    None,
+                    usage(0, 700),
+                ),
+                ClaudeRecord::Prompt { at: at(9, 54, 50) },
+                assistant(
+                    at(9, 54, 55),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 500),
+                ),
+                assistant(
+                    at(9, 55, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(0, 1_000),
+                ),
+                ClaudeRecord::Prompt {
+                    at: stamp("2026-11-30T09:59:59.001Z"),
+                },
+                assistant(
+                    stamp("2026-11-30T09:59:59.002Z"),
+                    "msg_2",
+                    Some("req_2"),
+                    OPUS,
+                    None,
+                    usage(0, 500),
+                ),
+                assistant(
+                    stamp("2026-11-30T09:59:59.999Z"),
+                    "msg_2",
+                    Some("req_2"),
+                    OPUS,
+                    None,
+                    usage(0, 500),
+                ),
+            ],
+        );
+        let speed = session.answer_speed_between(at(9, 55, 0), at(10, 0, 0));
+        assert_eq!(
+            speed.output_tokens, 1_000,
+            "only the ten-second answer counts"
+        );
+        assert_eq!(speed.answer_ms, 10_000);
+        assert!(within(speed.tokens_per_second().unwrap_or_default(), 100.0));
+        assert_eq!(
+            session.output_tokens_ended_between(at(9, 59, 0), at(10, 0, 0)),
+            500,
+            "the sub-second answer has no row speed but feeds the pill"
+        );
+    }
+
     #[test]
     fn stored_message_stays_small() {
         assert!(
-            std::mem::size_of::<StoredMessage>() <= 64,
+            std::mem::size_of::<StoredMessage>() <= 72,
             "{}",
             std::mem::size_of::<StoredMessage>()
         );

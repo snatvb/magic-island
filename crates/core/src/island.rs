@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc};
 use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::pricing::PriceTable;
-use crate::session::{Provider, Session};
+use crate::session::{ANSWER_SPEED_WINDOW, AnswerSpeed, OUTPUT_RATE_WINDOW, Provider, Session};
 
 pub const MAX_ROWS: usize = 8;
 
@@ -27,6 +27,7 @@ pub struct SessionRow {
     pub name: String,
     pub model: String,
     pub cost_usd: f64,
+    pub tokens_per_second: Option<f64>,
     pub running_since: Option<DateTime<Utc>>,
     pub last_activity: Option<DateTime<Utc>>,
     pub children: Vec<SessionRow>,
@@ -64,6 +65,7 @@ pub struct Share {
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandSnapshot {
     pub collapsed: Collapsed,
+    pub live_tokens_per_second: Option<f64>,
     pub rows: Vec<SessionRow>,
     pub hidden_rows: usize,
     pub bars: Vec<LimitBar>,
@@ -211,6 +213,11 @@ fn thread_candidate(
         .filter(|member| member.running_since(now).is_some())
         .map(|member| member.provider())
         .collect();
+    let thread_speed = members
+        .iter()
+        .fold(AnswerSpeed::default(), |total, member| {
+            total.joined(&member.answer_speed_between(now - ANSWER_SPEED_WINDOW, now))
+        });
     Candidate {
         row: SessionRow {
             provider: root.provider(),
@@ -219,6 +226,7 @@ fn thread_candidate(
                 .model()
                 .map_or_else(String::new, |model| short_model(prices, model)),
             cost_usd: members.iter().map(|member| member.cost_total(prices)).sum(),
+            tokens_per_second: running_since.and(thread_speed.tokens_per_second()),
             running_since,
             last_activity: members
                 .iter()
@@ -259,6 +267,11 @@ fn member_row(member: &Session, prices: &PriceTable, now: DateTime<Utc>) -> Sess
             .model()
             .map_or_else(String::new, |model| short_model(prices, model)),
         cost_usd: member.cost_total(prices),
+        tokens_per_second: member.running_since(now).and(
+            member
+                .answer_speed_between(now - ANSWER_SPEED_WINDOW, now)
+                .tokens_per_second(),
+        ),
         running_since: member.running_since(now),
         last_activity: member.last_activity(),
         children: Vec::new(),
@@ -370,6 +383,16 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         Collapsed::Idle { today_usd }
     };
 
+    let live_tokens_per_second = (running_count > 0)
+        .then(|| {
+            sessions
+                .iter()
+                .map(|session| session.output_tokens_ended_between(now - OUTPUT_RATE_WINDOW, now))
+                .sum::<u64>()
+        })
+        .filter(|tokens| *tokens > 0)
+        .map(|tokens| tokens as f64 / OUTPUT_RATE_WINDOW.num_seconds() as f64);
+
     candidates.sort_by(|a, b| {
         b.running
             .cmp(&a.running)
@@ -420,6 +443,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
 
     IslandSnapshot {
         collapsed,
+        live_tokens_per_second,
         rows: candidates
             .into_iter()
             .map(|candidate| candidate.row)
@@ -785,6 +809,161 @@ mod tests {
         offset: i32,
     ) -> IslandSnapshot {
         build_snapshot(sessions, &[], &prices(), limits, utc(now), &tz(offset))
+    }
+
+    fn answer_at(at: DateTime<Utc>, message_id: &str, closing: bool, output: u64) -> ClaudeRecord {
+        ClaudeRecord::Assistant(AssistantMessage {
+            at,
+            message_id: message_id.to_string(),
+            request_id: Some("req_1".to_string()),
+            model: OPUS.to_string(),
+            stop_reason: closing.then(|| "end_turn".to_string()),
+            usage: TokenUsage {
+                output,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+        })
+    }
+
+    fn running_with_output(
+        provider: Provider,
+        id: &str,
+        started: DateTime<Utc>,
+        ended: DateTime<Utc>,
+        output: u64,
+    ) -> Session {
+        let mut session = Session::new(provider, id.to_string());
+        push(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: started },
+                answer_at(ended, "msg_1", false, output),
+            ],
+        );
+        session
+    }
+
+    #[test]
+    fn the_pill_speed_divides_the_last_minutes_output_by_its_window() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let first = running_with_output(
+            Provider::Claude,
+            "a",
+            now - TimeDelta::seconds(90),
+            now - TimeDelta::seconds(30),
+            1_200,
+        );
+        let second = running_with_output(
+            Provider::OpenCode,
+            "b",
+            now - TimeDelta::seconds(80),
+            now - TimeDelta::seconds(20),
+            600,
+        );
+        let snapshot = snapshot(&[first, second], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(within(
+            snapshot.live_tokens_per_second.unwrap_or_default(),
+            30.0
+        ));
+    }
+
+    #[test]
+    fn the_pill_speed_is_out_while_nothing_runs_or_the_minute_counted_nothing() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let closed = {
+            let mut session = Session::new(Provider::Claude, "a".to_string());
+            push(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::seconds(40),
+                    },
+                    answer_at(now - TimeDelta::seconds(20), "msg_1", true, 1_000),
+                ],
+            );
+            session
+        };
+        assert_eq!(
+            snapshot(&[closed], &[], "2026-12-02T12:00:00Z", 0).live_tokens_per_second,
+            None,
+            "a closed session must not light the pill speed"
+        );
+        let stale = running_with_output(
+            Provider::Claude,
+            "b",
+            now - TimeDelta::minutes(3),
+            now - TimeDelta::minutes(2),
+            5_000,
+        );
+        assert_eq!(
+            snapshot(&[stale], &[], "2026-12-02T12:00:00Z", 0).live_tokens_per_second,
+            None,
+            "the running session's last answer ended over a minute ago"
+        );
+    }
+
+    #[test]
+    fn a_running_row_reports_its_tokens_per_second_and_an_idle_row_reports_none() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let live = running_with_output(
+            Provider::Claude,
+            "live",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(10),
+            1_200,
+        );
+        let idle = {
+            let mut session = Session::new(Provider::Claude, "idle".to_string());
+            push(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::seconds(40),
+                    },
+                    answer_at(now - TimeDelta::seconds(20), "msg_1", true, 1_200),
+                ],
+            );
+            session
+        };
+        let snapshot = snapshot(&[live, idle], &[], "2026-12-02T12:00:00Z", 0);
+        assert_eq!(snapshot.rows.len(), 2);
+        assert!(snapshot.rows[0].running_since.is_some());
+        assert!(within(
+            snapshot.rows[0].tokens_per_second.unwrap_or_default(),
+            20.0
+        ));
+        assert_eq!(snapshot.rows[1].tokens_per_second, None);
+    }
+
+    #[test]
+    fn a_thread_row_aggregates_its_members_and_a_child_row_keeps_its_own_speed() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let parent = running_with_output(
+            Provider::Claude,
+            "parent",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(10),
+            1_200,
+        );
+        let child = running_with_output(
+            Provider::OpenCode,
+            "ses_child",
+            now - TimeDelta::seconds(40),
+            now - TimeDelta::seconds(10),
+            300,
+        );
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        let row = &snapshot.rows[0];
+        assert!(within(
+            row.tokens_per_second.unwrap_or_default(),
+            1_500.0 * 1_000.0 / 90_000.0
+        ));
+        assert_eq!(row.children.len(), 1);
+        assert!(within(
+            row.children[0].tokens_per_second.unwrap_or_default(),
+            10.0
+        ));
     }
 
     #[test]

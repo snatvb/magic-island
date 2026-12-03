@@ -46,6 +46,13 @@ pub fn render_snapshot(snapshot: &IslandSnapshot, mode: LimitRingMode, outer: Ou
         render_bar(&mut text, bar);
     }
     render_rings(&mut text, snapshot, mode, outer);
+    let _ = writeln!(
+        text,
+        "tps {}",
+        snapshot
+            .live_tokens_per_second
+            .map_or_else(|| "-".to_string(), |speed| format!("{speed:.1}"))
+    );
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
     match snapshot.month_usd {
@@ -84,9 +91,12 @@ fn render_row(text: &mut String, label: &str, row: &SessionRow) {
     } else {
         row.model.as_str()
     };
+    let speed = row
+        .tokens_per_second
+        .map_or_else(String::new, |speed| format!(" tps={speed:.1}"));
     let _ = writeln!(
         text,
-        "{label} {} {state} since={} last={} cost={} model={model} name={}",
+        "{label} {} {state} since={} last={} cost={} model={model} name={}{speed}",
         bridge::provider_key(row.provider),
         time_text(row.running_since),
         time_text(row.last_activity),
@@ -258,6 +268,7 @@ mod tests {
             name: name.to_string(),
             model: model.to_string(),
             cost_usd,
+            tokens_per_second: None,
             running_since: state_at.map(utc),
             last_activity: last_at.map(utc),
             children: Vec::new(),
@@ -267,6 +278,7 @@ mod tests {
     fn base(rows: Vec<SessionRow>) -> IslandSnapshot {
         IslandSnapshot {
             collapsed: Collapsed::Idle { today_usd: 0.0 },
+            live_tokens_per_second: None,
             rows,
             hidden_rows: 0,
             bars: Vec::new(),
@@ -310,7 +322,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             dump(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntps -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
         );
     }
 
@@ -674,6 +686,47 @@ mod tests {
     }
 
     #[test]
+    fn the_tps_line_sits_between_the_ring_and_the_today_lines() {
+        let mut snapshot = empty_snapshot();
+        snapshot.live_tokens_per_second = Some(240.5);
+        assert!(
+            dump(&snapshot).contains("ring -\ntps 240.5\ntoday $0.00\n"),
+            "{}",
+            dump(&snapshot)
+        );
+        snapshot.live_tokens_per_second = None;
+        assert!(
+            dump(&snapshot).contains("ring -\ntps -\ntoday $0.00\n"),
+            "{}",
+            dump(&snapshot)
+        );
+    }
+
+    #[test]
+    fn rows_and_subs_carry_their_speed_after_the_name_and_dashes_omit_it() {
+        let mut parent = row(
+            Some("2026-11-25T06:05:00Z"),
+            Some("2026-11-25T06:12:00Z"),
+            4.50,
+            "opus",
+            "My thread",
+        );
+        parent.tokens_per_second = Some(98.5);
+        let mut child = row(
+            Some("2026-11-25T06:09:00Z"),
+            Some("2026-11-25T06:12:00Z"),
+            2.50,
+            "qwen3.8-flash-next",
+            "qwen",
+        );
+        child.provider = Provider::OpenCode;
+        parent.children = vec![child];
+        let text = dump(&base(vec![parent]));
+        assert!(text.contains("name=My thread tps=98.5\n"), "{text}");
+        assert!(text.contains("name=qwen\n"), "{text}");
+    }
+
+    #[test]
     fn the_full_text_keeps_the_documented_line_order() {
         let mut snapshot = base(vec![row(
             Some("2026-11-25T06:05:00Z"),
@@ -711,6 +764,7 @@ mod tests {
                 "hidden 1\n",
                 "bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n",
                 "ring five-hour used=60.0\n",
+                "tps -\n",
                 "today $4.50\n",
                 "week $6.50\n",
                 "month —\n",

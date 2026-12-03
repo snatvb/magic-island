@@ -1205,6 +1205,7 @@ mod tests {
     fn snapshot_with(models: &[&str]) -> IslandSnapshot {
         IslandSnapshot {
             collapsed: Collapsed::Idle { today_usd: 0.0 },
+            live_tokens_per_second: None,
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),

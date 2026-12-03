@@ -17,6 +17,7 @@ use crate::{BarView, IslandWindow, LegendEntry, RowView, ShareSlice};
 pub struct CollapsedView {
     pub running: bool,
     pub amount: String,
+    pub speed: String,
     pub count: i32,
     pub providers: Vec<String>,
     pub has_inner: bool,
@@ -122,9 +123,14 @@ pub fn collapsed_view(
         Collapsed::Idle { today_usd } => (false, format_usd(*today_usd), 0, Vec::new()),
     };
     let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
+    let speed = match (running, snapshot.live_tokens_per_second) {
+        (true, Some(speed)) => speed_amount(speed),
+        _ => String::new(),
+    };
     CollapsedView {
         running,
         amount,
+        speed,
         count,
         providers,
         has_inner,
@@ -141,6 +147,11 @@ pub fn demo_view(step: u32) -> CollapsedView {
     CollapsedView {
         running,
         amount: "$46.18".to_string(),
+        speed: if running {
+            "240 t/s".to_string()
+        } else {
+            String::new()
+        },
         count: if running { 2 } else { 0 },
         providers: if running {
             vec![provider_key(Provider::Claude).to_string()]
@@ -157,6 +168,7 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
     island.set_loading(false);
     island.set_running(view.running);
     island.set_amount(view.amount.as_str().into());
+    island.set_speed(view.speed.as_str().into());
     if view.running {
         island.set_count(view.count);
         let providers: Vec<SharedString> = view
@@ -303,6 +315,19 @@ fn money_amount(usd: f64) -> String {
         return format!("${:.2}", cents / 100.0);
     }
     format!("${:.0}", cents / 100.0)
+}
+
+pub(crate) fn speed_amount(speed: f64) -> String {
+    if speed < 1_000.0 && speed.round() < 1_000.0 {
+        return format!("{} t/s", speed.round());
+    }
+    let scaled = speed / 1_000.0;
+    let tenths = (scaled * 10.0).round();
+    if tenths >= 100.0 {
+        format!("{:.0}k t/s", scaled.round())
+    } else {
+        format!("{:.1}k t/s", tenths / 10.0)
+    }
 }
 
 pub(crate) fn token_amount(tokens: u64) -> String {
@@ -474,6 +499,11 @@ fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>) -> RowView {
         name: row.name.as_str().into(),
         model: row.model.as_str().into(),
         cost: format_usd(row.cost_usd).as_str().into(),
+        speed: row
+            .tokens_per_second
+            .map_or_else(String::new, speed_amount)
+            .as_str()
+            .into(),
         timer: timer.as_str().into(),
         running: sub || row.running_since.is_some(),
         provider: provider_key(row.provider).into(),
@@ -608,6 +638,7 @@ mod tests {
     fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         IslandSnapshot {
             collapsed,
+            live_tokens_per_second: None,
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),
@@ -664,6 +695,7 @@ mod tests {
             CollapsedView {
                 running: true,
                 amount: "$29.99".to_string(),
+                speed: String::new(),
                 count: 2,
                 providers: vec!["claude".to_string()],
                 has_inner: false,
@@ -684,6 +716,7 @@ mod tests {
             CollapsedView {
                 running: false,
                 amount: "$214.73".to_string(),
+                speed: String::new(),
                 count: 0,
                 providers: Vec::new(),
                 has_inner: true,
@@ -927,6 +960,62 @@ mod tests {
     }
 
     #[test]
+    fn the_pill_carries_the_live_speed_only_while_something_runs() {
+        let mut live = snapshot(
+            running(vec![Provider::Claude], 5.0, 1),
+            LimitRings::default(),
+        );
+        live.live_tokens_per_second = Some(240.0);
+        let view = collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour);
+        assert_eq!(view.speed, "240 t/s");
+        let mut idle = snapshot(Collapsed::Idle { today_usd: 5.0 }, LimitRings::default());
+        idle.live_tokens_per_second = Some(240.0);
+        let view = collapsed_view(&idle, LimitRingMode::Off, OuterRing::FiveHour);
+        assert_eq!(
+            view.speed, "",
+            "the pill must stay as it was while nothing runs"
+        );
+    }
+
+    #[test]
+    fn the_speed_text_compacts_from_a_thousand_like_token_amounts() {
+        let shown: Vec<String> = [999.0, 1_000.0, 1_200.0, 9_950.0]
+            .into_iter()
+            .map(speed_amount)
+            .collect();
+        assert_eq!(
+            shown,
+            ["999 t/s", "1.0k t/s", "1.2k t/s", "10k t/s"].map(String::from)
+        );
+    }
+
+    #[test]
+    fn show_collapsed_puts_the_speed_text_on_the_pill() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let mut live = snapshot(
+            running(vec![Provider::Claude], 1.0, 1),
+            LimitRings::default(),
+        );
+        live.live_tokens_per_second = Some(98.4);
+        show_collapsed(
+            &island,
+            &collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        assert_eq!(island.get_speed().to_string(), "98 t/s");
+        show_collapsed(
+            &island,
+            &collapsed_view(
+                &snapshot(Collapsed::Idle { today_usd: 1.0 }, LimitRings::default()),
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+            ),
+        );
+        assert_eq!(island.get_speed().to_string(), "");
+    }
+
+    #[test]
     fn provider_key_names_claude() {
         assert_eq!(provider_key(Provider::Claude), "claude");
     }
@@ -949,6 +1038,7 @@ mod tests {
             name: name.to_string(),
             model: model.to_string(),
             cost_usd,
+            tokens_per_second: None,
             running_since,
             last_activity,
             children: Vec::new(),
@@ -966,6 +1056,7 @@ mod tests {
             name: name.to_string(),
             model: "qwen3.8-flash-next".to_string(),
             cost_usd,
+            tokens_per_second: None,
             running_since: running_since.map(utc),
             last_activity: Some(utc(last_activity)),
             children: Vec::new(),
@@ -990,6 +1081,7 @@ mod tests {
     fn expanded(rows: Vec<SessionRow>, hidden_rows: usize, bars: Vec<LimitBar>) -> ExpandedView {
         let snapshot = IslandSnapshot {
             collapsed: Collapsed::Idle { today_usd: 0.0 },
+            live_tokens_per_second: None,
             rows,
             hidden_rows,
             bars,
@@ -1099,6 +1191,7 @@ mod tests {
                 name: "agent-island".into(),
                 model: "opus".into(),
                 cost: "$29.99".into(),
+                speed: "".into(),
                 timer: "03:41".into(),
                 running: true,
                 provider: "claude".into(),
@@ -1122,6 +1215,7 @@ mod tests {
                 name: "old".into(),
                 model: "sonnet".into(),
                 cost: "$1.00".into(),
+                speed: "".into(),
                 timer: "".into(),
                 running: false,
                 provider: "claude".into(),
@@ -1177,6 +1271,7 @@ mod tests {
                     name: "thread".into(),
                     model: "opus".into(),
                     cost: "$5.00".into(),
+                    speed: "".into(),
                     timer: "03:41".into(),
                     running: true,
                     provider: "claude".into(),
@@ -1186,6 +1281,7 @@ mod tests {
                     name: "qwen one".into(),
                     model: "qwen3.8-flash-next".into(),
                     cost: "$2.00".into(),
+                    speed: "".into(),
                     timer: "01:41".into(),
                     running: true,
                     provider: "opencode".into(),
@@ -1195,6 +1291,7 @@ mod tests {
                     name: "qwen two".into(),
                     model: "qwen3.8-flash-next".into(),
                     cost: "$1.00".into(),
+                    speed: "".into(),
                     timer: "00:41".into(),
                     running: true,
                     provider: "opencode".into(),
@@ -1244,6 +1341,41 @@ mod tests {
         let rows = expanded(vec![running_row("thread")], 0, Vec::new()).rows;
         assert_eq!(rows.len(), 1);
         assert!(!rows[0].sub);
+    }
+
+    #[test]
+    fn a_running_row_draws_its_speed_inside_the_panel_next_to_a_long_elided_name() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let mut row = running_row(
+            "agent-island-a-project-name-long-enough-that-it-can-only-fit-by-its-elided-head",
+        );
+        row.model = "claude-opus-5-5".to_string();
+        row.cost_usd = 1234.567;
+        row.tokens_per_second = Some(98.4);
+        let view = expanded(vec![row], 0, Vec::new());
+        assert_eq!(view.rows[0].speed, "98 t/s");
+        show_expanded(&island, &view);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let content_right = island.get_pill_x() + island.get_pill_width() - 14.0;
+        let band_left = (content_right - 52.0) as usize;
+        let band_right = content_right as usize;
+        let ink = (14..38)
+            .flat_map(|y| (band_left..band_right).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let pixel = buffer[y * 640 + x];
+                (0x80..0xc8).contains(&pixel.r)
+                    && pixel.r.abs_diff(pixel.g) < 20
+                    && pixel.g.abs_diff(pixel.b) < 20
+            })
+            .count();
+        assert!(
+            ink >= 8,
+            "the speed column of the row drew no secondary ink in [{band_left}, {band_right}): \
+             the row overflowed the {room}px panel or the speed is missing",
+            room = island.get_pill_width() - 28.0,
+        );
     }
 
     #[test]
