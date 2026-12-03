@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,6 +17,23 @@ const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, d
 const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated >= ?2";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
+const WAL_HEADER_BYTES: usize = 48;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ChangeStamp {
+    header: [u8; WAL_HEADER_BYTES],
+    wal_len: u64,
+}
+
+pub fn change_stamp(db: &Path) -> Option<ChangeStamp> {
+    let folder = db.parent()?;
+    let name = db.file_name()?.to_string_lossy();
+    let mut header = [0_u8; WAL_HEADER_BYTES];
+    let mut shm = File::open(folder.join(format!("{name}-shm"))).ok()?;
+    shm.read_exact(&mut header).ok()?;
+    let wal_len = fs::metadata(folder.join(format!("{name}-wal"))).ok()?.len();
+    Some(ChangeStamp { header, wal_len })
+}
 
 #[derive(Debug, Default, PartialEq)]
 pub struct OpenCodeRows {
@@ -422,8 +441,8 @@ mod tests {
         answer_data, create_fixture_db, insert_answer, insert_session, insert_session_with_totals,
     };
     use super::{
-        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, is_opencode_change,
-        open_read_only,
+        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, change_stamp,
+        is_opencode_change, open_read_only,
     };
     use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, SessionTotals};
     use agent_island_core::pricing::TokenUsage;
@@ -1507,6 +1526,69 @@ mod tests {
         assert!(
             outcome.is_err(),
             "a write through the reader path succeeded"
+        );
+    }
+
+    #[test]
+    fn the_change_stamp_repeats_without_a_write_and_differs_after_one() {
+        let dir = TempDir::new("stamp");
+        let db = dir.db("opencode");
+        let _keeper = create_fixture_db(&db, false);
+        let first = change_stamp(&db).expect("a running wal-mode database keeps a shm header");
+        let second = change_stamp(&db).expect("the shm header is still there");
+        assert_eq!(
+            first, second,
+            "two reads with no write in between see the same stamp"
+        );
+
+        let writer = Connection::open(&db).expect("a second connection opens");
+        insert_session(&writer, "s1", base(), None, base() + 100);
+        let third = change_stamp(&db).expect("the shm header is still there after the commit");
+        assert_ne!(
+            first, third,
+            "a commit through another connection changes the stamp"
+        );
+    }
+
+    #[test]
+    fn the_change_stamp_is_none_when_the_database_has_no_shm_file() {
+        let dir = TempDir::new("stamp-none");
+        let db = dir.db("opencode");
+        let writer = create_fixture_db(&db, false);
+        drop(writer);
+        assert_eq!(
+            change_stamp(&db),
+            None,
+            "a database whose last connection closed checkpoints and removes the shm file"
+        );
+    }
+
+    #[test]
+    fn a_thousand_change_stamps_are_measured() {
+        let dir = TempDir::new("stamp-cost");
+        let db = dir.db("opencode");
+        let keeper = create_fixture_db(&db, false);
+        insert_session(&keeper, "s1", base(), None, base());
+
+        let mut runs: Vec<Duration> = Vec::new();
+        for _ in 0..1_000 {
+            let started = Instant::now();
+            let stamp = change_stamp(&db);
+            runs.push(started.elapsed());
+            assert!(
+                stamp.is_some(),
+                "the running fixture database has a shm file"
+            );
+        }
+        runs.sort();
+        eprintln!(
+            "change_stamp cost: 1 000 reads of the shm header, median {:?}, max {:?}",
+            runs[500], runs[999]
+        );
+        assert!(
+            runs[500] < Duration::from_millis(1),
+            "a change stamp must cost microseconds, not a database read: median {:?}",
+            runs[500]
         );
     }
 

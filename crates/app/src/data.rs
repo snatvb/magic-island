@@ -17,7 +17,7 @@ use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::session::{Provider, Session};
 use agent_island_core::store::SessionStore;
 
-use crate::opencode_source::{OpenCodeReader, is_opencode_change};
+use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
 use crate::t3_source::read_links;
 
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
@@ -33,6 +33,7 @@ struct OpenCodePart {
     db: PathBuf,
     store: OpenCodeStore,
     reader: Option<OpenCodeReader>,
+    stamp: Option<ChangeStamp>,
     warned: bool,
 }
 
@@ -87,6 +88,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 db,
                 store: OpenCodeStore::default(),
                 reader: None,
+                stamp: None,
                 warned: false,
             }),
             ..self
@@ -170,12 +172,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
             part.reader = Some(OpenCodeReader::new(part.db.clone(), week));
         }
         let reader = part.reader.as_mut().expect("the reader was just created");
+        let stamp = change_stamp(&part.db);
         let outcome = match mode {
             OpencodeRead::Week(week_start) => reader.read_week(week_start),
             OpencodeRead::New => reader.read_new(),
         };
         match outcome {
             Ok(rows) => {
+                part.stamp = stamp;
                 part.warned = false;
                 if matches!(mode, OpencodeRead::Week(_)) {
                     part.store.clear();
@@ -231,6 +235,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
             .iter()
             .flat_map(|part| part.store.sessions())
             .any(|session| session.running_since(now).is_some())
+    }
+
+    fn opencode_unchanged(&self) -> bool {
+        self.opencode.as_ref().is_some_and(|part| {
+            let current = change_stamp(&part.db);
+            current.is_some() && part.stamp == current
+        })
     }
 
     fn session_keys(&self) -> HashSet<SessionKey> {
@@ -385,9 +396,13 @@ fn anything_running<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSourc
 }
 
 fn poll_opencode<Tz: TimeZone>(source: &mut DataSource<Tz>, timings: LoopTimings) {
-    let known = source.session_keys();
-    source.read_opencode(OpencodeRead::New);
-    let fresh = source.sessions_beyond(&known);
+    let fresh = if source.opencode_unchanged() {
+        Vec::new()
+    } else {
+        let known = source.session_keys();
+        source.read_opencode(OpencodeRead::New);
+        source.sessions_beyond(&known)
+    };
     if source.awaits_links(fresh, Instant::now(), timings.link_wait) {
         source.read_t3();
     }
@@ -2226,6 +2241,69 @@ mod tests {
         assert_eq!(settled.rows[0].running_since, None, "{:?}", settled.rows);
         drop(events);
         handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_poll_of_an_unchanged_opencode_database_does_not_read_it() {
+        let root = TempRoot::new("opencode-poll-stamp");
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+        let at = ms("2026-11-25T10:00:00Z");
+        connection.execute_batch("begin").expect("the batch starts");
+        for session in 0..50 {
+            let id = format!("s{session}");
+            crate::opencode_source::fixtures::insert_session(&connection, &id, at, Some(at), at);
+            for answer in 0..100 {
+                crate::opencode_source::fixtures::insert_answer(
+                    &connection,
+                    &format!("m{session}_{answer:03}"),
+                    &id,
+                    "assistant",
+                    at,
+                    at,
+                    &crate::opencode_source::fixtures::answer_data(
+                        at,
+                        Some(at),
+                        "claude-opus-5-5",
+                        1,
+                        0,
+                    ),
+                );
+            }
+        }
+        connection
+            .execute_batch("commit;")
+            .expect("the batch commits");
+        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.cold_scan().expect("the scan succeeds");
+
+        let timings = poll_timings(50);
+        for _ in 0..10 {
+            if source.opencode_unchanged() {
+                break;
+            }
+            poll_opencode(&mut source, timings);
+        }
+        assert!(
+            source.opencode_unchanged(),
+            "the change stamp of an untouched database must settle after a few polls"
+        );
+
+        let polls = 200;
+        let started = Instant::now();
+        for _ in 0..polls {
+            poll_opencode(&mut source, timings);
+        }
+        let took = started.elapsed();
+        drop(connection);
+        eprintln!("opencode poll stamp cost: {polls} polls of an unchanged database took {took:?}");
+
+        let part = source.opencode.as_ref().expect("opencode is wired");
+        assert!(!part.warned, "a poll could not read the database");
+        assert!(
+            took < Duration::from_millis(750),
+            "{polls} polls of an unchanged database took {took:?}: each polled like a full read"
+        );
     }
 
     #[test]
