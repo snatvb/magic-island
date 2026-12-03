@@ -50,46 +50,60 @@ impl Default for Position {
 #[serde(rename_all = "lowercase")]
 pub enum ShareRings {
     Off,
-    Today,
     #[default]
-    Week,
-    Month,
+    Money,
+    Tokens,
 }
 
 impl ShareRings {
     pub fn to_u8(self) -> u8 {
         match self {
             ShareRings::Off => 0,
-            ShareRings::Today => 1,
-            ShareRings::Week => 2,
-            ShareRings::Month => 3,
+            ShareRings::Money => 1,
+            ShareRings::Tokens => 2,
         }
     }
 
     pub fn from_u8(value: u8) -> ShareRings {
         match value {
             0 => ShareRings::Off,
-            1 => ShareRings::Today,
-            2 => ShareRings::Week,
-            3 => ShareRings::Month,
-            _ => ShareRings::Week,
+            1 => ShareRings::Money,
+            2 => ShareRings::Tokens,
+            _ => ShareRings::Money,
         }
     }
 }
 
-impl<'de> serde::Deserialize<'de> for ShareRings {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = toml::Value::deserialize(deserializer)?;
-        Ok(match value.as_str() {
-            Some("off") => ShareRings::Off,
-            Some("today") => ShareRings::Today,
-            Some("month") => ShareRings::Month,
-            _ => ShareRings::Week,
-        })
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SharePeriod {
+    Today,
+    #[default]
+    Week,
+    Month,
+}
+
+impl SharePeriod {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            SharePeriod::Today => 0,
+            SharePeriod::Week => 1,
+            SharePeriod::Month => 2,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> SharePeriod {
+        match value {
+            0 => SharePeriod::Today,
+            1 => SharePeriod::Week,
+            2 => SharePeriod::Month,
+            _ => SharePeriod::Week,
+        }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(from = "RawSettings")]
 pub struct Settings {
     #[serde(default)]
     pub position: Position,
@@ -99,6 +113,67 @@ pub struct Settings {
     pub session_filters: Vec<String>,
     #[serde(default)]
     pub share_rings: ShareRings,
+    #[serde(default)]
+    pub share_period: SharePeriod,
+}
+
+#[derive(serde::Deserialize)]
+struct RawSettings {
+    #[serde(default)]
+    position: Position,
+    #[serde(default)]
+    prices: BTreeMap<String, ModelPrice>,
+    #[serde(default = "default_session_filters")]
+    session_filters: Vec<String>,
+    #[serde(default)]
+    share_rings: Option<toml::Value>,
+    #[serde(default)]
+    share_period: Option<toml::Value>,
+}
+
+fn period_of_word(word: &str) -> Option<SharePeriod> {
+    match word {
+        "today" => Some(SharePeriod::Today),
+        "week" => Some(SharePeriod::Week),
+        "month" => Some(SharePeriod::Month),
+        _ => None,
+    }
+}
+
+fn period_word(value: Option<&toml::Value>) -> Option<SharePeriod> {
+    value.and_then(toml::Value::as_str).and_then(period_of_word)
+}
+
+fn rings_and_period(
+    rings: Option<&toml::Value>,
+    period: Option<&toml::Value>,
+) -> (ShareRings, SharePeriod) {
+    let saved_period = period_word(period);
+    let period = saved_period.unwrap_or_default();
+    match rings.and_then(toml::Value::as_str) {
+        Some("off") => (ShareRings::Off, period),
+        Some("money") => (ShareRings::Money, period),
+        Some("tokens") => (ShareRings::Tokens, period),
+        Some(word) => match period_of_word(word) {
+            Some(moved) => (ShareRings::Money, saved_period.unwrap_or(moved)),
+            None => (ShareRings::Money, period),
+        },
+        None => (ShareRings::Money, period),
+    }
+}
+
+impl From<RawSettings> for Settings {
+    fn from(raw: RawSettings) -> Settings {
+        let (share_rings, share_period) =
+            rings_and_period(raw.share_rings.as_ref(), raw.share_period.as_ref());
+        Settings {
+            position: raw.position,
+            prices: raw.prices,
+            session_filters: raw.session_filters,
+            share_rings,
+            share_period,
+        }
+    }
 }
 
 fn default_session_filters() -> Vec<String> {
@@ -115,6 +190,7 @@ impl Default for Settings {
             prices: BTreeMap::new(),
             session_filters: default_session_filters(),
             share_rings: ShareRings::default(),
+            share_period: SharePeriod::default(),
         }
     }
 }
@@ -150,12 +226,16 @@ pub fn with_position(text: &str, position: &Position) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
-pub fn with_share_rings(text: &str, rings: ShareRings) -> Option<String> {
+pub fn with_share_rings(text: &str, rings: ShareRings, period: SharePeriod) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert(
         "share_rings".to_string(),
         toml::Value::try_from(rings).ok()?,
+    );
+    table.insert(
+        "share_period".to_string(),
+        toml::Value::try_from(period).ok()?,
     );
     toml::to_string(&table).ok()
 }
@@ -241,7 +321,8 @@ mod tests {
                 .iter()
                 .map(|filter| filter.to_string())
                 .collect(),
-            share_rings: ShareRings::Week,
+            share_rings: ShareRings::Money,
+            share_period: SharePeriod::Week,
         }
     }
 
@@ -403,7 +484,8 @@ monitor = "\\\\.\\DISPLAY1""#,
                 ("c".to_string(), price(0.0, 0.0, 0.0, 0.125, 0.25)),
             ]),
             session_filters: vec!["custom-one".to_string(), "custom-two".to_string()],
-            share_rings: ShareRings::Today,
+            share_rings: ShareRings::Tokens,
+            share_period: SharePeriod::Month,
         };
         let text = settings.to_toml();
         assert_eq!(Settings::from_toml(&text).unwrap(), settings);
@@ -660,17 +742,18 @@ monitor = "\\\\.\\DISPLAY1""#,
     }
 
     #[test]
-    fn share_rings_defaults_to_week() {
-        assert_eq!(Settings::default().share_rings, ShareRings::Week);
+    fn share_rings_defaults_to_money_over_a_week() {
+        assert_eq!(Settings::default().share_rings, ShareRings::Money);
+        assert_eq!(Settings::default().share_period, SharePeriod::Week);
         assert_eq!(
             Settings::from_toml("").unwrap().share_rings,
-            ShareRings::Week
+            ShareRings::Money
         );
         assert_eq!(
             Settings::from_toml("session_filters = []\n")
                 .unwrap()
-                .share_rings,
-            ShareRings::Week
+                .share_period,
+            SharePeriod::Week
         );
     }
 
@@ -678,9 +761,8 @@ monitor = "\\\\.\\DISPLAY1""#,
     fn share_rings_round_trips_as_a_lowercase_word() {
         for (name, rings) in [
             ("off", ShareRings::Off),
-            ("today", ShareRings::Today),
-            ("week", ShareRings::Week),
-            ("month", ShareRings::Month),
+            ("money", ShareRings::Money),
+            ("tokens", ShareRings::Tokens),
         ] {
             let settings = Settings {
                 share_rings: rings,
@@ -693,62 +775,107 @@ monitor = "\\\\.\\DISPLAY1""#,
             );
             assert_eq!(Settings::from_toml(&text).unwrap().share_rings, rings);
         }
-        assert_eq!(
-            Settings::from_toml("share_rings = \"today\"")
-                .unwrap()
-                .share_rings,
-            ShareRings::Today
-        );
-        assert_eq!(
-            Settings::from_toml("share_rings = \"month\"")
-                .unwrap()
-                .share_rings,
-            ShareRings::Month
-        );
     }
 
     #[test]
-    fn the_thirty_day_choice_takes_the_index_after_week() {
+    fn share_period_round_trips_as_a_lowercase_word() {
+        for (name, period) in [
+            ("today", SharePeriod::Today),
+            ("week", SharePeriod::Week),
+            ("month", SharePeriod::Month),
+        ] {
+            let settings = Settings {
+                share_period: period,
+                ..Settings::default()
+            };
+            let text = settings.to_toml();
+            assert!(
+                text.contains(&format!("share_period = \"{name}\"")),
+                "{text}"
+            );
+            assert_eq!(Settings::from_toml(&text).unwrap().share_period, period);
+        }
+    }
+
+    #[test]
+    fn the_ring_and_period_choices_take_their_segment_indices() {
         assert_eq!(ShareRings::Off.to_u8(), 0);
-        assert_eq!(ShareRings::Today.to_u8(), 1);
-        assert_eq!(ShareRings::Week.to_u8(), 2);
-        assert_eq!(ShareRings::Month.to_u8(), 3);
+        assert_eq!(ShareRings::Money.to_u8(), 1);
+        assert_eq!(ShareRings::Tokens.to_u8(), 2);
         for (index, rings) in [
             (0u8, ShareRings::Off),
-            (1, ShareRings::Today),
-            (2, ShareRings::Week),
-            (3, ShareRings::Month),
+            (1, ShareRings::Money),
+            (2, ShareRings::Tokens),
         ] {
             assert_eq!(ShareRings::from_u8(index), rings, "index {index}");
         }
-        for index in [4, 9, u8::MAX] {
+        for index in [3, 9, u8::MAX] {
             assert_eq!(
                 ShareRings::from_u8(index),
-                ShareRings::Week,
+                ShareRings::Money,
+                "index {index}"
+            );
+        }
+        assert_eq!(SharePeriod::Today.to_u8(), 0);
+        assert_eq!(SharePeriod::Week.to_u8(), 1);
+        assert_eq!(SharePeriod::Month.to_u8(), 2);
+        for (index, period) in [
+            (0u8, SharePeriod::Today),
+            (1, SharePeriod::Week),
+            (2, SharePeriod::Month),
+        ] {
+            assert_eq!(SharePeriod::from_u8(index), period, "index {index}");
+        }
+        for index in [3, 9, u8::MAX] {
+            assert_eq!(
+                SharePeriod::from_u8(index),
+                SharePeriod::Week,
                 "index {index}"
             );
         }
     }
 
     #[test]
-    fn a_file_written_before_the_thirty_day_choice_still_reads() {
-        let old = "session_filters = [\"-x-\"]\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"m\"]\ninput = 1.0\n";
-        let settings = Settings::from_toml(old).expect("a file without share_rings must load");
-        assert_eq!(settings.share_rings, ShareRings::Week);
+    fn a_file_written_before_the_share_period_key_still_reads_its_period() {
+        let old = "session_filters = [\"-x-\"]\nshare_rings = \"month\"\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"m\"]\ninput = 1.0\n";
+        let settings =
+            Settings::from_toml(old).expect("a file with a period word in share_rings must load");
+        assert_eq!(settings.share_rings, ShareRings::Money);
+        assert_eq!(settings.share_period, SharePeriod::Month);
         assert_eq!(settings.session_filters, vec!["-x-"]);
         assert_eq!(
             settings.position.monitor,
             Some("\\\\.\\DISPLAY2".to_string())
         );
-        let text = with_share_rings(old, ShareRings::Month).expect("a valid file has a rewrite");
-        assert!(text.contains("share_rings = \"month\""), "{text}");
-        assert_eq!(
-            Settings::from_toml(&text).unwrap(),
-            Settings {
-                share_rings: ShareRings::Month,
-                ..settings
-            }
-        );
+        assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
+        for (word, period) in [
+            ("today", SharePeriod::Today),
+            ("week", SharePeriod::Week),
+            ("month", SharePeriod::Month),
+        ] {
+            let text = format!("share_rings = \"{word}\"\n");
+            let migrated = Settings::from_toml(&text).unwrap();
+            assert_eq!(migrated.share_rings, ShareRings::Money, "{text}");
+            assert_eq!(migrated.share_period, period, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_share_period_key_wins_over_a_period_word_in_share_rings() {
+        let migrated =
+            Settings::from_toml("share_rings = \"today\"\nshare_period = \"month\"\n").unwrap();
+        assert_eq!(migrated.share_rings, ShareRings::Money);
+        assert_eq!(migrated.share_period, SharePeriod::Month);
+    }
+
+    #[test]
+    fn off_keeps_its_saved_period_and_an_absent_one_defaults_to_the_week() {
+        let off = Settings::from_toml("share_rings = \"off\"\n").unwrap();
+        assert_eq!(off.share_rings, ShareRings::Off);
+        assert_eq!(off.share_period, SharePeriod::Week);
+        let kept =
+            Settings::from_toml("share_rings = \"off\"\nshare_period = \"today\"\n").unwrap();
+        assert_eq!(kept.share_period, SharePeriod::Today);
     }
 
     #[test]
@@ -757,31 +884,60 @@ monitor = "\\\\.\\DISPLAY1""#,
             let text = format!("share_rings = {value}\nsession_filters = [\"-x-\"]\n");
             let settings = Settings::from_toml(&text)
                 .unwrap_or_else(|error| panic!("{text} must load: {error}"));
-            assert_eq!(settings.share_rings, ShareRings::Week, "{text}");
+            assert_eq!(settings.share_rings, ShareRings::Money, "{text}");
+            assert_eq!(settings.share_period, SharePeriod::Week, "{text}");
             assert_eq!(settings.session_filters, vec!["-x-"], "{text}");
         }
     }
 
     #[test]
-    fn with_share_rings_keeps_prices_and_position_byte_for_byte() {
-        let created =
-            with_share_rings(&sample().to_toml(), ShareRings::Week).expect("a valid file");
-        let text =
-            with_share_rings(&created, ShareRings::Today).expect("a valid file has a rewrite");
-        assert!(text.contains("share_rings = \"today\""), "{text}");
+    fn an_unknown_share_period_falls_back_to_the_week() {
+        for value in ["\"fortnight\"", "5", "true", "[1]"] {
+            let text = format!("share_rings = \"tokens\"\nshare_period = {value}\n");
+            let settings = Settings::from_toml(&text)
+                .unwrap_or_else(|error| panic!("{text} must load: {error}"));
+            assert_eq!(settings.share_rings, ShareRings::Tokens, "{text}");
+            assert_eq!(settings.share_period, SharePeriod::Week, "{text}");
+        }
+    }
+
+    #[test]
+    fn with_share_rings_writes_both_keys_and_keeps_prices_and_position() {
+        let created = with_share_rings(&sample().to_toml(), ShareRings::Money, SharePeriod::Week)
+            .expect("a valid file");
+        let text = with_share_rings(&created, ShareRings::Tokens, SharePeriod::Month)
+            .expect("a valid file has a rewrite");
+        assert!(text.contains("share_rings = \"tokens\""), "{text}");
+        assert!(text.contains("share_period = \"month\""), "{text}");
         let settings = Settings::from_toml(&text).unwrap();
-        assert_eq!(settings.share_rings, ShareRings::Today);
         assert_eq!(
             settings,
             Settings {
-                share_rings: ShareRings::Today,
+                share_rings: ShareRings::Tokens,
+                share_period: SharePeriod::Month,
                 ..sample()
             }
         );
         let created_tables = &created[created.find("\n[").expect("a table") + 1..];
         let text_tables = &text[text.find("\n[").expect("a table") + 1..];
         assert_eq!(created_tables, text_tables, "{text}");
-        assert_eq!(with_share_rings("[prices.x\n", ShareRings::Off), None);
+        assert_eq!(
+            with_share_rings("[prices.x\n", ShareRings::Off, SharePeriod::Week),
+            None
+        );
+    }
+
+    #[test]
+    fn with_share_rings_replaces_a_period_word_saved_under_the_old_key() {
+        let old = "share_rings = \"week\"\nsession_filters = [\"-x-\"]\n";
+        let settings = Settings::from_toml(old).unwrap();
+        assert_eq!(settings.share_rings, ShareRings::Money);
+        assert_eq!(settings.share_period, SharePeriod::Week);
+        let text = with_share_rings(old, settings.share_rings, settings.share_period)
+            .expect("a valid file has a rewrite");
+        assert!(text.contains("share_rings = \"money\""), "{text}");
+        assert!(text.contains("share_period = \"week\""), "{text}");
+        assert!(!text.contains("share_rings = \"week\""), "{text}");
     }
 
     #[test]
@@ -789,12 +945,15 @@ monitor = "\\\\.\\DISPLAY1""#,
         let text = with_share_rings(
             "start_hidden = true\n[prices.\"m\"]\ninput = 1.0\n",
             ShareRings::Off,
+            SharePeriod::Today,
         )
         .expect("a valid file has a rewrite");
         assert!(text.contains("start_hidden = true"), "{text}");
         assert!(text.contains("share_rings = \"off\""), "{text}");
+        assert!(text.contains("share_period = \"today\""), "{text}");
         let settings = Settings::from_toml(&text).unwrap();
         assert_eq!(settings.share_rings, ShareRings::Off);
+        assert_eq!(settings.share_period, SharePeriod::Today);
         assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
     }
 }

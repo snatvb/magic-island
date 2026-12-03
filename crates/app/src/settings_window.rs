@@ -12,7 +12,7 @@ use agent_island_core::pricing::{
     ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable, format_price,
     parse_price_input,
 };
-use agent_island_core::settings::{Position, Settings, ShareRings};
+use agent_island_core::settings::{Position, Settings, SharePeriod, ShareRings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::NORMAL_WINDOW;
@@ -273,6 +273,7 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
 
 pub struct ShareRingsHandle {
     pub mode: Arc<AtomicU8>,
+    pub period: Arc<AtomicU8>,
     pub clock: Clock,
 }
 
@@ -381,11 +382,18 @@ impl SettingsPanel {
         window.on_model_removed(move |row| {
             for_remove.remove_model(row);
         });
-        let mode = self.settings.borrow().share_rings.to_u8() as i32;
-        window.set_share_rings(mode);
+        let rings = self.settings.borrow().share_rings.to_u8() as i32;
+        window.set_share_rings(rings);
+        let period = self.settings.borrow().share_period.to_u8() as i32;
+        window.set_share_period(period);
+        window.set_share_period_dimmed(self.settings.borrow().share_rings == ShareRings::Off);
         let for_rings = Rc::clone(self);
         window.on_share_rings_changed(move |index| {
             for_rings.set_share_rings(ShareRings::from_u8(index as u8));
+        });
+        let for_period = Rc::clone(self);
+        window.on_share_period_changed(move |index| {
+            for_period.set_share_period(SharePeriod::from_u8(index as u8));
         });
     }
 
@@ -668,23 +676,48 @@ impl SettingsPanel {
     fn set_share_rings(&self, rings: ShareRings) {
         self.rings.mode.store(rings.to_u8(), Ordering::Relaxed);
         self.settings.borrow_mut().share_rings = rings;
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_share_rings(path, rings));
+        self.save_share_choices();
+        if let Some(window) = self.shown() {
+            window.set_share_rings(rings.to_u8() as i32);
+            window.set_share_period_dimmed(rings == ShareRings::Off);
+        }
+        self.redraw_rings();
+    }
+
+    fn set_share_period(&self, period: SharePeriod) {
+        self.rings.period.store(period.to_u8(), Ordering::Relaxed);
+        self.settings.borrow_mut().share_period = period;
+        self.save_share_choices();
+        if let Some(window) = self.shown() {
+            window.set_share_period(period.to_u8() as i32);
+        }
+        self.redraw_rings();
+    }
+
+    fn save_share_choices(&self) {
+        let settings = self.settings.borrow();
+        let saved = self.settings_file.as_deref().map(|path| {
+            config::save_share_rings(path, settings.share_rings, settings.share_period)
+        });
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
         }
-        if let Some(window) = self.shown() {
-            window.set_share_rings(rings.to_u8() as i32);
-        }
+    }
+
+    fn redraw_rings(&self) {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {
+            let settings = self.settings.borrow();
             bridge::show_expanded(
                 &island,
-                &bridge::expanded_view(&snapshot, (self.rings.clock)(), rings),
+                &bridge::expanded_view(
+                    &snapshot,
+                    (self.rings.clock)(),
+                    settings.share_rings,
+                    settings.share_period,
+                ),
             );
         }
     }
@@ -1139,7 +1172,8 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot_with(models)))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 clock: fixed_clock(),
             },
         );
@@ -1638,7 +1672,8 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 clock: fixed_clock(),
             },
         );
@@ -1708,14 +1743,15 @@ mod tests {
         let scratch = Scratch::new("share-rings");
         let path = scratch.file("session_filters = []\nstart_hidden = true\n");
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-        panel.set_share_rings(ShareRings::Today);
+        panel.set_share_rings(ShareRings::Tokens);
         assert_eq!(
             panel.rings.mode.load(Ordering::Relaxed),
-            ShareRings::Today.to_u8()
+            ShareRings::Tokens.to_u8()
         );
-        assert_eq!(panel.settings.borrow().share_rings, ShareRings::Today);
+        assert_eq!(panel.settings.borrow().share_rings, ShareRings::Tokens);
         let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(back.share_rings, ShareRings::Today);
+        assert_eq!(back.share_rings, ShareRings::Tokens);
+        assert_eq!(back.share_period, SharePeriod::Week);
         assert_eq!(back.session_filters, Vec::<String>::new());
         assert!(
             std::fs::read_to_string(&path)
@@ -1724,6 +1760,25 @@ mod tests {
             "the unknown key was lost: {}",
             std::fs::read_to_string(&path).unwrap()
         );
+    }
+
+    #[test]
+    fn a_period_choice_shares_the_period_and_saves_both_keys() {
+        let scratch = Scratch::new("share-period");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel.set_share_period(SharePeriod::Month);
+        assert_eq!(
+            panel.rings.period.load(Ordering::Relaxed),
+            SharePeriod::Month.to_u8()
+        );
+        assert_eq!(panel.settings.borrow().share_period, SharePeriod::Month);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("share_period = \"month\""), "{text}");
+        assert!(text.contains("share_rings = \"money\""), "{text}");
+        let back = Settings::from_toml(&text).unwrap();
+        assert_eq!(back.share_period, SharePeriod::Month);
+        assert_eq!(back.share_rings, ShareRings::Money);
     }
 
     #[test]
@@ -2205,7 +2260,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        assert_eq!(window.get_share_rings(), 2);
+        assert_eq!(window.get_share_rings(), ShareRings::Money.to_u8() as i32);
         window.invoke_share_rings_changed(0);
         assert_eq!(panel.rings.mode.load(Ordering::Relaxed), 0);
         assert_eq!(
@@ -2217,7 +2272,7 @@ mod tests {
         assert_eq!(
             window.get_share_rings(),
             0,
-            "the rings are Off and saved, but the control still highlights Week"
+            "the rings are Off and saved, but the control still highlights Money"
         );
     }
 
@@ -2234,11 +2289,10 @@ mod tests {
             0,
             "the file says Off and the control starts elsewhere"
         );
-        for (index, mode) in [
-            (1, ShareRings::Today),
-            (2, ShareRings::Week),
-            (3, ShareRings::Month),
-            (0, ShareRings::Off),
+        for (index, mode, word) in [
+            (1, ShareRings::Money, "money"),
+            (2, ShareRings::Tokens, "tokens"),
+            (0, ShareRings::Off, "off"),
         ] {
             window.invoke_share_rings_changed(index);
             assert_eq!(panel.settings.borrow().share_rings, mode, "segment {index}");
@@ -2252,10 +2306,13 @@ mod tests {
                 index,
                 "segment {index} did not move the highlight"
             );
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains(&format!("share_rings = \"{word}\"")),
+                "segment {index}: {text}"
+            );
             assert_eq!(
-                Settings::from_toml(&std::fs::read_to_string(&path).unwrap())
-                    .unwrap()
-                    .share_rings,
+                Settings::from_toml(&text).unwrap().share_rings,
                 mode,
                 "segment {index}"
             );
@@ -2263,37 +2320,61 @@ mod tests {
     }
 
     #[test]
-    fn the_control_offers_thirty_days_and_saves_that_choice() {
+    fn the_period_control_offers_thirty_days_and_saves_that_choice() {
         crate::test_platform::install();
-        let scratch = Scratch::new("segment-thirty-days");
+        let scratch = Scratch::new("period-thirty-days");
         let path = scratch.file("session_filters = []\n");
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
+        assert_eq!(window.get_share_period(), SharePeriod::Week.to_u8() as i32);
         assert_eq!(
             window
-                .get_share_rings_options()
+                .get_share_period_options()
                 .iter()
                 .map(|text| text.to_string())
                 .collect::<Vec<String>>(),
             vec![
-                "Off".to_string(),
                 "Today".to_string(),
                 "Week".to_string(),
                 "30 days".to_string()
             ]
         );
-        window.invoke_share_rings_changed(3);
+        window.invoke_share_period_changed(2);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("share_rings = \"month\""), "{text}");
+        assert!(text.contains("share_period = \"month\""), "{text}");
         assert_eq!(
-            Settings::from_toml(&text).unwrap().share_rings,
-            ShareRings::Month
+            window.get_share_period(),
+            2,
+            "the period is on 30 days and saved, but the control still highlights Week"
         );
         assert_eq!(
-            window.get_share_rings(),
-            3,
-            "the rings are on 30 days and saved, but the control still highlights Week"
+            Settings::from_toml(&text).unwrap().share_period,
+            SharePeriod::Month
+        );
+    }
+
+    #[test]
+    fn the_period_control_goes_dim_while_the_rings_are_off() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("period-dimmed");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert!(
+            !window.get_share_period_dimmed(),
+            "Period starts dim although the rings are on"
+        );
+        window.invoke_share_rings_changed(0);
+        assert!(
+            window.get_share_period_dimmed(),
+            "Period stays live while the rings are Off"
+        );
+        window.invoke_share_rings_changed(2);
+        assert!(
+            !window.get_share_period_dimmed(),
+            "Period stayed dim after the rings came back"
         );
     }
 
@@ -2308,10 +2389,12 @@ mod tests {
         snapshot.week_models = vec![agent_island_core::island::Share {
             label: "opus".to_string(),
             usd: 5.0,
+            tokens: 0,
         }];
         snapshot.week_agents = vec![agent_island_core::island::Share {
             label: "Claude".to_string(),
             usd: 5.0,
+            tokens: 0,
         }];
         let latest = Arc::new(Mutex::new(Some(snapshot)));
         let (events, _received) = mpsc::channel();
@@ -2323,18 +2406,20 @@ mod tests {
             events,
             latest.clone(),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 clock: fixed_clock(),
             },
         );
-        panel.set_share_rings(ShareRings::Week);
+        panel.set_share_rings(ShareRings::Money);
         assert!(island.get_shares_visible());
         panel.set_share_rings(ShareRings::Off);
         assert!(
             !island.get_shares_visible(),
             "Off did not hide the open panel's rings"
         );
-        panel.set_share_rings(ShareRings::Month);
+        panel.set_share_rings(ShareRings::Money);
+        panel.set_share_period(SharePeriod::Month);
         assert!(
             !island.get_shares_visible(),
             "a month the ledger has not filled must not draw rings"
@@ -2346,13 +2431,15 @@ mod tests {
             month.month_models = vec![agent_island_core::island::Share {
                 label: "opus".to_string(),
                 usd: 7.0,
+                tokens: 0,
             }];
             month.month_agents = vec![agent_island_core::island::Share {
                 label: "Claude".to_string(),
                 usd: 7.0,
+                tokens: 0,
             }];
         }
-        panel.set_share_rings(ShareRings::Month);
+        panel.set_share_period(SharePeriod::Month);
         assert!(
             island.get_shares_visible(),
             "a filled month must draw rings on the open panel"
@@ -2418,7 +2505,8 @@ mod tests {
             events,
             Arc::new(Mutex::new(None)),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 clock: fixed_clock(),
             },
         );

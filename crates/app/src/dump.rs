@@ -62,6 +62,16 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
     }
     let _ = writeln!(text, "models {}", join_shares(&snapshot.week_models));
     let _ = writeln!(text, "agents {}", join_shares(&snapshot.week_agents));
+    let _ = writeln!(
+        text,
+        "model_tokens {}",
+        join_token_shares(&snapshot.week_models)
+    );
+    let _ = writeln!(
+        text,
+        "agent_tokens {}",
+        join_token_shares(&snapshot.week_agents)
+    );
     let _ = writeln!(text, "unpriced {}", join_models(&snapshot.unpriced_models));
     let _ = writeln!(text, "seen {}", join_models(&snapshot.models_seen));
     text
@@ -147,14 +157,26 @@ fn join_models(models: &BTreeSet<String>) -> String {
 
 fn join_shares(shares: &[Share]) -> String {
     if shares.is_empty() {
-        "-".to_string()
-    } else {
-        shares
-            .iter()
-            .map(|share| format!("{}={}", share.label, format_usd(share.usd)))
-            .collect::<Vec<String>>()
-            .join(",")
+        return "-".to_string();
     }
+    shares
+        .iter()
+        .map(|share| format!("{}={}", share.label, format_usd(share.usd)))
+        .collect::<Vec<String>>()
+        .join(",")
+}
+
+fn join_token_shares(shares: &[Share]) -> String {
+    let mut counted: Vec<&Share> = shares.iter().filter(|share| share.tokens > 0).collect();
+    if counted.is_empty() {
+        return "-".to_string();
+    }
+    counted.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.label.cmp(&b.label)));
+    counted
+        .iter()
+        .map(|share| format!("{}={}", share.label, bridge::token_amount(share.tokens)))
+        .collect::<Vec<String>>()
+        .join(",")
 }
 
 #[cfg(test)]
@@ -234,7 +256,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             render_snapshot(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
         );
     }
 
@@ -371,23 +393,54 @@ mod tests {
             Share {
                 label: "opus".to_string(),
                 usd: 6.0,
+                tokens: 6_400_000,
             },
             Share {
                 label: "sonnet".to_string(),
                 usd: 1.0,
+                tokens: 250_000,
             },
         ];
         snapshot.week_agents = vec![Share {
             label: "Claude".to_string(),
             usd: 7.0,
+            tokens: 6_600_000,
         }];
         let text = render_snapshot(&snapshot);
         assert!(
             text.contains(
-                "week $0.00\nmonth —\nmodels opus=$6.00,sonnet=$1.00\nagents Claude=$7.00\nunpriced -\n"
+                "week $0.00\nmonth —\nmodels opus=$6.00,sonnet=$1.00\nagents Claude=$7.00\nmodel_tokens opus=6.4M,sonnet=250k\nagent_tokens Claude=6.6M\nunpriced -\n"
             ),
             "{text}"
         );
+    }
+
+    #[test]
+    fn token_share_lines_sort_by_tokens_and_leave_out_the_zero_token_shares() {
+        let mut snapshot = empty_snapshot();
+        snapshot.week_models = vec![
+            Share {
+                label: "opus".to_string(),
+                usd: 9.0,
+                tokens: 100,
+            },
+            Share {
+                label: "sonnet".to_string(),
+                usd: 1.0,
+                tokens: 5_000,
+            },
+            Share {
+                label: "free".to_string(),
+                usd: 0.0,
+                tokens: 0,
+            },
+        ];
+        let text = render_snapshot(&snapshot);
+        assert!(
+            text.contains("model_tokens sonnet=5.0k,opus=100\n"),
+            "{text}"
+        );
+        assert!(text.contains("agent_tokens -\n"), "{text}");
     }
 
     #[test]
@@ -397,10 +450,12 @@ mod tests {
         known.month_models = vec![Share {
             label: "opus".to_string(),
             usd: 12345.674,
+            tokens: 1_000_000,
         }];
         known.month_agents = vec![Share {
             label: "Claude".to_string(),
             usd: 12345.674,
+            tokens: 1_000_000,
         }];
         let text = render_snapshot(&known);
         assert!(
@@ -411,6 +466,7 @@ mod tests {
         unknown.month_models = vec![Share {
             label: "opus".to_string(),
             usd: 3.0,
+            tokens: 1,
         }];
         let text = render_snapshot(&unknown);
         assert!(text.contains("week $0.00\nmonth —\n"), "{text}");
@@ -472,6 +528,8 @@ mod tests {
                 "month —\n",
                 "models -\n",
                 "agents -\n",
+                "model_tokens -\n",
+                "agent_tokens -\n",
                 "unpriced qwen\n",
                 "seen claude-opus-5-5\n",
             )

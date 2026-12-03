@@ -129,6 +129,7 @@ export struct ShareSlice {
 
 export struct LegendEntry {
     label: string,
+    amount: string,
     percent: string,
     colour: color,
 }
@@ -167,6 +168,20 @@ component ShareLegend inherits VerticalLayout {
             color: Theme.secondary;
             font-size: 11px;
             overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 52px;
+            text: entry.amount;
+            color: Theme.secondary;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "·";
+            color: Theme.tertiary;
+            font-size: 11px;
             vertical-alignment: center;
         }
         Text {
@@ -876,11 +891,13 @@ component SectionHeader inherits Text {
 component SegmentedChoice inherits Rectangle {
     in property <int> selected;
     in property <[string]> options;
+    in property <bool> dimmed;
     callback chosen(int);
     height: 32px;
     border-radius: 8px;
     clip: true;
     background: Theme.fill;
+    opacity: root.dimmed ? 0.4 : 1;
     HorizontalLayout {
         spacing: 2px;
         padding: 2px;
@@ -897,6 +914,7 @@ component SegmentedChoice inherits Rectangle {
                 vertical-alignment: center;
             }
             TouchArea {
+                enabled: !root.dimmed;
                 clicked => {
                     root.chosen(index);
                 }
@@ -918,14 +936,18 @@ export component SettingsWindow inherits Window {
     in property <string> status;
     in property <bool> status-ok: true;
     in-out property <string> new-model;
-    in property <int> share-rings: 2;
-    out property <[string]> share-rings-options: ["Off", "Today", "Week", "30 days"];
+    in property <int> share-rings: 1;
+    out property <[string]> share-rings-options: ["Off", "$", "Tokens"];
+    in property <int> share-period: 1;
+    out property <[string]> share-period-options: ["Today", "Week", "30 days"];
+    in property <bool> share-period-dimmed;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
     callback add-model(string);
     callback model-removed(int);
     callback share-rings-changed(int);
+    callback share-period-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -955,27 +977,63 @@ export component SettingsWindow inherits Window {
                 background: Theme.card;
                 border-radius: 10px;
                 clip: true;
-                HorizontalLayout {
+                VerticalLayout {
                     padding-top: 12px;
                     padding-bottom: 12px;
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: "Show who gets the money in the expanded panel";
-                        color: Theme.label;
-                        font-size: 14px;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
-                    }
-                    SegmentedChoice {
-                        width: 280px;
-                        selected: root.share-rings;
-                        options: root.share-rings-options;
-                        chosen(index) => {
-                            root.share-rings-changed(index);
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Show who gets the money in the expanded panel";
+                            color: Theme.label;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
                         }
+                        SegmentedChoice {
+                            width: 240px;
+                            selected: root.share-rings;
+                            options: root.share-rings-options;
+                            chosen(index) => {
+                                root.share-rings-changed(index);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Period";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 240px;
+                            selected: root.share-period;
+                            options: root.share-period-options;
+                            dimmed: root.share-period-dimmed;
+                            chosen(index) => {
+                                root.share-period-changed(index);
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Tokens: input + output + cache writes; cache reads are not counted.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
                     }
                 }
             }

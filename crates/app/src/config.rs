@@ -6,7 +6,8 @@ use agent_island_core::island::week_start;
 use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
-    Position, Settings, ShareRings, with_position, with_price_changes, with_share_rings,
+    Position, Settings, SharePeriod, ShareRings, with_position, with_price_changes,
+    with_share_rings,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
@@ -181,14 +182,19 @@ pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
     )
 }
 
-pub fn save_share_rings(path: &Path, rings: ShareRings) -> std::io::Result<()> {
+pub fn save_share_rings(
+    path: &Path,
+    rings: ShareRings,
+    period: SharePeriod,
+) -> std::io::Result<()> {
     save_field(
         path,
         "the share rings were not saved",
-        |text| with_share_rings(text, rings),
+        |text| with_share_rings(text, rings, period),
         || {
             Settings {
                 share_rings: rings,
+                share_period: period,
                 ..Settings::default()
             }
             .to_toml()
@@ -796,8 +802,10 @@ mod tests {
     fn save_share_rings_creates_a_file_with_the_choice_when_it_is_missing() {
         let dir = TempDir::new("save-rings-new");
         let file = dir.path.join("settings.toml");
-        save_share_rings(&file, ShareRings::Today).unwrap();
-        assert_eq!(read_back(&file).share_rings, ShareRings::Today);
+        save_share_rings(&file, ShareRings::Tokens, SharePeriod::Month).unwrap();
+        let settings = read_back(&file);
+        assert_eq!(settings.share_rings, ShareRings::Tokens);
+        assert_eq!(settings.share_period, SharePeriod::Month);
     }
 
     #[test]
@@ -807,12 +815,14 @@ mod tests {
             "settings.toml",
             "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
         );
-        save_share_rings(&file, ShareRings::Off).unwrap();
+        save_share_rings(&file, ShareRings::Off, SharePeriod::Week).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("start_hidden = true"), "{text}");
         assert!(text.contains("share_rings = \"off\""), "{text}");
+        assert!(text.contains("share_period = \"week\""), "{text}");
         let settings = read_back(&file);
         assert_eq!(settings.share_rings, ShareRings::Off);
+        assert_eq!(settings.share_period, SharePeriod::Week);
         assert_eq!(
             settings.position.monitor,
             Some("\\\\.\\DISPLAY1".to_string())
@@ -824,10 +834,31 @@ mod tests {
     fn save_share_rings_writes_the_thirty_day_choice() {
         let dir = TempDir::new("save-rings-month");
         let file = dir.write("settings.toml", "session_filters = []\n");
-        save_share_rings(&file, ShareRings::Month).unwrap();
+        save_share_rings(&file, ShareRings::Money, SharePeriod::Month).unwrap();
         let text = fs::read_to_string(&file).unwrap();
-        assert!(text.contains("share_rings = \"month\""), "{text}");
-        assert_eq!(read_back(&file).share_rings, ShareRings::Month);
+        assert!(text.contains("share_period = \"month\""), "{text}");
+        assert!(text.contains("share_rings = \"money\""), "{text}");
+        let settings = read_back(&file);
+        assert_eq!(settings.share_rings, ShareRings::Money);
+        assert_eq!(settings.share_period, SharePeriod::Month);
+    }
+
+    #[test]
+    fn save_share_rings_replaces_a_period_word_the_old_version_stored_under_the_ring_key() {
+        let dir = TempDir::new("save-rings-migrate");
+        let file = dir.write(
+            "settings.toml",
+            "share_rings = \"month\"\n[prices.\"m\"]\ninput = 1.0\n",
+        );
+        let loaded = read_back(&file);
+        assert_eq!(loaded.share_rings, ShareRings::Money);
+        assert_eq!(loaded.share_period, SharePeriod::Month);
+        save_share_rings(&file, loaded.share_rings, loaded.share_period).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("share_rings = \"money\""), "{text}");
+        assert!(text.contains("share_period = \"month\""), "{text}");
+        assert!(!text.contains("share_rings = \"month\""), "{text}");
+        assert_eq!(read_back(&file).prices["m"].input, 1.0);
     }
 
     #[test]
@@ -835,7 +866,7 @@ mod tests {
         let dir = TempDir::new("save-rings-half-typed");
         let half_typed = "session_filters = []\n[prices.other\n".to_string();
         let file = dir.write("settings.toml", &half_typed);
-        let error = save_share_rings(&file, ShareRings::Week).unwrap_err();
+        let error = save_share_rings(&file, ShareRings::Money, SharePeriod::Week).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         assert!(
             error.to_string().contains("the share rings were not saved"),

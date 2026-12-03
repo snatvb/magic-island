@@ -51,6 +51,7 @@ pub struct LimitRing {
 pub struct Share {
     pub label: String,
     pub usd: f64,
+    pub tokens: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -287,10 +288,10 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut unpriced_models = BTreeSet::new();
     let mut models_seen = BTreeSet::new();
     let mut reported_models = BTreeSet::new();
-    let mut today_by_model: BTreeMap<String, f64> = BTreeMap::new();
-    let mut week_by_model: BTreeMap<String, f64> = BTreeMap::new();
-    let mut today_by_agent: BTreeMap<&'static str, f64> = BTreeMap::new();
-    let mut week_by_agent: BTreeMap<&'static str, f64> = BTreeMap::new();
+    let mut today_by_model: BTreeMap<String, (f64, u64)> = BTreeMap::new();
+    let mut week_by_model: BTreeMap<String, (f64, u64)> = BTreeMap::new();
+    let mut today_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
+    let mut week_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
 
     let sessions: Vec<&Session> = sessions.into_iter().collect();
     let roots = thread_roots(&sessions, links, week_start, now);
@@ -298,18 +299,24 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     for (session, root) in sessions.iter().zip(roots) {
         let today_shares = session.cost_by_model_between(prices, day_start, day_end);
         let week_shares = session.cost_by_model_between(prices, week_start, week_end);
+        let today_tokens = session.tokens_by_model_between(day_start, day_end);
+        let week_tokens = session.tokens_by_model_between(week_start, week_end);
         let today: f64 = today_shares.iter().map(|(_, usd)| usd).sum();
         let week: f64 = week_shares.iter().map(|(_, usd)| usd).sum();
+        let today_agent_tokens: u64 = today_tokens.iter().map(|(_, tokens)| tokens).sum();
+        let week_agent_tokens: u64 = week_tokens.iter().map(|(_, tokens)| tokens).sum();
         today_usd += today;
         week_usd += week;
         let agent = match session.provider() {
             Provider::Claude => "Claude",
             Provider::OpenCode => "OpenCode",
         };
-        *today_by_agent.entry(agent).or_default() += today;
-        *week_by_agent.entry(agent).or_default() += week;
+        add_agent_share(&mut today_by_agent, agent, today, today_agent_tokens);
+        add_agent_share(&mut week_by_agent, agent, week, week_agent_tokens);
         add_model_shares(&mut today_by_model, prices, &today_shares);
         add_model_shares(&mut week_by_model, prices, &week_shares);
+        add_model_tokens(&mut today_by_model, prices, &today_tokens);
+        add_model_tokens(&mut week_by_model, prices, &week_tokens);
         unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
         reported_models.extend(session.reported_models(week_start));
@@ -414,25 +421,49 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
 }
 
 fn add_model_shares(
-    totals: &mut BTreeMap<String, f64>,
+    totals: &mut BTreeMap<String, (f64, u64)>,
     prices: &PriceTable,
     shares: &[(String, f64)],
 ) {
     for (model, usd) in shares {
-        *totals.entry(short_model(prices, model)).or_default() += usd;
+        let entry = totals.entry(short_model(prices, model)).or_default();
+        entry.0 += usd;
     }
 }
 
-fn sorted_shares<K>(totals: BTreeMap<K, f64>) -> Vec<Share>
+fn add_model_tokens(
+    totals: &mut BTreeMap<String, (f64, u64)>,
+    prices: &PriceTable,
+    shares: &[(String, u64)],
+) {
+    for (model, tokens) in shares {
+        let entry = totals.entry(short_model(prices, model)).or_default();
+        entry.1 += tokens;
+    }
+}
+
+fn add_agent_share(
+    totals: &mut BTreeMap<&'static str, (f64, u64)>,
+    agent: &'static str,
+    usd: f64,
+    tokens: u64,
+) {
+    let entry = totals.entry(agent).or_default();
+    entry.0 += usd;
+    entry.1 += tokens;
+}
+
+fn sorted_shares<K>(totals: BTreeMap<K, (f64, u64)>) -> Vec<Share>
 where
     K: Ord + AsRef<str>,
 {
     let mut shares: Vec<Share> = totals
         .into_iter()
-        .filter(|(_label, usd)| *usd > 0.0)
-        .map(|(label, usd)| Share {
+        .filter(|(_label, (usd, tokens))| *usd > 0.0 || *tokens > 0)
+        .map(|(label, (usd, tokens))| Share {
             label: label.as_ref().to_string(),
             usd,
+            tokens,
         })
         .collect();
     shares.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.label.cmp(&b.label)));
@@ -463,8 +494,8 @@ pub fn fill_month<'a, Tz: TimeZone>(
     let window_start = add_days(today, -(LEDGER_MONTH_DAYS - 1));
     let sessions: Vec<&Session> = sessions.collect();
     let mut total = 0.0;
-    let mut models: BTreeMap<String, f64> = BTreeMap::new();
-    let mut agents: BTreeMap<String, f64> = BTreeMap::new();
+    let mut models: BTreeMap<String, (f64, u64)> = BTreeMap::new();
+    let mut agents: BTreeMap<String, (f64, u64)> = BTreeMap::new();
     let mut incomplete = false;
     for offset in 0..LEDGER_MONTH_DAYS {
         let date = add_days(window_start, offset);
@@ -483,11 +514,16 @@ pub fn fill_month<'a, Tz: TimeZone>(
         };
         for row in &rows {
             let usd = row_cost(prices, row);
+            let tokens = row.tokens.work_tokens();
             total += usd;
-            *models.entry(short_model(prices, &row.model)).or_default() += usd;
-            *agents
+            let model = models.entry(short_model(prices, &row.model)).or_default();
+            model.0 += usd;
+            model.1 += tokens;
+            let agent = agents
                 .entry(provider_label(row.provider).to_string())
-                .or_default() += usd;
+                .or_default();
+            agent.0 += usd;
+            agent.1 += tokens;
         }
     }
     if incomplete {
@@ -2412,14 +2448,20 @@ mod tests {
             ],
         );
         let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
-        assert_eq!(labels(&snapshot.week_models), ["opus", "sonnet"]);
+        assert_eq!(
+            labels(&snapshot.week_models),
+            ["opus", "sonnet", "qwen3.8-flash-next"]
+        );
         assert!(within(share_sum(&snapshot.week_models), 2.0));
         assert!(
             within(share_sum(&snapshot.week_models), snapshot.week_usd),
             "{:?}",
             snapshot.week_usd
         );
-        assert_eq!(labels(&snapshot.today_models), ["opus"]);
+        assert_eq!(
+            labels(&snapshot.today_models),
+            ["opus", "qwen3.8-flash-next"]
+        );
         assert!(within(
             share_sum(&snapshot.today_models),
             snapshot.today_usd
@@ -2573,6 +2615,169 @@ mod tests {
         assert!(snapshot.month_agents.is_empty());
     }
 
+    fn assistant_full(
+        at: DateTime<Utc>,
+        message_id: &str,
+        model: &str,
+        usage: TokenUsage,
+    ) -> ClaudeRecord {
+        ClaudeRecord::Assistant(AssistantMessage {
+            at,
+            message_id: message_id.to_string(),
+            request_id: Some("req_1".to_string()),
+            model: model.to_string(),
+            stop_reason: Some("end_turn".to_string()),
+            usage,
+            speed: Speed::Standard,
+        })
+    }
+
+    fn tokens(
+        input: u64,
+        output: u64,
+        cache_read: u64,
+        write_5m: u64,
+        write_1h: u64,
+    ) -> TokenUsage {
+        TokenUsage {
+            input,
+            output,
+            cache_read,
+            cache_write_5m: write_5m,
+            cache_write_1h: write_1h,
+        }
+    }
+
+    fn token_sum(shares: &[Share]) -> u64 {
+        shares.iter().map(|share| share.tokens).sum()
+    }
+
+    #[test]
+    fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_money() {
+        let mut session = Session::new(Provider::Claude, "tok".to_string());
+        push(
+            &mut session,
+            [
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-02T09:59:00Z"),
+                },
+                assistant_full(
+                    utc("2026-12-02T10:00:00Z"),
+                    "msg_opus",
+                    OPUS,
+                    tokens(500, 0, 1_000_000, 5_000, 5_000),
+                ),
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-01T09:59:00Z"),
+                },
+                assistant_full(
+                    utc("2026-12-01T10:00:00Z"),
+                    "msg_sonnet",
+                    "claude-sonnet-5-5",
+                    tokens(10_000, 0, 0, 0, 0),
+                ),
+            ],
+        );
+        let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
+        assert_eq!(labels(&snapshot.week_models), ["sonnet", "opus"]);
+        let week_tokens: Vec<u64> = snapshot
+            .week_models
+            .iter()
+            .map(|share| share.tokens)
+            .collect();
+        assert_eq!(week_tokens, vec![10_000, 10_500]);
+        assert_eq!(token_sum(&snapshot.week_agents), 20_500);
+        assert_eq!(token_sum(&snapshot.today_models), 10_500);
+        assert_eq!(token_sum(&snapshot.today_agents), 10_500);
+    }
+
+    #[test]
+    fn token_shares_keep_a_zero_money_unpriced_model() {
+        let mut session = Session::new(Provider::Claude, "mixed".to_string());
+        push(
+            &mut session,
+            [
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-02T09:58:00Z"),
+                },
+                assistant(
+                    utc("2026-12-02T09:59:00Z"),
+                    "msg_free",
+                    "qwen3.8-flash-next",
+                    true,
+                    dollars(1),
+                ),
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-02T09:59:00Z"),
+                },
+                assistant(
+                    utc("2026-12-02T10:00:00Z"),
+                    "msg_opus",
+                    OPUS,
+                    true,
+                    dollars(2),
+                ),
+            ],
+        );
+        let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
+        assert_eq!(
+            labels(&snapshot.week_models),
+            ["opus", "qwen3.8-flash-next"]
+        );
+        assert!(within(snapshot.week_models[0].usd, 2.0));
+        assert_eq!(snapshot.week_models[0].tokens, dollars(2));
+        assert_eq!(snapshot.week_models[1].usd, 0.0);
+        assert_eq!(snapshot.week_models[1].tokens, dollars(1));
+        assert_eq!(labels(&snapshot.week_agents), ["Claude"]);
+        assert_eq!(snapshot.week_agents[0].tokens, dollars(3));
+    }
+
+    #[test]
+    fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
+        let sessions = month_sessions();
+        let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
+        let mut ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
+        let stored_day = LedgerDay {
+            start: utc("2026-11-24T00:00:00Z"),
+            end: utc("2026-11-25T00:00:00Z"),
+            rows: vec![LedgerRow {
+                provider: Provider::Claude,
+                model: OPUS.to_string(),
+                speed: Speed::Standard,
+                long_context: false,
+                tokens: tokens(500, 0, 0, 0, 0),
+                unreported: TokenUsage::default(),
+                reported_usd: 0.0,
+            }],
+        };
+        ledger.insert(utc("2026-11-24T12:00:00Z").date_naive(), stored_day);
+        fill_month(
+            &mut snapshot,
+            sessions.iter(),
+            &ledger,
+            &share_prices(),
+            Memory {
+                since: utc("2026-11-30T00:00:00Z"),
+                whole: true,
+            },
+            utc("2026-12-02T12:00:00Z"),
+            &tz(0),
+        );
+        let opus = snapshot
+            .month_models
+            .iter()
+            .find(|share| share.label == "opus")
+            .expect("opus");
+        let sonnet = snapshot
+            .month_models
+            .iter()
+            .find(|share| share.label == "sonnet")
+            .expect("sonnet");
+        assert_eq!(opus.tokens, 500 + dollars(1));
+        assert_eq!(sonnet.tokens, dollars(1));
+        assert_eq!(token_sum(&snapshot.month_agents), 500 + dollars(2));
+    }
+
     struct Rng(u64);
 
     impl Rng {
@@ -2707,7 +2912,12 @@ mod tests {
                 "{what}: order {pair:?}"
             );
         }
-        assert!(shares.iter().all(|share| share.usd > 0.0), "{what}: zero");
+        assert!(
+            shares
+                .iter()
+                .all(|share| share.usd > 0.0 || share.tokens > 0),
+            "{what}: zero"
+        );
     }
 
     #[test]

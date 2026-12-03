@@ -29,6 +29,10 @@ impl TokenUsage {
         self.input + self.cache_read + self.cache_write_5m + self.cache_write_1h
     }
 
+    pub fn work_tokens(&self) -> u64 {
+        self.input + self.output + self.cache_write_5m + self.cache_write_1h
+    }
+
     pub fn max_each(self, other: TokenUsage) -> TokenUsage {
         TokenUsage {
             input: self.input.max(other.input),
@@ -453,6 +457,16 @@ mod tests {
             Speed::Standard,
         );
         assert!(within(cost, 0.01), "{cost:?}");
+    }
+
+    #[test]
+    fn work_tokens_count_input_output_and_cache_writes_but_not_cache_reads() {
+        assert_eq!(
+            usage(1_000, 500, 9_000, 100, 50).work_tokens(),
+            1_000 + 500 + 100 + 50
+        );
+        assert_eq!(usage(0, 0, 0, 0, 0).work_tokens(), 0);
+        assert_eq!(usage(0, 0, 7_777, 0, 0).work_tokens(), 0);
     }
 
     #[test]

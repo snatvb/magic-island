@@ -5,7 +5,7 @@ use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
-use agent_island_core::settings::ShareRings;
+use agent_island_core::settings::{SharePeriod, ShareRings};
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -163,6 +163,7 @@ pub struct SliceView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegendView {
     pub label: String,
+    pub amount: String,
     pub percent: String,
     pub colour: (u8, u8, u8),
 }
@@ -232,13 +233,71 @@ fn slice_invisible(start: f64, sweep: f64) -> bool {
         && same_point(point(INNER, start), point(INNER, start + sweep))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Measure {
+    Money,
+    Tokens,
+}
+
 struct Displayed {
     label: String,
-    usd: f64,
+    value: f64,
+    amount: String,
     colour: (u8, u8, u8),
 }
 
-fn displayed_entries(shares: &[Share], model: bool) -> Vec<Displayed> {
+fn measure_value(share: &Share, measure: Measure) -> f64 {
+    match measure {
+        Measure::Money => share.usd,
+        Measure::Tokens => share.tokens as f64,
+    }
+}
+
+fn money_amount(usd: f64) -> String {
+    if usd > 0.0 && usd < 0.005 {
+        return "<$0.01".to_string();
+    }
+    if usd < 10.0 {
+        return format!("${usd:.2}");
+    }
+    format!("${usd:.0}")
+}
+
+pub(crate) fn token_amount(tokens: u64) -> String {
+    if tokens < 1_000 {
+        return format!("{tokens}");
+    }
+    let value = tokens as f64;
+    let (scaled, suffix) = if value < 1_000_000.0 {
+        (value / 1_000.0, 'k')
+    } else if value < 1_000_000_000.0 {
+        (value / 1_000_000.0, 'M')
+    } else {
+        (value / 1_000_000_000.0, 'B')
+    };
+    if scaled < 10.0 {
+        format!("{scaled:.1}{suffix}")
+    } else {
+        format!("{scaled:.0}{suffix}")
+    }
+}
+
+fn amount_text(share_value: f64, measure: Measure) -> String {
+    match measure {
+        Measure::Money => money_amount(share_value),
+        Measure::Tokens => token_amount(share_value as u64),
+    }
+}
+
+fn ordered_shares(shares: &[Share], measure: Measure) -> Vec<&Share> {
+    let mut ordered: Vec<&Share> = shares.iter().collect();
+    if measure == Measure::Tokens {
+        ordered.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.label.cmp(&b.label)));
+    }
+    ordered
+}
+
+fn displayed_entries(shares: &[&Share], measure: Measure, model: bool) -> Vec<Displayed> {
     let colour_at = |index: usize, label: &str| {
         if model {
             MODEL_COLOURS[index % MODEL_COLOURS.len()]
@@ -246,44 +305,58 @@ fn displayed_entries(shares: &[Share], model: bool) -> Vec<Displayed> {
             agent_colour(label)
         }
     };
-    let shown = |share: &Share, index: usize| Displayed {
-        label: share.label.clone(),
-        usd: share.usd,
-        colour: colour_at(index, &share.label),
+    let shown = |share: &Share, index: usize| {
+        let value = measure_value(share, measure);
+        Displayed {
+            label: share.label.clone(),
+            value,
+            amount: amount_text(value, measure),
+            colour: colour_at(index, &share.label),
+        }
     };
-    if shares.len() <= 4 {
-        return shares
+    let counted: Vec<&&Share> = shares
+        .iter()
+        .filter(|share| measure_value(share, measure) > 0.0)
+        .collect();
+    if counted.len() <= 4 {
+        return counted
             .iter()
             .enumerate()
-            .map(|(i, s)| shown(s, i))
+            .map(|(i, share)| shown(share, i))
             .collect();
     }
-    let mut entries: Vec<Displayed> = shares
+    let mut entries: Vec<Displayed> = counted
         .iter()
         .take(3)
         .enumerate()
-        .map(|(i, s)| shown(s, i))
+        .map(|(i, share)| shown(share, i))
         .collect();
+    let merged: f64 = counted
+        .iter()
+        .skip(3)
+        .map(|share| measure_value(share, measure))
+        .sum();
     entries.push(Displayed {
         label: "Other".to_string(),
-        usd: shares.iter().skip(3).map(|share| share.usd).sum(),
+        value: merged,
+        amount: amount_text(merged, measure),
         colour: OTHER_COLOUR,
     });
     entries
 }
 
-fn percent_text(usd: f64, total: f64) -> String {
-    let value = usd / total * 100.0;
-    if value < 1.0 {
+fn percent_of(value: f64, total: f64) -> String {
+    let percent = value / total * 100.0;
+    if percent < 1.0 {
         "<1%".to_string()
     } else {
-        format!("{}%", value.round())
+        format!("{}%", percent.round())
     }
 }
 
-fn ring(shares: &[Share], model: bool) -> (Vec<SliceView>, Vec<LegendView>) {
-    let entries = displayed_entries(shares, model);
-    let total: f64 = entries.iter().map(|entry| entry.usd).sum();
+fn ring(shares: &[Share], model: bool, measure: Measure) -> (Vec<SliceView>, Vec<LegendView>) {
+    let entries = displayed_entries(&ordered_shares(shares, measure), measure, model);
+    let total: f64 = entries.iter().map(|entry| entry.value).sum();
     if total <= 0.0 {
         return (Vec::new(), Vec::new());
     }
@@ -291,7 +364,7 @@ fn ring(shares: &[Share], model: bool) -> (Vec<SliceView>, Vec<LegendView>) {
     let mut legend = Vec::new();
     let mut start = 0.0;
     for entry in &entries {
-        let sweep = entry.usd / total * 360.0;
+        let sweep = entry.value / total * 360.0;
         if sweep >= FULL_RING_FROM {
             slices.push(SliceView {
                 commands: full_ring_path(),
@@ -305,7 +378,8 @@ fn ring(shares: &[Share], model: bool) -> (Vec<SliceView>, Vec<LegendView>) {
         }
         legend.push(LegendView {
             label: entry.label.clone(),
-            percent: percent_text(entry.usd, total),
+            amount: entry.amount.clone(),
+            percent: percent_of(entry.value, total),
             colour: entry.colour,
         });
         start += sweep;
@@ -377,6 +451,7 @@ pub fn expanded_view(
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
     rings: ShareRings,
+    period: SharePeriod,
 ) -> ExpandedView {
     let mut rows: Vec<RowView> = Vec::new();
     for row in &snapshot.rows {
@@ -404,17 +479,24 @@ pub fn expanded_view(
             }
         })
         .collect();
-    let (models, agents) = match rings {
-        ShareRings::Off => (&Vec::new(), &Vec::new()),
-        ShareRings::Today => (&snapshot.today_models, &snapshot.today_agents),
-        ShareRings::Week => (&snapshot.week_models, &snapshot.week_agents),
-        ShareRings::Month if snapshot.month_usd.is_some() => {
-            (&snapshot.month_models, &snapshot.month_agents)
+    let (models, agents) = if rings == ShareRings::Off {
+        (&Vec::new(), &Vec::new())
+    } else {
+        match period {
+            SharePeriod::Today => (&snapshot.today_models, &snapshot.today_agents),
+            SharePeriod::Week => (&snapshot.week_models, &snapshot.week_agents),
+            SharePeriod::Month if snapshot.month_usd.is_some() => {
+                (&snapshot.month_models, &snapshot.month_agents)
+            }
+            SharePeriod::Month => (&Vec::new(), &Vec::new()),
         }
-        ShareRings::Month => (&Vec::new(), &Vec::new()),
     };
-    let (model_slices, model_legend) = ring(models, true);
-    let (agent_slices, agent_legend) = ring(agents, false);
+    let measure = match rings {
+        ShareRings::Off | ShareRings::Money => Measure::Money,
+        ShareRings::Tokens => Measure::Tokens,
+    };
+    let (model_slices, model_legend) = ring(models, true, measure);
+    let (agent_slices, agent_legend) = ring(agents, false, measure);
     ExpandedView {
         rows,
         hidden: snapshot.hidden_rows as i32,
@@ -442,6 +524,7 @@ fn slint_slice(slice: &SliceView) -> ShareSlice {
 fn slint_legend(entry: &LegendView) -> LegendEntry {
     LegendEntry {
         label: entry.label.as_str().into(),
+        amount: entry.amount.as_str().into(),
         percent: entry.percent.as_str().into(),
         colour: slint::Color::from_rgb_u8(entry.colour.0, entry.colour.1, entry.colour.2),
     }
@@ -738,7 +821,12 @@ mod tests {
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
         };
-        expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week)
+        expanded_view(
+            &snapshot,
+            utc("2026-11-25T06:20:00Z"),
+            ShareRings::Money,
+            SharePeriod::Week,
+        )
     }
 
     #[test]
@@ -1093,7 +1181,12 @@ mod tests {
         let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
         snapshot.today_usd = 34.0;
         snapshot.week_usd = 219.53;
-        let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week);
+        let view = expanded_view(
+            &snapshot,
+            utc("2026-11-25T06:20:00Z"),
+            ShareRings::Money,
+            SharePeriod::Week,
+        );
         assert_eq!(view.today, "$34.00");
         assert_eq!(view.week, "$219.53");
     }
@@ -1103,12 +1196,22 @@ mod tests {
         let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
         snapshot.today_usd = 34.0;
         snapshot.week_usd = 219.53;
-        let unknown = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week);
+        let unknown = expanded_view(
+            &snapshot,
+            utc("2026-11-25T06:20:00Z"),
+            ShareRings::Money,
+            SharePeriod::Week,
+        );
         assert_eq!(unknown.today, "$34.00");
         assert_eq!(unknown.week, "$219.53");
         assert_eq!(unknown.month, "—");
         snapshot.month_usd = Some(12345.674);
-        let known = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week);
+        let known = expanded_view(
+            &snapshot,
+            utc("2026-11-25T06:20:00Z"),
+            ShareRings::Money,
+            SharePeriod::Week,
+        );
         assert_eq!(known.month, "$12345.67");
     }
 
@@ -1168,6 +1271,18 @@ mod tests {
             .map(|(label, usd)| Share {
                 label: (*label).to_string(),
                 usd: *usd,
+                tokens: 0,
+            })
+            .collect()
+    }
+
+    fn token_share_list(entries: &[(&str, u64)]) -> Vec<Share> {
+        entries
+            .iter()
+            .map(|(label, tokens)| Share {
+                label: (*label).to_string(),
+                usd: 0.0,
+                tokens: *tokens,
             })
             .collect()
     }
@@ -1179,6 +1294,13 @@ mod tests {
         snapshot
     }
 
+    fn token_snapshot(models: &[(&str, u64)], agents: &[(&str, u64)]) -> IslandSnapshot {
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        snapshot.week_models = token_share_list(models);
+        snapshot.week_agents = token_share_list(agents);
+        snapshot
+    }
+
     fn month_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
         let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
         snapshot.month_usd = Some(models.iter().map(|(_, usd)| *usd).sum());
@@ -1187,8 +1309,8 @@ mod tests {
         snapshot
     }
 
-    fn rings(snapshot: &IslandSnapshot, mode: ShareRings) -> ExpandedView {
-        expanded_view(snapshot, utc("2026-11-25T06:20:00Z"), mode)
+    fn rings(snapshot: &IslandSnapshot, rings: ShareRings, period: SharePeriod) -> ExpandedView {
+        expanded_view(snapshot, utc("2026-11-25T06:20:00Z"), rings, period)
     }
 
     #[test]
@@ -1204,7 +1326,7 @@ mod tests {
             ],
             &[("Claude", 90.0)],
         );
-        let view = rings(&snapshot, ShareRings::Week);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
         let legend: Vec<&str> = view
             .model_legend
             .iter()
@@ -1225,7 +1347,7 @@ mod tests {
             &[("a", 40.0), ("b", 30.0), ("c", 20.0), ("d", 10.0)],
             &[("Claude", 60.0), ("OpenCode", 40.0)],
         );
-        let view = rings(&snapshot, ShareRings::Week);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_legend.len(), 4);
         let colours: Vec<(u8, u8, u8)> =
             view.model_slices.iter().map(|slice| slice.colour).collect();
@@ -1243,14 +1365,14 @@ mod tests {
     #[test]
     fn percents_round_and_a_share_below_one_percent_shows_below_one() {
         let snapshot = ring_snapshot(&[("third", 2.0), ("two_thirds", 1.0)], &[("Claude", 1.0)]);
-        let view = rings(&snapshot, ShareRings::Week);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_legend[0].percent, "67%");
         assert_eq!(view.model_legend[1].percent, "33%");
         let tiny = ring_snapshot(
             &[("big", 99.95), ("small", 0.03), ("smaller", 0.02)],
             &[("Claude", 100.0)],
         );
-        let view = rings(&tiny, ShareRings::Week);
+        let view = rings(&tiny, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_legend[0].percent, "100%");
         assert_eq!(view.model_legend[1].percent, "<1%");
         assert_eq!(view.model_legend[2].percent, "<1%");
@@ -1259,7 +1381,7 @@ mod tests {
     #[test]
     fn a_single_share_rings_as_one_full_ring_path() {
         let snapshot = ring_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
-        let view = rings(&snapshot, ShareRings::Week);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_slices.len(), 1);
         let commands = &view.model_slices[0].commands;
         assert!(commands.starts_with('M'), "{commands}");
@@ -1272,7 +1394,7 @@ mod tests {
     #[test]
     fn slice_paths_open_at_twelve_oclock_and_close() {
         let snapshot = ring_snapshot(&[("big", 60.0), ("small", 40.0)], &[("Claude", 100.0)]);
-        let view = rings(&snapshot, ShareRings::Week);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_slices.len(), 2);
         for slice in &view.model_slices {
             assert!(slice.commands.starts_with('M'), "{}", slice.commands);
@@ -1297,8 +1419,8 @@ mod tests {
     #[test]
     fn a_zero_week_hides_the_share_line() {
         let snapshot = ring_snapshot(&[], &[]);
-        assert!(!rings(&snapshot, ShareRings::Week).shares_visible);
-        assert!(!rings(&snapshot, ShareRings::Today).shares_visible);
+        assert!(!rings(&snapshot, ShareRings::Money, SharePeriod::Week).shares_visible);
+        assert!(!rings(&snapshot, ShareRings::Money, SharePeriod::Today).shares_visible);
     }
 
     #[test]
@@ -1306,12 +1428,16 @@ mod tests {
         let mut snapshot = ring_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
         snapshot.today_models = share_list(&[("sonnet", 1.0)]);
         snapshot.today_agents = share_list(&[("OpenCode", 1.0)]);
-        assert!(!rings(&snapshot, ShareRings::Off).shares_visible);
-        assert!(rings(&snapshot, ShareRings::Off).model_slices.is_empty());
-        let week = rings(&snapshot, ShareRings::Week);
+        assert!(!rings(&snapshot, ShareRings::Off, SharePeriod::Week).shares_visible);
+        assert!(
+            rings(&snapshot, ShareRings::Off, SharePeriod::Week)
+                .model_slices
+                .is_empty()
+        );
+        let week = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
         assert!(week.shares_visible);
         assert_eq!(week.model_legend[0].label, "opus");
-        let today = rings(&snapshot, ShareRings::Today);
+        let today = rings(&snapshot, ShareRings::Money, SharePeriod::Today);
         assert!(today.shares_visible);
         assert_eq!(today.model_legend[0].label, "sonnet");
         assert_eq!(today.agent_legend[0].label, "OpenCode");
@@ -1323,7 +1449,7 @@ mod tests {
             &[("haiku", 2.0), ("opus", 1.0)],
             &[("OpenCode", 2.0), ("Claude", 1.0)],
         );
-        let view = rings(&snapshot, ShareRings::Month);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Month);
         assert!(view.shares_visible);
         assert_eq!(view.model_legend[0].label, "haiku");
         assert_eq!(view.model_legend[1].label, "opus");
@@ -1334,11 +1460,103 @@ mod tests {
     fn an_unknown_month_hides_the_rings_line_even_with_lists() {
         let mut snapshot = month_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
         snapshot.month_usd = None;
-        let view = rings(&snapshot, ShareRings::Month);
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Month);
         assert!(!view.shares_visible, "an unknown month shows rings");
         assert!(view.model_slices.is_empty());
         assert!(view.agent_slices.is_empty());
         assert!(view.model_legend.is_empty());
+    }
+
+    #[test]
+    fn token_mode_orders_by_tokens_not_money_and_labels_compact_amounts() {
+        let mut snapshot = token_snapshot(
+            &[
+                ("sonnet", 9_400),
+                ("opus", 950),
+                ("haiku", 23_000_000),
+                ("big", 1_200_000_000),
+            ],
+            &[("Claude", 1_200_030_350)],
+        );
+        snapshot.week_models[0].usd = 50.0;
+        snapshot.week_models[1].usd = 40.0;
+        let view = rings(&snapshot, ShareRings::Tokens, SharePeriod::Week);
+        let legend: Vec<&str> = view
+            .model_legend
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(legend, ["big", "haiku", "sonnet", "opus"]);
+        let amounts: Vec<&str> = view
+            .model_legend
+            .iter()
+            .map(|entry| entry.amount.as_str())
+            .collect();
+        assert_eq!(amounts, ["1.2B", "23M", "9.4k", "950"]);
+        assert_eq!(view.model_legend[1].percent, "2%");
+        assert_eq!(view.model_legend[0].percent, "98%");
+        assert!(view.model_slices.len() >= 3, "the token slices vanished");
+    }
+
+    #[test]
+    fn token_mode_breaks_ties_by_label_and_merges_the_merged_amount_into_other() {
+        let snapshot = token_snapshot(
+            &[
+                ("alpha", 5_000),
+                ("beta", 5_000),
+                ("gamma", 4_000),
+                ("delta", 3_000),
+                ("eps", 2_000),
+            ],
+            &[("Claude", 19_000)],
+        );
+        let view = rings(&snapshot, ShareRings::Tokens, SharePeriod::Week);
+        let legend: Vec<&str> = view
+            .model_legend
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(legend, ["alpha", "beta", "gamma", "Other"]);
+        assert_eq!(view.model_legend[3].amount, "5.0k");
+        assert_eq!(view.model_legend[0].percent, "26%");
+        assert_eq!(view.model_legend[3].percent, "26%");
+        assert_eq!(view.model_slices.len(), 4);
+    }
+
+    #[test]
+    fn a_lone_small_token_share_prints_the_plain_number() {
+        let snapshot = token_snapshot(&[("opus", 950)], &[("Claude", 950)]);
+        let view = rings(&snapshot, ShareRings::Tokens, SharePeriod::Week);
+        assert_eq!(view.model_legend[0].amount, "950");
+        assert_eq!(view.model_legend[0].percent, "100%");
+    }
+
+    #[test]
+    fn each_measure_hides_the_line_when_its_period_counted_nothing() {
+        let money_only = ring_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
+        assert!(rings(&money_only, ShareRings::Money, SharePeriod::Week).shares_visible);
+        assert!(
+            !rings(&money_only, ShareRings::Tokens, SharePeriod::Week).shares_visible,
+            "token rings drew a week that counted no tokens"
+        );
+        let tokens_only = token_snapshot(&[("opus", 5_000)], &[("Claude", 5_000)]);
+        assert!(rings(&tokens_only, ShareRings::Tokens, SharePeriod::Week).shares_visible);
+        assert!(
+            !rings(&tokens_only, ShareRings::Money, SharePeriod::Week).shares_visible,
+            "money rings drew a week that cost no money"
+        );
+    }
+
+    #[test]
+    fn the_money_amount_is_whole_dollars_from_ten_cents_below_and_a_floor_under_a_cent() {
+        let snapshot = ring_snapshot(
+            &[("big", 955.4), ("cents", 9.4), ("mote", 0.001)],
+            &[("Claude", 964.801)],
+        );
+        let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
+        assert_eq!(view.model_legend[0].amount, "$955");
+        assert_eq!(view.model_legend[1].amount, "$9.40");
+        assert_eq!(view.model_legend[2].amount, "<$0.01");
     }
 
     #[test]
@@ -1347,7 +1565,12 @@ mod tests {
         let island = IslandWindow::new().expect("island on the software platform");
         island.set_expansion(1.0);
         let snapshot = month_snapshot(&[("opus", 12345.67)], &[("Claude", 12345.67)]);
-        let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Month);
+        let view = expanded_view(
+            &snapshot,
+            utc("2026-11-25T06:20:00Z"),
+            ShareRings::Money,
+            SharePeriod::Month,
+        );
         assert_eq!(view.month, "$12345.67");
         show_expanded(&island, &view);
         assert_eq!(island.get_month().to_string(), "$12345.67");
@@ -1577,7 +1800,7 @@ mod tests {
 
     fn model_slices_of(shares: &[(&str, f64)]) -> Vec<SliceView> {
         let snapshot = ring_snapshot(shares, &[("Claude", 1.0)]);
-        rings(&snapshot, ShareRings::Week).model_slices
+        rings(&snapshot, ShareRings::Money, SharePeriod::Week).model_slices
     }
 
     fn check_sector(commands: &str, expected_sweep: f64) {
@@ -1727,7 +1950,7 @@ mod tests {
     #[test]
     fn a_dominant_model_next_to_a_fraction_of_a_cent_still_fills_the_ring() {
         let view = ring_snapshot(&[("opus", 845.20), ("haiku", 0.002)], &[("Claude", 1.0)]);
-        let view = rings(&view, ShareRings::Week);
+        let view = rings(&view, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_legend.len(), 2);
         assert_eq!(view.model_legend[1].percent, "<1%");
         assert_eq!(view.model_slices.len(), 1);
@@ -1750,7 +1973,7 @@ mod tests {
             &[("opus", 845.20), ("sonnet", 0.30), ("haiku", 0.002)],
             &[("Claude", 1.0)],
         );
-        let view = rings(&view, ShareRings::Week);
+        let view = rings(&view, ShareRings::Money, SharePeriod::Week);
         assert_eq!(view.model_legend.len(), 3);
         assert_eq!(view.model_legend[2].percent, "<1%");
         assert_eq!(view.model_slices.len(), 2);
