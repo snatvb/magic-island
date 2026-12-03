@@ -36,6 +36,8 @@ pub struct RingView {
 const LOW_LEFT: f64 = 10.0;
 const WARNING_LEFT: f64 = 30.0;
 
+pub const UNKNOWN_TOTAL: &str = "—";
+
 pub fn shown_left(used_percent: f64) -> f64 {
     (100.0 - used_percent).clamp(0.0, 100.0).round() + 0.0
 }
@@ -144,6 +146,7 @@ pub struct ExpandedView {
     pub bars: Vec<BarView>,
     pub today: String,
     pub week: String,
+    pub month: String,
     pub shares_visible: bool,
     pub model_slices: Vec<SliceView>,
     pub model_legend: Vec<LegendView>,
@@ -405,6 +408,10 @@ pub fn expanded_view(
         ShareRings::Off => (&Vec::new(), &Vec::new()),
         ShareRings::Today => (&snapshot.today_models, &snapshot.today_agents),
         ShareRings::Week => (&snapshot.week_models, &snapshot.week_agents),
+        ShareRings::Month if snapshot.month_usd.is_some() => {
+            (&snapshot.month_models, &snapshot.month_agents)
+        }
+        ShareRings::Month => (&Vec::new(), &Vec::new()),
     };
     let (model_slices, model_legend) = ring(models, true);
     let (agent_slices, agent_legend) = ring(agents, false);
@@ -414,6 +421,9 @@ pub fn expanded_view(
         bars,
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),
+        month: snapshot
+            .month_usd
+            .map_or_else(|| UNKNOWN_TOTAL.to_string(), format_usd),
         shares_visible: !model_slices.is_empty() || !agent_slices.is_empty(),
         model_slices,
         model_legend,
@@ -449,6 +459,7 @@ pub fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
     island.set_bars(model_of(&view.bars, Clone::clone));
     island.set_today(view.today.as_str().into());
     island.set_week(view.week.as_str().into());
+    island.set_month(view.month.as_str().into());
     island.set_shares_visible(view.shares_visible);
     island.set_model_slices(model_of(&view.model_slices, slint_slice));
     island.set_model_legend(model_of(&view.model_legend, slint_legend));
@@ -477,10 +488,13 @@ mod tests {
             ring,
             today_usd: 0.0,
             week_usd: 0.0,
+            month_usd: None,
             today_models: Vec::new(),
             today_agents: Vec::new(),
             week_models: Vec::new(),
             week_agents: Vec::new(),
+            month_models: Vec::new(),
+            month_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
@@ -713,10 +727,13 @@ mod tests {
             ring: None,
             today_usd: 0.0,
             week_usd: 0.0,
+            month_usd: None,
             today_models: Vec::new(),
             today_agents: Vec::new(),
             week_models: Vec::new(),
             week_agents: Vec::new(),
+            month_models: Vec::new(),
+            month_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
@@ -1081,6 +1098,20 @@ mod tests {
         assert_eq!(view.week, "$219.53");
     }
 
+    #[test]
+    fn the_footer_carries_three_totals_and_a_dash_while_the_month_is_unknown() {
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
+        snapshot.today_usd = 34.0;
+        snapshot.week_usd = 219.53;
+        let unknown = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week);
+        assert_eq!(unknown.today, "$34.00");
+        assert_eq!(unknown.week, "$219.53");
+        assert_eq!(unknown.month, "—");
+        snapshot.month_usd = Some(12345.674);
+        let known = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week);
+        assert_eq!(known.month, "$12345.67");
+    }
+
     fn snapshot_with_rows(rows: Vec<SessionRow>) -> IslandSnapshot {
         let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
         snapshot.rows = rows;
@@ -1145,6 +1176,14 @@ mod tests {
         let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
         snapshot.week_models = share_list(models);
         snapshot.week_agents = share_list(agents);
+        snapshot
+    }
+
+    fn month_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        snapshot.month_usd = Some(models.iter().map(|(_, usd)| *usd).sum());
+        snapshot.month_models = share_list(models);
+        snapshot.month_agents = share_list(agents);
         snapshot
     }
 
@@ -1276,6 +1315,59 @@ mod tests {
         assert!(today.shares_visible);
         assert_eq!(today.model_legend[0].label, "sonnet");
         assert_eq!(today.agent_legend[0].label, "OpenCode");
+    }
+
+    #[test]
+    fn month_rings_read_the_month_lists_once_the_month_is_known() {
+        let snapshot = month_snapshot(
+            &[("haiku", 2.0), ("opus", 1.0)],
+            &[("OpenCode", 2.0), ("Claude", 1.0)],
+        );
+        let view = rings(&snapshot, ShareRings::Month);
+        assert!(view.shares_visible);
+        assert_eq!(view.model_legend[0].label, "haiku");
+        assert_eq!(view.model_legend[1].label, "opus");
+        assert_eq!(view.agent_legend[0].label, "OpenCode");
+    }
+
+    #[test]
+    fn an_unknown_month_hides_the_rings_line_even_with_lists() {
+        let mut snapshot = month_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
+        snapshot.month_usd = None;
+        let view = rings(&snapshot, ShareRings::Month);
+        assert!(!view.shares_visible, "an unknown month shows rings");
+        assert!(view.model_slices.is_empty());
+        assert!(view.agent_slices.is_empty());
+        assert!(view.model_legend.is_empty());
+    }
+
+    #[test]
+    fn three_wide_totals_still_fit_the_footer() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let snapshot = month_snapshot(&[("opus", 12345.67)], &[("Claude", 12345.67)]);
+        let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Month);
+        assert_eq!(view.month, "$12345.67");
+        show_expanded(&island, &view);
+        assert_eq!(island.get_month().to_string(), "$12345.67");
+        let widest = SharedString::from("$12,345.67");
+        island.set_today(widest.clone());
+        island.set_week(widest.clone());
+        island.set_month(widest.clone());
+        let three = island.get_footer_width();
+        island.set_month(SharedString::default());
+        let without_month = island.get_footer_width();
+        assert!(
+            three > without_month,
+            "the 30 days column takes no room: {three}px with it, {without_month}px without it"
+        );
+        island.set_month(widest);
+        let room = island.get_footer_room();
+        assert!(
+            three <= room,
+            "three \"$12,345.67\" columns need {three}px, the footer has {room}px"
+        );
     }
 
     #[derive(Debug)]

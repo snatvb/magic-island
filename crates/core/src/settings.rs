@@ -53,6 +53,7 @@ pub enum ShareRings {
     Today,
     #[default]
     Week,
+    Month,
 }
 
 impl ShareRings {
@@ -61,6 +62,7 @@ impl ShareRings {
             ShareRings::Off => 0,
             ShareRings::Today => 1,
             ShareRings::Week => 2,
+            ShareRings::Month => 3,
         }
     }
 
@@ -68,6 +70,8 @@ impl ShareRings {
         match value {
             0 => ShareRings::Off,
             1 => ShareRings::Today,
+            2 => ShareRings::Week,
+            3 => ShareRings::Month,
             _ => ShareRings::Week,
         }
     }
@@ -79,6 +83,7 @@ impl<'de> serde::Deserialize<'de> for ShareRings {
         Ok(match value.as_str() {
             Some("off") => ShareRings::Off,
             Some("today") => ShareRings::Today,
+            Some("month") => ShareRings::Month,
             _ => ShareRings::Week,
         })
     }
@@ -675,6 +680,7 @@ monitor = "\\\\.\\DISPLAY1""#,
             ("off", ShareRings::Off),
             ("today", ShareRings::Today),
             ("week", ShareRings::Week),
+            ("month", ShareRings::Month),
         ] {
             let settings = Settings {
                 share_rings: rings,
@@ -693,11 +699,61 @@ monitor = "\\\\.\\DISPLAY1""#,
                 .share_rings,
             ShareRings::Today
         );
+        assert_eq!(
+            Settings::from_toml("share_rings = \"month\"")
+                .unwrap()
+                .share_rings,
+            ShareRings::Month
+        );
+    }
+
+    #[test]
+    fn the_thirty_day_choice_takes_the_index_after_week() {
+        assert_eq!(ShareRings::Off.to_u8(), 0);
+        assert_eq!(ShareRings::Today.to_u8(), 1);
+        assert_eq!(ShareRings::Week.to_u8(), 2);
+        assert_eq!(ShareRings::Month.to_u8(), 3);
+        for (index, rings) in [
+            (0u8, ShareRings::Off),
+            (1, ShareRings::Today),
+            (2, ShareRings::Week),
+            (3, ShareRings::Month),
+        ] {
+            assert_eq!(ShareRings::from_u8(index), rings, "index {index}");
+        }
+        for index in [4, 9, u8::MAX] {
+            assert_eq!(
+                ShareRings::from_u8(index),
+                ShareRings::Week,
+                "index {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_written_before_the_thirty_day_choice_still_reads() {
+        let old = "session_filters = [\"-x-\"]\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"m\"]\ninput = 1.0\n";
+        let settings = Settings::from_toml(old).expect("a file without share_rings must load");
+        assert_eq!(settings.share_rings, ShareRings::Week);
+        assert_eq!(settings.session_filters, vec!["-x-"]);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY2".to_string())
+        );
+        let text = with_share_rings(old, ShareRings::Month).expect("a valid file has a rewrite");
+        assert!(text.contains("share_rings = \"month\""), "{text}");
+        assert_eq!(
+            Settings::from_toml(&text).unwrap(),
+            Settings {
+                share_rings: ShareRings::Month,
+                ..settings
+            }
+        );
     }
 
     #[test]
     fn an_unknown_share_rings_value_falls_back_to_the_default() {
-        for value in ["\"month\"", "5", "true", "{ a = 1 }"] {
+        for value in ["\"fortnight\"", "5", "true", "{ a = 1 }"] {
             let text = format!("share_rings = {value}\nsession_filters = [\"-x-\"]\n");
             let settings = Settings::from_toml(&text)
                 .unwrap_or_else(|error| panic!("{text} must load: {error}"));

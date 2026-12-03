@@ -766,6 +766,16 @@ mod tests {
     }
 
     #[test]
+    fn save_share_rings_writes_the_thirty_day_choice() {
+        let dir = TempDir::new("save-rings-month");
+        let file = dir.write("settings.toml", "session_filters = []\n");
+        save_share_rings(&file, ShareRings::Month).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("share_rings = \"month\""), "{text}");
+        assert_eq!(read_back(&file).share_rings, ShareRings::Month);
+    }
+
+    #[test]
     fn save_share_rings_refuses_a_half_typed_file_without_touching_it() {
         let dir = TempDir::new("save-rings-half-typed");
         let half_typed = "session_filters = []\n[prices.other\n".to_string();

@@ -61,10 +61,13 @@ pub struct IslandSnapshot {
     pub ring: Option<LimitRing>,
     pub today_usd: f64,
     pub week_usd: f64,
+    pub month_usd: Option<f64>,
     pub today_models: Vec<Share>,
     pub today_agents: Vec<Share>,
     pub week_models: Vec<Share>,
     pub week_agents: Vec<Share>,
+    pub month_models: Vec<Share>,
+    pub month_agents: Vec<Share>,
     pub unpriced_models: BTreeSet<String>,
     pub models_seen: BTreeSet<String>,
     pub reported_models: BTreeSet<String>,
@@ -396,10 +399,13 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         ring,
         today_usd,
         week_usd,
+        month_usd: None,
         today_models: sorted_shares(today_by_model),
         today_agents: sorted_shares(today_by_agent),
         week_models: sorted_shares(week_by_model),
         week_agents: sorted_shares(week_by_agent),
+        month_models: Vec::new(),
+        month_agents: Vec::new(),
         unpriced_models,
         models_seen,
         reported_models,
@@ -1897,6 +1903,16 @@ mod tests {
             snapshot.today_usd
         ));
         assert!(within(snapshot.today_usd, 3.0));
+    }
+
+    #[test]
+    fn the_month_stays_unknown_until_the_ledger_is_filled() {
+        let busy = finished("busy", OPUS, utc("2026-12-02T09:00:00Z"), 3);
+        let snapshot = snapshot(&[busy], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(within(snapshot.week_usd, 3.0));
+        assert_eq!(snapshot.month_usd, None);
+        assert!(snapshot.month_models.is_empty());
+        assert!(snapshot.month_agents.is_empty());
     }
 
     struct Rng(u64);

@@ -1104,10 +1104,13 @@ mod tests {
             ring: None,
             today_usd: 0.0,
             week_usd: 0.0,
+            month_usd: None,
             today_models: Vec::new(),
             today_agents: Vec::new(),
             week_models: Vec::new(),
             week_agents: Vec::new(),
+            month_models: Vec::new(),
+            month_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: models.iter().map(|model| model.to_string()).collect(),
             reported_models: BTreeSet::new(),
@@ -2234,6 +2237,7 @@ mod tests {
         for (index, mode) in [
             (1, ShareRings::Today),
             (2, ShareRings::Week),
+            (3, ShareRings::Month),
             (0, ShareRings::Off),
         ] {
             window.invoke_share_rings_changed(index);
@@ -2259,6 +2263,41 @@ mod tests {
     }
 
     #[test]
+    fn the_control_offers_thirty_days_and_saves_that_choice() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("segment-thirty-days");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window
+                .get_share_rings_options()
+                .iter()
+                .map(|text| text.to_string())
+                .collect::<Vec<String>>(),
+            vec![
+                "Off".to_string(),
+                "Today".to_string(),
+                "Week".to_string(),
+                "30 days".to_string()
+            ]
+        );
+        window.invoke_share_rings_changed(3);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("share_rings = \"month\""), "{text}");
+        assert_eq!(
+            Settings::from_toml(&text).unwrap().share_rings,
+            ShareRings::Month
+        );
+        assert_eq!(
+            window.get_share_rings(),
+            3,
+            "the rings are on 30 days and saved, but the control still highlights Week"
+        );
+    }
+
+    #[test]
     fn a_rings_choice_redraws_the_open_panel_at_once() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
@@ -2274,6 +2313,7 @@ mod tests {
             label: "Claude".to_string(),
             usd: 5.0,
         }];
+        let latest = Arc::new(Mutex::new(Some(snapshot)));
         let (events, _received) = mpsc::channel();
         let panel = SettingsPanel::new(
             island.as_weak(),
@@ -2281,7 +2321,7 @@ mod tests {
             Rc::new(RefCell::new(Settings::default())),
             Some(path),
             events,
-            Arc::new(Mutex::new(Some(snapshot))),
+            latest.clone(),
             ShareRingsHandle {
                 mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
                 clock: fixed_clock(),
@@ -2293,6 +2333,38 @@ mod tests {
         assert!(
             !island.get_shares_visible(),
             "Off did not hide the open panel's rings"
+        );
+        panel.set_share_rings(ShareRings::Month);
+        assert!(
+            !island.get_shares_visible(),
+            "a month the ledger has not filled must not draw rings"
+        );
+        {
+            let mut held = latest.lock().expect("the latest snapshot");
+            let month = held.as_mut().expect("a snapshot to fill the month of");
+            month.month_usd = Some(7.0);
+            month.month_models = vec![agent_island_core::island::Share {
+                label: "opus".to_string(),
+                usd: 7.0,
+            }];
+            month.month_agents = vec![agent_island_core::island::Share {
+                label: "Claude".to_string(),
+                usd: 7.0,
+            }];
+        }
+        panel.set_share_rings(ShareRings::Month);
+        assert!(
+            island.get_shares_visible(),
+            "a filled month must draw rings on the open panel"
+        );
+        assert_eq!(
+            island
+                .get_agent_legend()
+                .row_data(0)
+                .expect("an agent legend row")
+                .label
+                .to_string(),
+            "Claude"
         );
         assert_eq!(panel.status.borrow().0, "✓ Saved");
     }

@@ -52,6 +52,14 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
     }
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
+    match snapshot.month_usd {
+        Some(usd) => {
+            let _ = writeln!(text, "month {}", format_usd(usd));
+        }
+        None => {
+            let _ = writeln!(text, "month {}", bridge::UNKNOWN_TOTAL);
+        }
+    }
     let _ = writeln!(text, "models {}", join_shares(&snapshot.week_models));
     let _ = writeln!(text, "agents {}", join_shares(&snapshot.week_agents));
     let _ = writeln!(text, "unpriced {}", join_models(&snapshot.unpriced_models));
@@ -189,10 +197,13 @@ mod tests {
             ring: None,
             today_usd: 0.0,
             week_usd: 0.0,
+            month_usd: None,
             today_models: Vec::new(),
             today_agents: Vec::new(),
             week_models: Vec::new(),
             week_agents: Vec::new(),
+            month_models: Vec::new(),
+            month_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
@@ -223,7 +234,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             render_snapshot(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmodels -\nagents -\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nunpriced -\nseen -\n"
         );
     }
 
@@ -373,8 +384,47 @@ mod tests {
         let text = render_snapshot(&snapshot);
         assert!(
             text.contains(
-                "week $0.00\nmodels opus=$6.00,sonnet=$1.00\nagents Claude=$7.00\nunpriced -\n"
+                "week $0.00\nmonth —\nmodels opus=$6.00,sonnet=$1.00\nagents Claude=$7.00\nunpriced -\n"
             ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_month_line_shows_the_ledger_sum_or_a_dash() {
+        let mut known = empty_snapshot();
+        known.month_usd = Some(12345.674);
+        known.month_models = vec![Share {
+            label: "opus".to_string(),
+            usd: 12345.674,
+        }];
+        known.month_agents = vec![Share {
+            label: "Claude".to_string(),
+            usd: 12345.674,
+        }];
+        let text = render_snapshot(&known);
+        assert!(
+            text.contains("week $0.00\nmonth $12345.67\nmodels -\n"),
+            "{text}"
+        );
+        let mut unknown = empty_snapshot();
+        unknown.month_models = vec![Share {
+            label: "opus".to_string(),
+            usd: 3.0,
+        }];
+        let text = render_snapshot(&unknown);
+        assert!(text.contains("week $0.00\nmonth —\n"), "{text}");
+    }
+
+    #[test]
+    fn the_month_line_follows_the_week_line_in_the_documented_order() {
+        let mut snapshot = empty_snapshot();
+        snapshot.today_usd = 4.50;
+        snapshot.week_usd = 6.50;
+        snapshot.month_usd = Some(40.0);
+        let text = render_snapshot(&snapshot);
+        assert!(
+            text.contains("today $4.50\nweek $6.50\nmonth $40.00\nmodels -\n"),
             "{text}"
         );
     }
@@ -419,6 +469,7 @@ mod tests {
                 "ring five-hour used=60.0\n",
                 "today $4.50\n",
                 "week $6.50\n",
+                "month —\n",
                 "models -\n",
                 "agents -\n",
                 "unpriced qwen\n",

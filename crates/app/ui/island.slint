@@ -362,6 +362,7 @@ export component IslandWindow inherits Window {
     in property <[BarView]> bars;
     in property <string> today;
     in property <string> week;
+    in property <string> month;
     in property <bool> shares-visible;
     in property <[ShareSlice]> model-slices;
     in property <[LegendEntry]> model-legend;
@@ -376,6 +377,9 @@ export component IslandWindow inherits Window {
     in property <float> running-presence;
     default-font-family: "Bahnschrift";
     property <length> text-drop: 1px;
+    property <length> panel-padding: 14px;
+    out property <length> footer-width: footer.preferred-width;
+    out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
     out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
     out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
@@ -473,7 +477,7 @@ export component IslandWindow inherits Window {
             visible: root.expansion > 0.3;
             opacity: clamp((root.expansion - 0.3) / 0.7, 0, 1);
             panel := VerticalLayout {
-                padding: 14px;
+                padding: root.panel-padding;
                 spacing: 6px;
                 for row in root.rows : SessionRow { session: row; }
                 if root.hidden > 0 : Text {
@@ -507,13 +511,25 @@ export component IslandWindow inherits Window {
                         entries: root.agent-legend;
                     }
                 }
-                HorizontalLayout {
+                footer := HorizontalLayout {
                     spacing: 6px;
-                    Text { text: "Today"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
-                    Text { text: root.today; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "Today"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
+                        Text { text: root.today; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    }
                     Rectangle { horizontal-stretch: 1; }
-                    Text { text: "Week"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
-                    Text { text: root.week; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "Week"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
+                        Text { text: root.week; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "30 days"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
+                        Text { text: root.month; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                    }
                 }
             }
         }
@@ -903,6 +919,7 @@ export component SettingsWindow inherits Window {
     in property <bool> status-ok: true;
     in-out property <string> new-model;
     in property <int> share-rings: 2;
+    out property <[string]> share-rings-options: ["Off", "Today", "Week", "30 days"];
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
@@ -949,12 +966,13 @@ export component SettingsWindow inherits Window {
                         text: "Show who gets the money in the expanded panel";
                         color: Theme.label;
                         font-size: 14px;
+                        wrap: word-wrap;
                         vertical-alignment: center;
                     }
                     SegmentedChoice {
-                        width: 240px;
+                        width: 280px;
                         selected: root.share-rings;
-                        options: ["Off", "Today", "Week"];
+                        options: root.share-rings-options;
                         chosen(index) => {
                             root.share-rings-changed(index);
                         }
