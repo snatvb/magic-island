@@ -24,9 +24,13 @@ pub fn install() {
 }
 
 pub fn render_last_window(width: u32, height: u32) {
+    let _ = render_last_window_to_buffer(width, height);
+}
+
+pub fn render_last_window_to_buffer(width: u32, height: u32) -> Vec<slint::Rgb8Pixel> {
     WINDOWS.with(|windows| {
         let Some(window) = windows.borrow().last().cloned() else {
-            return;
+            return Vec::new();
         };
         window.set_size(slint::PhysicalSize::new(width, height));
         slint::platform::WindowAdapter::request_redraw(&*window);
@@ -34,5 +38,6 @@ pub fn render_last_window(width: u32, height: u32) {
         window.draw_if_needed(|renderer| {
             renderer.render(&mut buffer, width as usize);
         });
-    });
+        buffer
+    })
 }

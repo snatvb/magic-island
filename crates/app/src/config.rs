@@ -6,8 +6,8 @@ use agent_island_core::island::week_start;
 use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
-    Position, Settings, SharePeriod, ShareRings, with_position, with_price_changes,
-    with_share_rings,
+    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, with_limit_ring,
+    with_outer_ring, with_position, with_price_changes, with_share_rings,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
@@ -195,6 +195,36 @@ pub fn save_share_rings(
             Settings {
                 share_rings: rings,
                 share_period: period,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_limit_ring(path: &Path, mode: LimitRingMode) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the limit ring was not saved",
+        |text| with_limit_ring(text, mode),
+        || {
+            Settings {
+                limit_ring: mode,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_outer_ring(path: &Path, outer: OuterRing) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the outer ring was not saved",
+        |text| with_outer_ring(text, outer),
+        || {
+            Settings {
+                outer_ring: outer,
                 ..Settings::default()
             }
             .to_toml()
@@ -870,6 +900,68 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         assert!(
             error.to_string().contains("the share rings were not saved"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
+    }
+
+    #[test]
+    fn save_limit_ring_creates_a_file_with_the_choice_when_it_is_missing() {
+        let dir = TempDir::new("save-ring-new");
+        let file = dir.path.join("settings.toml");
+        save_limit_ring(&file, LimitRingMode::Week).unwrap();
+        assert_eq!(read_back(&file).limit_ring, LimitRingMode::Week);
+    }
+
+    #[test]
+    fn save_limit_ring_keeps_prices_position_and_writes_only_its_own_key() {
+        let dir = TempDir::new("save-ring-keep");
+        let file = dir.write(
+            "settings.toml",
+            "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
+        );
+        let before = fs::read_to_string(&file).unwrap();
+        save_limit_ring(&file, LimitRingMode::Fuller).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("limit_ring = \"fuller\""), "{text}");
+        assert!(!text.contains("outer_ring"), "{text}");
+        assert!(
+            text.contains("[prices.my-model]\ninput = 1.0"),
+            "the prices section changed: {text}"
+        );
+        assert!(
+            before.contains("[prices.my-model]\ninput = 1.0"),
+            "the fixture itself no longer matches the saved bytes: {before}"
+        );
+        let settings = read_back(&file);
+        assert_eq!(settings.limit_ring, LimitRingMode::Fuller);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY1".to_string())
+        );
+        assert_eq!(settings.prices["my-model"].input, 1.0);
+    }
+
+    #[test]
+    fn save_outer_ring_writes_the_week_choice_and_leaves_the_limit_ring_key_absent() {
+        let dir = TempDir::new("save-outer-week");
+        let file = dir.write("settings.toml", "session_filters = []\n");
+        save_outer_ring(&file, OuterRing::Week).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("outer_ring = \"week\""), "{text}");
+        assert!(!text.contains("limit_ring"), "{text}");
+        assert_eq!(read_back(&file).outer_ring, OuterRing::Week);
+    }
+
+    #[test]
+    fn save_limit_ring_refuses_a_half_typed_file_without_touching_it() {
+        let dir = TempDir::new("save-ring-half-typed");
+        let half_typed = "session_filters = []\n[prices.other\n".to_string();
+        let file = dir.write("settings.toml", &half_typed);
+        let error = save_limit_ring(&file, LimitRingMode::Both).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("the limit ring was not saved"),
             "{error}"
         );
         assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());

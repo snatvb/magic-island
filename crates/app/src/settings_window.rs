@@ -12,7 +12,9 @@ use agent_island_core::pricing::{
     ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable, format_price,
     parse_price_input,
 };
-use agent_island_core::settings::{Position, Settings, SharePeriod, ShareRings};
+use agent_island_core::settings::{
+    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::NORMAL_WINDOW;
@@ -274,6 +276,8 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
 pub struct ShareRingsHandle {
     pub mode: Arc<AtomicU8>,
     pub period: Arc<AtomicU8>,
+    pub limit_ring: Arc<AtomicU8>,
+    pub outer_ring: Arc<AtomicU8>,
     pub clock: Clock,
 }
 
@@ -394,6 +398,17 @@ impl SettingsPanel {
         let for_period = Rc::clone(self);
         window.on_share_period_changed(move |index| {
             for_period.set_share_period(SharePeriod::from_u8(index as u8));
+        });
+        window.set_limit_ring(self.settings.borrow().limit_ring.to_u8() as i32);
+        window.set_outer_ring(self.settings.borrow().outer_ring.to_u8() as i32);
+        window.set_outer_ring_dimmed(self.settings.borrow().limit_ring != LimitRingMode::Both);
+        let for_limit_ring = Rc::clone(self);
+        window.on_limit_ring_changed(move |index| {
+            for_limit_ring.set_limit_ring(LimitRingMode::from_u8(index as u8));
+        });
+        let for_outer_ring = Rc::clone(self);
+        window.on_outer_ring_changed(move |index| {
+            for_outer_ring.set_outer_ring(OuterRing::from_u8(index as u8));
         });
     }
 
@@ -721,16 +736,74 @@ impl SettingsPanel {
             );
         }
     }
+
+    fn set_limit_ring(&self, mode: LimitRingMode) {
+        self.rings.limit_ring.store(mode.to_u8(), Ordering::Relaxed);
+        self.settings.borrow_mut().limit_ring = mode;
+        self.save_limit_ring_choice();
+        if let Some(window) = self.shown() {
+            window.set_limit_ring(mode.to_u8() as i32);
+            window.set_outer_ring_dimmed(mode != LimitRingMode::Both);
+        }
+        self.redraw_pill();
+    }
+
+    fn set_outer_ring(&self, outer: OuterRing) {
+        self.rings
+            .outer_ring
+            .store(outer.to_u8(), Ordering::Relaxed);
+        self.settings.borrow_mut().outer_ring = outer;
+        self.save_outer_ring_choice();
+        if let Some(window) = self.shown() {
+            window.set_outer_ring(outer.to_u8() as i32);
+        }
+        self.redraw_pill();
+    }
+
+    fn save_limit_ring_choice(&self) {
+        let settings = self.settings.borrow();
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_limit_ring(path, settings.limit_ring));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn save_outer_ring_choice(&self) {
+        let settings = self.settings.borrow();
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_outer_ring(path, settings.outer_ring));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn redraw_pill(&self) {
+        if let Some(island) = self.island.upgrade()
+            && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
+        {
+            let settings = self.settings.borrow();
+            bridge::show_collapsed(
+                &island,
+                &bridge::collapsed_view(&snapshot, settings.limit_ring, settings.outer_ring),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_core::island::Collapsed;
-    use agent_island_core::island::build_snapshot;
+    use agent_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
     use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
     use agent_island_core::pricing::TokenUsage;
-    use agent_island_core::settings::Placement;
+    use agent_island_core::settings::{LimitRingMode, OuterRing, Placement};
     use chrono::{DateTime, Utc};
     use std::path::Path;
     use std::sync::mpsc;
@@ -1134,7 +1207,7 @@ mod tests {
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),
-            ring: None,
+            rings: LimitRings::default(),
             today_usd: 0.0,
             week_usd: 0.0,
             month_usd: None,
@@ -1174,6 +1247,8 @@ mod tests {
             ShareRingsHandle {
                 mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 clock: fixed_clock(),
             },
         );
@@ -1674,6 +1749,8 @@ mod tests {
             ShareRingsHandle {
                 mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 clock: fixed_clock(),
             },
         );
@@ -1796,6 +1873,161 @@ mod tests {
         let status = panel.status.borrow();
         assert!(!status.1, "{}", status.0);
         assert!(status.0.starts_with("Not saved: "), "{}", status.0);
+    }
+
+    #[test]
+    fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("limit-ring-segments");
+        let path = scratch.file("session_filters = []\nlimit_ring = \"week\"\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window.get_limit_ring(),
+            LimitRingMode::Week.to_u8() as i32,
+            "the file says Week and the control starts elsewhere"
+        );
+        for (index, mode, word) in [
+            (0, LimitRingMode::Both, "both"),
+            (1, LimitRingMode::FiveHour, "five_hour"),
+            (2, LimitRingMode::Week, "week"),
+            (3, LimitRingMode::Fuller, "fuller"),
+            (4, LimitRingMode::Off, "off"),
+        ] {
+            window.invoke_limit_ring_changed(index);
+            assert_eq!(panel.settings.borrow().limit_ring, mode, "segment {index}");
+            assert_eq!(
+                LimitRingMode::from_u8(panel.rings.limit_ring.load(Ordering::Relaxed)),
+                mode,
+                "segment {index}"
+            );
+            assert_eq!(
+                window.get_limit_ring(),
+                index,
+                "segment {index} did not move the highlight"
+            );
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(
+                text.contains(&format!("limit_ring = \"{word}\"")),
+                "segment {index}: {text}"
+            );
+            assert_eq!(
+                Settings::from_toml(&text).unwrap().limit_ring,
+                mode,
+                "segment {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("outer-ring");
+        let path = scratch.file("outer_ring = \"week\"\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window.get_outer_ring(),
+            OuterRing::Week.to_u8() as i32,
+            "the file says Week and the control starts elsewhere"
+        );
+        window.invoke_outer_ring_changed(0);
+        assert_eq!(panel.settings.borrow().outer_ring, OuterRing::FiveHour);
+        assert_eq!(
+            OuterRing::from_u8(panel.rings.outer_ring.load(Ordering::Relaxed)),
+            OuterRing::FiveHour
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("outer_ring = \"five_hour\""), "{text}");
+        assert!(
+            !text.contains("limit_ring"),
+            "one control wrote the other key: {text}"
+        );
+        assert_eq!(
+            window.get_outer_ring(),
+            0,
+            "the control did not move the highlight"
+        );
+    }
+
+    #[test]
+    fn the_outer_ring_control_goes_dim_while_the_pill_shows_one_ring() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("outer-ring-dimmed");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert!(
+            !window.get_outer_ring_dimmed(),
+            "Outer ring starts dim although the pill shows both"
+        );
+        window.invoke_limit_ring_changed(3);
+        assert!(
+            window.get_outer_ring_dimmed(),
+            "Outer ring stayed live while the pill shows one ring"
+        );
+        window.invoke_limit_ring_changed(0);
+        assert!(
+            !window.get_outer_ring_dimmed(),
+            "Outer ring stayed dim after the pill went back to both"
+        );
+    }
+
+    #[test]
+    fn a_limit_ring_choice_redraws_the_pill_at_once() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("limit-ring-redraw");
+        let path = scratch.file("session_filters = []\n");
+        let mut snapshot = snapshot_with(&[]);
+        snapshot.rings = LimitRings {
+            five_hour: Some(LimitRing {
+                kind: agent_island_core::limits::LimitKind::FiveHour,
+                used_percent: 60.0,
+            }),
+            week: Some(LimitRing {
+                kind: agent_island_core::limits::LimitKind::SevenDay,
+                used_percent: 20.0,
+            }),
+            fuller: Some(LimitRing {
+                kind: agent_island_core::limits::LimitKind::FiveHour,
+                used_percent: 60.0,
+            }),
+        };
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(Settings::default())),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                clock: fixed_clock(),
+            },
+        );
+        panel.set_limit_ring(LimitRingMode::Both);
+        assert!(island.get_ring_visible(), "Both did not show the ring slot");
+        assert!(
+            island.get_ring_has_inner(),
+            "Both did not ask for the inner ring"
+        );
+        assert!(island.get_ring_known(), "Both hid the known five-hour side");
+        panel.set_limit_ring(LimitRingMode::Off);
+        assert!(!island.get_ring_visible(), "Off left the ring in the pill");
+        panel.set_limit_ring(LimitRingMode::Week);
+        assert!(island.get_ring_visible(), "Week hid the ring slot");
+        assert!(
+            !island.get_ring_has_inner(),
+            "a single ring still draws the inner track"
+        );
     }
 
     fn panel_now() -> DateTime<Utc> {
@@ -2408,6 +2640,8 @@ mod tests {
             ShareRingsHandle {
                 mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 clock: fixed_clock(),
             },
         );
@@ -2507,6 +2741,8 @@ mod tests {
             ShareRingsHandle {
                 mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 clock: fixed_clock(),
             },
         );

@@ -102,6 +102,65 @@ impl SharePeriod {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LimitRingMode {
+    #[default]
+    Both,
+    #[serde(rename = "five_hour")]
+    FiveHour,
+    Week,
+    Fuller,
+    Off,
+}
+
+impl LimitRingMode {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            LimitRingMode::Both => 0,
+            LimitRingMode::FiveHour => 1,
+            LimitRingMode::Week => 2,
+            LimitRingMode::Fuller => 3,
+            LimitRingMode::Off => 4,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> LimitRingMode {
+        match value {
+            1 => LimitRingMode::FiveHour,
+            2 => LimitRingMode::Week,
+            3 => LimitRingMode::Fuller,
+            4 => LimitRingMode::Off,
+            _ => LimitRingMode::Both,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OuterRing {
+    #[default]
+    #[serde(rename = "five_hour")]
+    FiveHour,
+    Week,
+}
+
+impl OuterRing {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            OuterRing::FiveHour => 0,
+            OuterRing::Week => 1,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> OuterRing {
+        match value {
+            1 => OuterRing::Week,
+            _ => OuterRing::FiveHour,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(from = "RawSettings")]
 pub struct Settings {
@@ -115,6 +174,10 @@ pub struct Settings {
     pub share_rings: ShareRings,
     #[serde(default)]
     pub share_period: SharePeriod,
+    #[serde(default)]
+    pub limit_ring: LimitRingMode,
+    #[serde(default)]
+    pub outer_ring: OuterRing,
 }
 
 #[derive(serde::Deserialize)]
@@ -129,6 +192,10 @@ struct RawSettings {
     share_rings: Option<toml::Value>,
     #[serde(default)]
     share_period: Option<toml::Value>,
+    #[serde(default)]
+    limit_ring: Option<toml::Value>,
+    #[serde(default)]
+    outer_ring: Option<toml::Value>,
 }
 
 fn period_of_word(word: &str) -> Option<SharePeriod> {
@@ -142,6 +209,39 @@ fn period_of_word(word: &str) -> Option<SharePeriod> {
 
 fn period_word(value: Option<&toml::Value>) -> Option<SharePeriod> {
     value.and_then(toml::Value::as_str).and_then(period_of_word)
+}
+
+fn limit_ring_of_word(word: &str) -> Option<LimitRingMode> {
+    match word {
+        "both" => Some(LimitRingMode::Both),
+        "five_hour" => Some(LimitRingMode::FiveHour),
+        "week" => Some(LimitRingMode::Week),
+        "fuller" => Some(LimitRingMode::Fuller),
+        "off" => Some(LimitRingMode::Off),
+        _ => None,
+    }
+}
+
+fn limit_ring_word(value: Option<&toml::Value>) -> LimitRingMode {
+    value
+        .and_then(toml::Value::as_str)
+        .and_then(limit_ring_of_word)
+        .unwrap_or_default()
+}
+
+fn outer_ring_of_word(word: &str) -> Option<OuterRing> {
+    match word {
+        "five_hour" => Some(OuterRing::FiveHour),
+        "week" => Some(OuterRing::Week),
+        _ => None,
+    }
+}
+
+fn outer_ring_word(value: Option<&toml::Value>) -> OuterRing {
+    value
+        .and_then(toml::Value::as_str)
+        .and_then(outer_ring_of_word)
+        .unwrap_or_default()
 }
 
 fn rings_and_period(
@@ -172,6 +272,8 @@ impl From<RawSettings> for Settings {
             session_filters: raw.session_filters,
             share_rings,
             share_period,
+            limit_ring: limit_ring_word(raw.limit_ring.as_ref()),
+            outer_ring: outer_ring_word(raw.outer_ring.as_ref()),
         }
     }
 }
@@ -191,6 +293,8 @@ impl Default for Settings {
             session_filters: default_session_filters(),
             share_rings: ShareRings::default(),
             share_period: SharePeriod::default(),
+            limit_ring: LimitRingMode::default(),
+            outer_ring: OuterRing::default(),
         }
     }
 }
@@ -237,6 +341,20 @@ pub fn with_share_rings(text: &str, rings: ShareRings, period: SharePeriod) -> O
         "share_period".to_string(),
         toml::Value::try_from(period).ok()?,
     );
+    toml::to_string(&table).ok()
+}
+
+pub fn with_limit_ring(text: &str, mode: LimitRingMode) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert("limit_ring".to_string(), toml::Value::try_from(mode).ok()?);
+    toml::to_string(&table).ok()
+}
+
+pub fn with_outer_ring(text: &str, outer: OuterRing) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert("outer_ring".to_string(), toml::Value::try_from(outer).ok()?);
     toml::to_string(&table).ok()
 }
 
@@ -323,6 +441,8 @@ mod tests {
                 .collect(),
             share_rings: ShareRings::Money,
             share_period: SharePeriod::Week,
+            limit_ring: LimitRingMode::Both,
+            outer_ring: OuterRing::FiveHour,
         }
     }
 
@@ -486,6 +606,8 @@ monitor = "\\\\.\\DISPLAY1""#,
             session_filters: vec!["custom-one".to_string(), "custom-two".to_string()],
             share_rings: ShareRings::Tokens,
             share_period: SharePeriod::Month,
+            limit_ring: LimitRingMode::Both,
+            outer_ring: OuterRing::FiveHour,
         };
         let text = settings.to_toml();
         assert_eq!(Settings::from_toml(&text).unwrap(), settings);
@@ -833,6 +955,103 @@ monitor = "\\\\.\\DISPLAY1""#,
                 "index {index}"
             );
         }
+    }
+
+    #[test]
+    fn the_limit_ring_controls_take_their_segment_indices() {
+        assert_eq!(LimitRingMode::Both.to_u8(), 0);
+        assert_eq!(LimitRingMode::FiveHour.to_u8(), 1);
+        assert_eq!(LimitRingMode::Week.to_u8(), 2);
+        assert_eq!(LimitRingMode::Fuller.to_u8(), 3);
+        assert_eq!(LimitRingMode::Off.to_u8(), 4);
+        for (index, mode) in [
+            (0u8, LimitRingMode::Both),
+            (1, LimitRingMode::FiveHour),
+            (2, LimitRingMode::Week),
+            (3, LimitRingMode::Fuller),
+            (4, LimitRingMode::Off),
+        ] {
+            assert_eq!(LimitRingMode::from_u8(index), mode, "index {index}");
+        }
+        for index in [5, 9, u8::MAX] {
+            assert_eq!(
+                LimitRingMode::from_u8(index),
+                LimitRingMode::Both,
+                "index {index}"
+            );
+        }
+        assert_eq!(OuterRing::FiveHour.to_u8(), 0);
+        assert_eq!(OuterRing::Week.to_u8(), 1);
+        assert_eq!(OuterRing::from_u8(0), OuterRing::FiveHour);
+        assert_eq!(OuterRing::from_u8(1), OuterRing::Week);
+        for index in [2, 9, u8::MAX] {
+            assert_eq!(
+                OuterRing::from_u8(index),
+                OuterRing::FiveHour,
+                "index {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_limit_ring_mode_round_trips_as_a_lowercase_word() {
+        for (word, mode) in [
+            ("both", LimitRingMode::Both),
+            ("five_hour", LimitRingMode::FiveHour),
+            ("week", LimitRingMode::Week),
+            ("fuller", LimitRingMode::Fuller),
+            ("off", LimitRingMode::Off),
+        ] {
+            let settings = Settings {
+                limit_ring: mode,
+                ..Settings::default()
+            };
+            let text = settings.to_toml();
+            assert!(text.contains(&format!("limit_ring = \"{word}\"")), "{text}");
+            assert_eq!(Settings::from_toml(&text).unwrap().limit_ring, mode);
+        }
+    }
+
+    #[test]
+    fn every_outer_ring_choice_round_trips_as_a_lowercase_word() {
+        for (word, outer) in [
+            ("five_hour", OuterRing::FiveHour),
+            ("week", OuterRing::Week),
+        ] {
+            let settings = Settings {
+                outer_ring: outer,
+                ..Settings::default()
+            };
+            let text = settings.to_toml();
+            assert!(text.contains(&format!("outer_ring = \"{word}\"")), "{text}");
+            assert_eq!(Settings::from_toml(&text).unwrap().outer_ring, outer);
+        }
+    }
+
+    #[test]
+    fn a_file_without_the_ring_keys_reads_both_and_five_hour() {
+        let old = "session_filters = [\"-x-\"]\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"m\"]\ninput = 1.0\n";
+        let settings = Settings::from_toml(old).expect("a file written before the ring keys loads");
+        assert_eq!(settings.limit_ring, LimitRingMode::Both);
+        assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+        let empty = Settings::from_toml("").unwrap();
+        assert_eq!(empty.limit_ring, LimitRingMode::Both);
+        assert_eq!(empty.outer_ring, OuterRing::FiveHour);
+    }
+
+    #[test]
+    fn an_unknown_ring_word_or_type_reads_the_default_without_breaking_the_file() {
+        let text = "limit_ring = \"spiral\"\nouter_ring = 7\n";
+        let settings =
+            Settings::from_toml(text).expect("an unknown ring value must not break the file");
+        assert_eq!(settings.limit_ring, LimitRingMode::Both);
+        assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+    }
+
+    #[test]
+    fn the_limit_ring_defaults_are_both_and_five_hour() {
+        assert_eq!(Settings::default().limit_ring, LimitRingMode::Both);
+        assert_eq!(Settings::default().outer_ring, OuterRing::FiveHour);
     }
 
     #[test]

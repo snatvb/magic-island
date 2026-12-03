@@ -1,11 +1,13 @@
 use std::rc::Rc;
 
-use agent_island_core::island::{Collapsed, IslandSnapshot, SessionRow, Share};
+use agent_island_core::island::{
+    Collapsed, IslandSnapshot, LimitRing, LimitRings, SessionRow, Share,
+};
 use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
-use agent_island_core::settings::{SharePeriod, ShareRings};
+use agent_island_core::settings::{LimitRingMode, OuterRing, SharePeriod, ShareRings};
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -17,7 +19,9 @@ pub struct CollapsedView {
     pub amount: String,
     pub count: i32,
     pub providers: Vec<String>,
-    pub ring: Option<RingView>,
+    pub has_inner: bool,
+    pub outer_ring: Option<RingView>,
+    pub inner_ring: Option<RingView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +76,35 @@ pub fn provider_key(provider: Provider) -> &'static str {
     }
 }
 
-pub fn collapsed_view(snapshot: &IslandSnapshot) -> CollapsedView {
+fn side_view(ring: &Option<LimitRing>) -> Option<RingView> {
+    ring.as_ref().map(|ring| ring_view(ring.used_percent))
+}
+
+fn rings_view(
+    rings: &LimitRings,
+    mode: LimitRingMode,
+    outer: OuterRing,
+) -> (bool, Option<RingView>, Option<RingView>) {
+    match mode {
+        LimitRingMode::Off => (false, None, None),
+        LimitRingMode::Both => {
+            let (outer_side, inner_side) = match outer {
+                OuterRing::FiveHour => (&rings.five_hour, &rings.week),
+                OuterRing::Week => (&rings.week, &rings.five_hour),
+            };
+            (true, side_view(outer_side), side_view(inner_side))
+        }
+        LimitRingMode::FiveHour => (false, side_view(&rings.five_hour), None),
+        LimitRingMode::Week => (false, side_view(&rings.week), None),
+        LimitRingMode::Fuller => (false, side_view(&rings.fuller), None),
+    }
+}
+
+pub fn collapsed_view(
+    snapshot: &IslandSnapshot,
+    mode: LimitRingMode,
+    outer: OuterRing,
+) -> CollapsedView {
     let (running, amount, count, providers) = match &snapshot.collapsed {
         Collapsed::Running {
             providers,
@@ -89,15 +121,15 @@ pub fn collapsed_view(snapshot: &IslandSnapshot) -> CollapsedView {
         ),
         Collapsed::Idle { today_usd } => (false, format_usd(*today_usd), 0, Vec::new()),
     };
+    let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
     CollapsedView {
         running,
         amount,
         count,
         providers,
-        ring: snapshot
-            .ring
-            .as_ref()
-            .map(|ring| ring_view(ring.used_percent)),
+        has_inner,
+        outer_ring,
+        inner_ring,
     }
 }
 
@@ -115,7 +147,9 @@ pub fn demo_view(step: u32) -> CollapsedView {
         } else {
             Vec::new()
         },
-        ring: Some(ring_view(used_percent)),
+        has_inner: true,
+        outer_ring: Some(ring_view(used_percent)),
+        inner_ring: Some(ring_view(45.0)),
     }
 }
 
@@ -132,10 +166,17 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
             .collect();
         island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
     }
-    island.set_ring_known(view.ring.is_some());
-    if let Some(ring) = view.ring {
+    island.set_ring_visible(view.outer_ring.is_some() || view.inner_ring.is_some());
+    island.set_ring_has_inner(view.has_inner);
+    island.set_ring_known(view.outer_ring.is_some());
+    if let Some(ring) = view.outer_ring {
         island.set_ring_left(ring.left_percent as f32);
         island.set_ring_tone(tone_index(ring.tone));
+    }
+    island.set_ring_inner_known(view.inner_ring.is_some());
+    if let Some(ring) = view.inner_ring {
+        island.set_ring_inner_left(ring.left_percent as f32);
+        island.set_ring_inner_tone(tone_index(ring.tone));
     }
 }
 
@@ -558,18 +599,19 @@ pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
 mod tests {
     use super::*;
     use crate::ShareRowProbe;
-    use agent_island_core::island::{LimitBar, LimitRing, SessionRow};
+    use agent_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
     use agent_island_core::limits::{LimitKind, PaceVerdict};
+    use agent_island_core::settings::{LimitRingMode, OuterRing};
     use std::collections::BTreeSet;
     use std::f64::consts::PI;
 
-    fn snapshot(collapsed: Collapsed, ring: Option<LimitRing>) -> IslandSnapshot {
+    fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         IslandSnapshot {
             collapsed,
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),
-            ring,
+            rings,
             today_usd: 0.0,
             week_usd: 0.0,
             month_usd: None,
@@ -592,6 +634,13 @@ mod tests {
         }
     }
 
+    fn week_ring(used_percent: f64) -> LimitRing {
+        LimitRing {
+            kind: LimitKind::SevenDay,
+            used_percent,
+        }
+    }
+
     fn running(providers: Vec<Provider>, total_usd: f64, count: usize) -> Collapsed {
         Collapsed::Running {
             providers,
@@ -602,42 +651,60 @@ mod tests {
 
     #[test]
     fn a_running_snapshot_shows_marks_dollars_count_and_ring() {
-        let snapshot = snapshot(running(vec![Provider::Claude], 29.994, 2), Some(ring(62.5)));
+        let snapshot = snapshot(
+            running(vec![Provider::Claude], 29.994, 2),
+            LimitRings {
+                five_hour: None,
+                week: None,
+                fuller: Some(ring(62.5)),
+            },
+        );
         assert_eq!(
-            collapsed_view(&snapshot),
+            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour),
             CollapsedView {
                 running: true,
                 amount: "$29.99".to_string(),
                 count: 2,
                 providers: vec!["claude".to_string()],
-                ring: Some(RingView {
+                has_inner: false,
+                outer_ring: Some(RingView {
                     left_percent: 37.5,
                     tone: RingTone::Calm,
                 }),
+                inner_ring: None,
             }
         );
     }
 
     #[test]
     fn an_idle_snapshot_shows_todays_dollars_alone() {
-        let snapshot = snapshot(Collapsed::Idle { today_usd: 214.73 }, None);
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 214.73 }, LimitRings::default());
         assert_eq!(
-            collapsed_view(&snapshot),
+            collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour),
             CollapsedView {
                 running: false,
                 amount: "$214.73".to_string(),
                 count: 0,
                 providers: Vec::new(),
-                ring: None,
+                has_inner: true,
+                outer_ring: None,
+                inner_ring: None,
             }
         );
     }
 
     #[test]
     fn a_known_ring_at_zero_used_is_full() {
-        let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, Some(ring(0.0)));
+        let snapshot = snapshot(
+            Collapsed::Idle { today_usd: 0.0 },
+            LimitRings {
+                five_hour: None,
+                week: None,
+                fuller: Some(ring(0.0)),
+            },
+        );
         assert_eq!(
-            collapsed_view(&snapshot).ring,
+            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour).outer_ring,
             Some(RingView {
                 left_percent: 100.0,
                 tone: RingTone::Calm,
@@ -648,6 +715,121 @@ mod tests {
     fn ring_at(used_percent: f64) -> (f64, RingTone) {
         let view = ring_view(used_percent);
         (view.left_percent, view.tone)
+    }
+
+    fn two_windows() -> LimitRings {
+        LimitRings {
+            five_hour: Some(ring(96.0)),
+            week: Some(week_ring(30.0)),
+            fuller: Some(ring(96.0)),
+        }
+    }
+
+    #[test]
+    fn both_mode_draws_the_five_hour_outside_and_the_week_inside() {
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour);
+        assert!(view.has_inner, "both mode must draw the inner ring too");
+        assert_eq!(
+            view.outer_ring,
+            Some(RingView {
+                left_percent: 4.0,
+                tone: RingTone::Danger,
+            })
+        );
+        assert_eq!(
+            view.inner_ring,
+            Some(RingView {
+                left_percent: 70.0,
+                tone: RingTone::Calm,
+            })
+        );
+    }
+
+    #[test]
+    fn the_outer_ring_choice_moves_the_week_outside_and_the_five_hour_inside() {
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::Week);
+        assert_eq!(
+            view.outer_ring,
+            Some(RingView {
+                left_percent: 70.0,
+                tone: RingTone::Calm,
+            })
+        );
+        assert_eq!(
+            view.inner_ring,
+            Some(RingView {
+                left_percent: 4.0,
+                tone: RingTone::Danger,
+            })
+        );
+    }
+
+    #[test]
+    fn each_single_mode_shows_only_its_own_window() {
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+        let five = collapsed_view(&snapshot, LimitRingMode::FiveHour, OuterRing::Week);
+        assert!(!five.has_inner);
+        assert_eq!(
+            five.outer_ring,
+            Some(RingView {
+                left_percent: 4.0,
+                tone: RingTone::Danger,
+            })
+        );
+        assert_eq!(five.inner_ring, None);
+        let week = collapsed_view(&snapshot, LimitRingMode::Week, OuterRing::FiveHour);
+        assert!(!week.has_inner);
+        assert_eq!(
+            week.outer_ring,
+            Some(RingView {
+                left_percent: 70.0,
+                tone: RingTone::Calm,
+            })
+        );
+        assert_eq!(week.inner_ring, None);
+        let fuller = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::Week);
+        assert!(!fuller.has_inner);
+        assert_eq!(
+            fuller.outer_ring,
+            Some(RingView {
+                left_percent: 4.0,
+                tone: RingTone::Danger,
+            })
+        );
+        assert_eq!(fuller.inner_ring, None);
+    }
+
+    #[test]
+    fn off_mode_shows_no_ring_at_all() {
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+        let view = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour);
+        assert!(!view.has_inner);
+        assert_eq!(view.outer_ring, None);
+        assert_eq!(view.inner_ring, None);
+    }
+
+    #[test]
+    fn an_unknown_side_keeps_only_its_track() {
+        let snapshot = snapshot(
+            Collapsed::Idle { today_usd: 0.0 },
+            LimitRings {
+                five_hour: Some(ring(60.0)),
+                week: None,
+                fuller: Some(ring(60.0)),
+            },
+        );
+        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour);
+        assert!(view.has_inner, "the unknown inner side must keep its track");
+        assert_eq!(view.inner_ring, None);
+        assert_eq!(
+            view.outer_ring,
+            Some(RingView {
+                left_percent: 40.0,
+                tone: RingTone::Calm,
+            })
+        );
     }
 
     #[test]
@@ -725,7 +907,7 @@ mod tests {
     #[test]
     fn the_demo_ring_empties_step_by_step_then_refills() {
         let left: Vec<f64> = (0..9)
-            .filter_map(|step| demo_view(step).ring.map(|ring| ring.left_percent))
+            .filter_map(|step| demo_view(step).outer_ring.map(|ring| ring.left_percent))
             .collect();
         assert_eq!(
             left,
@@ -735,8 +917,11 @@ mod tests {
 
     #[test]
     fn a_running_session_that_cost_nothing_still_counts() {
-        let snapshot = snapshot(running(vec![Provider::Claude], 0.0, 1), None);
-        let view = collapsed_view(&snapshot);
+        let snapshot = snapshot(
+            running(vec![Provider::Claude], 0.0, 1),
+            LimitRings::default(),
+        );
+        let view = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour);
         assert_eq!(view.amount, "$0.00");
         assert_eq!(view.count, 1);
     }
@@ -808,7 +993,7 @@ mod tests {
             rows,
             hidden_rows,
             bars,
-            ring: None,
+            rings: LimitRings::default(),
             today_usd: 0.0,
             week_usd: 0.0,
             month_usd: None,
@@ -1179,7 +1364,7 @@ mod tests {
 
     #[test]
     fn the_today_and_week_totals_are_formatted_as_dollars() {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, LimitRings::default());
         snapshot.today_usd = 34.0;
         snapshot.week_usd = 219.53;
         let view = expanded_view(
@@ -1194,7 +1379,7 @@ mod tests {
 
     #[test]
     fn the_footer_carries_three_totals_and_a_dash_while_the_month_is_unknown() {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, LimitRings::default());
         snapshot.today_usd = 34.0;
         snapshot.week_usd = 219.53;
         let unknown = expanded_view(
@@ -1217,7 +1402,7 @@ mod tests {
     }
 
     fn snapshot_with_rows(rows: Vec<SessionRow>) -> IslandSnapshot {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
         snapshot.rows = rows;
         snapshot
     }
@@ -1289,21 +1474,21 @@ mod tests {
     }
 
     fn ring_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
         snapshot.week_models = share_list(models);
         snapshot.week_agents = share_list(agents);
         snapshot
     }
 
     fn token_snapshot(models: &[(&str, u64)], agents: &[(&str, u64)]) -> IslandSnapshot {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
         snapshot.week_models = token_share_list(models);
         snapshot.week_agents = token_share_list(agents);
         snapshot
     }
 
     fn month_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
         snapshot.month_usd = Some(models.iter().map(|(_, usd)| *usd).sum());
         snapshot.month_models = share_list(models);
         snapshot.month_agents = share_list(agents);
@@ -1654,6 +1839,71 @@ mod tests {
             ],
             &["Claude", "OpenCode"],
             None,
+        );
+    }
+
+    #[test]
+    fn the_off_pill_is_narrower_than_the_fuller_pill_by_the_ring_box_and_its_padding() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let snapshot = snapshot(
+            Collapsed::Idle { today_usd: 0.0 },
+            LimitRings {
+                five_hour: Some(ring(60.0)),
+                week: None,
+                fuller: Some(ring(60.0)),
+            },
+        );
+        show_collapsed(
+            &island,
+            &collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        let with_ring = island.get_pill_width();
+        show_collapsed(
+            &island,
+            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        let without_ring = island.get_pill_width();
+        assert_eq!(
+            with_ring - without_ring,
+            22.0 + 8.0,
+            "the Off pill must lose exactly the ring box and its left padding"
+        );
+    }
+
+    #[test]
+    fn the_remaining_share_arc_is_drawn_with_round_caps() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_loading(false);
+        island.set_running(false);
+        island.set_amount(SharedString::default());
+        island.set_ring_visible(true);
+        island.set_ring_known(true);
+        island.set_ring_left(25.0);
+        island.set_ring_tone(2);
+        island.set_ring_has_inner(false);
+        island.set_ring_inner_known(false);
+        island.set_ring_refreshing(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let centre_x = island.get_pill_x() + island.get_pill_width() - 10.0 - 11.0;
+        let centre_y = island.get_pill_y() + island.get_pill_height() / 2.0;
+        let pixel = |x: f32, y: f32| -> slint::Rgb8Pixel {
+            buffer[y.floor() as usize * 640 + x.floor() as usize]
+        };
+        let past_the_arc_end = pixel(centre_x + 0.5, centre_y - 7.5);
+        assert!(
+            past_the_arc_end.r > 0x80 && past_the_arc_end.g < 0x80 && past_the_arc_end.b < 0x80,
+            "no round cap sticks past the arc end at ({}, {}): {past_the_arc_end:?}",
+            centre_x + 0.5,
+            centre_y - 7.5,
+        );
+        let at_the_centre = pixel(centre_x, centre_y);
+        assert!(
+            !(at_the_centre.r > 0x80 && at_the_centre.g < 0x80 && at_the_centre.b < 0x80),
+            "the middle of the ring is painted red, so this is not a ring: {at_the_centre:?}"
         );
     }
 

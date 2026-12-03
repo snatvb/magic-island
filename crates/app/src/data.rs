@@ -1169,9 +1169,10 @@ where
 mod tests {
     use super::*;
     use crate::dump::render_snapshot;
-    use agent_island_core::island::{Collapsed, LimitRing};
+    use agent_island_core::island::{Collapsed, LimitRing, LimitRings};
     use agent_island_core::limits::LimitKind;
     use agent_island_core::session::Provider;
+    use agent_island_core::settings::{LimitRingMode, OuterRing};
     use chrono::Days;
     use std::fs;
     use std::path::PathBuf;
@@ -1390,7 +1391,14 @@ mod tests {
         assert_eq!(snapshot.bars.len(), 1);
         assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
         assert_eq!(
-            snapshot.ring,
+            snapshot.rings.five_hour,
+            Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            })
+        );
+        assert_eq!(
+            snapshot.rings.fuller,
             Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 60.0,
@@ -1413,7 +1421,7 @@ mod tests {
 
         let snapshot = source.snapshot();
         assert!(snapshot.bars.is_empty());
-        assert_eq!(snapshot.ring, None);
+        assert_eq!(snapshot.rings, LimitRings::default());
     }
 
     #[test]
@@ -1429,7 +1437,10 @@ mod tests {
         let snapshot = source.snapshot();
         assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
         assert!(snapshot.rows.is_empty());
-        assert!(render_snapshot(&snapshot).starts_with("collapsed idle today=$0.00\n"));
+        assert!(
+            render_snapshot(&snapshot, LimitRingMode::Both, OuterRing::FiveHour)
+                .starts_with("collapsed idle today=$0.00\n")
+        );
     }
 
     use std::thread;
@@ -2065,7 +2076,7 @@ mod tests {
     }
 
     fn ring_used(snapshot: &IslandSnapshot) -> Option<f64> {
-        snapshot.ring.as_ref().map(|ring| ring.used_percent)
+        snapshot.rings.fuller.as_ref().map(|ring| ring.used_percent)
     }
 
     #[test]
@@ -2074,7 +2085,7 @@ mod tests {
         let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
         let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(50, 10_000));
         let initial = next_snapshot(&snapshots, Duration::from_secs(2));
-        assert_eq!(initial.ring, None);
+        assert_eq!(initial.rings, LimitRings::default());
 
         events
             .send(DataEvent::Limits(vec![five_hour_used(60.0)]))
@@ -2082,12 +2093,13 @@ mod tests {
 
         let updated = next_snapshot(&snapshots, Duration::from_secs(2));
         assert_eq!(
-            updated.ring,
+            updated.rings.fuller,
             Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 60.0,
             })
         );
+        assert_eq!(updated.rings.week, None);
         assert_eq!(updated.bars.len(), 1);
         drop(events);
         handle.join().expect("the loop thread ends");

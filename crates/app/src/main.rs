@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use agent_island_core::island::IslandSnapshot;
 use agent_island_core::motion::Side;
-use agent_island_core::settings::{SharePeriod, ShareRings};
+use agent_island_core::settings::{LimitRingMode, OuterRing, SharePeriod, ShareRings};
 use chrono::Local;
 use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
@@ -102,6 +102,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
     let rings_mode = Arc::new(AtomicU8::new(settings.borrow().share_rings.to_u8()));
     let period_mode = Arc::new(AtomicU8::new(settings.borrow().share_period.to_u8()));
+    let limit_ring_mode = Arc::new(AtomicU8::new(settings.borrow().limit_ring.to_u8()));
+    let outer_ring_mode = Arc::new(AtomicU8::new(settings.borrow().outer_ring.to_u8()));
 
     let demo_width = options.demo_width;
     let clock_options = options.clone();
@@ -109,8 +111,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let latest_for_data = latest.clone();
     let rings_for_data = rings_mode.clone();
     let period_for_data = period_mode.clone();
+    let limit_ring_for_data = limit_ring_mode.clone();
+    let outer_ring_for_data = outer_ring_mode.clone();
     let data_events = data::spawn_data_thread(source, move |snapshot| {
-        let collapsed = bridge::collapsed_view(&snapshot);
+        let mode = LimitRingMode::from_u8(limit_ring_for_data.load(Ordering::Relaxed));
+        let outer = OuterRing::from_u8(outer_ring_for_data.load(Ordering::Relaxed));
+        let collapsed = bridge::collapsed_view(&snapshot, mode, outer);
         let clock = config::clock_from_options(&clock_options);
         let rings = ShareRings::from_u8(rings_for_data.load(Ordering::Relaxed));
         let period = SharePeriod::from_u8(period_for_data.load(Ordering::Relaxed));
@@ -213,6 +219,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings_window::ShareRingsHandle {
             mode: rings_mode.clone(),
             period: period_mode.clone(),
+            limit_ring: limit_ring_mode.clone(),
+            outer_ring: outer_ring_mode.clone(),
             clock: config::clock_from_options(&options),
         },
     );
@@ -255,7 +263,14 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
     source.run_ledger_backfill_sync();
     source.capture_ledger_days();
     apply_dump_limits(options, &mut source);
-    print!("{}", dump::render_snapshot(&source.snapshot()));
+    print!(
+        "{}",
+        dump::render_snapshot(
+            &source.snapshot(),
+            loaded.settings.limit_ring,
+            loaded.settings.outer_ring
+        )
+    );
     Ok(())
 }
 

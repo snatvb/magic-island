@@ -317,7 +317,7 @@ fn fake_limits_show_bars_and_ring() {
             "hidden 0\n",
             "bar five-hour remaining=40.0 time_left=50.0 pace=ahead resets=2026-11-25T08:50:00Z\n",
             "bar seven-day remaining=80.0 time_left=42.9 pace=under resets=2026-11-28T06:20:00Z\n",
-            "ring five-hour used=60.0\n",
+            "ring outer=five-hour used=60.0 inner=seven-day used=20.0\n",
             "today $5.50\n",
             "week $7.50\n",
             "month $9.50\n",
@@ -329,6 +329,51 @@ fn fake_limits_show_bars_and_ring() {
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )
     );
+}
+
+#[test]
+fn fake_limits_off_mode_prints_no_ring_line() {
+    let fixture = Fixture::new("fake-limits-off");
+    fixture.write_all_logs();
+    let settings = fixture.write("ring_off.toml", "limit_ring = \"off\"\n");
+    let usage = fixture.write(
+        "usage.json",
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"u1","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":60,"resets_at":"2026-11-25T08:50:00+00:00"},"seven_day":{"utilization":20,"resets_at":"2026-11-28T06:20:00+00:00"},"seven_day_opus":null,"seven_day_sonnet":null,"model_scoped":[]}}}}"#,
+    );
+    let usage_path = usage.display().to_string();
+
+    let (stdout, _, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &["--fake-limits", &usage_path],
+    );
+
+    assert_eq!(code, Some(0));
+    assert!(stdout.contains("ring -\n"), "{stdout}");
+    assert!(!stdout.contains("outer="), "{stdout}");
+}
+
+#[test]
+fn fake_limits_single_mode_prints_only_its_own_line() {
+    let fixture = Fixture::new("fake-limits-five-hour");
+    fixture.write_all_logs();
+    let settings = fixture.write("ring_five.toml", "limit_ring = \"five_hour\"\n");
+    let usage = fixture.write(
+        "usage.json",
+        r#"{"type":"control_response","response":{"subtype":"success","request_id":"u1","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":60,"resets_at":"2026-11-25T08:50:00+00:00"},"seven_day":{"utilization":20,"resets_at":"2026-11-28T06:20:00+00:00"},"seven_day_opus":null,"seven_day_sonnet":null,"model_scoped":[]}}}}"#,
+    );
+    let usage_path = usage.display().to_string();
+
+    let (stdout, _, code) = fixture.dump_with(
+        &default_logs(&fixture.root),
+        &settings,
+        &["--fake-limits", &usage_path],
+    );
+
+    assert_eq!(code, Some(0));
+    assert!(stdout.contains("ring five-hour used=60.0\n"), "{stdout}");
+    assert!(!stdout.contains("seven-day used"), "{stdout}");
+    assert!(!stdout.contains("outer="), "{stdout}");
 }
 
 #[test]

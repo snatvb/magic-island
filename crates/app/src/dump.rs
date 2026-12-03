@@ -8,10 +8,11 @@ use agent_island_core::island::{
 };
 use agent_island_core::limits::{LimitKind, PaceVerdict};
 use agent_island_core::money::format_usd;
+use agent_island_core::settings::{LimitRingMode, OuterRing};
 
 use crate::bridge;
 
-pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
+pub fn render_snapshot(snapshot: &IslandSnapshot, mode: LimitRingMode, outer: OuterRing) -> String {
     let mut text = String::new();
     match &snapshot.collapsed {
         Collapsed::Running {
@@ -44,12 +45,7 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
     for bar in &snapshot.bars {
         render_bar(&mut text, bar);
     }
-    match &snapshot.ring {
-        Some(ring) => render_ring(&mut text, ring),
-        None => {
-            let _ = writeln!(text, "ring -");
-        }
-    }
+    render_rings(&mut text, snapshot, mode, outer);
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
     match snapshot.month_usd {
@@ -120,6 +116,55 @@ fn render_ring(text: &mut String, ring: &LimitRing) {
     );
 }
 
+fn side_line(ring: Option<&LimitRing>) -> String {
+    match ring {
+        Some(ring) => format!("{} used={:.1}", kind_name(&ring.kind), ring.used_percent),
+        None => "-".to_string(),
+    }
+}
+
+fn render_rings(
+    text: &mut String,
+    snapshot: &IslandSnapshot,
+    mode: LimitRingMode,
+    outer: OuterRing,
+) {
+    let rings = &snapshot.rings;
+    match mode {
+        LimitRingMode::Off => {
+            let _ = writeln!(text, "ring -");
+        }
+        LimitRingMode::Both => {
+            let (outer_side, inner_side) = match outer {
+                OuterRing::FiveHour => (rings.five_hour.as_ref(), rings.week.as_ref()),
+                OuterRing::Week => (rings.week.as_ref(), rings.five_hour.as_ref()),
+            };
+            if outer_side.is_none() && inner_side.is_none() {
+                let _ = writeln!(text, "ring -");
+            } else {
+                let _ = writeln!(
+                    text,
+                    "ring outer={} inner={}",
+                    side_line(outer_side),
+                    side_line(inner_side)
+                );
+            }
+        }
+        LimitRingMode::FiveHour => render_single(text, rings.five_hour.as_ref()),
+        LimitRingMode::Week => render_single(text, rings.week.as_ref()),
+        LimitRingMode::Fuller => render_single(text, rings.fuller.as_ref()),
+    }
+}
+
+fn render_single(text: &mut String, side: Option<&LimitRing>) {
+    match side {
+        Some(ring) => render_ring(text, ring),
+        None => {
+            let _ = writeln!(text, "ring -");
+        }
+    }
+}
+
 fn kind_name(kind: &LimitKind) -> String {
     match kind {
         LimitKind::FiveHour => "five-hour".to_string(),
@@ -182,9 +227,18 @@ fn join_token_shares(shares: &[Share]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_core::island::SessionRow;
+    use agent_island_core::island::{LimitRings, SessionRow};
     use agent_island_core::session::Provider;
+    use agent_island_core::settings::{LimitRingMode, OuterRing};
     use std::collections::BTreeSet;
+
+    fn dump(snapshot: &IslandSnapshot) -> String {
+        render_snapshot(snapshot, LimitRingMode::Both, OuterRing::FiveHour)
+    }
+
+    fn dump_as(snapshot: &IslandSnapshot, mode: LimitRingMode, outer: OuterRing) -> String {
+        render_snapshot(snapshot, mode, outer)
+    }
 
     fn utc(instant: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(instant)
@@ -216,7 +270,7 @@ mod tests {
             rows,
             hidden_rows: 0,
             bars: Vec::new(),
-            ring: None,
+            rings: LimitRings::default(),
             today_usd: 0.0,
             week_usd: 0.0,
             month_usd: None,
@@ -255,7 +309,7 @@ mod tests {
     #[test]
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
-            render_snapshot(&empty_snapshot()),
+            dump(&empty_snapshot()),
             "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
         );
     }
@@ -274,7 +328,7 @@ mod tests {
             total_usd: 4.50,
             count: 1,
         };
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(
             text.starts_with("collapsed running claude count=1 total=$4.50\nrow claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n"),
             "{text}"
@@ -284,7 +338,7 @@ mod tests {
     #[test]
     fn an_idle_row_prints_dashes_for_missing_values() {
         let snapshot = base(vec![row(None, None, 0.0, "", "x")]);
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(
             text.contains("row claude idle since=- last=- cost=$0.00 model=- name=x\n"),
             "{text}"
@@ -309,7 +363,7 @@ mod tests {
             "My thread",
         );
         parent.children = vec![child];
-        let text = render_snapshot(&base(vec![parent]));
+        let text = dump(&base(vec![parent]));
         assert!(
             text.contains(
                 "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n  sub opencode running since=2026-11-25T06:09:00Z last=2026-11-25T06:12:00Z cost=$2.50 model=qwen3.8-flash-next name=qwen\n"
@@ -322,7 +376,7 @@ mod tests {
     fn hidden_rows_report_their_count() {
         let mut snapshot = empty_snapshot();
         snapshot.hidden_rows = 3;
-        assert!(render_snapshot(&snapshot).contains("hidden 3\n"));
+        assert!(dump(&snapshot).contains("hidden 3\n"));
     }
 
     #[test]
@@ -351,7 +405,7 @@ mod tests {
                 "2026-11-25T10:00:00Z",
             ),
         ];
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(
             text.contains("bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n"),
             "{text}"
@@ -369,11 +423,105 @@ mod tests {
     #[test]
     fn a_model_ring_renders_its_kind_and_usage() {
         let mut snapshot = empty_snapshot();
-        snapshot.ring = Some(LimitRing {
+        snapshot.rings.fuller = Some(LimitRing {
             kind: LimitKind::SevenDayModel("opus".to_string()),
             used_percent: 82.5,
         });
-        assert!(render_snapshot(&snapshot).contains("ring seven-day:opus used=82.5\n"));
+        assert!(
+            dump_as(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour)
+                .contains("ring seven-day:opus used=82.5\n")
+        );
+    }
+
+    #[test]
+    fn both_mode_prints_the_outer_and_the_inner_side() {
+        let mut snapshot = empty_snapshot();
+        snapshot.rings = LimitRings {
+            five_hour: Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            }),
+            week: Some(LimitRing {
+                kind: LimitKind::SevenDay,
+                used_percent: 20.0,
+            }),
+            fuller: Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            }),
+        };
+        assert!(
+            dump(&snapshot).contains("ring outer=five-hour used=60.0 inner=seven-day used=20.0\n")
+        );
+        assert!(
+            dump_as(&snapshot, LimitRingMode::Both, OuterRing::Week)
+                .contains("ring outer=seven-day used=20.0 inner=five-hour used=60.0\n")
+        );
+    }
+
+    #[test]
+    fn both_mode_prints_a_dash_for_the_unknown_side() {
+        let mut snapshot = empty_snapshot();
+        snapshot.rings.five_hour = Some(LimitRing {
+            kind: LimitKind::FiveHour,
+            used_percent: 60.0,
+        });
+        snapshot.rings.fuller = Some(LimitRing {
+            kind: LimitKind::FiveHour,
+            used_percent: 60.0,
+        });
+        assert!(
+            dump(&snapshot).contains("ring outer=five-hour used=60.0 inner=-\n"),
+            "{}",
+            dump(&snapshot)
+        );
+    }
+
+    #[test]
+    fn a_single_mode_prints_only_its_own_window() {
+        let mut snapshot = empty_snapshot();
+        snapshot.rings = LimitRings {
+            five_hour: Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            }),
+            week: Some(LimitRing {
+                kind: LimitKind::SevenDay,
+                used_percent: 20.0,
+            }),
+            fuller: Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            }),
+        };
+        assert!(
+            dump_as(&snapshot, LimitRingMode::FiveHour, OuterRing::Week)
+                .contains("ring five-hour used=60.0\n")
+        );
+        let week_line = dump_as(&snapshot, LimitRingMode::Week, OuterRing::FiveHour);
+        assert!(
+            week_line.contains("ring seven-day used=20.0\n"),
+            "{week_line}"
+        );
+        assert!(!week_line.contains("five-hour"), "{week_line}");
+    }
+
+    #[test]
+    fn off_mode_prints_a_plain_dash_even_with_windows_known() {
+        let mut snapshot = empty_snapshot();
+        snapshot.rings.five_hour = Some(LimitRing {
+            kind: LimitKind::FiveHour,
+            used_percent: 60.0,
+        });
+        snapshot.rings.week = Some(LimitRing {
+            kind: LimitKind::SevenDay,
+            used_percent: 20.0,
+        });
+        assert!(
+            dump_as(&snapshot, LimitRingMode::Off, OuterRing::FiveHour).contains("ring -\n"),
+            "{}",
+            dump_as(&snapshot, LimitRingMode::Off, OuterRing::FiveHour)
+        );
     }
 
     #[test]
@@ -381,7 +529,7 @@ mod tests {
         let mut snapshot = empty_snapshot();
         snapshot.unpriced_models = BTreeSet::from(["b".to_string(), "a".to_string()]);
         snapshot.models_seen = BTreeSet::from(["c".to_string()]);
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(text.contains("unpriced a,b\n"), "{text}");
         assert!(text.contains("seen c\n"), "{text}");
     }
@@ -406,7 +554,7 @@ mod tests {
             usd: 7.0,
             tokens: 6_600_000,
         }];
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(
             text.contains(
                 "week $0.00\nmonth —\nmodels opus=$6.00,sonnet=$1.00\nagents Claude=$7.00\nmodel_tokens opus=6.4M,sonnet=250k\nagent_tokens Claude=6.6M\nunpriced -\n"
@@ -435,7 +583,7 @@ mod tests {
                 tokens: 0,
             },
         ];
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(
             text.contains("model_tokens sonnet=5.0k,opus=100\n"),
             "{text}"
@@ -457,7 +605,7 @@ mod tests {
             usd: 12345.674,
             tokens: 1_000_000,
         }];
-        let text = render_snapshot(&known);
+        let text = dump(&known);
         assert!(
             text.contains("week $0.00\nmonth $12345.67\nmodels -\n"),
             "{text}"
@@ -468,7 +616,7 @@ mod tests {
             usd: 3.0,
             tokens: 1,
         }];
-        let text = render_snapshot(&unknown);
+        let text = dump(&unknown);
         assert!(text.contains("week $0.00\nmonth —\n"), "{text}");
     }
 
@@ -478,7 +626,7 @@ mod tests {
         snapshot.today_usd = 4.50;
         snapshot.week_usd = 6.50;
         snapshot.month_usd = Some(40.0);
-        let text = render_snapshot(&snapshot);
+        let text = dump(&snapshot);
         assert!(
             text.contains("today $4.50\nweek $6.50\nmonth $40.00\nmodels -\n"),
             "{text}"
@@ -507,7 +655,7 @@ mod tests {
             PaceVerdict::Under,
             "2026-11-25T10:00:00Z",
         )];
-        snapshot.ring = Some(LimitRing {
+        snapshot.rings.fuller = Some(LimitRing {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
         });
@@ -516,7 +664,7 @@ mod tests {
         snapshot.unpriced_models = BTreeSet::from(["qwen".to_string()]);
         snapshot.models_seen = BTreeSet::from(["claude-opus-5-5".to_string()]);
         assert_eq!(
-            render_snapshot(&snapshot),
+            dump_as(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour),
             concat!(
                 "collapsed running claude count=1 total=$4.50\n",
                 "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n",

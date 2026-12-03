@@ -22,59 +22,100 @@ component Ring inherits Rectangle {
     in property <bool> known;
     in property <float> left;
     in property <int> tone;
+    in property <bool> has-inner;
+    in property <bool> inner-known;
+    in property <float> inner-left;
+    in property <int> inner-tone;
     in property <bool> refreshing;
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
+    property <float> outer-radius: 8.5;
+    property <float> inner-radius: 5;
     property <float> fraction: clamp(root.left / 100, 0, 0.9999);
+    property <float> inner-fraction: clamp(root.inner-left / 100, 0, 0.9999);
     property <angle> spent: (1 - root.fraction) * 360deg;
+    property <angle> inner-spent: (1 - root.inner-fraction) * 360deg;
     property <angle> spin: root.refreshing ? mod(animation-tick() / 1ms, 900) / 900 * 360deg : 0deg;
     Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 18;
-        viewbox-height: 18;
+        viewbox-width: 22;
+        viewbox-height: 22;
         stroke: Theme.fill;
-        stroke-width: 3px;
-        MoveTo { x: 9; y: 1.5; }
-        ArcTo { x: 9; y: 16.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
-        ArcTo { x: 9; y: 1.5; radius-x: 7.5; radius-y: 7.5; sweep: true; }
+        stroke-width: 2.5px;
+        MoveTo { x: 11; y: 2.5; }
+        ArcTo { x: 11; y: 19.5; radius-x: root.outer-radius; radius-y: root.outer-radius; sweep: true; }
+        ArcTo { x: 11; y: 2.5; radius-x: root.outer-radius; radius-y: root.outer-radius; sweep: true; }
+    }
+    if root.has-inner : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        stroke: Theme.fill;
+        stroke-width: 2.5px;
+        MoveTo { x: 11; y: 11 - root.inner-radius; }
+        ArcTo { x: 11; y: 11 + root.inner-radius; radius-x: root.inner-radius; radius-y: root.inner-radius; sweep: true; }
+        ArcTo { x: 11; y: 11 - root.inner-radius; radius-x: root.inner-radius; radius-y: root.inner-radius; sweep: true; }
     }
     if root.known && root.left > 0 && !root.refreshing : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 18;
-        viewbox-height: 18;
+        viewbox-width: 22;
+        viewbox-height: 22;
         stroke: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : Theme.label;
-        stroke-width: 3px;
+        stroke-width: 2.5px;
+        stroke-line-cap: round;
         MoveTo {
-            x: 9 + 7.5 * Math.sin(root.spent);
-            y: 9 - 7.5 * Math.cos(root.spent);
+            x: 11 + root.outer-radius * Math.sin(root.spent);
+            y: 11 - root.outer-radius * Math.cos(root.spent);
         }
         ArcTo {
-            x: 9;
-            y: 1.5;
-            radius-x: 7.5;
-            radius-y: 7.5;
+            x: 11;
+            y: 2.5;
+            radius-x: root.outer-radius;
+            radius-y: root.outer-radius;
             sweep: true;
             large-arc: root.fraction > 0.5;
+        }
+    }
+    if root.has-inner && root.inner-known && root.inner-left > 0 : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        stroke: root.inner-tone == 2 ? Theme.red : root.inner-tone == 1 ? Theme.yellow : Theme.secondary;
+        stroke-width: 2.5px;
+        stroke-line-cap: round;
+        MoveTo {
+            x: 11 + root.inner-radius * Math.sin(root.inner-spent);
+            y: 11 - root.inner-radius * Math.cos(root.inner-spent);
+        }
+        ArcTo {
+            x: 11;
+            y: 11 - root.inner-radius;
+            radius-x: root.inner-radius;
+            radius-y: root.inner-radius;
+            sweep: true;
+            large-arc: root.inner-fraction > 0.5;
         }
     }
     if root.refreshing : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 18;
-        viewbox-height: 18;
+        viewbox-width: 22;
+        viewbox-height: 22;
         stroke: Theme.spinner;
-        stroke-width: 3px;
+        stroke-width: 2.5px;
         MoveTo {
-            x: 9 + 7.5 * Math.sin(root.spin);
-            y: 9 - 7.5 * Math.cos(root.spin);
+            x: 11 + root.outer-radius * Math.sin(root.spin);
+            y: 11 - root.outer-radius * Math.cos(root.spin);
         }
         ArcTo {
-            x: 9 + 7.5 * Math.sin(root.spin + 100deg);
-            y: 9 - 7.5 * Math.cos(root.spin + 100deg);
-            radius-x: 7.5;
-            radius-y: 7.5;
+            x: 11 + root.outer-radius * Math.sin(root.spin + 100deg);
+            y: 11 - root.outer-radius * Math.cos(root.spin + 100deg);
+            radius-x: root.outer-radius;
+            radius-y: root.outer-radius;
             sweep: true;
         }
     }
@@ -396,9 +437,14 @@ export component IslandWindow inherits Window {
     in property <string> amount;
     in property <int> count;
     in property <[string]> providers;
+    in property <bool> ring-visible: true;
     in property <bool> ring-known;
     in property <float> ring-left;
     in property <int> ring-tone;
+    in property <bool> ring-has-inner;
+    in property <bool> ring-inner-known;
+    in property <float> ring-inner-left;
+    in property <int> ring-inner-tone;
     in property <bool> ring-refreshing;
     in property <[RowView]> rows;
     in property <int> hidden;
@@ -508,10 +554,19 @@ export component IslandWindow inherits Window {
                     }
                 }
             }
-            VerticalLayout {
+            if root.ring-visible : VerticalLayout {
                 padding-left: 8px;
                 alignment: center;
-                Ring { known: root.ring-known; left: root.ring-left; tone: root.ring-tone; refreshing: root.ring-refreshing; }
+                pill-ring := Ring {
+                    known: root.ring-known;
+                    left: root.ring-left;
+                    tone: root.ring-tone;
+                    has-inner: root.ring-has-inner;
+                    inner-known: root.ring-inner-known;
+                    inner-left: root.ring-inner-left;
+                    inner-tone: root.ring-inner-tone;
+                    refreshing: root.ring-refreshing;
+                }
             }
         }
         Rectangle {
@@ -971,6 +1026,11 @@ export component SettingsWindow inherits Window {
     in property <int> share-period: 1;
     out property <[string]> share-period-options: ["Today", "Week", "30 days"];
     in property <bool> share-period-dimmed;
+    in property <int> limit-ring: 0;
+    out property <[string]> limit-ring-options: ["Both", "5 h", "Week", "Fuller", "Off"];
+    in property <int> outer-ring: 0;
+    out property <[string]> outer-ring-options: ["5 h", "Week"];
+    in property <bool> outer-ring-dimmed: true;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
@@ -978,6 +1038,8 @@ export component SettingsWindow inherits Window {
     callback model-removed(int);
     callback share-rings-changed(int);
     callback share-period-changed(int);
+    callback limit-ring-changed(int);
+    callback outer-ring-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -996,6 +1058,78 @@ export component SettingsWindow inherits Window {
                 font-weight: 700;
             }
             Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "PILL";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Show the limit rings in the collapsed pill";
+                            color: Theme.label;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 280px;
+                            selected: root.limit-ring;
+                            options: root.limit-ring-options;
+                            chosen(index) => {
+                                root.limit-ring-changed(index);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Outer ring";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 280px;
+                            selected: root.outer-ring;
+                            options: root.outer-ring-options;
+                            dimmed: root.outer-ring-dimmed;
+                            chosen(index) => {
+                                root.outer-ring-changed(index);
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Fuller: one ring for whichever limit is closer to running out.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Rectangle { height: 24px; }
             HorizontalLayout {
                 padding-left: 16px;
                 SectionHeader {

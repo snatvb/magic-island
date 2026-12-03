@@ -47,6 +47,13 @@ pub struct LimitRing {
     pub used_percent: f64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LimitRings {
+    pub five_hour: Option<LimitRing>,
+    pub week: Option<LimitRing>,
+    pub fuller: Option<LimitRing>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Share {
     pub label: String,
@@ -60,7 +67,7 @@ pub struct IslandSnapshot {
     pub rows: Vec<SessionRow>,
     pub hidden_rows: usize,
     pub bars: Vec<LimitBar>,
-    pub ring: Option<LimitRing>,
+    pub rings: LimitRings,
     pub today_usd: f64,
     pub week_usd: f64,
     pub month_usd: Option<f64>,
@@ -391,10 +398,25 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         })
         .collect();
 
-    let ring = most_spent(limits).map(|window| LimitRing {
-        kind: window.kind.clone(),
-        used_percent: window.used_percent,
-    });
+    let ring_of = |kind: LimitKind| -> Option<LimitRing> {
+        let same_kind: Vec<LimitWindow> = limits
+            .iter()
+            .filter(|window| window.kind == kind)
+            .cloned()
+            .collect();
+        most_spent(&same_kind).map(|window| LimitRing {
+            kind: window.kind.clone(),
+            used_percent: window.used_percent,
+        })
+    };
+    let rings = LimitRings {
+        five_hour: ring_of(LimitKind::FiveHour),
+        week: ring_of(LimitKind::SevenDay),
+        fuller: most_spent(limits).map(|window| LimitRing {
+            kind: window.kind.clone(),
+            used_percent: window.used_percent,
+        }),
+    };
 
     IslandSnapshot {
         collapsed,
@@ -404,7 +426,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             .collect(),
         hidden_rows,
         bars,
-        ring,
+        rings,
         today_usd,
         week_usd,
         month_usd: None,
@@ -772,7 +794,7 @@ mod tests {
         assert!(snapshot.rows.is_empty());
         assert_eq!(snapshot.hidden_rows, 0);
         assert!(snapshot.bars.is_empty());
-        assert_eq!(snapshot.ring, None);
+        assert_eq!(snapshot.rings, LimitRings::default());
         assert!(within(snapshot.today_usd, 0.0));
         assert!(within(snapshot.week_usd, 0.0));
         assert!(snapshot.unpriced_models.is_empty());
@@ -1072,7 +1094,14 @@ mod tests {
         assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
         assert_eq!(snapshot.bars[1].kind, LimitKind::SevenDay);
         assert_eq!(
-            snapshot.ring,
+            snapshot.rings.five_hour,
+            Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 23.0,
+            })
+        );
+        assert_eq!(
+            snapshot.rings.fuller,
             Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 23.0,
@@ -1090,10 +1119,17 @@ mod tests {
         let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
         assert_eq!(snapshot.bars.len(), 2);
         assert_eq!(
-            snapshot.ring,
+            snapshot.rings.fuller,
             Some(LimitRing {
                 kind: LimitKind::SevenDayModel("fable".to_string()),
                 used_percent: 95.0,
+            })
+        );
+        assert_eq!(
+            snapshot.rings.week,
+            Some(LimitRing {
+                kind: LimitKind::SevenDay,
+                used_percent: 18.5,
             })
         );
     }
@@ -1104,12 +1140,80 @@ mod tests {
         let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
         assert!(snapshot.bars.is_empty());
         assert_eq!(
-            snapshot.ring,
+            snapshot.rings.fuller,
             Some(LimitRing {
                 kind: LimitKind::SevenDayModel("opus".to_string()),
                 used_percent: 90.0,
             })
         );
+    }
+
+    #[test]
+    fn both_limit_windows_fill_their_own_ring() {
+        let limits = vec![
+            five_hour(60.0, "2026-11-30T14:30:00Z"),
+            seven_day(25.0, "2026-12-03T00:00:00Z"),
+        ];
+        let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+        assert_eq!(
+            snapshot.rings.five_hour,
+            Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            })
+        );
+        assert_eq!(
+            snapshot.rings.week,
+            Some(LimitRing {
+                kind: LimitKind::SevenDay,
+                used_percent: 25.0,
+            })
+        );
+        assert_eq!(
+            snapshot.rings.fuller,
+            Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 60.0,
+            })
+        );
+    }
+
+    #[test]
+    fn fuller_takes_the_week_when_it_is_the_more_spent_window() {
+        let limits = vec![
+            five_hour(20.0, "2026-11-30T14:30:00Z"),
+            seven_day(80.0, "2026-12-03T00:00:00Z"),
+        ];
+        let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+        assert_eq!(
+            snapshot.rings.fuller,
+            Some(LimitRing {
+                kind: LimitKind::SevenDay,
+                used_percent: 80.0,
+            })
+        );
+        assert_eq!(snapshot.rings.five_hour.unwrap().used_percent, 20.0);
+    }
+
+    #[test]
+    fn a_single_week_window_fills_only_its_ring_and_fuller() {
+        let limits = vec![seven_day(30.0, "2026-12-03T00:00:00Z")];
+        let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+        assert_eq!(snapshot.rings.five_hour, None);
+        assert_eq!(snapshot.rings.week.unwrap().used_percent, 30.0);
+        assert_eq!(snapshot.rings.fuller.unwrap().kind, LimitKind::SevenDay);
+    }
+
+    #[test]
+    fn a_model_window_never_fills_the_week_ring() {
+        let limits = vec![
+            model_window("fable", 95.0),
+            five_hour(10.0, "2026-11-30T14:30:00Z"),
+        ];
+        let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+        assert_eq!(snapshot.rings.week, None);
+        assert_eq!(snapshot.rings.five_hour.unwrap().used_percent, 10.0);
+        assert_eq!(snapshot.rings.fuller.unwrap().used_percent, 95.0);
     }
 
     #[test]
