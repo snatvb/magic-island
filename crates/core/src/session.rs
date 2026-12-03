@@ -12,7 +12,10 @@ const SYNTHETIC_MODEL: &str = "<synthetic>";
 const ID_NAME_PREFIX: usize = 8;
 const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "refusal"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Provider {
     Claude,
     OpenCode,
@@ -79,6 +82,15 @@ impl StoredMessage {
             Cost::Priced => None,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Answer<'a> {
+    pub provider: Provider,
+    pub model: &'a str,
+    pub speed: Speed,
+    pub usage: &'a TokenUsage,
+    pub reported: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -207,6 +219,23 @@ impl Session {
     pub fn cost_between(&self, prices: &PriceTable, from: DateTime<Utc>, to: DateTime<Utc>) -> f64 {
         let (from, to) = (from.timestamp(), to.timestamp());
         self.total_between(prices, |at| at >= from && at < to)
+    }
+
+    pub fn answers_between(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> impl Iterator<Item = Answer<'_>> {
+        let (from, to) = (from.timestamp(), to.timestamp());
+        self.stored_messages()
+            .filter(move |message| message.at >= from && message.at < to)
+            .map(|message| Answer {
+                provider: self.provider,
+                model: &self.model_ids[message.model as usize],
+                speed: message.speed,
+                usage: &message.usage,
+                reported: message.reported_cost(),
+            })
     }
 
     pub fn cost_by_model_between(

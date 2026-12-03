@@ -14,7 +14,8 @@ pub struct ModelPrice {
     pub cache_write_1h: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TokenUsage {
     pub input: u64,
     pub output: u64,
@@ -50,7 +51,19 @@ impl ModelPrice {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Speed {
     #[default]
     Standard,
@@ -148,8 +161,18 @@ fn multiplier_one() -> f64 {
 
 impl Entry {
     fn price_for(&self, usage: &TokenUsage) -> ModelPrice {
+        self.priced(self.tier_applies(usage))
+    }
+
+    fn tier_applies(&self, usage: &TokenUsage) -> bool {
+        self.long_context
+            .as_ref()
+            .is_some_and(|tier| usage.prompt_tokens() > tier.above_prompt_tokens)
+    }
+
+    fn priced(&self, long_context: bool) -> ModelPrice {
         match &self.long_context {
-            Some(tier) if usage.prompt_tokens() > tier.above_prompt_tokens => tier.price,
+            Some(tier) if long_context => tier.price,
             _ => self.base,
         }
     }
@@ -223,6 +246,18 @@ impl PriceTable {
     pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
         match self.resolve(model_id) {
             Resolved::Override { price } => Some(price.subtotal(usage)),
+            _ => self.cost_of_tokens(model_id, usage, speed, self.long_context(model_id, usage)),
+        }
+    }
+
+    pub fn cost_of_tokens(
+        &self,
+        model_id: &str,
+        usage: &TokenUsage,
+        speed: Speed,
+        long_context: bool,
+    ) -> Option<f64> {
+        match self.resolve_table(model_id) {
             Resolved::Free => Some(0.0),
             Resolved::Table { entry, .. } => {
                 let fast = if speed == Speed::Fast {
@@ -230,9 +265,48 @@ impl PriceTable {
                 } else {
                     1.0
                 };
-                Some(entry.price_for(usage).subtotal(usage) * fast)
+                Some(entry.priced(long_context).subtotal(usage) * fast)
             }
-            Resolved::Miss => None,
+            _ => None,
+        }
+    }
+
+    pub fn cost_of_row(
+        &self,
+        model_id: &str,
+        tokens: &TokenUsage,
+        unreported: &TokenUsage,
+        speed: Speed,
+        long_context: bool,
+        reported_usd: f64,
+    ) -> f64 {
+        match self.overrides.get(model_id) {
+            Some(price) => price.subtotal(tokens),
+            None => {
+                reported_usd
+                    + self
+                        .cost_of_tokens(model_id, unreported, speed, long_context)
+                        .unwrap_or_default()
+            }
+        }
+    }
+
+    pub fn tiers(&self) -> BTreeMap<String, u64> {
+        self.models
+            .iter()
+            .filter_map(|(model, entry)| {
+                entry
+                    .long_context
+                    .as_ref()
+                    .map(|tier| (model.clone(), tier.above_prompt_tokens))
+            })
+            .collect()
+    }
+
+    pub fn long_context(&self, model_id: &str, usage: &TokenUsage) -> bool {
+        match self.resolve_table(model_id) {
+            Resolved::Table { entry, .. } => entry.tier_applies(usage),
+            _ => false,
         }
     }
 

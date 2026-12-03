@@ -1,6 +1,7 @@
 pub mod claude;
 pub mod hover;
 pub mod island;
+pub mod ledger;
 pub mod limits;
 pub mod money;
 pub mod motion;
