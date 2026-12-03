@@ -10,8 +10,8 @@ use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use notify::Watcher;
 
 use agent_island_core::island::{
-    IslandSnapshot, LEDGER_GRACE_SECONDS, LedgerSyncPlan, SessionLink, build_snapshot, fill_month,
-    ledger_sync_plan, week_start,
+    IslandSnapshot, LEDGER_GRACE_SECONDS, LedgerSyncPlan, Memory, SessionLink, build_snapshot,
+    fill_month, ledger_sync_plan, week_start,
 };
 use agent_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
 use agent_island_core::limits::LimitWindow;
@@ -74,6 +74,8 @@ pub struct DataSource<Tz: TimeZone> {
     ledger: Option<Ledger>,
     ledger_path: Option<PathBuf>,
     memory_since: Option<DateTime<Utc>>,
+    scan_whole: bool,
+    failed_reads: HashSet<PathBuf>,
     backfill_running: bool,
     backfill_retry: Option<Instant>,
     ledger_warned: bool,
@@ -100,6 +102,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
             ledger: None,
             ledger_path: None,
             memory_since: None,
+            scan_whole: false,
+            failed_reads: HashSet::new(),
             backfill_running: false,
             backfill_retry: None,
             ledger_warned: false,
@@ -185,10 +189,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.read_opencode(OpencodeRead::Week(window));
         self.read_t3();
         let since = SystemTime::from(window);
+        self.scan_whole = false;
+        self.failed_reads.clear();
         let paths = cold_scan_paths(self.store.root(), since)?;
         for path in &paths {
-            let _ = self.store.ingest(path);
+            let outcome = self.store.ingest(path);
+            self.note_log_read(path, outcome);
         }
+        self.scan_whole = true;
         if self.ledger.is_some() {
             self.memory_since = Some(window);
         }
@@ -200,6 +208,24 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 .as_ref()
                 .map(|part| part.store.sessions().count()),
         })
+    }
+
+    fn note_log_read(&mut self, path: &Path, outcome: io::Result<bool>) {
+        match outcome {
+            Ok(_) => {
+                self.failed_reads.remove(path);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.failed_reads.remove(path);
+            }
+            Err(_) => {
+                self.failed_reads.insert(path.to_path_buf());
+            }
+        }
+    }
+
+    fn memory_whole(&self) -> bool {
+        self.scan_whole && self.failed_reads.is_empty()
     }
 
     fn memory_window_start(&self) -> DateTime<Utc> {
@@ -251,7 +277,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let ordered = ingest_order(self.store.root(), paths);
         let count = ordered.len();
         for path in ordered {
-            let _ = self.store.ingest(&path);
+            let outcome = self.store.ingest(&path);
+            self.note_log_read(&path, outcome);
         }
         count
     }
@@ -316,12 +343,15 @@ impl<Tz: TimeZone> DataSource<Tz> {
     fn sync_plan(&self, now: DateTime<Utc>) -> Option<LedgerSyncPlan> {
         let ledger = self.ledger.as_ref()?;
         let since = self.memory_since?;
+        let running_turns = self.running_turns(now);
         Some(ledger_sync_plan(
             now,
             &self.tz,
             ledger,
             since,
             week_start(now, &self.tz),
+            &running_turns,
+            self.memory_whole(),
         ))
     }
 
@@ -446,7 +476,16 @@ impl<Tz: TimeZone> DataSource<Tz> {
         };
         let now = (self.clock)();
         let week = week_start(now, &self.tz);
-        let plan = ledger_sync_plan(now, &self.tz, ledger, memory_since, week);
+        let running_turns = self.running_turns(now);
+        let plan = ledger_sync_plan(
+            now,
+            &self.tz,
+            ledger,
+            memory_since,
+            week,
+            &running_turns,
+            self.memory_whole(),
+        );
         if plan.backfill_dates.is_empty() {
             self.backfill_retry = None;
             return;
@@ -488,7 +527,16 @@ impl<Tz: TimeZone> DataSource<Tz> {
         };
         let now = (self.clock)();
         let week = week_start(now, &self.tz);
-        let plan = ledger_sync_plan(now, &self.tz, ledger, memory_since, week);
+        let running_turns = self.running_turns(now);
+        let plan = ledger_sync_plan(
+            now,
+            &self.tz,
+            ledger,
+            memory_since,
+            week,
+            &running_turns,
+            self.memory_whole(),
+        );
         if plan.backfill_dates.is_empty() {
             return;
         }
@@ -508,6 +556,12 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.store
             .sessions()
             .chain(self.opencode.iter().flat_map(|part| part.store.sessions()))
+    }
+
+    fn running_turns(&self, now: DateTime<Utc>) -> Vec<DateTime<Utc>> {
+        self.sessions()
+            .filter_map(|session| session.running_since(now))
+            .collect()
     }
 
     fn has_running_opencode_session(&self) -> bool {
@@ -564,7 +618,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 self.sessions(),
                 ledger,
                 &self.prices,
-                memory_since,
+                Memory {
+                    since: memory_since,
+                    whole: self.memory_whole(),
+                },
                 now,
                 &self.tz,
             );
@@ -610,7 +667,7 @@ fn collect_backfill_days<Tz: TimeZone>(
         }
     }
     let mut opencode = OpenCodeStore::default();
-    if let Some(db) = db {
+    if let Some(db) = db.filter(|db| db.is_file()) {
         match OpenCodeReader::new(db.to_path_buf(), since).read_week(since) {
             Ok(rows) => {
                 for row in rows.sessions {
@@ -4798,11 +4855,12 @@ mod tests {
             utc("2026-11-22T00:00:00Z").date_naive(),
             utc("2026-11-29T00:00:00Z").date_naive(),
         ];
-        let source = root.source(clock).with_ledger(LedgerConfig {
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
             path: Some(ledger_path.clone()),
             ledger: preseeded_ledger(now, &missing_days),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         let timings = LoopTimings {
             batch: Duration::from_millis(20),
             idle_rebuild: Duration::from_millis(50),
@@ -4868,16 +4926,18 @@ mod tests {
             ledger: preseeded_ledger(now, &[utc("2026-11-22T00:00:00Z").date_naive()]),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         source.run_ledger_backfill_sync();
         assert!(within(source.snapshot().month_usd.unwrap(), 4.0));
 
         let written = fs::read_to_string(&ledger_path).expect("the ledger file was written");
         let (_, clock) = movable_clock(now);
-        let reloaded = root.source(clock).with_ledger(LedgerConfig {
+        let mut reloaded = root.source(clock).with_ledger(LedgerConfig {
             path: None,
             ledger: Ledger::from_json(&written).expect("the file parses"),
             memory_since: week_start(now, &Utc),
         });
+        reloaded.cold_scan().expect("the scan succeeds");
         assert!(within(reloaded.snapshot().month_usd.unwrap(), 4.0));
     }
 
@@ -4917,6 +4977,7 @@ mod tests {
             ledger: preseeded_ledger(now, &[]),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         assert!(
             !source.remember_ledger_days(full),
             "the empty day must survive"
@@ -5145,6 +5206,7 @@ mod tests {
                 ),
                 memory_since: week_start(now, &Utc),
             });
+        source.cold_scan().expect("the scan succeeds");
         if locked {
             connection
                 .execute_batch("begin exclusive")
@@ -5203,6 +5265,7 @@ mod tests {
             ),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         let lock = locked.then(|| {
             fs::OpenOptions::new()
                 .read(true)
@@ -5475,13 +5538,16 @@ mod tests {
     fn month_with_opencode(root: &TempRoot, db: &Path) -> DataSource<Utc> {
         let now = utc("2026-12-02T12:00:00Z");
         let (_, clock) = movable_clock(now);
-        root.source(clock)
+        let mut source = root
+            .source(clock)
             .with_opencode(db.to_path_buf())
             .with_ledger(LedgerConfig {
                 path: None,
                 ledger: preseeded_ledger(now, &[far_day()]),
                 memory_since: week_start(now, &Utc),
-            })
+            });
+        source.cold_scan().expect("the scan succeeds");
+        source
     }
 
     #[test]
@@ -5611,6 +5677,7 @@ mod tests {
             ledger: preseeded_ledger(now, &[far_day()]),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         source.run_ledger_backfill_sync();
         assert!(source.ledger_warned, "the failed save was not reported");
         assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
@@ -5654,6 +5721,7 @@ mod tests {
             ledger: preseeded_ledger(now, &[far_day()]),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         let (tx, rx) = mpsc::channel();
         source.attach_backfill_tx(tx);
         source.start_ledger_backfill();
@@ -5762,6 +5830,7 @@ mod tests {
             ledger: preseeded_ledger(now, &[far_day()]),
             memory_since: week_start(now, &Utc),
         });
+        source.cold_scan().expect("the scan succeeds");
         let (tx, rx) = mpsc::channel();
         source.attach_backfill_tx(tx);
         source.start_ledger_backfill();
@@ -5772,5 +5841,341 @@ mod tests {
             month.is_some_and(|usd| within(usd, 4.0)),
             "the backfill counted a filtered folder: {month:?}"
         );
+    }
+
+    fn backfill_month_with_db(name: &str, db: Option<&str>) -> Option<f64> {
+        let root = TempRoot::new(name);
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock);
+        if let Some(file) = db {
+            let path = root.path.join("oc").join(file);
+            fs::create_dir_all(path.parent().expect("a parent")).expect("the folder exists");
+            source = source.with_opencode(path);
+        }
+        let mut source = source.with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[day_of("2026-11-22T00:00:00Z")]),
+            memory_since: week_start(now, &Utc),
+        });
+        source.cold_scan().expect("the scan succeeds");
+        source.run_ledger_backfill_sync();
+        source.maintain_ledger();
+        source.snapshot().month_usd
+    }
+
+    #[test]
+    fn a_missing_opencode_db_still_backfills_the_claude_days() {
+        let month = backfill_month_with_db("oc-missing", Some("opencode.db"));
+        assert!(
+            month.is_some_and(|usd| within(usd, 4.0)),
+            "OpenCode is not installed (default db path, no file) and the 30 days stayed a dash: {month:?}"
+        );
+    }
+
+    #[test]
+    fn a_run_without_any_opencode_backfills_the_claude_days() {
+        let month = backfill_month_with_db("oc-none", None);
+        assert!(
+            month.is_some_and(|usd| within(usd, 4.0)),
+            "without OpenCode the month must hold the Claude days: {month:?}"
+        );
+    }
+
+    fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
+        let root = TempRoot::new(name);
+        let db = opencode_db_in(&root);
+        let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+        let created = "2026-11-30T23:50:00Z";
+        crate::opencode_source::fixtures::insert_session(
+            &connection,
+            "s1",
+            ms(created),
+            None,
+            ms(created),
+        );
+        crate::opencode_source::fixtures::insert_answer(
+            &connection,
+            "m1",
+            "s1",
+            "assistant",
+            ms(created),
+            ms(created),
+            &crate::opencode_source::fixtures::answer_data(
+                ms(created),
+                None,
+                "claude-opus-5-5",
+                0,
+                0,
+            ),
+        );
+        let evening = utc("2026-11-30T23:55:00Z");
+        let (seconds, clock) = movable_clock(evening);
+        let mut source = root
+            .source(clock)
+            .with_opencode(db.clone())
+            .with_ledger(LedgerConfig {
+                path: None,
+                ledger: filled_ledger(
+                    &Utc,
+                    day_of("2026-10-25T00:00:00Z"),
+                    day_of("2026-11-30T00:00:00Z"),
+                    &[],
+                ),
+                memory_since: week_start(evening, &Utc),
+            });
+        source.cold_scan().expect("the scan succeeds");
+        let finish = |at: &str| {
+            connection
+                .execute(
+                    "update session_message set time_updated = ?1, data = ?2 where id = 'm1'",
+                    rusqlite::params![
+                        ms(at),
+                        crate::opencode_source::fixtures::answer_data(
+                            ms(created),
+                            Some(ms(at)),
+                            "claude-opus-5-5",
+                            1_000_000,
+                            0,
+                        )
+                    ],
+                )
+                .expect("the answer completes");
+            connection
+                .execute(
+                    "update session_v2 set time_updated = ?1 where id = 's1'",
+                    rusqlite::params![ms(at)],
+                )
+                .expect("the session updates");
+        };
+        let capture = "2026-12-01T00:31:00Z";
+        let early = completed < capture;
+        if early {
+            seconds.store(utc(completed).timestamp(), Ordering::SeqCst);
+            finish(completed);
+            source.read_opencode(OpencodeRead::New);
+        }
+        seconds.store(utc(capture).timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        if !early {
+            seconds.store(utc(completed).timestamp(), Ordering::SeqCst);
+            finish(completed);
+            source.read_opencode(OpencodeRead::New);
+        }
+        let now = utc("2026-12-01T01:00:00Z");
+        seconds.store(now.timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        let snapshot = source.snapshot();
+        let truth = month_truth(&root.path, Some(&db), &Utc, now);
+        (
+            snapshot.month_usd.expect("the month is known"),
+            snapshot.week_usd,
+            truth,
+        )
+    }
+
+    #[test]
+    fn an_opencode_answer_completed_after_the_grace_still_reaches_the_month() {
+        let (month, week, truth) = late_opencode_month("late-oc", "2026-12-01T00:45:00Z");
+        assert!(
+            month + 1e-9 >= week && within(month, truth),
+            "Monday was captured before its answer completed: 30 days {month} < week {week}, truth {truth}"
+        );
+    }
+
+    #[test]
+    fn an_opencode_answer_completed_inside_the_grace_is_captured_whole() {
+        let (month, week, truth) = late_opencode_month("late-oc-control", "2026-12-01T00:20:00Z");
+        assert!(month + 1e-9 >= week && within(month, truth));
+    }
+
+    fn root_appears(name: &str, missing_at_start: bool) -> (Option<f64>, f64, f64) {
+        let root = TempRoot::missing(name);
+        let monday = || {
+            root.write(
+                "p/mon.jsonl",
+                &format!(
+                    "{}\n{}",
+                    prompt("2026-11-30T10:00:00.000Z"),
+                    opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
+                ),
+                Some(epoch("2026-11-30T10:01:00Z")),
+            );
+        };
+        if !missing_at_start {
+            monday();
+        }
+        let start = utc("2026-12-02T09:00:00Z");
+        let (seconds, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(start - TimeDelta::minutes(30), &Utc),
+        });
+        source.cold_scan().ok();
+        source.maintain_ledger();
+        if missing_at_start {
+            monday();
+            source.cold_scan().expect("the folder is back");
+        }
+        let now = utc("2026-12-02T10:00:00Z");
+        seconds.store(now.timestamp(), Ordering::SeqCst);
+        source.maintain_ledger();
+        let snapshot = source.snapshot();
+        (
+            snapshot.month_usd,
+            snapshot.week_usd,
+            month_truth(&root.path, None, &Utc, now),
+        )
+    }
+
+    #[test]
+    fn a_logs_folder_missing_at_the_start_does_not_freeze_this_week_at_zero() {
+        let (month, week, truth) = root_appears("root-late", true);
+        assert!(
+            month.is_none_or(|usd| within(usd, truth)),
+            "days were captured from a memory that never read the folder: 30 days {month:?}, week {week}, truth {truth}"
+        );
+    }
+
+    #[test]
+    fn a_logs_folder_present_from_the_start_captures_this_week() {
+        let (month, week, truth) = root_appears("root-present", false);
+        assert!(
+            month.is_some_and(|usd| within(usd, truth)),
+            "the week was not captured from a whole memory: {month:?}, week {week}, truth {truth}"
+        );
+    }
+
+    #[cfg(windows)]
+    fn log_locked_at_scan(name: &str, locked: bool) -> (Option<f64>, f64) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = TempRoot::new(name);
+        root.write(
+            "p/mon.jsonl",
+            &format!(
+                "{}\n{}",
+                prompt("2026-11-30T10:00:00.000Z"),
+                opus_line("2026-11-30T10:01:00.000Z", "msg_mon", "end_turn")
+            ),
+            Some(epoch("2026-11-30T10:01:00Z")),
+        );
+        let start = utc("2026-12-02T09:00:00Z");
+        let (_, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &Utc,
+                day_of("2026-10-25T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[],
+            ),
+            memory_since: week_start(start, &Utc),
+        });
+        let lock = locked.then(|| {
+            fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(root.path.join("p/mon.jsonl"))
+                .expect("the exclusive open succeeds")
+        });
+        source.cold_scan().expect("the folder reads");
+        source.maintain_ledger();
+        drop(lock);
+        let ledger = source.ledger.take().expect("a ledger");
+        let later = utc("2026-12-02T10:00:00Z");
+        let (_, clock) = movable_clock(later);
+        let mut restarted = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger,
+            memory_since: week_start(later, &Utc),
+        });
+        restarted.cold_scan().expect("the folder reads");
+        restarted.maintain_ledger();
+        (
+            restarted.snapshot().month_usd,
+            month_truth(&root.path, None, &Utc, later),
+        )
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_log_locked_during_the_cold_scan_is_not_captured_as_final() {
+        let (month, truth) = log_locked_at_scan("scan-lock", true);
+        assert!(
+            month.is_none_or(|usd| within(usd, truth)),
+            "a log the cold scan could not open was captured as a final day: month {month:?} vs truth {truth}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_log_open_during_the_cold_scan_is_captured_as_final() {
+        let (month, truth) = log_locked_at_scan("scan-lock-control", false);
+        assert!(
+            month.is_some_and(|usd| within(usd, truth)),
+            "the open log was not captured: {month:?} vs truth {truth}"
+        );
+    }
+
+    #[test]
+    fn a_finished_backfill_thread_stops_the_polling_and_waits_an_hour() {
+        let root = TempRoot::new("finished-backfill");
+        let now = utc("2026-12-02T12:00:00Z");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let clock: Clock = Box::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            now
+        });
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[day_of("2026-11-22T00:00:00Z")]),
+            memory_since: week_start(now, &Utc),
+        });
+        source.backfill_running = true;
+        source.backfill_join = Some(std::thread::spawn(|| {}));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(source.note_backfill_stopped());
+        assert!(!source.backfill_running);
+        assert!(
+            source
+                .backfill_retry
+                .is_some_and(|at| at > Instant::now() + Duration::from_secs(3_000)),
+            "the hourly retry is not armed"
+        );
+        let (tx, rx) = mpsc::channel();
+        source.attach_backfill_tx(tx);
+        source.start_ledger_backfill();
+        assert!(
+            rx.recv_timeout(Duration::from_millis(300)).is_err() && !source.backfill_running,
+            "a backfill restarted before the hour"
+        );
+        source.backfill_running = true;
+        source.backfill_join = Some(std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(400));
+        }));
+        assert!(
+            !source.note_backfill_stopped(),
+            "a live thread counted as dead"
+        );
+        let (events, _snapshots, handle) = spawn_loop(source, LoopTimings::default());
+        std::thread::sleep(Duration::from_millis(900));
+        let before = calls.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_secs(2));
+        let wakes = calls.load(Ordering::SeqCst) - before;
+        drop(events);
+        handle.join().expect("the loop ends");
+        assert!(wakes < 3, "the loop still polls: {wakes}");
     }
 }
