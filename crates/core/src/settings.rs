@@ -46,6 +46,44 @@ impl Default for Position {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ShareRings {
+    Off,
+    Today,
+    #[default]
+    Week,
+}
+
+impl ShareRings {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            ShareRings::Off => 0,
+            ShareRings::Today => 1,
+            ShareRings::Week => 2,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> ShareRings {
+        match value {
+            0 => ShareRings::Off,
+            1 => ShareRings::Today,
+            _ => ShareRings::Week,
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ShareRings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("off") => ShareRings::Off,
+            Some("today") => ShareRings::Today,
+            _ => ShareRings::Week,
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     #[serde(default)]
@@ -54,6 +92,8 @@ pub struct Settings {
     pub prices: BTreeMap<String, ModelPrice>,
     #[serde(default = "default_session_filters")]
     pub session_filters: Vec<String>,
+    #[serde(default)]
+    pub share_rings: ShareRings,
 }
 
 fn default_session_filters() -> Vec<String> {
@@ -69,6 +109,7 @@ impl Default for Settings {
             position: Position::default(),
             prices: BTreeMap::new(),
             session_filters: default_session_filters(),
+            share_rings: ShareRings::default(),
         }
     }
 }
@@ -100,6 +141,16 @@ pub fn with_position(text: &str, position: &Position) -> Option<String> {
     table.insert(
         "position".to_string(),
         toml::Value::try_from(position).ok()?,
+    );
+    toml::to_string(&table).ok()
+}
+
+pub fn with_share_rings(text: &str, rings: ShareRings) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert(
+        "share_rings".to_string(),
+        toml::Value::try_from(rings).ok()?,
     );
     toml::to_string(&table).ok()
 }
@@ -185,6 +236,7 @@ mod tests {
                 .iter()
                 .map(|filter| filter.to_string())
                 .collect(),
+            share_rings: ShareRings::Week,
         }
     }
 
@@ -346,6 +398,7 @@ monitor = "\\\\.\\DISPLAY1""#,
                 ("c".to_string(), price(0.0, 0.0, 0.0, 0.125, 0.25)),
             ]),
             session_filters: vec!["custom-one".to_string(), "custom-two".to_string()],
+            share_rings: ShareRings::Today,
         };
         let text = settings.to_toml();
         assert_eq!(Settings::from_toml(&text).unwrap(), settings);
@@ -599,5 +652,93 @@ monitor = "\\\\.\\DISPLAY1""#,
             .collect();
         assert_eq!(back.prices, written, "{text}");
         assert_eq!(back.session_filters, Vec::<String>::new());
+    }
+
+    #[test]
+    fn share_rings_defaults_to_week() {
+        assert_eq!(Settings::default().share_rings, ShareRings::Week);
+        assert_eq!(
+            Settings::from_toml("").unwrap().share_rings,
+            ShareRings::Week
+        );
+        assert_eq!(
+            Settings::from_toml("session_filters = []\n")
+                .unwrap()
+                .share_rings,
+            ShareRings::Week
+        );
+    }
+
+    #[test]
+    fn share_rings_round_trips_as_a_lowercase_word() {
+        for (name, rings) in [
+            ("off", ShareRings::Off),
+            ("today", ShareRings::Today),
+            ("week", ShareRings::Week),
+        ] {
+            let settings = Settings {
+                share_rings: rings,
+                ..Settings::default()
+            };
+            let text = settings.to_toml();
+            assert!(
+                text.contains(&format!("share_rings = \"{name}\"")),
+                "{text}"
+            );
+            assert_eq!(Settings::from_toml(&text).unwrap().share_rings, rings);
+        }
+        assert_eq!(
+            Settings::from_toml("share_rings = \"today\"")
+                .unwrap()
+                .share_rings,
+            ShareRings::Today
+        );
+    }
+
+    #[test]
+    fn an_unknown_share_rings_value_falls_back_to_the_default() {
+        for value in ["\"month\"", "5", "true", "{ a = 1 }"] {
+            let text = format!("share_rings = {value}\nsession_filters = [\"-x-\"]\n");
+            let settings = Settings::from_toml(&text)
+                .unwrap_or_else(|error| panic!("{text} must load: {error}"));
+            assert_eq!(settings.share_rings, ShareRings::Week, "{text}");
+            assert_eq!(settings.session_filters, vec!["-x-"], "{text}");
+        }
+    }
+
+    #[test]
+    fn with_share_rings_keeps_prices_and_position_byte_for_byte() {
+        let created =
+            with_share_rings(&sample().to_toml(), ShareRings::Week).expect("a valid file");
+        let text =
+            with_share_rings(&created, ShareRings::Today).expect("a valid file has a rewrite");
+        assert!(text.contains("share_rings = \"today\""), "{text}");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.share_rings, ShareRings::Today);
+        assert_eq!(
+            settings,
+            Settings {
+                share_rings: ShareRings::Today,
+                ..sample()
+            }
+        );
+        let created_tables = &created[created.find("\n[").expect("a table") + 1..];
+        let text_tables = &text[text.find("\n[").expect("a table") + 1..];
+        assert_eq!(created_tables, text_tables, "{text}");
+        assert_eq!(with_share_rings("[prices.x\n", ShareRings::Off), None);
+    }
+
+    #[test]
+    fn with_share_rings_keeps_keys_this_version_does_not_know() {
+        let text = with_share_rings(
+            "start_hidden = true\n[prices.\"m\"]\ninput = 1.0\n",
+            ShareRings::Off,
+        )
+        .expect("a valid file has a rewrite");
+        assert!(text.contains("start_hidden = true"), "{text}");
+        assert!(text.contains("share_rings = \"off\""), "{text}");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.share_rings, ShareRings::Off);
+        assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
     }
 }

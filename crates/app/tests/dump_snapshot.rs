@@ -62,6 +62,8 @@ const DEFAULT_OUTPUT: &str = concat!(
     "ring -\n",
     "today $5.50\n",
     "week $7.50\n",
+    "models opus=$6.00,sonnet=$1.00,haiku=$0.50\n",
+    "agents Claude=$7.50\n",
     "unpriced qwen3.8-flash-next\n",
     "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
 );
@@ -72,6 +74,8 @@ const EMPTY_OUTPUT: &str = concat!(
     "ring -\n",
     "today $0.00\n",
     "week $0.00\n",
+    "models -\n",
+    "agents -\n",
     "unpriced -\n",
     "seen -\n",
 );
@@ -194,6 +198,8 @@ fn empty_filters_show_scratch_folder() {
             "ring -\n",
             "today $9.50\n",
             "week $11.50\n",
+            "models opus=$10.00,sonnet=$1.00,haiku=$0.50\n",
+            "agents Claude=$11.50\n",
             "unpriced qwen3.8-flash-next\n",
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )
@@ -222,6 +228,8 @@ fn price_overrides_apply() {
             "ring -\n",
             "today $6.50\n",
             "week $8.50\n",
+            "models opus=$6.00,sonnet=$2.00,haiku=$0.50\n",
+            "agents Claude=$8.50\n",
             "unpriced -\n",
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )
@@ -300,6 +308,8 @@ fn fake_limits_show_bars_and_ring() {
             "ring five-hour used=60.0\n",
             "today $5.50\n",
             "week $7.50\n",
+            "models opus=$6.00,sonnet=$1.00,haiku=$0.50\n",
+            "agents Claude=$7.50\n",
             "unpriced qwen3.8-flash-next\n",
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )
@@ -412,6 +422,8 @@ fn opencode_db_fixture_adds_its_session_to_the_dump() {
             "ring -\n",
             "today $9.50\n",
             "week $11.50\n",
+            "models opus=$10.00,sonnet=$1.00,haiku=$0.50\n",
+            "agents Claude=$7.50,OpenCode=$4.00\n",
             "unpriced qwen3.8-flash-next\n",
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )
@@ -493,6 +505,8 @@ fn a_t3_link_folds_the_opencode_child_into_its_claude_thread() {
             "ring -\n",
             "today $9.50\n",
             "week $11.50\n",
+            "models opus=$10.00,sonnet=$1.00,haiku=$0.50\n",
+            "agents Claude=$7.50,OpenCode=$4.00\n",
             "unpriced qwen3.8-flash-next\n",
             "seen claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5,qwen3.8-flash-next\n",
         )

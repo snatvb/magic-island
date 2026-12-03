@@ -1,14 +1,15 @@
 use std::rc::Rc;
 
-use agent_island_core::island::{Collapsed, IslandSnapshot, SessionRow};
+use agent_island_core::island::{Collapsed, IslandSnapshot, SessionRow, Share};
 use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
+use agent_island_core::settings::ShareRings;
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{BarView, IslandWindow, RowView};
+use crate::{BarView, IslandWindow, LegendEntry, RowView, ShareSlice};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollapsedView {
@@ -143,6 +144,157 @@ pub struct ExpandedView {
     pub bars: Vec<BarView>,
     pub today: String,
     pub week: String,
+    pub shares_visible: bool,
+    pub model_slices: Vec<SliceView>,
+    pub model_legend: Vec<LegendView>,
+    pub agent_slices: Vec<SliceView>,
+    pub agent_legend: Vec<LegendView>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SliceView {
+    pub commands: String,
+    pub colour: (u8, u8, u8),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LegendView {
+    pub label: String,
+    pub percent: String,
+    pub colour: (u8, u8, u8),
+}
+
+const OUTER: f64 = 20.0;
+const INNER: f64 = 13.0;
+const OTHER_COLOUR: (u8, u8, u8) = (0x66, 0x66, 0x66);
+const MODEL_COLOURS: [(u8, u8, u8); 4] = [
+    (0xe0, 0x7a, 0x4f),
+    (0x60, 0xa5, 0xfa),
+    (0x34, 0xd3, 0x99),
+    (0xa7, 0x8b, 0xfa),
+];
+
+fn agent_colour(label: &str) -> (u8, u8, u8) {
+    match label {
+        "OpenCode" => (0xdd, 0xdd, 0xdd),
+        _ => (0xe0, 0x7a, 0x4f),
+    }
+}
+
+fn coordinate(value: f64) -> String {
+    let text = format!("{value:.3}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn point(radius: f64, degrees: f64) -> (f64, f64) {
+    let radians = degrees.to_radians();
+    (
+        OUTER + radius * radians.sin(),
+        OUTER - radius * radians.cos(),
+    )
+}
+
+fn sector_path(start: f64, end: f64) -> String {
+    let (x0, y0) = point(OUTER, start);
+    let (x1, y1) = point(OUTER, end);
+    let (i0x, i0y) = point(INNER, start);
+    let (i1x, i1y) = point(INNER, end);
+    let large = if end - start > 180.0 { 1 } else { 0 };
+    format!(
+        "M {} {} A 20 20 0 {large} 1 {} {} L {} {} A 13 13 0 {large} 0 {} {} Z",
+        coordinate(x0),
+        coordinate(y0),
+        coordinate(x1),
+        coordinate(y1),
+        coordinate(i1x),
+        coordinate(i1y),
+        coordinate(i0x),
+        coordinate(i0y),
+    )
+}
+
+fn full_ring_path() -> String {
+    "M 20 0 A 20 20 0 1 1 20 40 A 20 20 0 1 1 20 0 M 20 7 A 13 13 0 1 0 20 33 A 13 13 0 1 0 20 7 Z"
+        .to_string()
+}
+
+struct Displayed {
+    label: String,
+    usd: f64,
+    colour: (u8, u8, u8),
+}
+
+fn displayed_entries(shares: &[Share], model: bool) -> Vec<Displayed> {
+    let colour_at = |index: usize, label: &str| {
+        if model {
+            MODEL_COLOURS[index % MODEL_COLOURS.len()]
+        } else {
+            agent_colour(label)
+        }
+    };
+    let shown = |share: &Share, index: usize| Displayed {
+        label: share.label.clone(),
+        usd: share.usd,
+        colour: colour_at(index, &share.label),
+    };
+    if shares.len() <= 4 {
+        return shares
+            .iter()
+            .enumerate()
+            .map(|(i, s)| shown(s, i))
+            .collect();
+    }
+    let mut entries: Vec<Displayed> = shares
+        .iter()
+        .take(3)
+        .enumerate()
+        .map(|(i, s)| shown(s, i))
+        .collect();
+    entries.push(Displayed {
+        label: "Other".to_string(),
+        usd: shares.iter().skip(3).map(|share| share.usd).sum(),
+        colour: OTHER_COLOUR,
+    });
+    entries
+}
+
+fn percent_text(usd: f64, total: f64) -> String {
+    let value = usd / total * 100.0;
+    if value < 1.0 {
+        "<1%".to_string()
+    } else {
+        format!("{}%", value.round())
+    }
+}
+
+fn ring(shares: &[Share], model: bool) -> (Vec<SliceView>, Vec<LegendView>) {
+    let entries = displayed_entries(shares, model);
+    let total: f64 = entries.iter().map(|entry| entry.usd).sum();
+    if total <= 0.0 {
+        return (Vec::new(), Vec::new());
+    }
+    let mut slices = Vec::new();
+    let mut legend = Vec::new();
+    let mut start = 0.0;
+    for entry in &entries {
+        let sweep = entry.usd / total * 360.0;
+        let commands = if entries.len() == 1 {
+            full_ring_path()
+        } else {
+            sector_path(start, start + sweep)
+        };
+        slices.push(SliceView {
+            commands,
+            colour: entry.colour,
+        });
+        legend.push(LegendView {
+            label: entry.label.clone(),
+            percent: percent_text(entry.usd, total),
+            colour: entry.colour,
+        });
+        start += sweep;
+    }
+    (slices, legend)
 }
 
 pub fn format_turn(elapsed: TimeDelta) -> String {
@@ -205,7 +357,11 @@ pub fn bar_kind(kind: &LimitKind) -> i32 {
     }
 }
 
-pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
+pub fn expanded_view(
+    snapshot: &IslandSnapshot,
+    now: DateTime<Utc>,
+    rings: ShareRings,
+) -> ExpandedView {
     let mut rows: Vec<RowView> = Vec::new();
     for row in &snapshot.rows {
         rows.push(row_view(row, false, now));
@@ -232,12 +388,39 @@ pub fn expanded_view(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedV
             }
         })
         .collect();
+    let (models, agents) = match rings {
+        ShareRings::Off => (&Vec::new(), &Vec::new()),
+        ShareRings::Today => (&snapshot.today_models, &snapshot.today_agents),
+        ShareRings::Week => (&snapshot.week_models, &snapshot.week_agents),
+    };
+    let (model_slices, model_legend) = ring(models, true);
+    let (agent_slices, agent_legend) = ring(agents, false);
     ExpandedView {
         rows,
         hidden: snapshot.hidden_rows as i32,
         bars,
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),
+        shares_visible: !model_slices.is_empty() || !agent_slices.is_empty(),
+        model_slices,
+        model_legend,
+        agent_slices,
+        agent_legend,
+    }
+}
+
+fn slint_slice(slice: &SliceView) -> ShareSlice {
+    ShareSlice {
+        commands: slice.commands.as_str().into(),
+        colour: slint::Color::from_rgb_u8(slice.colour.0, slice.colour.1, slice.colour.2),
+    }
+}
+
+fn slint_legend(entry: &LegendView) -> LegendEntry {
+    LegendEntry {
+        label: entry.label.as_str().into(),
+        percent: entry.percent.as_str().into(),
+        colour: slint::Color::from_rgb_u8(entry.colour.0, entry.colour.1, entry.colour.2),
     }
 }
 
@@ -247,6 +430,31 @@ pub fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
     island.set_bars(ModelRc::from(Rc::new(VecModel::from(view.bars.clone()))));
     island.set_today(view.today.as_str().into());
     island.set_week(view.week.as_str().into());
+    island.set_shares_visible(view.shares_visible);
+    island.set_model_slices(ModelRc::from(Rc::new(VecModel::from(
+        view.model_slices
+            .iter()
+            .map(slint_slice)
+            .collect::<Vec<ShareSlice>>(),
+    ))));
+    island.set_model_legend(ModelRc::from(Rc::new(VecModel::from(
+        view.model_legend
+            .iter()
+            .map(slint_legend)
+            .collect::<Vec<LegendEntry>>(),
+    ))));
+    island.set_agent_slices(ModelRc::from(Rc::new(VecModel::from(
+        view.agent_slices
+            .iter()
+            .map(slint_slice)
+            .collect::<Vec<ShareSlice>>(),
+    ))));
+    island.set_agent_legend(ModelRc::from(Rc::new(VecModel::from(
+        view.agent_legend
+            .iter()
+            .map(slint_legend)
+            .collect::<Vec<LegendEntry>>(),
+    ))));
 }
 
 pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
@@ -269,6 +477,10 @@ mod tests {
             ring,
             today_usd: 0.0,
             week_usd: 0.0,
+            today_models: Vec::new(),
+            today_agents: Vec::new(),
+            week_models: Vec::new(),
+            week_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
@@ -501,11 +713,15 @@ mod tests {
             ring: None,
             today_usd: 0.0,
             week_usd: 0.0,
+            today_models: Vec::new(),
+            today_agents: Vec::new(),
+            week_models: Vec::new(),
+            week_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
         };
-        expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"))
+        expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week)
     }
 
     #[test]
@@ -860,7 +1076,7 @@ mod tests {
         let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, None);
         snapshot.today_usd = 34.0;
         snapshot.week_usd = 219.53;
-        let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"));
+        let view = expanded_view(&snapshot, utc("2026-11-25T06:20:00Z"), ShareRings::Week);
         assert_eq!(view.today, "$34.00");
         assert_eq!(view.week, "$219.53");
     }
@@ -913,5 +1129,152 @@ mod tests {
     fn a_collapsed_island_with_a_running_row_needs_no_tick() {
         let snapshot = snapshot_with_rows(vec![running_row("agent-island")]);
         assert!(!needs_turn_tick(Side::Collapsed, &snapshot));
+    }
+
+    fn share_list(entries: &[(&str, f64)]) -> Vec<Share> {
+        entries
+            .iter()
+            .map(|(label, usd)| Share {
+                label: (*label).to_string(),
+                usd: *usd,
+            })
+            .collect()
+    }
+
+    fn ring_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
+        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, None);
+        snapshot.week_models = share_list(models);
+        snapshot.week_agents = share_list(agents);
+        snapshot
+    }
+
+    fn rings(snapshot: &IslandSnapshot, mode: ShareRings) -> ExpandedView {
+        expanded_view(snapshot, utc("2026-11-25T06:20:00Z"), mode)
+    }
+
+    #[test]
+    fn six_models_keep_three_entries_and_merge_the_rest_into_other() {
+        let snapshot = ring_snapshot(
+            &[
+                ("a", 50.0),
+                ("b", 20.0),
+                ("c", 10.0),
+                ("d", 5.0),
+                ("e", 3.0),
+                ("f", 2.0),
+            ],
+            &[("Claude", 90.0)],
+        );
+        let view = rings(&snapshot, ShareRings::Week);
+        let legend: Vec<&str> = view
+            .model_legend
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(legend, ["a", "b", "c", "Other"]);
+        assert_eq!(view.model_legend[3].percent, "11%");
+        assert_eq!(view.model_legend[0].percent, "56%");
+        assert_eq!(view.model_legend[1].percent, "22%");
+        assert_eq!(view.model_slices.len(), 4);
+        assert_eq!(view.model_slices[3].colour, OTHER_COLOUR);
+        assert_eq!(view.model_slices[0].colour, MODEL_COLOURS[0]);
+    }
+
+    #[test]
+    fn exactly_four_models_are_all_shown_with_the_palette_in_order() {
+        let snapshot = ring_snapshot(
+            &[("a", 40.0), ("b", 30.0), ("c", 20.0), ("d", 10.0)],
+            &[("Claude", 60.0), ("OpenCode", 40.0)],
+        );
+        let view = rings(&snapshot, ShareRings::Week);
+        assert_eq!(view.model_legend.len(), 4);
+        let colours: Vec<(u8, u8, u8)> =
+            view.model_slices.iter().map(|slice| slice.colour).collect();
+        assert_eq!(colours, MODEL_COLOURS.to_vec());
+        let agents: Vec<&str> = view
+            .agent_legend
+            .iter()
+            .map(|entry| entry.label.as_str())
+            .collect();
+        assert_eq!(agents, ["Claude", "OpenCode"]);
+        assert_eq!(view.agent_slices[0].colour, (0xe0, 0x7a, 0x4f));
+        assert_eq!(view.agent_slices[1].colour, (0xdd, 0xdd, 0xdd));
+    }
+
+    #[test]
+    fn percents_round_and_a_share_below_one_percent_shows_below_one() {
+        let snapshot = ring_snapshot(&[("third", 2.0), ("two_thirds", 1.0)], &[("Claude", 1.0)]);
+        let view = rings(&snapshot, ShareRings::Week);
+        assert_eq!(view.model_legend[0].percent, "67%");
+        assert_eq!(view.model_legend[1].percent, "33%");
+        let tiny = ring_snapshot(
+            &[("big", 99.95), ("small", 0.03), ("smaller", 0.02)],
+            &[("Claude", 100.0)],
+        );
+        let view = rings(&tiny, ShareRings::Week);
+        assert_eq!(view.model_legend[0].percent, "100%");
+        assert_eq!(view.model_legend[1].percent, "<1%");
+        assert_eq!(view.model_legend[2].percent, "<1%");
+    }
+
+    #[test]
+    fn a_single_share_rings_as_one_full_ring_path() {
+        let snapshot = ring_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
+        let view = rings(&snapshot, ShareRings::Week);
+        assert_eq!(view.model_slices.len(), 1);
+        let commands = &view.model_slices[0].commands;
+        assert!(commands.starts_with('M'), "{commands}");
+        assert!(commands.ends_with('Z'), "{commands}");
+        assert!(commands.contains("A 20 20 0 1 1 20 40"), "{commands}");
+        assert!(commands.contains("A 13 13 0 1 0 20 33"), "{commands}");
+        assert_eq!(view.model_legend[0].percent, "100%");
+    }
+
+    #[test]
+    fn slice_paths_open_at_twelve_oclock_and_close() {
+        let snapshot = ring_snapshot(&[("big", 60.0), ("small", 40.0)], &[("Claude", 100.0)]);
+        let view = rings(&snapshot, ShareRings::Week);
+        assert_eq!(view.model_slices.len(), 2);
+        for slice in &view.model_slices {
+            assert!(slice.commands.starts_with('M'), "{}", slice.commands);
+            assert!(slice.commands.contains(" A "), "{}", slice.commands);
+            assert!(slice.commands.ends_with('Z'), "{}", slice.commands);
+        }
+        assert!(
+            view.model_slices[0].commands.starts_with("M 20 0 "),
+            "{}",
+            view.model_slices[0].commands
+        );
+        assert!(
+            view.model_slices[0].commands.contains("A 20 20 0 1 1"),
+            "216° arc"
+        );
+        assert!(
+            view.model_slices[1].commands.contains("A 20 20 0 0 1"),
+            "144° arc"
+        );
+    }
+
+    #[test]
+    fn a_zero_week_hides_the_share_line() {
+        let snapshot = ring_snapshot(&[], &[]);
+        assert!(!rings(&snapshot, ShareRings::Week).shares_visible);
+        assert!(!rings(&snapshot, ShareRings::Today).shares_visible);
+    }
+
+    #[test]
+    fn off_hides_the_line_and_today_uses_todays_lists() {
+        let mut snapshot = ring_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
+        snapshot.today_models = share_list(&[("sonnet", 1.0)]);
+        snapshot.today_agents = share_list(&[("OpenCode", 1.0)]);
+        assert!(!rings(&snapshot, ShareRings::Off).shares_visible);
+        assert!(rings(&snapshot, ShareRings::Off).model_slices.is_empty());
+        let week = rings(&snapshot, ShareRings::Week);
+        assert!(week.shares_visible);
+        assert_eq!(week.model_legend[0].label, "opus");
+        let today = rings(&snapshot, ShareRings::Today);
+        assert!(today.shares_visible);
+        assert_eq!(today.model_legend[0].label, "sonnet");
+        assert_eq!(today.agent_legend[0].label, "OpenCode");
     }
 }

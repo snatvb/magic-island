@@ -3,7 +3,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use agent_island_core::pricing::{ModelPrice, PriceTable};
-use agent_island_core::settings::{Position, Settings, with_position, with_price_changes};
+use agent_island_core::settings::{
+    Position, Settings, ShareRings, with_position, with_price_changes, with_share_rings,
+};
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
 
@@ -125,6 +127,24 @@ pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
         })?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
             position: position.clone(),
+            ..Settings::default()
+        }
+        .to_toml(),
+        Err(error) => return Err(error),
+    };
+    write_atomically(path, &text)
+}
+
+pub fn save_share_rings(path: &Path, rings: ShareRings) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => with_share_rings(&text, rings).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "settings file is not valid TOML; the share rings were not saved",
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
+            share_rings: rings,
             ..Settings::default()
         }
         .to_toml(),
@@ -702,6 +722,48 @@ mod tests {
             "{:?}",
             tmp_files(&dir.path)
         );
+    }
+
+    #[test]
+    fn save_share_rings_creates_a_file_with_the_choice_when_it_is_missing() {
+        let dir = TempDir::new("save-rings-new");
+        let file = dir.path.join("settings.toml");
+        save_share_rings(&file, ShareRings::Today).unwrap();
+        assert_eq!(read_back(&file).share_rings, ShareRings::Today);
+    }
+
+    #[test]
+    fn save_share_rings_keeps_prices_position_and_unknown_keys() {
+        let dir = TempDir::new("save-rings-keep");
+        let file = dir.write(
+            "settings.toml",
+            "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+        );
+        save_share_rings(&file, ShareRings::Off).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("start_hidden = true"), "{text}");
+        assert!(text.contains("share_rings = \"off\""), "{text}");
+        let settings = read_back(&file);
+        assert_eq!(settings.share_rings, ShareRings::Off);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY1".to_string())
+        );
+        assert_eq!(settings.prices["my-model"].input, 1.0);
+    }
+
+    #[test]
+    fn save_share_rings_refuses_a_half_typed_file_without_touching_it() {
+        let dir = TempDir::new("save-rings-half-typed");
+        let half_typed = "session_filters = []\n[prices.other\n".to_string();
+        let file = dir.write("settings.toml", &half_typed);
+        let error = save_share_rings(&file, ShareRings::Week).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("the share rings were not saved"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
     }
 
     fn qwen_price() -> agent_island_core::pricing::ModelPrice {

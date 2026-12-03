@@ -209,6 +209,35 @@ impl Session {
         self.cost(prices, |at| at >= from && at < to)
     }
 
+    pub fn cost_by_model_between(
+        &self,
+        prices: &PriceTable,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Vec<(String, f64)> {
+        let (from, to) = (from.timestamp(), to.timestamp());
+        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
+        for message in self
+            .stored_messages()
+            .filter(|message| message.at >= from && message.at < to)
+        {
+            let model = self.model_ids[message.model as usize].as_str();
+            let cost = prices
+                .cost_with_report(
+                    model,
+                    &message.usage,
+                    message.speed,
+                    message.reported_cost(),
+                )
+                .unwrap_or_default();
+            *totals.entry(model).or_default() += cost;
+        }
+        totals
+            .into_iter()
+            .map(|(model, usd)| (model.to_string(), usd))
+            .collect()
+    }
+
     pub fn models_seen(&self) -> BTreeSet<String> {
         self.stored_messages()
             .map(|message| self.model_ids[message.model as usize].clone())
@@ -1242,6 +1271,47 @@ mod tests {
         );
         let cost = session.cost_between(&prices, at(10, 0, 0), at(11, 0, 0));
         assert!(within(cost, 4.0), "{cost:?}");
+    }
+
+    #[test]
+    fn cost_by_model_between_groups_the_window_money_by_model() {
+        let prices = PriceTable::embedded();
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                assistant(
+                    at(9, 0, 0),
+                    "msg_1",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000_000, 0),
+                ),
+                assistant(
+                    at(10, 30, 0),
+                    "msg_2",
+                    Some("req_1"),
+                    "claude-sonnet-5-5",
+                    None,
+                    usage(1_000_000, 0),
+                ),
+                assistant(
+                    at(11, 0, 0),
+                    "msg_3",
+                    Some("req_1"),
+                    OPUS,
+                    None,
+                    usage(1_000_000, 0),
+                ),
+            ],
+        );
+        let by_model = session.cost_by_model_between(&prices, at(10, 0, 0), at(12, 0, 0));
+        assert_eq!(by_model.len(), 2, "{by_model:?}");
+        assert_eq!(by_model[0].0, OPUS);
+        assert!(within(by_model[0].1, 4.0), "{:?}", by_model[0]);
+        assert_eq!(by_model[1].0, "claude-sonnet-5-5");
+        assert!(within(by_model[1].1, 2.0), "{:?}", by_model[1]);
     }
 
     #[test]

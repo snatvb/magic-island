@@ -21,13 +21,14 @@ mod tray;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_island_core::island::IslandSnapshot;
 use agent_island_core::motion::Side;
+use agent_island_core::settings::ShareRings;
 use chrono::Local;
 use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
@@ -97,15 +98,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _presence_driver = presence_driver::PresenceDriver::start(&island);
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
+    let rings_mode = Arc::new(AtomicU8::new(settings.borrow().share_rings.to_u8()));
 
     let demo_width = options.demo_width;
     let clock_options = options.clone();
     let weak = island.as_weak();
     let latest_for_data = latest.clone();
+    let rings_for_data = rings_mode.clone();
     let data_events = data::spawn_data_thread(source, move |snapshot| {
         let collapsed = bridge::collapsed_view(&snapshot);
         let clock = config::clock_from_options(&clock_options);
-        let expanded = bridge::expanded_view(&snapshot, clock());
+        let rings = ShareRings::from_u8(rings_for_data.load(Ordering::Relaxed));
+        let expanded = bridge::expanded_view(&snapshot, clock(), rings);
         if let Ok(mut guard) = latest_for_data.lock() {
             *guard = Some(snapshot.clone());
         }
@@ -136,6 +140,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_island = island.as_weak();
     let tick_latest = latest.clone();
     let tick_driver = driver.clone();
+    let tick_rings = rings_mode.clone();
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
         let Ok(guard) = tick_latest.lock() else {
@@ -148,7 +153,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return;
         };
         if bridge::needs_turn_tick(tick_driver.side(), snapshot) {
-            bridge::show_expanded(&island, &bridge::expanded_view(snapshot, clock()));
+            let rings = ShareRings::from_u8(tick_rings.load(Ordering::Relaxed));
+            bridge::show_expanded(&island, &bridge::expanded_view(snapshot, clock(), rings));
         }
     });
 
@@ -194,6 +200,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config::settings_file(&options),
         data_events.clone(),
         latest.clone(),
+        settings_window::ShareRingsHandle {
+            mode: rings_mode.clone(),
+            clock: config::clock_from_options(&options),
+        },
     );
     let settings_slot: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
     let open_panel = Rc::clone(&settings_panel);

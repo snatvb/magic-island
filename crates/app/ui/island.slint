@@ -122,6 +122,77 @@ export struct BarView {
     resets: string,
 }
 
+export struct ShareSlice {
+    commands: string,
+    colour: color,
+}
+
+export struct LegendEntry {
+    label: string,
+    percent: string,
+    colour: color,
+}
+
+component ShareRing inherits Rectangle {
+    in property <[ShareSlice]> slices;
+    width: 40px;
+    height: 40px;
+    for slice in root.slices : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 40;
+        viewbox-height: 40;
+        commands: slice.commands;
+        fill: slice.colour;
+    }
+}
+
+component ShareLegend inherits VerticalLayout {
+    in property <[LegendEntry]> entries;
+    alignment: center;
+    for entry in root.entries : HorizontalLayout {
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 2px;
+                background: entry.colour;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: entry.label;
+            color: Theme.secondary;
+            font-size: 11px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 34px;
+            text: entry.percent;
+            color: Theme.tertiary;
+            font-size: 11px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SharePair inherits HorizontalLayout {
+    in property <[ShareSlice]> slices;
+    in property <[LegendEntry]> entries;
+    spacing: 8px;
+    ShareRing {
+        slices: root.slices;
+    }
+    ShareLegend {
+        horizontal-stretch: 1;
+        entries: root.entries;
+    }
+}
+
 component BarText inherits HorizontalLayout {
     in property <BarView> bar;
     in property <color> ink;
@@ -291,6 +362,11 @@ export component IslandWindow inherits Window {
     in property <[BarView]> bars;
     in property <string> today;
     in property <string> week;
+    in property <bool> shares-visible;
+    in property <[ShareSlice]> model-slices;
+    in property <[LegendEntry]> model-legend;
+    in property <[ShareSlice]> agent-slices;
+    in property <[LegendEntry]> agent-legend;
     in property <float> expansion: 0;
     in property <float> h-align: 0.5;
     in property <float> v-align: 0;
@@ -418,6 +494,19 @@ export component IslandWindow inherits Window {
                     font-size: 12px;
                 }
                 Rectangle { height: 1px; background: Theme.fill; }
+                if root.shares-visible : HorizontalLayout {
+                    spacing: 12px;
+                    SharePair {
+                        horizontal-stretch: 1;
+                        slices: root.model-slices;
+                        entries: root.model-legend;
+                    }
+                    SharePair {
+                        horizontal-stretch: 1;
+                        slices: root.agent-slices;
+                        entries: root.agent-legend;
+                    }
+                }
                 HorizontalLayout {
                     spacing: 6px;
                     Text { text: "Today"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
@@ -768,6 +857,38 @@ component SectionHeader inherits Text {
     font-weight: 600;
 }
 
+component SegmentedChoice inherits Rectangle {
+    in property <int> selected;
+    in property <[string]> options;
+    callback chosen(int);
+    height: 32px;
+    border-radius: 8px;
+    clip: true;
+    background: Theme.fill;
+    HorizontalLayout {
+        spacing: 2px;
+        padding: 2px;
+        for option[index] in root.options : Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 6px;
+            background: index == root.selected ? Theme.card : transparent;
+            Text {
+                text: option;
+                color: index == root.selected ? Theme.label : Theme.secondary;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.chosen(index);
+                }
+            }
+        }
+    }
+}
+
 export component SettingsWindow inherits Window {
     title: "Agent Island — Settings";
     icon: @image-url("assets/tray.png");
@@ -781,11 +902,13 @@ export component SettingsWindow inherits Window {
     in property <string> status;
     in property <bool> status-ok: true;
     in-out property <string> new-model;
+    in property <int> share-rings: 2;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
     callback add-model(string);
     callback model-removed(int);
+    callback share-rings-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -804,6 +927,41 @@ export component SettingsWindow inherits Window {
                 font-weight: 700;
             }
             Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "PANEL";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                HorizontalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Show who gets the money in the expanded panel";
+                        color: Theme.label;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    SegmentedChoice {
+                        width: 240px;
+                        selected: root.share-rings;
+                        options: ["Off", "Today", "Week"];
+                        chosen(index) => {
+                            root.share-rings-changed(index);
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 24px; }
             HorizontalLayout {
                 padding-left: 16px;
                 SectionHeader {

@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak as RcWeak};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,12 +12,13 @@ use agent_island_core::pricing::{
     ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable, format_price,
     parse_price_input,
 };
-use agent_island_core::settings::{Position, Settings};
+use agent_island_core::settings::{Position, Settings, ShareRings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::NORMAL_WINDOW;
+use crate::bridge;
 use crate::config;
-use crate::data::DataEvent;
+use crate::data::{Clock, DataEvent};
 use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
 use crate::{IslandWindow, PriceRowView, SettingsWindow, Theme};
 
@@ -256,6 +257,11 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
     }
 }
 
+pub struct ShareRingsHandle {
+    pub mode: Arc<AtomicU8>,
+    pub clock: Clock,
+}
+
 pub struct SettingsPanel {
     island: Weak<IslandWindow>,
     placed: Rc<Cell<Option<Placed>>>,
@@ -271,6 +277,7 @@ pub struct SettingsPanel {
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
     pending: Timer,
+    rings: ShareRingsHandle,
     me: RefCell<RcWeak<SettingsPanel>>,
 }
 
@@ -282,6 +289,7 @@ impl SettingsPanel {
         settings_file: Option<PathBuf>,
         data_events: Sender<DataEvent>,
         latest: Arc<Mutex<Option<IslandSnapshot>>>,
+        rings: ShareRingsHandle,
     ) -> Rc<SettingsPanel> {
         let panel = Rc::new(SettingsPanel {
             island,
@@ -298,6 +306,7 @@ impl SettingsPanel {
             status: RefCell::new((String::new(), true)),
             views: Rc::new(VecModel::default()),
             pending: Timer::default(),
+            rings,
             me: RefCell::new(RcWeak::new()),
         });
         *panel.me.borrow_mut() = Rc::downgrade(&panel);
@@ -360,6 +369,12 @@ impl SettingsPanel {
         let for_remove = Rc::clone(self);
         window.on_model_removed(move |row| {
             for_remove.remove_model(row);
+        });
+        let mode = self.settings.borrow().share_rings.to_u8() as i32;
+        window.set_share_rings(mode);
+        let for_rings = Rc::clone(self);
+        window.on_share_rings_changed(move |index| {
+            for_rings.set_share_rings(ShareRings::from_u8(index as u8));
         });
     }
 
@@ -620,6 +635,27 @@ impl SettingsPanel {
                 false,
             ),
             _ => self.set_status("✓ The island is back at the top center", true),
+        }
+    }
+
+    fn set_share_rings(&self, rings: ShareRings) {
+        self.rings.mode.store(rings.to_u8(), Ordering::Relaxed);
+        self.settings.borrow_mut().share_rings = rings;
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_share_rings(path, rings));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+        if let Some(island) = self.island.upgrade()
+            && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
+        {
+            bridge::show_expanded(
+                &island,
+                &bridge::expanded_view(&snapshot, (self.rings.clock)(), rings),
+            );
         }
     }
 }
@@ -1038,10 +1074,21 @@ mod tests {
             ring: None,
             today_usd: 0.0,
             week_usd: 0.0,
+            today_models: Vec::new(),
+            today_agents: Vec::new(),
+            week_models: Vec::new(),
+            week_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: models.iter().map(|model| model.to_string()).collect(),
             reported_models: BTreeSet::new(),
         }
+    }
+
+    fn fixed_clock() -> Clock {
+        let at = DateTime::parse_from_rfc3339("2026-12-02T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        Box::new(move || at)
     }
 
     fn started_island(
@@ -1058,6 +1105,10 @@ mod tests {
             settings_file,
             events,
             Arc::new(Mutex::new(Some(snapshot_with(models)))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                clock: fixed_clock(),
+            },
         );
         (panel, received)
     }
@@ -1553,6 +1604,10 @@ mod tests {
             Some(path),
             events,
             Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Week.to_u8())),
+                clock: fixed_clock(),
+            },
         );
         panel.rebuild();
         let rows = panel.rows.borrow();
@@ -1613,6 +1668,46 @@ mod tests {
         assert_eq!(back.position, Position::default());
         assert!(back.prices.contains_key("claude-opus-5"));
         assert_eq!(panel.settings.borrow().position, Position::default());
+    }
+
+    #[test]
+    fn a_share_rings_choice_shares_the_mode_and_keeps_the_rest_of_the_file() {
+        let scratch = Scratch::new("share-rings");
+        let path = scratch.file("session_filters = []\nstart_hidden = true\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel.set_share_rings(ShareRings::Today);
+        assert_eq!(
+            panel.rings.mode.load(Ordering::Relaxed),
+            ShareRings::Today.to_u8()
+        );
+        assert_eq!(panel.settings.borrow().share_rings, ShareRings::Today);
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.share_rings, ShareRings::Today);
+        assert_eq!(back.session_filters, Vec::<String>::new());
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("start_hidden = true"),
+            "the unknown key was lost: {}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_broken_file_reports_that_the_share_rings_choice_was_not_saved() {
+        let scratch = Scratch::new("share-rings-broken");
+        let path = scratch.file("position = 5\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        panel.set_share_rings(ShareRings::Off);
+        assert_eq!(
+            panel.rings.mode.load(Ordering::Relaxed),
+            ShareRings::Off.to_u8()
+        );
+        assert_eq!(panel.settings.borrow().share_rings, ShareRings::Off);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "position = 5\n");
+        let status = panel.status.borrow();
+        assert!(!status.1, "{}", status.0);
+        assert!(status.0.starts_with("Not saved: "), "{}", status.0);
     }
 
     fn panel_now() -> DateTime<Utc> {

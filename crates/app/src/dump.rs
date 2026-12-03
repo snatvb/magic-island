@@ -3,7 +3,9 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use agent_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow};
+use agent_island_core::island::{
+    Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow, Share,
+};
 use agent_island_core::limits::{LimitKind, PaceVerdict};
 use agent_island_core::money::format_usd;
 
@@ -50,6 +52,8 @@ pub fn render_snapshot(snapshot: &IslandSnapshot) -> String {
     }
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
+    let _ = writeln!(text, "models {}", join_shares(&snapshot.week_models));
+    let _ = writeln!(text, "agents {}", join_shares(&snapshot.week_agents));
     let _ = writeln!(text, "unpriced {}", join_models(&snapshot.unpriced_models));
     let _ = writeln!(text, "seen {}", join_models(&snapshot.models_seen));
     text
@@ -133,6 +137,18 @@ fn join_models(models: &BTreeSet<String>) -> String {
     }
 }
 
+fn join_shares(shares: &[Share]) -> String {
+    if shares.is_empty() {
+        "-".to_string()
+    } else {
+        shares
+            .iter()
+            .map(|share| format!("{}={}", share.label, format_usd(share.usd)))
+            .collect::<Vec<String>>()
+            .join(",")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +189,10 @@ mod tests {
             ring: None,
             today_usd: 0.0,
             week_usd: 0.0,
+            today_models: Vec::new(),
+            today_agents: Vec::new(),
+            week_models: Vec::new(),
+            week_agents: Vec::new(),
             unpriced_models: BTreeSet::new(),
             models_seen: BTreeSet::new(),
             reported_models: BTreeSet::new(),
@@ -203,7 +223,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             render_snapshot(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntoday $0.00\nweek $0.00\nmodels -\nagents -\nunpriced -\nseen -\n"
         );
     }
 
@@ -334,6 +354,32 @@ mod tests {
     }
 
     #[test]
+    fn shares_print_their_order_and_money_after_the_week_line() {
+        let mut snapshot = empty_snapshot();
+        snapshot.week_models = vec![
+            Share {
+                label: "opus".to_string(),
+                usd: 6.0,
+            },
+            Share {
+                label: "sonnet".to_string(),
+                usd: 1.0,
+            },
+        ];
+        snapshot.week_agents = vec![Share {
+            label: "Claude".to_string(),
+            usd: 7.0,
+        }];
+        let text = render_snapshot(&snapshot);
+        assert!(
+            text.contains(
+                "week $0.00\nmodels opus=$6.00,sonnet=$1.00\nagents Claude=$7.00\nunpriced -\n"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn the_full_text_keeps_the_documented_line_order() {
         let mut snapshot = base(vec![row(
             Some("2026-11-25T06:05:00Z"),
@@ -373,6 +419,8 @@ mod tests {
                 "ring five-hour used=60.0\n",
                 "today $4.50\n",
                 "week $6.50\n",
+                "models -\n",
+                "agents -\n",
                 "unpriced qwen\n",
                 "seen claude-opus-5-5\n",
             )
