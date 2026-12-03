@@ -43,6 +43,7 @@ pub struct PriceRow {
     pub unpriced: bool,
     pub custom: bool,
     pub added: bool,
+    pub removable: bool,
     pub fields: [String; FIELDS],
 }
 
@@ -131,6 +132,7 @@ pub fn price_rows(
                     && unpriced.contains(model),
                 custom: own.is_some(),
                 added: false,
+                removable: !models_seen.contains(model),
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
             }
         })
@@ -162,6 +164,7 @@ fn new_model_row(
         unpriced: matches!(lookup, PriceLookup::Unknown),
         custom: true,
         added: true,
+        removable: true,
         fields,
     })
 }
@@ -249,6 +252,7 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
         custom: row.custom,
         fields: texts(&row.fields),
         error: error.into(),
+        removable: row.removable,
     }
 }
 
@@ -263,6 +267,7 @@ pub struct SettingsPanel {
     rows: RefCell<Vec<PriceRow>>,
     errors: RefCell<Vec<String>>,
     built_from: RefCell<BTreeMap<String, ModelPrice>>,
+    removed: RefCell<BTreeSet<String>>,
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
     pending: Timer,
@@ -289,6 +294,7 @@ impl SettingsPanel {
             rows: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             built_from: RefCell::new(BTreeMap::new()),
+            removed: RefCell::new(BTreeSet::new()),
             status: RefCell::new((String::new(), true)),
             views: Rc::new(VecModel::default()),
             pending: Timer::default(),
@@ -351,6 +357,10 @@ impl SettingsPanel {
         window.on_add_model(move |text| {
             for_add.add_model(&text);
         });
+        let for_remove = Rc::clone(self);
+        window.on_model_removed(move |row| {
+            for_remove.remove_model(row);
+        });
     }
 
     fn shown(&self) -> Option<SettingsWindow> {
@@ -387,6 +397,7 @@ impl SettingsPanel {
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
         *self.rows.borrow_mut() = rows;
         *self.built_from.borrow_mut() = prices;
+        self.removed.borrow_mut().clear();
         self.views.set_vec(views);
     }
 
@@ -466,6 +477,7 @@ impl SettingsPanel {
         };
         self.rows.borrow_mut().push(row.clone());
         self.errors.borrow_mut().push(String::new());
+        self.removed.borrow_mut().remove(&row.model);
         let _ = self.views.push_row(row_view(&row, ""));
         self.autosave();
         if !self.built_from.borrow().contains_key(&row.model) && self.status.borrow().1 {
@@ -476,10 +488,44 @@ impl SettingsPanel {
         }
     }
 
+    fn remove_model(&self, row: i32) {
+        let Ok(index) = usize::try_from(row) else {
+            return;
+        };
+        let Some(model) = self
+            .rows
+            .borrow()
+            .get(index)
+            .filter(|row| row.removable)
+            .map(|row| row.model.clone())
+        else {
+            return;
+        };
+        self.rows.borrow_mut().remove(index);
+        self.errors.borrow_mut().remove(index);
+        let _ = self.views.remove_row(index);
+        if self.built_from.borrow().contains_key(&model) {
+            self.removed.borrow_mut().insert(model.clone());
+        }
+        self.set_status(&format!("Removed {model}"), true);
+        let me = self.me.borrow().clone();
+        self.pending
+            .start(TimerMode::SingleShot, SAVE_AFTER, move || {
+                if let Some(panel) = me.upgrade() {
+                    panel.autosave();
+                }
+            });
+    }
+
     fn autosave(&self) {
         let rows = self.rows.borrow().clone();
         let built_from = self.built_from.borrow().clone();
-        let collected = collect_changes(&rows, &built_from);
+        let mut collected = collect_changes(&rows, &built_from);
+        for model in self.removed.borrow().iter() {
+            if built_from.contains_key(model) && rows.iter().all(|row| row.model != *model) {
+                collected.changes.insert(model.clone(), None);
+            }
+        }
         let changed_errors: Vec<usize> = {
             let mut errors = self.errors.borrow_mut();
             let changed = (0..collected.errors.len())
@@ -500,6 +546,7 @@ impl SettingsPanel {
         };
         match config::save_prices(path, &collected.changes) {
             Ok(prices) => {
+                self.removed.borrow_mut().clear();
                 self.settings.borrow_mut().prices = prices.clone();
                 let mut built = self.built_from.borrow_mut();
                 for (model, change) in &collected.changes {
@@ -616,6 +663,7 @@ mod tests {
             unpriced: false,
             custom,
             added: false,
+            removable: false,
             fields: fields.map(str::to_string),
         }
     }
@@ -1874,5 +1922,143 @@ mod tests {
             "My price is switched on at $0 and nothing was saved: {}",
             std::fs::read_to_string(&path).unwrap()
         );
+    }
+
+    #[test]
+    fn only_a_model_the_logs_never_saw_can_be_removed() {
+        let overrides = BTreeMap::from([
+            ("mine".to_string(), price(1.0, 2.0, 0.0, 0.0, 0.0)),
+            ("seen-mine".to_string(), price(2.0, 3.0, 0.0, 0.0, 0.0)),
+        ]);
+        let rows = price_rows(
+            &seen(&["seen-mine", "seen-plain"]),
+            &overrides,
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+        let removable = |model: &str| {
+            rows.iter()
+                .find(|row| row.model == model)
+                .unwrap_or_else(|| panic!("{model} has no row"))
+                .removable
+        };
+        assert!(removable("mine"));
+        assert!(!removable("seen-mine"), "a seen model has its own price");
+        assert!(!removable("seen-plain"));
+        let added = new_model_row("hand/x", &[], &PriceTable::embedded()).unwrap();
+        assert!(added.removable);
+    }
+
+    #[test]
+    fn removing_a_price_the_logs_never_saw_deletes_it_from_the_file() {
+        let hand = "[prices.\"my-hand-model\"]\ninput = 1.5\noutput = 7.5\ncache_read = 0.2\ncache_write_5m = 2.5\ncache_write_1h = 4.0\n";
+        let scratch = Scratch::new("remove-hand-price");
+        let path = scratch.file(&format!("{OPUS_OWN}{hand}"));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        let index = row_of(&panel, "my-hand-model");
+        assert!(
+            panel.views.row_data(index).unwrap().removable,
+            "the × is not shown on the row that only [prices] lists"
+        );
+        panel.remove_model(index as i32);
+        assert!(
+            !panel
+                .rows
+                .borrow()
+                .iter()
+                .any(|row| row.model == "my-hand-model"),
+            "the row is still in the list"
+        );
+        assert_eq!(panel.views.row_count(), 1);
+        assert_eq!(panel.status.borrow().0, "Removed my-hand-model");
+        assert!(panel.status.borrow().1);
+        panel.autosave();
+        panel.pending.stop();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("my-hand-model"), "{text}");
+        for line in [
+            "input = 5.0",
+            "output = 25.0",
+            "cache_read = 0.5",
+            "cache_write_5m = 6.25",
+            "cache_write_1h = 10.0",
+        ] {
+            assert!(
+                text.contains(line),
+                "opus price was rewritten, missing {line}: {text}"
+            );
+        }
+        assert_eq!(
+            prices_on_disk(&path).keys().collect::<Vec<_>>(),
+            vec!["claude-opus-5"]
+        );
+        let (reopened, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        reopened.rebuild();
+        assert!(
+            !reopened
+                .rows
+                .borrow()
+                .iter()
+                .any(|row| row.model == "my-hand-model"),
+            "the removed model is listed again after reopening"
+        );
+    }
+
+    #[test]
+    fn removing_a_row_that_was_added_but_never_saved_writes_nothing() {
+        let scratch = Scratch::new("remove-unsaved-add");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        panel.add_model("openrouter/x");
+        let before = std::fs::read_to_string(&path).unwrap();
+        let index = row_of(&panel, "openrouter/x");
+        panel.remove_model(index as i32);
+        assert_eq!(panel.status.borrow().0, "Removed openrouter/x");
+        assert!(panel.status.borrow().1);
+        panel.autosave();
+        panel.pending.stop();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert_eq!(events.try_iter().count(), 0);
+        assert!(
+            !panel
+                .rows
+                .borrow()
+                .iter()
+                .any(|row| row.model == "openrouter/x"),
+            "the added row is still in the list"
+        );
+        assert_eq!(panel.views.row_count(), 1);
+    }
+
+    #[test]
+    fn removing_a_row_keeps_another_rows_half_typed_text_and_error() {
+        let scratch = Scratch::new("remove-keeps-edit");
+        let path = scratch.file(&format!(
+            "{OPUS_OWN}[prices.\"my-hand-model\"]\ninput = 1.5\n"
+        ));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+        panel.rebuild();
+        let opus = row_of(&panel, "claude-opus-5");
+        panel.rows.borrow_mut()[opus].fields[0] = "abc".to_string();
+        let hand = row_of(&panel, "my-hand-model");
+        panel.remove_model(hand as i32);
+        panel.autosave();
+        panel.pending.stop();
+        let opus = row_of(&panel, "claude-opus-5");
+        assert_eq!(
+            panel.rows.borrow()[opus].fields[0],
+            "abc",
+            "the half-typed text of the other row was lost"
+        );
+        assert_eq!(
+            panel.views.row_data(opus).unwrap().error,
+            "Input: not a number; the last valid price stays in use"
+        );
+        let on_disk = prices_on_disk(&path);
+        assert!(!on_disk.contains_key("my-hand-model"));
+        assert_eq!(on_disk["claude-opus-5"], price(5.0, 25.0, 0.5, 6.25, 10.0));
     }
 }

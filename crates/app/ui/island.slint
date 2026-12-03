@@ -548,6 +548,7 @@ export struct PriceRowView {
     custom: bool,
     fields: [string],
     error: string,
+    removable: bool,
 }
 
 component IosInput inherits Rectangle {
@@ -647,6 +648,7 @@ component PriceRow inherits VerticalLayout {
     in property <int> index;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
+    callback model-removed(int);
     padding-top: 12px;
     padding-bottom: 12px;
     padding-left: 16px;
@@ -682,6 +684,29 @@ component PriceRow inherits VerticalLayout {
                 checked: root.view.custom;
                 toggled(on) => {
                     root.custom-toggled(root.index, on);
+                }
+            }
+        }
+        if root.view.removable : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+                background: remove-touch.has-hover ? Theme.separator : transparent;
+                Text {
+                    text: "×";
+                    color: Theme.secondary;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    opacity: remove-touch.pressed ? 0.6 : 1;
+                    animate opacity { duration: 100ms; easing: ease-out; }
+                }
+                remove-touch := TouchArea {
+                    clicked => {
+                        root.model-removed(root.index);
+                    }
                 }
             }
         }
@@ -760,6 +785,7 @@ export component SettingsWindow inherits Window {
     callback custom-toggled(int, bool);
     callback reset-position();
     callback add-model(string);
+    callback model-removed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -817,6 +843,9 @@ export component SettingsWindow inherits Window {
                             }
                             custom-toggled(row, on) => {
                                 root.custom-toggled(row, on);
+                            }
+                            model-removed(row) => {
+                                root.model-removed(row);
                             }
                         }
                         if index < root.rows.length - 1 : HorizontalLayout {
