@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -12,6 +13,7 @@ use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
 use agent_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
+    SpeedWindow,
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -180,11 +182,19 @@ pub fn demo_view(step: u32) -> CollapsedView {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct RowKey {
     provider: SharedString,
     id: SharedString,
     sub: bool,
+}
+
+fn row_key(row: &RowView) -> RowKey {
+    RowKey {
+        provider: row.provider.clone(),
+        id: row.id.clone(),
+        sub: row.sub,
+    }
 }
 
 struct RowHeld {
@@ -272,11 +282,7 @@ impl IslandOdometers {
         let mut pool = self.held.borrow_mut().drain(..).collect::<Vec<RowHeld>>();
         let mut next = Vec::with_capacity(view.rows.len());
         for row in &view.rows {
-            let key = RowKey {
-                provider: row.provider.clone(),
-                id: row.id.clone(),
-                sub: row.sub,
-            };
+            let key = row_key(row);
             let reclaimed = pool.iter().position(|held| held.key == key);
             let held = match reclaimed {
                 Some(at) => pool.remove(at),
@@ -311,6 +317,70 @@ impl IslandOdometers {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpeedContext {
+    pub shown: bool,
+    pub mode: IslandSpeedMode,
+    pub island_window: SpeedWindow,
+    pub row_window: SpeedWindow,
+}
+
+#[derive(Default)]
+pub struct SpeedHold {
+    context: Option<SpeedContext>,
+    island: Option<String>,
+    rows: HashMap<RowKey, SharedString>,
+}
+
+impl SpeedHold {
+    fn keep_context(&mut self, context: SpeedContext) {
+        if self.context != Some(context) {
+            self.context = Some(context);
+            self.island = None;
+            self.rows.clear();
+        }
+    }
+
+    pub fn island_speed(&mut self, view: &CollapsedView, context: SpeedContext) -> String {
+        self.keep_context(context);
+        if !context.shown || !view.running {
+            self.island = None;
+            return view.speed.clone();
+        }
+        if view.speed.is_empty() {
+            self.island.clone().unwrap_or_default()
+        } else {
+            self.island = Some(view.speed.clone());
+            view.speed.clone()
+        }
+    }
+
+    pub fn row_speeds(&mut self, rows: &[RowView], context: SpeedContext) -> Vec<SharedString> {
+        self.keep_context(context);
+        if !context.shown {
+            self.rows.clear();
+            return vec![SharedString::default(); rows.len()];
+        }
+        let keys: Vec<RowKey> = rows.iter().map(row_key).collect();
+        self.rows.retain(|key, _| keys.contains(key));
+        rows.iter()
+            .zip(&keys)
+            .map(|(row, key)| {
+                if !row.running {
+                    self.rows.remove(key);
+                    return row.speed.clone();
+                }
+                if row.speed.is_empty() {
+                    self.rows.get(key).cloned().unwrap_or_default()
+                } else {
+                    self.rows.insert(key.clone(), row.speed.clone());
+                    row.speed.clone()
+                }
+            })
+            .collect()
+    }
+}
+
 #[derive(Clone)]
 pub struct DisplaySwitches {
     pub rings: Arc<AtomicU8>,
@@ -318,6 +388,7 @@ pub struct DisplaySwitches {
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
+    hold: Rc<RefCell<SpeedHold>>,
 }
 
 impl DisplaySwitches {
@@ -328,19 +399,42 @@ impl DisplaySwitches {
             limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.index())),
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
             speed,
+            hold: Rc::new(RefCell::new(SpeedHold::default())),
+        }
+    }
+
+    fn speed_context(&self) -> SpeedContext {
+        SpeedContext {
+            shown: self.speed.shown(),
+            mode: self.speed.mode(),
+            island_window: self.speed.island(),
+            row_window: self.speed.row(),
         }
     }
 
     pub fn collapsed(&self, snapshot: &IslandSnapshot) -> CollapsedView {
         let mode = LimitRingMode::from_index(self.limit_ring.load(Ordering::Relaxed));
         let outer = OuterRing::from_index(self.outer_ring.load(Ordering::Relaxed));
-        collapsed_view(snapshot, mode, outer, self.speed.shown(), self.speed.mode())
+        let mut view = collapsed_view(snapshot, mode, outer, self.speed.shown(), self.speed.mode());
+        view.speed = self
+            .hold
+            .borrow_mut()
+            .island_speed(&view, self.speed_context());
+        view
     }
 
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
         let rings = ShareRings::from_index(self.rings.load(Ordering::Relaxed));
         let period = SharePeriod::from_index(self.period.load(Ordering::Relaxed));
-        expanded_view(snapshot, now, rings, period, self.speed.shown())
+        let mut view = expanded_view(snapshot, now, rings, period, self.speed.shown());
+        let speeds = self
+            .hold
+            .borrow_mut()
+            .row_speeds(&view.rows, self.speed_context());
+        for (row, speed) in view.rows.iter_mut().zip(speeds) {
+            row.speed = speed;
+        }
+        view
     }
 
     pub fn views(
@@ -1304,6 +1398,7 @@ mod tests {
             limit_ring: Arc::new(AtomicU8::new(mode.index())),
             outer_ring: Arc::new(AtomicU8::new(outer.index())),
             speed,
+            hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
 
@@ -1384,6 +1479,181 @@ mod tests {
         let snapshot = live_snapshot_with_two_numbers(240.0, 98.4);
         let collapsed = switches.collapsed(&snapshot);
         assert_eq!(collapsed.speed, "98 t/s");
+    }
+
+    fn live_running_snapshot(speed: Option<f64>) -> IslandSnapshot {
+        let mut live = snapshot(
+            running(vec![Provider::Claude], 1.0, 1),
+            LimitRings::default(),
+        );
+        live.live_tokens_per_second = speed;
+        live
+    }
+
+    fn speed_switches() -> DisplaySwitches {
+        switches(
+            ShareRings::Off,
+            SharePeriod::Week,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+        )
+    }
+
+    #[test]
+    fn the_collapsed_speed_holds_its_last_number_while_the_run_goes_on() {
+        let switches = speed_switches();
+        let snapshot = live_running_snapshot(Some(240.0));
+        assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
+        let gap = live_running_snapshot(None);
+        assert_eq!(
+            switches.collapsed(&gap).speed,
+            "240 t/s",
+            "the speed vanished although the island kept running"
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_run_drops_the_held_speed_and_the_next_run_starts_blank() {
+        let switches = speed_switches();
+        let measured = live_running_snapshot(Some(240.0));
+        assert_eq!(switches.collapsed(&measured).speed, "240 t/s");
+        let gap = live_running_snapshot(None);
+        assert_eq!(switches.collapsed(&gap).speed, "240 t/s");
+        let stopped = snapshot(Collapsed::Idle { today_usd: 1.0 }, LimitRings::default());
+        assert_eq!(switches.collapsed(&stopped).speed, "");
+        assert_eq!(
+            switches.collapsed(&gap).speed,
+            "",
+            "the new run showed the number the old run left behind"
+        );
+    }
+
+    #[test]
+    fn a_speed_mode_change_drops_the_number_measured_the_other_way() {
+        let switches = speed_switches();
+        let snapshot = live_snapshot_with_two_numbers(240.0, 98.4);
+        assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
+        let mut gap = snapshot.clone();
+        gap.live_tokens_per_second = None;
+        gap.combined = None;
+        assert_eq!(
+            switches.collapsed(&gap).speed,
+            "240 t/s",
+            "the island blinked its speed out mid-run"
+        );
+        switches.speed.set_mode(IslandSpeedMode::Combined);
+        assert_eq!(
+            switches.collapsed(&gap).speed,
+            "",
+            "the new mode showed the number measured the old way"
+        );
+    }
+
+    #[test]
+    fn a_speed_window_change_drops_the_held_number() {
+        let switches = speed_switches();
+        let mut snapshot = live_running_snapshot(Some(240.0));
+        assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
+        snapshot.live_tokens_per_second = None;
+        assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
+        switches.speed.set_island(SpeedWindow::S15);
+        assert_eq!(
+            switches.collapsed(&snapshot).speed,
+            "",
+            "the number measured over the old window survived the change"
+        );
+    }
+
+    #[test]
+    fn running_rows_hold_their_own_speeds_across_a_swap() {
+        let switches = speed_switches();
+        let now = utc("2026-11-25T06:20:00Z");
+        let mut one = running_row("one");
+        one.tokens_per_second = Some(120.0);
+        let mut two = running_row("two");
+        two.tokens_per_second = Some(50.0);
+        let measured = snapshot_with_rows(vec![one, two]);
+        let shown = switches.expanded(&measured, now);
+        assert_eq!(shown.rows[0].speed, "120 t/s");
+        assert_eq!(shown.rows[1].speed, "50 t/s");
+        let mut quiet = measured.clone();
+        for row in &mut quiet.rows {
+            row.tokens_per_second = None;
+        }
+        let held = switches.expanded(&quiet, now);
+        assert_eq!(
+            held.rows[0].speed, "120 t/s",
+            "the first row lost the speed it had measured"
+        );
+        assert_eq!(
+            held.rows[1].speed, "50 t/s",
+            "the second row lost the speed it had measured"
+        );
+        let mut swapped = quiet.clone();
+        swapped.rows.reverse();
+        let held = switches.expanded(&swapped, now);
+        assert_eq!(
+            held.rows[0].speed, "50 t/s",
+            "the swapped rows exchanged their speeds"
+        );
+        assert_eq!(
+            held.rows[1].speed, "120 t/s",
+            "the swapped rows exchanged their speeds"
+        );
+    }
+
+    #[test]
+    fn a_row_that_stops_running_drops_its_held_speed() {
+        let switches = speed_switches();
+        let now = utc("2026-11-25T06:20:00Z");
+        let mut fast = running_row("fast");
+        fast.tokens_per_second = Some(120.0);
+        let measured = snapshot_with_rows(vec![fast]);
+        assert_eq!(switches.expanded(&measured, now).rows[0].speed, "120 t/s");
+        let mut gap = measured.clone();
+        gap.rows[0].tokens_per_second = None;
+        assert_eq!(
+            switches.expanded(&gap, now).rows[0].speed,
+            "120 t/s",
+            "the running row blinked its speed out"
+        );
+        let mut stopped = gap.clone();
+        stopped.rows[0].running_since = None;
+        assert_eq!(switches.expanded(&stopped, now).rows[0].speed, "");
+        assert_eq!(
+            switches.expanded(&gap, now).rows[0].speed,
+            "",
+            "the row showed the speed it had before it stopped"
+        );
+    }
+
+    #[test]
+    fn the_off_speed_switch_shows_and_holds_nothing() {
+        let switches = speed_switches();
+        let now = utc("2026-11-25T06:20:00Z");
+        let measured = live_snapshot_with_two_numbers(240.0, 98.4);
+        assert_eq!(switches.collapsed(&measured).speed, "240 t/s");
+        assert_eq!(switches.expanded(&measured, now).rows[0].speed, "98 t/s");
+        let mut gap = measured.clone();
+        gap.live_tokens_per_second = None;
+        gap.rows[0].tokens_per_second = None;
+        assert_eq!(switches.collapsed(&gap).speed, "240 t/s");
+        assert_eq!(switches.expanded(&gap, now).rows[0].speed, "98 t/s");
+        switches.speed.set_shown(false);
+        assert_eq!(switches.collapsed(&gap).speed, "");
+        assert_eq!(switches.expanded(&gap, now).rows[0].speed, "");
+        switches.speed.set_shown(true);
+        assert_eq!(
+            switches.collapsed(&gap).speed,
+            "",
+            "the switch held a number for the island while it was off"
+        );
+        assert_eq!(
+            switches.expanded(&gap, now).rows[0].speed,
+            "",
+            "the switch held a number for the row while it was off"
+        );
     }
 
     #[test]
