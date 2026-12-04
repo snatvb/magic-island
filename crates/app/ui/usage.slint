@@ -1,5 +1,5 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader } from "common.slint";
-import { Palette } from "std-widgets.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
 
 export struct UsageEntry {
     leading: string,
@@ -8,6 +8,13 @@ export struct UsageEntry {
     tokens: string,
     colour: color,
     dotted: bool,
+}
+
+export struct UsageAgent {
+    name: string,
+    amount: string,
+    secondary: string,
+    colour: color,
 }
 
 export struct UsageType {
@@ -43,7 +50,7 @@ component EntryLine inherits HorizontalLayout {
         Rectangle {
             width: 10px;
             height: 10px;
-            y: (parent.height - self.height) / 2;
+            y: 4px;
             border-radius: 5px;
             background: entry.colour;
             visible: entry.dotted;
@@ -60,6 +67,46 @@ component EntryLine inherits HorizontalLayout {
     Cell { width: 88px; value: entry.amount; }
     Cell { width: 52px; value: entry.share; }
     Cell { width: 72px; value: entry.tokens; }
+}
+
+component UsageAgentRow inherits Rectangle {
+    in property <UsageAgent> agent;
+    height: rows.preferred-height;
+    rows := VerticalLayout {
+        x: 18px;
+        width: parent.width - 18px;
+        alignment: start;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: agent.name;
+                color: Theme.label;
+                font-size: 13px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: agent.amount;
+                color: Theme.label;
+                font-size: 13px;
+                horizontal-alignment: right;
+            }
+        }
+        Text {
+            text: agent.secondary;
+            color: Theme.secondary;
+            font-size: 11px;
+            horizontal-stretch: 1;
+        }
+    }
+    Rectangle {
+        x: 0px;
+        y: 4px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: agent.colour;
+    }
 }
 
 component UsageChart inherits Rectangle {
@@ -136,11 +183,12 @@ export component UsageWindow inherits Window {
     in-out property <int> tab;
     in-out property <int> breakdown-choice;
     in-out property <int> requested-period: 2;
+    in-out property <length> scroll-y: 0px;
     in property <bool> loading: true;
     in property <string> total;
     in property <string> note;
     in property <string> period-caption;
-    in property <[UsageEntry]> agents;
+    in property <[UsageAgent]> agents;
     in property <string> chart-title;
     in property <[ChartLayer]> layers;
     in property <string> axis-top;
@@ -155,6 +203,10 @@ export component UsageWindow inherits Window {
     in property <[UsageType]> types;
     in property <[UsageEntry]> totals;
     in property <[UsageEntry]> breakdown;
+    out property <length> chart-x: for-chart.absolute-position.x;
+    out property <length> chart-y: for-chart.absolute-position.y;
+    out property <length> chart-width: for-chart.width;
+    out property <length> chart-height: for-chart.height;
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);
@@ -206,216 +258,235 @@ export component UsageWindow inherits Window {
             }
         }
         Rectangle { height: 20px; }
-        if root.tab == 2 : Text {
-            text: "Limits — coming next";
-            color: Theme.secondary;
-            font-size: 14px;
-        }
-        if root.tab != 2 && !root.loading : content := VerticalLayout {
-            spacing: 14px;
-            HorizontalLayout {
-                spacing: 20px;
-                VerticalLayout {
-                    width: 256px;
-                    spacing: 6px;
-                    Text {
-                        text: root.total;
-                        color: Theme.label;
-                        font-size: 30px;
-                        font-weight: 700;
-                    }
-                    if root.note != "" : Text {
-                        text: root.note;
-                        color: Theme.secondary;
-                        font-size: 11px;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: root.period-caption;
-                        color: Theme.secondary;
-                        font-size: 12px;
-                    }
-                    Rectangle { height: 6px; }
-                    for row in root.agents : EntryLine {
-                        entry: row;
-                    }
+        scroll := ScrollView {
+            content-y: -root.scroll-y;
+            content-height: content-col.preferred-height;
+            content-width: scroll.visible-width;
+            content-col := VerticalLayout {
+                width: scroll.visible-width;
+                alignment: start;
+                spacing: 14px;
+                if root.tab == 2 : Text {
+                    text: "Limits — coming next";
+                    color: Theme.secondary;
+                    font-size: 14px;
                 }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: 6px;
-                    Text {
-                        text: root.chart-title;
-                        color: Theme.secondary;
-                        font-size: 12px;
-                        font-weight: 600;
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Rectangle {
-                            width: 50px;
-                            height: 150px;
-                            Text {
-                                width: 100%;
-                                y: -7px;
-                                text: root.axis-top;
-                                color: Theme.tertiary;
-                                font-size: 11px;
-                                horizontal-alignment: right;
-                            }
-                            Text {
-                                width: 100%;
-                                y: 68px;
-                                text: root.axis-mid;
-                                color: Theme.tertiary;
-                                font-size: 11px;
-                                horizontal-alignment: right;
-                            }
-                        }
-                        UsageChart {
-                            width: 336px;
-                            height: 150px;
-                            layers: root.layers;
-                            tooltip: root.tooltip;
-                            hovered: root.hovered;
-                            marker-x: root.marker-x;
-                            hovered-at(x) => {
-                                root.hovered-at(x);
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Rectangle { width: 50px; }
+                body := Rectangle {
+                    visible: root.tab != 2 && !root.loading;
+                    height: body.visible ? body-content.preferred-height : 0px;
+                    body-content := VerticalLayout {
+                        width: scroll.visible-width;
+                        alignment: start;
+                        spacing: 14px;
                         HorizontalLayout {
-                            spacing: 4px;
-                            Text {
-                                text: root.x-left;
-                                color: Theme.tertiary;
-                                font-size: 11px;
+                            spacing: 20px;
+                            VerticalLayout {
+                                width: 240px;
+                                alignment: start;
+                                spacing: 6px;
+                                Text {
+                                    text: root.total;
+                                    color: Theme.label;
+                                    font-size: 30px;
+                                    font-weight: 700;
+                                }
+                                if root.note != "" : Text {
+                                    text: root.note;
+                                    color: Theme.secondary;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: root.period-caption;
+                                    color: Theme.secondary;
+                                    font-size: 12px;
+                                }
+                                Rectangle { height: 6px; }
+                                for row in root.agents : UsageAgentRow {
+                                    agent: row;
+                                }
                             }
-                            Rectangle { horizontal-stretch: 1; }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: start;
+                                spacing: 6px;
+                                Text {
+                                    text: root.chart-title;
+                                    color: Theme.secondary;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle {
+                                        width: 44px;
+                                        height: 150px;
+                                        Text {
+                                            width: 100%;
+                                            y: -7px;
+                                            text: root.axis-top;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                            horizontal-alignment: right;
+                                        }
+                                        Text {
+                                            width: 100%;
+                                            y: 68px;
+                                            text: root.axis-mid;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+                                    for-chart := UsageChart {
+                                        width: 336px;
+                                        height: 150px;
+                                        layers: root.layers;
+                                        tooltip: root.tooltip;
+                                        hovered: root.hovered;
+                                        marker-x: root.marker-x;
+                                        hovered-at(x) => {
+                                            root.hovered-at(x);
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle { width: 44px; }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        Text {
+                                            text: root.x-left;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text {
+                                            text: root.x-middle;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                            horizontal-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text {
+                                            text: root.x-right;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        SectionHeader { text: "Totals"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for row in root.totals : VerticalLayout {
+                                spacing: 2px;
+                                alignment: start;
+                                Text {
+                                    text: row.leading;
+                                    color: Theme.secondary;
+                                    font-size: 11px;
+                                }
+                                Text {
+                                    text: row.amount;
+                                    color: Theme.label;
+                                    font-size: 14px;
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        SectionHeader { text: root.types-title; }
+                        HorizontalLayout {
+                            height: 10px;
+                            spacing: 1px;
+                            for kind in root.types : Rectangle {
+                                horizontal-stretch: kind.fraction * 1000;
+                                background: kind.colour;
+                            }
+                        }
+                        Rectangle { height: 6px; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            for kind in root.types : HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 2px;
+                                    background: kind.colour;
+                                }
+                                Text {
+                                    text: kind.label;
+                                    color: Theme.secondary;
+                                    font-size: 11px;
+                                }
+                                Text {
+                                    text: kind.amount;
+                                    color: Theme.label;
+                                    font-size: 11px;
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        HorizontalLayout {
                             Text {
-                                text: root.x-middle;
+                                text: "Breakdown";
+                                color: Theme.secondary;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            SegmentedChoice {
+                                width: 150px;
+                                options: ["Model", "Day"];
+                                selected: root.breakdown-choice;
+                                chosen(choice) => {
+                                    root.breakdown-chosen(choice);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle { width: 10px; }
+                            Text {
+                                text: root.breakdown-choice == 0 ? "Model" : "Day";
                                 color: Theme.tertiary;
                                 font-size: 11px;
-                                horizontal-alignment: center;
                                 horizontal-stretch: 1;
                             }
-                            Rectangle { horizontal-stretch: 1; }
                             Text {
-                                text: root.x-right;
+                                width: 88px;
+                                text: "Cost";
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                width: 52px;
+                                text: "Share";
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                width: 72px;
+                                text: "Tokens";
                                 color: Theme.tertiary;
                                 font-size: 11px;
                                 horizontal-alignment: right;
                             }
                         }
+                        for row in root.breakdown : EntryLine {
+                            entry: row;
+                        }
                     }
                 }
-            }
-            Rectangle { height: 1px; background: Theme.separator; }
-            SectionHeader { text: "Totals"; }
-            HorizontalLayout {
-                spacing: 8px;
-                for row in root.totals : VerticalLayout {
-                    spacing: 2px;
-                    Text {
-                        text: row.leading;
-                        color: Theme.secondary;
-                        font-size: 11px;
-                    }
-                    Text {
-                        text: row.amount;
-                        color: Theme.label;
-                        font-size: 14px;
-                    }
-                }
-            }
-            Rectangle { height: 1px; background: Theme.separator; }
-            SectionHeader { text: root.types-title; }
-            HorizontalLayout {
-                height: 10px;
-                spacing: 1px;
-                for kind in root.types : Rectangle {
-                    horizontal-stretch: kind.fraction * 1000;
-                    background: kind.colour;
-                }
-            }
-            Rectangle { height: 6px; }
-            HorizontalLayout {
-                spacing: 12px;
-                for kind in root.types : HorizontalLayout {
-                    spacing: 6px;
-                    Rectangle {
-                        width: 7px;
-                        height: 7px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 2px;
-                        background: kind.colour;
-                    }
-                    Text {
-                        text: kind.label;
-                        color: Theme.secondary;
-                        font-size: 11px;
-                    }
-                    Text {
-                        text: kind.amount;
-                        color: Theme.label;
-                        font-size: 11px;
-                    }
-                }
-            }
-            Rectangle { height: 1px; background: Theme.separator; }
-            HorizontalLayout {
-                Text {
-                    text: "Breakdown";
-                    color: Theme.secondary;
-                    font-size: 12px;
-                    font-weight: 600;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                }
-                SegmentedChoice {
-                    width: 150px;
-                    options: ["Model", "Day"];
-                    selected: root.breakdown-choice;
-                    chosen(choice) => {
-                        root.breakdown-chosen(choice);
-                    }
-                }
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                Rectangle { width: 10px; }
-                Text {
-                    text: root.breakdown-choice == 0 ? "Model" : "Day";
-                    color: Theme.tertiary;
-                    font-size: 11px;
-                    horizontal-stretch: 1;
-                }
-                Text {
-                    width: 88px;
-                    text: "Cost";
-                    color: Theme.tertiary;
-                    font-size: 11px;
-                    horizontal-alignment: right;
-                }
-                Text {
-                    width: 52px;
-                    text: "Share";
-                    color: Theme.tertiary;
-                    font-size: 11px;
-                    horizontal-alignment: right;
-                }
-                Text {
-                    width: 72px;
-                    text: "Tokens";
-                    color: Theme.tertiary;
-                    font-size: 11px;
-                    horizontal-alignment: right;
-                }
-            }
-            for row in root.breakdown : EntryLine {
-                entry: row;
             }
         }
     }

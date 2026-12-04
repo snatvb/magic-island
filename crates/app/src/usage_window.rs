@@ -14,7 +14,7 @@ use crate::NORMAL_WINDOW;
 use crate::bridge::token_amount;
 use crate::data::DataEvent;
 use crate::placement::paint_title_bar_once_created;
-use crate::{ChartLayer, Theme, UsageEntry, UsageType, UsageWindow};
+use crate::{ChartLayer, Theme, UsageAgent, UsageEntry, UsageType, UsageWindow};
 
 pub const PERIODS: [UsagePeriod; 3] = [
     UsagePeriod::Hours24,
@@ -26,12 +26,6 @@ pub const CHART_HEIGHT: f64 = 150.0;
 
 const CLAUDE_COLOUR: (u8, u8, u8) = (0xd9, 0x77, 0x57);
 const OPENCODE_COLOUR: (u8, u8, u8) = (0x0a, 0x84, 0xff);
-const MODEL_COLOURS: [(u8, u8, u8); 4] = [
-    (0xff, 0x9f, 0x0a),
-    (0xbf, 0x5a, 0xf2),
-    (0x30, 0xd1, 0x58),
-    (0x66, 0xb5, 0xff),
-];
 const TYPE_COLOURS: [(u8, u8, u8); 5] = [
     (0x66, 0xb5, 0xff),
     (0x30, 0xd1, 0x58),
@@ -186,6 +180,7 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     shared.report = Some(report.clone());
     window.set_loading(false);
     window.set_hovered(false);
+    window.set_scroll_y(0.0);
     render(&window, &report);
 }
 
@@ -214,8 +209,8 @@ fn render(window: &UsageWindow, report: &UsageReport) {
     window.set_agents(model(agent_rows(report, tokens)));
     window.set_layers(model(chart_layers(report, tokens)));
     let axis = axis_max(report, tokens);
-    window.set_axis_top(SharedString::from(amount(axis, tokens).as_str()));
-    window.set_axis_mid(SharedString::from(amount(axis / 2.0, tokens).as_str()));
+    window.set_axis_top(SharedString::from(axis_amount(axis, tokens).as_str()));
+    window.set_axis_mid(SharedString::from(axis_amount(axis / 2.0, tokens).as_str()));
     let labels = x_labels(report);
     window.set_x_left(SharedString::from(labels.0.as_str()));
     window.set_x_middle(SharedString::from(labels.1.as_str()));
@@ -347,6 +342,16 @@ fn amount(value: f64, tokens: bool) -> String {
     }
 }
 
+fn axis_amount(value: f64, tokens: bool) -> String {
+    if tokens {
+        token_amount(value.max(0.0).round() as u64)
+    } else if value >= 1.0 {
+        format!("${value:.0}")
+    } else {
+        format_usd(value)
+    }
+}
+
 fn share_of(part: u64, total: u64) -> String {
     let percent = if total > 0 {
         part as f64 / total as f64 * 100.0
@@ -384,22 +389,33 @@ pub(crate) fn chart_layers(report: &UsageReport, tokens: bool) -> Vec<ChartLayer
         let mut stroke = String::new();
         let mut run: Vec<(f64, f64)> = Vec::new();
         let mut bottom: Vec<(f64, f64)> = Vec::new();
+        let mut stroke_run: Vec<(f64, f64)> = Vec::new();
         for (index, values) in stacked.iter().enumerate() {
             match values {
                 Some(values) => {
                     let x = point_x(index, count);
                     let lower = if layer == 0 { 0.0 } else { values[0] };
-                    run.push((x, stack_y(values[layer], axis)));
+                    let top = stack_y(values[layer], axis);
+                    run.push((x, top));
                     bottom.push((x, stack_y(lower, axis)));
+                    if stack_y(lower, axis) - top >= 1.0 {
+                        stroke_run.push((x, top));
+                    } else {
+                        close_stroke(&mut stroke, &stroke_run);
+                        stroke_run.clear();
+                    }
                 }
                 None => {
-                    close_run(&mut fill, &mut stroke, &run, &bottom);
+                    close_run(&mut fill, &run, &bottom);
+                    close_stroke(&mut stroke, &stroke_run);
                     run.clear();
                     bottom.clear();
+                    stroke_run.clear();
                 }
             }
         }
-        close_run(&mut fill, &mut stroke, &run, &bottom);
+        close_run(&mut fill, &run, &bottom);
+        close_stroke(&mut stroke, &stroke_run);
         if fill.is_empty() {
             continue;
         }
@@ -416,7 +432,7 @@ pub(crate) fn chart_layers(report: &UsageReport, tokens: bool) -> Vec<ChartLayer
     layers
 }
 
-fn close_run(fill: &mut String, stroke: &mut String, run: &[(f64, f64)], bottom: &[(f64, f64)]) {
+fn close_run(fill: &mut String, run: &[(f64, f64)], bottom: &[(f64, f64)]) {
     if run.is_empty() {
         return;
     }
@@ -426,7 +442,12 @@ fn close_run(fill: &mut String, stroke: &mut String, run: &[(f64, f64)], bottom:
         &bottom.iter().rev().copied().collect::<Vec<_>>(),
     ));
     fill.push_str(" Z");
-    stroke.push_str(&line(run));
+}
+
+fn close_stroke(stroke: &mut String, run: &[(f64, f64)]) {
+    if !run.is_empty() {
+        stroke.push_str(&line(run));
+    }
 }
 
 fn line(points: &[(f64, f64)]) -> String {
@@ -507,26 +528,43 @@ fn x_labels(report: &UsageReport) -> (String, String, String) {
     )
 }
 
-fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageEntry> {
+fn share_value(part: u64, total: u64) -> f64 {
+    if total > 0 {
+        part as f64 / total as f64 * 100.0
+    } else {
+        0.0
+    }
+}
+
+fn percent(value: f64) -> String {
+    format!("{value:.1} %")
+}
+
+fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> {
     report
         .providers
         .iter()
         .map(|share| {
             let money = format_usd(share.usd);
             let count = token_amount(share.work_tokens);
-            let percent = if tokens {
-                share_of(share.work_tokens, report.work_tokens)
+            let usage_percent = percent(if tokens {
+                share_value(share.work_tokens, report.work_tokens)
             } else {
-                format!("{:.0}%", share.share_percent)
-            };
-            entry(
-                provider_name(share.provider),
-                if tokens { &count } else { &money },
-                &percent,
-                if tokens { &money } else { &count },
-                provider_colour(share.provider),
-                true,
-            )
+                share.share_percent
+            });
+            UsageAgent {
+                name: SharedString::from(provider_name(share.provider)),
+                amount: SharedString::from(if tokens { &count } else { &money }.as_str()),
+                secondary: SharedString::from(
+                    if tokens {
+                        format!("{usage_percent} · {money}")
+                    } else {
+                        format!("{usage_percent} · {count} tokens")
+                    }
+                    .as_str(),
+                ),
+                colour: colour(provider_colour(share.provider)),
+            }
         })
         .collect()
 }
@@ -590,8 +628,7 @@ fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<Usa
         return report
             .models
             .iter()
-            .enumerate()
-            .map(|(index, share)| {
+            .map(|share| {
                 let money = format_usd(share.usd);
                 let count = token_amount(share.work_tokens);
                 let percent = if tokens {
@@ -604,7 +641,7 @@ fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<Usa
                     if tokens { &count } else { &money },
                     &percent,
                     if tokens { &money } else { &count },
-                    MODEL_COLOURS[index % MODEL_COLOURS.len()],
+                    provider_colour(share.provider),
                     true,
                 )
             })
@@ -799,13 +836,12 @@ mod tests {
         assert_eq!(window.get_chart_title().to_string(), "Daily cost");
         assert_eq!(window.get_agents().row_count(), 2);
         let first = window.get_agents().row_data(0).expect("the Claude row");
-        assert_eq!(first.leading.to_string(), "Claude");
+        assert_eq!(first.name.to_string(), "Claude");
         assert_eq!(first.amount.to_string(), "$5610.20");
-        assert_eq!(first.share.to_string(), "100%");
-        assert_eq!(first.tokens.to_string(), "330M");
+        assert_eq!(first.secondary.to_string(), "100.0 % · 330M tokens");
         let second = window.get_agents().row_data(1).expect("the OpenCode row");
         assert_eq!(second.amount.to_string(), "$0.31");
-        assert_eq!(second.tokens.to_string(), "12k");
+        assert_eq!(second.secondary.to_string(), "0.0 % · 12k tokens");
         let amounts: Vec<String> = (0..window.get_totals().row_count())
             .map(|row| {
                 window
@@ -842,9 +878,9 @@ mod tests {
                 .get_agents()
                 .row_data(0)
                 .expect("a row")
-                .tokens
+                .secondary
                 .to_string(),
-            "$5610.20"
+            "100.0 % · $5610.20"
         );
     }
 
@@ -887,6 +923,219 @@ mod tests {
                 .to_string(),
             "$5200.31"
         );
+    }
+
+    fn lit_bands(
+        buffer: &[slint::Rgb8Pixel],
+        width: usize,
+        height: usize,
+        x0: usize,
+        x1: usize,
+    ) -> Vec<(usize, usize)> {
+        let mut bands: Vec<(usize, usize)> = Vec::new();
+        for y in 0..height {
+            if !(x0..x1).any(|x| {
+                let pixel = &buffer[y * width + x];
+                pixel.r.max(pixel.g).max(pixel.b) > 60
+            }) {
+                continue;
+            }
+            match bands.last_mut() {
+                Some(band) if y <= band.1 + 1 => band.1 = y,
+                _ => bands.push((y, y)),
+            }
+        }
+        bands
+    }
+
+    fn runs(
+        y0: usize,
+        y1: usize,
+        x0: usize,
+        x1: usize,
+        lit: impl Fn(usize, usize) -> bool,
+    ) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for x in x0..x1 {
+            if !(y0..=y1).any(|y| lit(x, y)) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(run) if x <= run.1 + 2 => run.1 = x,
+                _ => out.push((x, x)),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_total_is_drawn_whole_inside_the_scroll_area() {
+        let window = shown(report());
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        let white = |x: usize, y: usize| {
+            let p = &buffer[y * 712 + x];
+            p.r > 200 && p.g > 200 && p.b > 200
+        };
+        let stray = (125..152).any(|y| (0..20).any(|x| white(x, y)));
+        assert!(!stray, "text is painted inside the left padding");
+        let first = runs(125, 152, 20, 260, white)
+            .into_iter()
+            .next()
+            .expect("nothing is drawn in the total row");
+        assert!(
+            first.1 - first.0 >= 10,
+            "the first glyph of the total is only {} px wide, so the dollar sign is cut off",
+            first.1 - first.0
+        );
+    }
+
+    #[test]
+    fn the_agent_rows_carry_a_dot_in_their_colour() {
+        let window = shown(report());
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        let orange = |x: usize, y: usize| {
+            let p = &buffer[y * 712 + x];
+            p.r > 150 && p.g > 60 && p.g < 180 && p.b < 140
+        };
+        let stray = (220..310).any(|y| (0..20).any(|x| orange(x, y)));
+        assert!(!stray, "the dot is painted inside the left padding");
+        let dot = runs(220, 310, 20, 36, orange);
+        assert!(
+            !dot.is_empty(),
+            "no orange dot left of the agent name in rows 220..310"
+        );
+        let report_with_models = report();
+        window.set_breakdown_choice(1);
+        render(&window, &report_with_models);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        let has_dot = (420..620).any(|y| {
+            (20..30).any(|x| {
+                let p = &buffer[y * 712 + x];
+                (p.r > 150 && p.g > 60 && p.g < 180 && p.b < 140)
+                    || (p.b > 150 && p.b as i16 - p.r as i16 > 100)
+            })
+        });
+        assert!(has_dot, "no agent-coloured dot left of the model names");
+    }
+
+    #[test]
+    fn agent_names_are_drawn_not_elided_at_the_real_window_size() {
+        let window = shown(report());
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        let white = |x: usize, y: usize| {
+            let pixel = &buffer[y * 712 + x];
+            pixel.r > 200 && pixel.g > 200 && pixel.b > 200
+        };
+        let longest = runs(120, 300, 38, 100, white)
+            .into_iter()
+            .map(|(from, to)| to - from)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            longest >= 35,
+            "the longest white text run in the agent name column is {longest} px, so names are elided"
+        );
+    }
+
+    #[test]
+    fn the_agents_list_stays_packed_under_the_total_in_a_tall_window() {
+        let mut report = report();
+        report.complete = true;
+        let window = fresh_window();
+        window.set_loading(false);
+        window.set_requested_period(period_index(report.period));
+        render(&window, &report);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 1100);
+        let bands: Vec<(usize, usize)> = lit_bands(&buffer, 712, 1100, 58, 78)
+            .into_iter()
+            .filter(|band| band.0 >= 120)
+            .collect();
+        assert!(
+            bands.len() >= 3,
+            "only {} text bands cross the agent-name column below the top bar",
+            bands.len()
+        );
+        let total = bands[0];
+        let first_agent = bands[2];
+        assert!(
+            first_agent.0.saturating_sub(total.1) <= 80,
+            "the first agent row starts at y={} while the total ends at y={}",
+            first_agent.0,
+            total.1
+        );
+    }
+
+    #[test]
+    fn the_dominant_layers_line_is_drawn_in_its_own_colour() {
+        let mut report = report();
+        report.points[1].providers = Some(vec![
+            used(Provider::Claude, 60.0, 4_000_000),
+            used(Provider::OpenCode, 0.31, 12_345),
+        ]);
+        let window = shown(report);
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        let chart_x = window.get_chart_x().round() as usize;
+        let chart_y = window.get_chart_y().round() as usize;
+        let chart_w = window.get_chart_width().round() as usize;
+        let x = chart_x + chart_w - 4;
+        let top = (chart_y + 2..chart_y + 140)
+            .find(|&y| {
+                let pixel = &buffer[y * 712 + x];
+                pixel.r.max(pixel.g).max(pixel.b) > 60
+            })
+            .expect("the chart stays empty");
+        let pixel = &buffer[top * 712 + x];
+        assert!(
+            pixel.r > pixel.b,
+            "the first lit pixel at x={x} is rgb({}, {}, {}), not the dominant layer's colour",
+            pixel.r,
+            pixel.g,
+            pixel.b
+        );
+    }
+
+    #[test]
+    fn the_last_breakdown_row_is_reachable_by_scrolling() {
+        let mut report = report();
+        report.breakdown = (0..30)
+            .map(|day| TimeShare {
+                start: utc("2026-11-29T00:00:00Z") - chrono::Duration::days(day),
+                usd: day as f64,
+                work_tokens: 1_000,
+            })
+            .collect();
+        let window = fresh_window();
+        window.set_breakdown_choice(1);
+        window.set_loading(false);
+        window.set_requested_period(period_index(report.period));
+        render(&window, &report);
+        let before = crate::test_platform::render_last_window_to_buffer(712, 620);
+        window.set_scroll_y(400.0);
+        let after = crate::test_platform::render_last_window_to_buffer(712, 620);
+        assert_ne!(before, after, "scrolling does not move the content");
+        assert!(window.get_scroll_y() > 0.0, "the viewport does not scroll");
+    }
+
+    #[test]
+    fn axis_labels_show_whole_dollars_and_compact_tokens() {
+        let window = shown(report());
+        assert_eq!(window.get_axis_top().to_string(), "$10000");
+        assert_eq!(window.get_axis_mid().to_string(), "$5000");
+        assert_eq!(axis_amount(0.25, false), "$0.25");
+        assert_eq!(axis_amount(300_000_000.0, true), "300M");
+    }
+
+    #[test]
+    fn model_dots_take_the_colour_of_their_agent() {
+        let window = shown(report());
+        let claude = window.get_breakdown().row_data(0).expect("the opus row");
+        assert_eq!(claude.colour, colour(CLAUDE_COLOUR));
+        let opencode = window.get_breakdown().row_data(1).expect("the qwen row");
+        assert_eq!(opencode.colour, colour(OPENCODE_COLOUR));
     }
 
     #[test]
