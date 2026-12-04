@@ -1120,11 +1120,11 @@ export component SettingsWindow inherits Window {
     in property <bool> outer-ring-dimmed: true;
     in property <int> show-speed: 0;
     out property <[string]> show-speed-options: ["Off", "On"];
-    in property <int> pill-window: 2;
-    out property <[string]> pill-window-options: ["15 s", "30 s", "60 s", "2 m", "5 m"];
+    in property <int> pill-window: 3;
+    out property <[string]> pill-window-options: ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
     in property <bool> pill-window-dimmed: true;
-    in property <int> row-window: 4;
-    out property <[string]> row-window-options: ["15 s", "30 s", "60 s", "2 m", "5 m"];
+    in property <int> row-window: 5;
+    out property <[string]> row-window-options: ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
     in property <bool> row-window-dimmed: true;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);

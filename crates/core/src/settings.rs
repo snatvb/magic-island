@@ -163,6 +163,7 @@ impl OuterRing {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeedWindow {
+    S5,
     S15,
     S30,
     M1,
@@ -176,6 +177,7 @@ pub const ROW_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M5;
 impl SpeedWindow {
     pub fn seconds(self) -> i64 {
         match self {
+            SpeedWindow::S5 => 5,
             SpeedWindow::S15 => 15,
             SpeedWindow::S30 => 30,
             SpeedWindow::M1 => 60,
@@ -186,6 +188,7 @@ impl SpeedWindow {
 
     pub fn word(self) -> &'static str {
         match self {
+            SpeedWindow::S5 => "5s",
             SpeedWindow::S15 => "15s",
             SpeedWindow::S30 => "30s",
             SpeedWindow::M1 => "60s",
@@ -196,6 +199,7 @@ impl SpeedWindow {
 
     pub fn of_word(word: &str) -> Option<SpeedWindow> {
         match word {
+            "5s" => Some(SpeedWindow::S5),
             "15s" => Some(SpeedWindow::S15),
             "30s" => Some(SpeedWindow::S30),
             "60s" => Some(SpeedWindow::M1),
@@ -207,20 +211,22 @@ impl SpeedWindow {
 
     pub fn to_u8(self) -> u8 {
         match self {
-            SpeedWindow::S15 => 0,
-            SpeedWindow::S30 => 1,
-            SpeedWindow::M1 => 2,
-            SpeedWindow::M2 => 3,
-            SpeedWindow::M5 => 4,
+            SpeedWindow::S5 => 0,
+            SpeedWindow::S15 => 1,
+            SpeedWindow::S30 => 2,
+            SpeedWindow::M1 => 3,
+            SpeedWindow::M2 => 4,
+            SpeedWindow::M5 => 5,
         }
     }
 
     pub fn from_u8(value: u8) -> SpeedWindow {
         match value {
-            0 => SpeedWindow::S15,
-            1 => SpeedWindow::S30,
-            3 => SpeedWindow::M2,
-            4 => SpeedWindow::M5,
+            0 => SpeedWindow::S5,
+            1 => SpeedWindow::S15,
+            2 => SpeedWindow::S30,
+            4 => SpeedWindow::M2,
+            5 => SpeedWindow::M5,
             _ => SpeedWindow::M1,
         }
     }
@@ -1211,6 +1217,7 @@ monitor = "\\\\.\\DISPLAY1""#,
     #[test]
     fn every_speed_window_round_trips_as_its_word() {
         for (word, window) in [
+            ("5s", SpeedWindow::S5),
             ("15s", SpeedWindow::S15),
             ("30s", SpeedWindow::S30),
             ("60s", SpeedWindow::M1),
@@ -1232,6 +1239,46 @@ monitor = "\\\\.\\DISPLAY1""#,
                 "{text}"
             );
             assert_eq!(Settings::from_toml(&text).unwrap(), settings, "{word}");
+        }
+    }
+
+    #[test]
+    fn the_five_second_window_round_trips_as_5s() {
+        let settings = Settings {
+            pill_speed_window: SpeedWindow::S5,
+            row_speed_window: SpeedWindow::S5,
+            ..Settings::default()
+        };
+        let text = settings.to_toml();
+        assert!(text.contains("pill_speed_window = \"5s\""), "{text}");
+        assert!(text.contains("row_speed_window = \"5s\""), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap(), settings);
+    }
+
+    #[test]
+    fn the_speed_window_controls_take_their_segment_indices() {
+        for (index, word, window) in [
+            (0u8, "5s", SpeedWindow::S5),
+            (1, "15s", SpeedWindow::S15),
+            (2, "30s", SpeedWindow::S30),
+            (3, "60s", SpeedWindow::M1),
+            (4, "2m", SpeedWindow::M2),
+            (5, "5m", SpeedWindow::M5),
+        ] {
+            assert_eq!(window.to_u8(), index, "{word}");
+            assert_eq!(SpeedWindow::from_u8(index), window, "{word}");
+            assert_eq!(SpeedWindow::of_word(word), Some(window), "{word}");
+            let text = format!("pill_speed_window = \"{word}\"\n");
+            let settings = Settings::from_toml(&text)
+                .unwrap_or_else(|error| panic!("{text} must load: {error}"));
+            assert_eq!(settings.pill_speed_window, window, "{word}");
+        }
+        for index in [6, 9, u8::MAX] {
+            assert_eq!(
+                SpeedWindow::from_u8(index),
+                SpeedWindow::M1,
+                "index {index}"
+            );
         }
     }
 

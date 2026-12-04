@@ -748,6 +748,10 @@ const LEDGER_BACKFILL_RETRY: Duration = Duration::from_secs(3600);
 const BACKFILL_POLL: Duration = Duration::from_millis(100);
 const SPEED_REBUILD: Duration = Duration::from_secs(5);
 
+fn speed_rebuild_interval(pill_window: SpeedWindow) -> Duration {
+    SPEED_REBUILD.min(Duration::from_secs_f64(pill_window.seconds() as f64 / 2.0))
+}
+
 fn collect_backfill_days<Tz: TimeZone>(
     root: &Path,
     filters: &[String],
@@ -978,7 +982,7 @@ pub fn run_loop<Tz>(
             base
         };
         let timeout = if speed_shown {
-            timeout.min(SPEED_REBUILD)
+            timeout.min(speed_rebuild_interval(source.speed.pill()))
         } else {
             timeout
         };
@@ -2151,6 +2155,80 @@ mod tests {
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);
         handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_five_second_pill_window_takes_the_speed_out_within_eight_seconds_of_the_output() {
+        let root = TempRoot::new("loop-speed-5s");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:22Z"));
+        let mut source = root
+            .source(clock)
+            .with_speed_switches(SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5));
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(
+            first.live_tokens_per_second,
+            Some(240.0),
+            "a 5 s window must divide the 1 200 output tokens by 5"
+        );
+
+        seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
+        let started = Instant::now();
+        let faded = next_snapshot(&snapshots, Duration::from_secs(9));
+        let waited = started.elapsed();
+        assert_eq!(
+            faded.live_tokens_per_second, None,
+            "6 s after the last answer a 5 s window has nothing left to show"
+        );
+        assert!(
+            waited < Duration::from_secs(4),
+            "the speed sat on the pill {waited:?} after its 5 s window ran out: while a live \
+             speed is published the loop must wake at least every half window"
+        );
+        expect_no_snapshot(&snapshots, Duration::from_secs(6));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_five_second_window_rebuilds_the_live_speed_every_two_and_a_half_seconds() {
+        assert_eq!(
+            speed_rebuild_interval(SpeedWindow::S5),
+            Duration::from_millis(2_500)
+        );
+    }
+
+    #[test]
+    fn every_window_from_fifteen_seconds_keeps_the_live_speed_rebuild_every_five_seconds() {
+        for window in [
+            SpeedWindow::S15,
+            SpeedWindow::S30,
+            SpeedWindow::M1,
+            SpeedWindow::M2,
+            SpeedWindow::M5,
+        ] {
+            assert_eq!(
+                speed_rebuild_interval(window),
+                Duration::from_secs(5),
+                "{}",
+                window.word()
+            );
+        }
     }
 
     #[test]

@@ -2970,6 +2970,63 @@ mod tests {
         None
     }
 
+    fn pill_window_row_y_at(window: &SettingsWindow, panel: &SettingsPanel, x: f32) -> Option<f32> {
+        for step in 0..160 {
+            let y = 40.0 + step as f32 * 2.0;
+            click(window, x, y);
+            if panel.rings.speed.pill() == SpeedWindow::M5 {
+                return Some(y);
+            }
+        }
+        None
+    }
+
+    fn window_options(list: slint::ModelRc<slint::SharedString>) -> Vec<String> {
+        list.iter().map(|text| text.to_string()).collect()
+    }
+
+    const MIN_LAST_SEGMENT_X: f32 = 496.0;
+    const MIN_FIRST_SEGMENT_X: f32 = 264.0;
+
+    #[test]
+    fn the_speed_window_controls_offer_the_five_second_choice_first() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows-options");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        let expected = vec!["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
+        assert_eq!(window_options(window.get_pill_window_options()), expected);
+        assert_eq!(window_options(window.get_row_window_options()), expected);
+    }
+
+    #[test]
+    fn the_pill_window_row_fits_the_minimum_width_and_a_click_on_the_five_second_segment_saves_5s()
+    {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows-5s-click");
+        let path = scratch.file("show_speed = true\nsession_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        crate::test_platform::render_last_window(560, 360);
+        let y = pill_window_row_y_at(&window, &panel, MIN_LAST_SEGMENT_X).expect(
+            "the last segment of the Pill window control is clickable at the minimum width",
+        );
+        click(&window, MIN_FIRST_SEGMENT_X, y);
+        let chosen = panel.settings.borrow().pill_speed_window.word().to_string();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            chosen, "5s",
+            "the first segment of the Pill window control is not 5 s"
+        );
+        assert!(
+            saved.contains("pill_speed_window = \"5s\""),
+            "the click did not save the 5 s window: {saved}"
+        );
+    }
+
     #[test]
     fn a_click_on_a_dimmed_speed_window_control_changes_nothing() {
         crate::test_platform::install();

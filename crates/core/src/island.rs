@@ -993,6 +993,43 @@ mod tests {
     }
 
     #[test]
+    fn the_five_second_pill_window_counts_an_answer_three_seconds_ago_and_not_one_seven_seconds_ago()
+     {
+        let now = utc("2026-12-02T12:00:00Z");
+        let sessions = [
+            running_with_output(
+                Provider::Claude,
+                "fresh",
+                now - TimeDelta::seconds(90),
+                now - TimeDelta::seconds(3),
+                300,
+            ),
+            running_with_output(
+                Provider::OpenCode,
+                "gone",
+                now - TimeDelta::seconds(90),
+                now - TimeDelta::seconds(7),
+                150,
+            ),
+        ];
+        let five = snapshot_with_windows(
+            &sessions,
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                pill: SpeedWindow::S5,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(five.live_tokens_per_second.unwrap_or_default(), 300.0 / 5.0),
+            "a 5 s window must count the answer that ended 3 s ago, drop the one that ended \
+             7 s ago and divide by 5"
+        );
+    }
+
+    #[test]
     fn the_row_window_decides_whether_an_answer_three_minutes_ago_still_gives_a_row_a_speed() {
         let now = utc("2026-12-02T12:00:00Z");
         let answered = || {
