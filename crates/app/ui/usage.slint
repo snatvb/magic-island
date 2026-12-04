@@ -85,6 +85,32 @@ component EntryLine inherits HorizontalLayout {
     Cell { width: 72px; value: entry.tokens; }
 }
 
+component TotalsRow inherits Rectangle {
+    in property <[UsageEntry]> rows;
+    property <length> row-height: 36px;
+    property <int> columns: root.width >= 630px ? 6 : 3;
+    property <length> column-width: root.width / root.columns;
+    height: Math.ceil(root.rows.length / root.columns) * root.row-height;
+    for entry[index] in root.rows : VerticalLayout {
+        x: Math.mod(index, root.columns) * root.column-width;
+        y: Math.floor(index / root.columns) * root.row-height;
+        width: root.column-width;
+        height: root.row-height;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: entry.leading;
+            color: Theme.secondary;
+            font-size: 11px;
+        }
+        Text {
+            text: entry.amount;
+            color: Theme.label;
+            font-size: 14px;
+        }
+    }
+}
+
 component UsageAgentRow inherits Rectangle {
     in property <UsageAgent> agent;
     height: rows.preferred-height;
@@ -373,6 +399,10 @@ export component UsageWindow inherits Window {
     out property <length> types-y: type-strip.absolute-position.y;
     out property <length> types-width: type-strip.width;
     out property <length> legend-y: legend.absolute-position.y;
+    out property <length> totals-x: totals-row.absolute-position.x;
+    out property <length> totals-y: totals-row.absolute-position.y;
+    out property <length> totals-width: totals-row.width;
+    out property <length> totals-height: totals-row.height;
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);
@@ -551,22 +581,8 @@ export component UsageWindow inherits Window {
                         }
                         Rectangle { height: 1px; background: Theme.separator; }
                         SectionHeader { text: "Totals"; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            for row in root.totals : VerticalLayout {
-                                spacing: 2px;
-                                alignment: start;
-                                Text {
-                                    text: row.leading;
-                                    color: Theme.secondary;
-                                    font-size: 11px;
-                                }
-                                Text {
-                                    text: row.amount;
-                                    color: Theme.label;
-                                    font-size: 14px;
-                                }
-                            }
+                        totals-row := TotalsRow {
+                            rows: root.totals;
                         }
                         Rectangle { height: 1px; background: Theme.separator; }
                         SectionHeader { text: root.types-title; }

@@ -707,24 +707,50 @@ fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usag
 }
 
 fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
+    let totals = report.tokens;
+    let processed = totals.input + totals.output + totals.cache_write + totals.cache_read;
     [
-        ("Input", report.tokens.input),
-        ("Output", report.tokens.output),
-        ("Cache write", report.tokens.cache_write),
-        ("Cache read", report.tokens.cache_read),
+        ("Processed tokens", token_amount(processed)),
+        ("Cached input", token_amount(totals.cache_read)),
+        ("Uncached input", token_amount(totals.input)),
+        ("Cache write", token_amount(totals.cache_write)),
+        ("Output", token_amount(totals.output)),
+        ("Cache savings", savings_amount(report.cache_savings_usd)),
     ]
-    .into_iter()
-    .map(|(label, tokens)| {
+    .map(|(label, amount)| {
         entry(
             label,
-            &token_amount(tokens),
+            &amount,
             "",
             "",
             slint::Color::from_rgb_u8(0, 0, 0),
             false,
         )
     })
+    .into_iter()
     .collect()
+}
+
+fn savings_amount(dollars: f64) -> String {
+    let cents = (dollars * 100.0).round() as i64;
+    let sign = if cents < 0 { "-" } else { "" };
+    format!(
+        "{sign}${}.{:02}",
+        thousands((cents.abs() / 100) as u64),
+        cents.abs() % 100
+    )
+}
+
+fn thousands(whole: u64) -> String {
+    let digits = whole.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageType> {
@@ -901,6 +927,7 @@ mod tests {
                 cache_read: 1.15,
                 agent_reported: 1.53,
             },
+            cache_savings_usd: 52_971.36,
             models: vec![
                 ModelShare {
                     label: "opus".to_string(),
@@ -1299,8 +1326,153 @@ mod tests {
                     .to_string()
             })
             .collect();
-        assert_eq!(amounts, ["4.2M", "311k", "180k", "5.0M"].map(String::from));
+        assert_eq!(
+            amounts,
+            ["9.7M", "5.0M", "4.2M", "180k", "311k", "$52,971.36"].map(String::from)
+        );
+        let labels: Vec<String> = (0..window.get_totals().row_count())
+            .map(|row| {
+                window
+                    .get_totals()
+                    .row_data(row)
+                    .expect("a total")
+                    .leading
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Processed tokens",
+                "Cached input",
+                "Uncached input",
+                "Cache write",
+                "Output",
+                "Cache savings"
+            ]
+            .map(String::from)
+        );
         assert_eq!(window.get_x_right().to_string(), "Nov 29");
+        window.set_tab(1);
+        render(&window, &report());
+        let token_tab_amounts: Vec<String> = (0..window.get_totals().row_count())
+            .map(|row| {
+                window
+                    .get_totals()
+                    .row_data(row)
+                    .expect("a total")
+                    .amount
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            token_tab_amounts, amounts,
+            "the Tokens tab must show the same Totals row"
+        );
+    }
+
+    #[test]
+    fn savings_amount_groups_thousands_and_keeps_cents() {
+        assert_eq!(savings_amount(52_971.36), "$52,971.36");
+        assert_eq!(savings_amount(0.0), "$0.00");
+        assert_eq!(savings_amount(1.5), "$1.50");
+        assert_eq!(savings_amount(999.0), "$999.00");
+        assert_eq!(savings_amount(999.999), "$1,000.00");
+        assert_eq!(savings_amount(-52_971.36), "-$52,971.36");
+    }
+
+    #[test]
+    fn the_totals_row_is_six_even_columns_in_one_line_at_the_wide_size() {
+        let (window, buffer) = window_at(&report(), 712, 760);
+        let x0 = window.get_totals_x().round() as usize;
+        let y0 = window.get_totals_y().round() as usize;
+        let width = window.get_totals_width().round() as usize;
+        let height = window.get_totals_height().round() as usize;
+        assert!(
+            height < 60,
+            "the totals row wraps at 712 px: {height} px tall"
+        );
+        let lit = |x: usize, y: usize| {
+            let pixel = &buffer[y * 712 + x];
+            pixel.r.max(pixel.g).max(pixel.b) > 60
+        };
+        let column = width / 6;
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        for part in 0..6 {
+            let to = if part == 5 {
+                width
+            } else {
+                (part + 1) * column
+            };
+            let lit_columns: Vec<usize> = (part * column..to)
+                .filter(|&x| (y0..y0 + height).any(|y| lit(x0 + x, y)))
+                .collect();
+            assert!(
+                lit_columns.len() >= 20,
+                "column {part} of the totals row has only {} lit columns of text",
+                lit_columns.len()
+            );
+            edges.push((lit_columns[0], lit_columns[lit_columns.len() - 1]));
+        }
+        for pair in edges.windows(2) {
+            assert!(
+                pair[1].0 > pair[0].1,
+                "totals columns overlap at 712 px: {edges:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_totals_row_wraps_into_two_rows_of_three_at_the_minimum_width() {
+        let (window, buffer) = window_at(&report(), 560, 760);
+        let x0 = window.get_totals_x().round() as usize;
+        let y0 = window.get_totals_y().round() as usize;
+        let width = window.get_totals_width().round() as usize;
+        let height = window.get_totals_height().round() as usize;
+        assert!(
+            (66..=90).contains(&height),
+            "the totals row is not two rows of three at 560 px: {height} px tall"
+        );
+        let lit = |x: usize, y: usize| {
+            let pixel = &buffer[y * 560 + x];
+            pixel.r.max(pixel.g).max(pixel.b) > 60
+        };
+        let column = width / 3;
+        let half = height / 2;
+        for line in 0..2 {
+            let mut edges: Vec<(usize, usize)> = Vec::new();
+            for part in 0..3 {
+                let to = if part == 2 {
+                    width
+                } else {
+                    (part + 1) * column
+                };
+                let top = y0 + line * half;
+                let lit_columns: Vec<usize> = (part * column..to)
+                    .filter(|&x| (top..top + half).any(|y| lit(x0 + x, y)))
+                    .collect();
+                assert!(
+                    lit_columns.len() >= 20,
+                    "row {line} column {part} of the totals has only {} lit columns of text",
+                    lit_columns.len()
+                );
+                edges.push((lit_columns[0], lit_columns[lit_columns.len() - 1]));
+            }
+            for pair in edges.windows(2) {
+                assert!(
+                    pair[1].0 > pair[0].1,
+                    "totals columns overlap in row {line} at 560 px: {edges:?}"
+                );
+            }
+        }
+        let rightmost = (0..width)
+            .rev()
+            .find(|&x| (y0..y0 + height).any(|y| lit(x0 + x, y)))
+            .unwrap_or(0);
+        assert!(
+            rightmost >= column * 2 + column * 2 / 5,
+            "the last totals value stops at x={rightmost}, so it is cut off"
+        );
     }
 
     #[test]

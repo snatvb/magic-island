@@ -83,6 +83,7 @@ pub struct UsageReport {
     pub providers: Vec<ProviderShare>,
     pub tokens: TokenTotals,
     pub cost_by_type: CostByType,
+    pub cache_savings_usd: f64,
     pub models: Vec<ModelShare>,
     pub breakdown: Vec<TimeShare>,
 }
@@ -93,6 +94,7 @@ struct Totals {
     work_tokens: u64,
     tokens: TokenTotals,
     cost: CostByType,
+    cache_savings_usd: f64,
     providers: BTreeMap<Provider, (f64, u64)>,
     models: BTreeMap<(Provider, String), (f64, u64)>,
 }
@@ -107,7 +109,20 @@ impl Totals {
             self.tokens.output += row.tokens.output;
             self.tokens.cache_write += row.tokens.cache_write_5m + row.tokens.cache_write_1h;
             self.tokens.cache_read += row.tokens.cache_read;
-            self.add_cost(prices, row);
+            let overridden = matches!(
+                prices.lookup(&row.model, &TokenUsage::default()),
+                PriceLookup::Priced {
+                    source: PriceSource::Override,
+                    ..
+                }
+            );
+            let priced = if overridden {
+                &row.tokens
+            } else {
+                &row.unreported
+            };
+            self.add_cost(prices, row, overridden, priced);
+            self.cache_savings_usd += cache_savings_usd(prices, row, overridden, priced);
             let provider = self.providers.entry(row.provider).or_default();
             provider.0 += usd;
             provider.1 += tokens;
@@ -118,19 +133,13 @@ impl Totals {
         }
     }
 
-    fn add_cost(&mut self, prices: &PriceTable, row: &LedgerRow) {
-        let overridden = matches!(
-            prices.lookup(&row.model, &TokenUsage::default()),
-            PriceLookup::Priced {
-                source: PriceSource::Override,
-                ..
-            }
-        );
-        let priced = if overridden {
-            &row.tokens
-        } else {
-            &row.unreported
-        };
+    fn add_cost(
+        &mut self,
+        prices: &PriceTable,
+        row: &LedgerRow,
+        overridden: bool,
+        priced: &TokenUsage,
+    ) {
         if !overridden {
             self.cost.agent_reported += row.reported_usd;
         }
@@ -140,6 +149,34 @@ impl Totals {
         self.cost.cache_write += costs[2];
         self.cost.cache_read += costs[3];
     }
+}
+
+fn cache_savings_usd(
+    prices: &PriceTable,
+    row: &LedgerRow,
+    overridden: bool,
+    priced: &TokenUsage,
+) -> f64 {
+    if priced.cache_read == 0 {
+        return 0.0;
+    }
+    let at_rate = |as_input: bool| TokenUsage {
+        input: if as_input { priced.cache_read } else { 0 },
+        cache_read: if as_input { 0 } else { priced.cache_read },
+        ..TokenUsage::default()
+    };
+    let value = |usage: TokenUsage| {
+        if overridden {
+            prices
+                .cost_usd(&row.model, &usage, row.speed)
+                .unwrap_or_default()
+        } else {
+            prices
+                .cost_of_tokens(&row.model, &usage, row.speed, row.long_context)
+                .unwrap_or_default()
+        }
+    };
+    value(at_rate(true)) - value(at_rate(false))
 }
 
 fn piece_costs(
@@ -251,6 +288,7 @@ fn build_report<Tz: TimeZone>(
         providers,
         tokens: totals.tokens,
         cost_by_type: totals.cost,
+        cache_savings_usd: totals.cache_savings_usd,
         models,
         breakdown,
     }
@@ -954,6 +992,140 @@ mod tests {
         assert_eq!(report.tokens.cache_write, 180_000);
         assert_eq!(report.tokens.cache_read, 5_000_000);
         assert_eq!(report.work_tokens, 7_093_900);
+    }
+
+    fn stored_report(prices: &PriceTable, rows: Vec<LedgerRow>) -> UsageReport {
+        let mut ledger = empty_ledger(prices);
+        store_empty_days(&mut ledger, naive(2026, 11, 26), naive(2026, 11, 30));
+        stored_day(&mut ledger, naive(2026, 12, 1), rows);
+        usage_report(
+            std::iter::empty::<&Session>(),
+            &ledger,
+            prices,
+            holding("2026-12-02T00:00:00Z", true),
+            UsagePeriod::Days7,
+            utc("2026-12-02T12:00:00Z"),
+            &tz(0),
+        )
+    }
+
+    fn read_row(provider: Provider, model: &str, cache_read: u64) -> LedgerRow {
+        let tokens = usage(0, 0, cache_read, 0, 0);
+        ledger_row(provider, model, tokens, tokens, 0.0, false)
+    }
+
+    #[test]
+    fn cache_savings_is_the_read_tokens_at_the_input_rate_minus_their_own_rate() {
+        let report = stored_report(
+            &PriceTable::embedded(),
+            vec![read_row(Provider::Claude, OPUS, 2_000_000)],
+        );
+        assert!(
+            within(
+                report.cache_savings_usd,
+                2_000_000.0 * (4.0 - 0.20) / 1_000_000.0
+            ),
+            "{}",
+            report.cache_savings_usd
+        );
+    }
+
+    #[test]
+    fn cache_savings_prices_each_model_at_its_own_rates() {
+        let report = stored_report(
+            &PriceTable::embedded(),
+            vec![
+                read_row(Provider::Claude, OPUS, 2_000_000),
+                read_row(Provider::Claude, SONNET, 1_000_000),
+            ],
+        );
+        assert!(
+            within(
+                report.cache_savings_usd,
+                2_000_000.0 * (4.0 - 0.20) / 1_000_000.0 + 1_000_000.0 * (2.0 - 0.10) / 1_000_000.0
+            ),
+            "{}",
+            report.cache_savings_usd
+        );
+    }
+
+    #[test]
+    fn cache_savings_follows_the_override_price_of_a_model() {
+        let mut prices = PriceTable::embedded();
+        prices.set_overrides(BTreeMap::from([(
+            QWEN.to_string(),
+            ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                cache_read: 0.25,
+                cache_write_5m: 0.5,
+                cache_write_1h: 1.0,
+            },
+        )]));
+        let report = stored_report(&prices, vec![read_row(Provider::OpenCode, QWEN, 3_000_000)]);
+        assert!(
+            within(
+                report.cache_savings_usd,
+                3_000_000.0 * (1.0 - 0.25) / 1_000_000.0
+            ),
+            "{}",
+            report.cache_savings_usd
+        );
+    }
+
+    #[test]
+    fn cache_savings_add_nothing_for_a_model_without_a_price() {
+        let report = stored_report(
+            &PriceTable::embedded(),
+            vec![
+                read_row(Provider::OpenCode, "glm-x", 5_000_000),
+                read_row(Provider::Claude, OPUS, 2_000_000),
+            ],
+        );
+        assert!(
+            within(
+                report.cache_savings_usd,
+                2_000_000.0 * (4.0 - 0.20) / 1_000_000.0
+            ),
+            "{}",
+            report.cache_savings_usd
+        );
+    }
+
+    #[test]
+    fn cache_savings_is_zero_when_nothing_was_priced_from_the_cache() {
+        let priced = stored_report(
+            &PriceTable::embedded(),
+            vec![ledger_row(
+                Provider::Claude,
+                OPUS,
+                usage(1_000_000, 100_000, 0, 0, 0),
+                usage(1_000_000, 100_000, 0, 0, 0),
+                0.0,
+                false,
+            )],
+        );
+        assert!(
+            within(priced.cache_savings_usd, 0.0),
+            "{}",
+            priced.cache_savings_usd
+        );
+        let reported = stored_report(
+            &PriceTable::embedded(),
+            vec![ledger_row(
+                Provider::Claude,
+                OPUS,
+                usage(1_000_000, 0, 1_000_000, 0, 0),
+                usage(1_000_000, 0, 0, 0, 0),
+                1.5,
+                false,
+            )],
+        );
+        assert!(
+            within(reported.cache_savings_usd, 0.0),
+            "a cache read already paid for by the agent is not a saving: {}",
+            reported.cache_savings_usd
+        );
     }
 
     #[test]
