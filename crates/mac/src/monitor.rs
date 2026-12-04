@@ -1,5 +1,10 @@
 use magic_island_core::screen::ScreenRect;
 
+mod nearest;
+mod screens;
+
+pub(crate) use screens::scale_at;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Monitor {
     pub name: String,
@@ -8,13 +13,23 @@ pub struct Monitor {
 }
 
 pub fn monitors() -> Vec<Monitor> {
-    Vec::new()
+    screens::all()
+        .into_iter()
+        .map(|screen| screen.monitor)
+        .collect()
 }
 
-pub fn monitor_at(_x: i32, _y: i32) -> Option<Monitor> {
-    None
+pub fn monitor_at(x: i32, y: i32) -> Option<Monitor> {
+    nearest_screen(x, y).map(|screen| screen.monitor)
 }
 
-pub fn monitor_bounds_at(_x: i32, _y: i32) -> Option<ScreenRect> {
-    None
+pub fn monitor_bounds_at(x: i32, y: i32) -> Option<ScreenRect> {
+    nearest_screen(x, y).map(|screen| screen.frame)
+}
+
+fn nearest_screen(x: i32, y: i32) -> Option<screens::Screen> {
+    let mut all = screens::all();
+    let frames: Vec<ScreenRect> = all.iter().map(|screen| screen.frame).collect();
+    let index = nearest::nearest_index(&frames, x, y)?;
+    Some(all.swap_remove(index))
 }
