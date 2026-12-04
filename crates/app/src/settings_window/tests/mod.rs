@@ -1,0 +1,229 @@
+use super::*;
+use crate::data::SpeedWindowSwitches;
+use chrono::{DateTime, Utc};
+use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
+use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
+use magic_island_core::pricing::TokenUsage;
+use magic_island_core::settings::{LimitRingMode, OuterRing, Placement, SpeedWindows, TimeMark};
+use slint::platform::{PointerEventButton, WindowEvent};
+use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
+use std::path::Path;
+use std::sync::mpsc;
+
+mod autosave;
+mod choice_redraw;
+mod hand_edits;
+mod island_redraw;
+mod opencode_add;
+mod prices;
+mod removal;
+mod reset_share;
+mod segments;
+mod speed_window;
+mod tiers;
+
+fn price(
+    input: f64,
+    output: f64,
+    cache_read: f64,
+    cache_write_5m: f64,
+    cache_write_1h: f64,
+) -> ModelPrice {
+    ModelPrice {
+        input,
+        output,
+        cache_read,
+        cache_write_5m,
+        cache_write_1h,
+        long_context: None,
+    }
+}
+
+fn seen(models: &[&str]) -> BTreeSet<String> {
+    models.iter().map(|model| model.to_string()).collect()
+}
+
+fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
+    PriceRow {
+        model: model.to_string(),
+        builtin: String::new(),
+        unpriced: false,
+        custom,
+        added: false,
+        removable: false,
+        fields: fields.map(str::to_string),
+        long_context: false,
+        tier_threshold: DEFAULT_TIER_THRESHOLD.to_string(),
+        tier_fields: ["0"; FIELDS].map(str::to_string),
+    }
+}
+
+fn rows_for(models: &[&str]) -> Vec<PriceRow> {
+    price_rows(
+        &seen(models),
+        &BTreeMap::new(),
+        &PriceTable::embedded(),
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+    )
+}
+
+struct Scratch {
+    dir: PathBuf,
+}
+
+impl Scratch {
+    fn new(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!(
+            "magic-island-k4-panel-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch { dir }
+    }
+
+    fn file(&self, text: &str) -> PathBuf {
+        let path = self.dir.join("settings.toml");
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn snapshot_with(models: &[&str]) -> IslandSnapshot {
+    IslandSnapshot {
+        collapsed: Collapsed::Idle { today_usd: 0.0 },
+        live_tokens_per_second: None,
+        combined: None,
+        rows: Vec::new(),
+        hidden_rows: 0,
+        bars: Vec::new(),
+        model_bars: Vec::new(),
+        rings: LimitRings::default(),
+        today_usd: 0.0,
+        week_usd: 0.0,
+        month_usd: None,
+        today_models: Vec::new(),
+        today_agents: Vec::new(),
+        week_models: Vec::new(),
+        week_agents: Vec::new(),
+        month_models: Vec::new(),
+        month_agents: Vec::new(),
+        unpriced_models: BTreeSet::new(),
+        models_seen: models.iter().map(|model| model.to_string()).collect(),
+        reported_models: BTreeSet::new(),
+    }
+}
+
+fn fixed_clock() -> Clock {
+    let at = DateTime::parse_from_rfc3339("2026-12-02T12:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc);
+    Box::new(move || at)
+}
+
+fn started_island(
+    path: &Path,
+    settings_file: Option<PathBuf>,
+    models: &[&str],
+) -> (Rc<SettingsPanel>, mpsc::Receiver<DataEvent>) {
+    let loaded = config::load_settings(Some(path));
+    let (events, received) = mpsc::channel();
+    let panel = SettingsPanel::new(
+        slint::Weak::default(),
+        Rc::new(Cell::new(None)),
+        Rc::new(RefCell::new(loaded.settings)),
+        settings_file,
+        events,
+        Arc::new(Mutex::new(Some(snapshot_with(models)))),
+        ShareRingsHandle {
+            switches: bridge::DisplaySwitches::from_settings(
+                &Settings {
+                    share_rings: ShareRings::Money,
+                    share_period: SharePeriod::Week,
+                    limit_ring: LimitRingMode::Both,
+                    outer_ring: OuterRing::FiveHour,
+                    time_mark: TimeMark::On,
+                    ..Settings::default()
+                },
+                SpeedWindowSwitches::default(),
+            ),
+            clock: fixed_clock(),
+            odometers: Rc::new(bridge::IslandOdometers::default()),
+        },
+    );
+    (panel, received)
+}
+
+fn row_of(panel: &SettingsPanel, model: &str) -> usize {
+    panel
+        .rows
+        .borrow()
+        .iter()
+        .position(|row| row.model == model)
+        .unwrap_or_else(|| panic!("{model} has no row"))
+}
+
+fn type_into(panel: &SettingsPanel, model: &str, field: usize, text: &str) {
+    let index = row_of(panel, model);
+    panel.rows.borrow_mut()[index].fields[field] = text.to_string();
+    panel.autosave();
+}
+
+fn switch_on(panel: &SettingsPanel, model: &str) {
+    let index = row_of(panel, model);
+    panel.rows.borrow_mut()[index].custom = true;
+    panel.autosave();
+}
+
+fn prices_on_disk(path: &Path) -> BTreeMap<String, ModelPrice> {
+    Settings::from_toml(&std::fs::read_to_string(path).unwrap())
+        .unwrap()
+        .prices
+}
+
+const OPUS_OWN: &str = "[prices.\"claude-opus-5\"]\ninput = 5.0\noutput = 25.0\ncache_read = 0.5\ncache_write_5m = 6.25\ncache_write_1h = 10.0\n";
+const SONNET_OWN: &str = "[prices.\"claude-sonnet-5-5\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n";
+
+fn hand_edit(path: &Path, from: &str, to: &str) {
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(text.contains(from), "{text}");
+    std::fs::write(path, text.replace(from, to)).unwrap();
+}
+
+fn click(window: &SettingsWindow, x: f32, y: f32) {
+    let position = slint::LogicalPosition::new(x, y);
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    window.window().dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+    window.window().dispatch_event(WindowEvent::PointerExited);
+}
+
+fn segment_x(x: f32, width: f32, segments: f32, index: f32) -> f32 {
+    x + width * (index + 0.5) / segments
+}
+
+fn speed_mode_segment_x(window: &SettingsWindow, index: f32) -> f32 {
+    segment_x(
+        window.get_speed_mode_control_x(),
+        window.get_speed_mode_control_width(),
+        IslandSpeedMode::ALL.len() as f32,
+        index,
+    )
+}
