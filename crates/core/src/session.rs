@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use chrono::{DateTime, TimeDelta, Utc};
+use chrono::{DateTime, Utc};
 
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::opencode::{OpenCodeAnswer, SessionTotals};
@@ -14,9 +14,6 @@ const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "ref
 const NO_OFFSET: i32 = i32::MIN;
 const MIN_ANSWER_MS: i64 = 1_000;
 const MIN_ANSWER_TOKENS: u64 = 200;
-
-pub const ANSWER_SPEED_WINDOW: TimeDelta = TimeDelta::minutes(5);
-pub const OUTPUT_RATE_WINDOW: TimeDelta = TimeDelta::seconds(60);
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -709,6 +706,7 @@ fn record_at(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeDelta;
 
     const ID: &str = "abcdef0123456789";
     const OPUS: &str = "claude-opus-5-5";

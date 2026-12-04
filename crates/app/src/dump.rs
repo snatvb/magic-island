@@ -8,11 +8,16 @@ use agent_island_core::island::{
 };
 use agent_island_core::limits::{LimitKind, PaceVerdict};
 use agent_island_core::money::format_usd;
-use agent_island_core::settings::{LimitRingMode, OuterRing};
+use agent_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
 
-pub fn render_snapshot(snapshot: &IslandSnapshot, mode: LimitRingMode, outer: OuterRing) -> String {
+pub fn render_snapshot(
+    snapshot: &IslandSnapshot,
+    mode: LimitRingMode,
+    outer: OuterRing,
+    pill_window: SpeedWindow,
+) -> String {
     let mut text = String::new();
     match &snapshot.collapsed {
         Collapsed::Running {
@@ -48,10 +53,11 @@ pub fn render_snapshot(snapshot: &IslandSnapshot, mode: LimitRingMode, outer: Ou
     render_rings(&mut text, snapshot, mode, outer);
     let _ = writeln!(
         text,
-        "tps {}",
+        "tps {} window={}",
         snapshot
             .live_tokens_per_second
-            .map_or_else(|| "-".to_string(), |speed| format!("{speed:.1}"))
+            .map_or_else(|| "-".to_string(), |speed| format!("{speed:.1}")),
+        pill_window.word()
     );
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
@@ -239,15 +245,29 @@ mod tests {
     use super::*;
     use agent_island_core::island::{LimitRings, SessionRow};
     use agent_island_core::session::Provider;
-    use agent_island_core::settings::{LimitRingMode, OuterRing};
+    use agent_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
     use std::collections::BTreeSet;
 
     fn dump(snapshot: &IslandSnapshot) -> String {
-        render_snapshot(snapshot, LimitRingMode::Both, OuterRing::FiveHour)
+        render_snapshot(
+            snapshot,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            SpeedWindow::M1,
+        )
     }
 
     fn dump_as(snapshot: &IslandSnapshot, mode: LimitRingMode, outer: OuterRing) -> String {
-        render_snapshot(snapshot, mode, outer)
+        render_snapshot(snapshot, mode, outer, SpeedWindow::M1)
+    }
+
+    fn dump_with_window(snapshot: &IslandSnapshot, pill_window: SpeedWindow) -> String {
+        render_snapshot(
+            snapshot,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            pill_window,
+        )
     }
 
     fn utc(instant: &str) -> DateTime<Utc> {
@@ -322,7 +342,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             dump(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntps -\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntps - window=60s\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
         );
     }
 
@@ -690,16 +710,35 @@ mod tests {
         let mut snapshot = empty_snapshot();
         snapshot.live_tokens_per_second = Some(240.5);
         assert!(
-            dump(&snapshot).contains("ring -\ntps 240.5\ntoday $0.00\n"),
+            dump(&snapshot).contains("ring -\ntps 240.5 window=60s\ntoday $0.00\n"),
             "{}",
             dump(&snapshot)
         );
         snapshot.live_tokens_per_second = None;
         assert!(
-            dump(&snapshot).contains("ring -\ntps -\ntoday $0.00\n"),
+            dump(&snapshot).contains("ring -\ntps - window=60s\ntoday $0.00\n"),
             "{}",
             dump(&snapshot)
         );
+    }
+
+    #[test]
+    fn the_tps_line_names_the_window_the_speed_was_measured_over() {
+        let mut snapshot = empty_snapshot();
+        snapshot.live_tokens_per_second = Some(10.0);
+        for (word, window) in [
+            ("15s", SpeedWindow::S15),
+            ("30s", SpeedWindow::S30),
+            ("60s", SpeedWindow::M1),
+            ("2m", SpeedWindow::M2),
+            ("5m", SpeedWindow::M5),
+        ] {
+            assert!(
+                dump_with_window(&snapshot, window).contains(&format!("tps 10.0 window={word}\n")),
+                "{word}: {}",
+                dump_with_window(&snapshot, window)
+            );
+        }
     }
 
     #[test]
@@ -764,7 +803,7 @@ mod tests {
                 "hidden 1\n",
                 "bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n",
                 "ring five-hour used=60.0\n",
-                "tps -\n",
+                "tps - window=60s\n",
                 "today $4.50\n",
                 "week $6.50\n",
                 "month —\n",

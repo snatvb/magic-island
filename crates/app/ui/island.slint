@@ -1120,6 +1120,12 @@ export component SettingsWindow inherits Window {
     in property <bool> outer-ring-dimmed: true;
     in property <int> show-speed: 0;
     out property <[string]> show-speed-options: ["Off", "On"];
+    in property <int> pill-window: 2;
+    out property <[string]> pill-window-options: ["15 s", "30 s", "60 s", "2 m", "5 m"];
+    in property <bool> pill-window-dimmed: true;
+    in property <int> row-window: 4;
+    out property <[string]> row-window-options: ["15 s", "30 s", "60 s", "2 m", "5 m"];
+    in property <bool> row-window-dimmed: true;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
@@ -1130,6 +1136,8 @@ export component SettingsWindow inherits Window {
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback show-speed-changed(int);
+    callback pill-window-changed(int);
+    callback row-window-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -1240,6 +1248,52 @@ export component SettingsWindow inherits Window {
                             options: root.show-speed-options;
                             chosen(index) => {
                                 root.show-speed-changed(index);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Pill window";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 280px;
+                            selected: root.pill-window;
+                            options: root.pill-window-options;
+                            dimmed: root.pill-window-dimmed;
+                            chosen(index) => {
+                                root.pill-window-changed(index);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Row window";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 280px;
+                            selected: root.row-window;
+                            options: root.row-window-options;
+                            dimmed: root.row-window-dimmed;
+                            chosen(index) => {
+                                root.row-window-changed(index);
                             }
                         }
                     }

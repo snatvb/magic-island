@@ -13,14 +13,14 @@ use agent_island_core::pricing::{
     parse_price_input,
 };
 use agent_island_core::settings::{
-    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
+    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, SpeedWindow,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::NORMAL_WINDOW;
 use crate::bridge;
 use crate::config;
-use crate::data::{Clock, DataEvent};
+use crate::data::{Clock, DataEvent, SpeedWindowSwitches};
 use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
 use crate::{IslandWindow, PriceRowView, SettingsWindow, Theme};
 
@@ -279,6 +279,7 @@ pub struct ShareRingsHandle {
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
     pub show_speed: Arc<AtomicBool>,
+    pub speed: SpeedWindowSwitches,
     pub clock: Clock,
 }
 
@@ -415,6 +416,19 @@ impl SettingsPanel {
         let for_speed = Rc::clone(self);
         window.on_show_speed_changed(move |index| {
             for_speed.set_show_speed(index != 0);
+        });
+        let speed_shown = self.settings.borrow().show_speed;
+        window.set_pill_window(self.settings.borrow().pill_speed_window.to_u8() as i32);
+        window.set_pill_window_dimmed(!speed_shown);
+        let for_pill_window = Rc::clone(self);
+        window.on_pill_window_changed(move |index| {
+            for_pill_window.set_pill_speed_window(SpeedWindow::from_u8(index as u8));
+        });
+        window.set_row_window(self.settings.borrow().row_speed_window.to_u8() as i32);
+        window.set_row_window_dimmed(!speed_shown);
+        let for_row_window = Rc::clone(self);
+        window.on_row_window_changed(move |index| {
+            for_row_window.set_row_speed_window(SpeedWindow::from_u8(index as u8));
         });
     }
 
@@ -797,9 +811,29 @@ impl SettingsPanel {
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
             window.set_show_speed(i32::from(show_speed));
+            window.set_pill_window_dimmed(!show_speed);
+            window.set_row_window_dimmed(!show_speed);
         }
         self.redraw_pill();
         self.redraw_rings();
+    }
+
+    fn set_pill_speed_window(&self, speed: SpeedWindow) {
+        self.rings.speed.set_pill(speed);
+        self.settings.borrow_mut().pill_speed_window = speed;
+        self.save_pill_speed_window_choice();
+        if let Some(window) = self.shown() {
+            window.set_pill_window(speed.to_u8() as i32);
+        }
+    }
+
+    fn set_row_speed_window(&self, speed: SpeedWindow) {
+        self.rings.speed.set_row(speed);
+        self.settings.borrow_mut().row_speed_window = speed;
+        self.save_row_speed_window_choice();
+        if let Some(window) = self.shown() {
+            window.set_row_window(speed.to_u8() as i32);
+        }
     }
 
     fn save_show_speed_choice(&self) {
@@ -808,6 +842,30 @@ impl SettingsPanel {
             .settings_file
             .as_deref()
             .map(|path| config::save_show_speed(path, settings.show_speed));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn save_pill_speed_window_choice(&self) {
+        let settings = self.settings.borrow();
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_pill_speed_window(path, settings.pill_speed_window));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn save_row_speed_window_choice(&self) {
+        let settings = self.settings.borrow();
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_row_speed_window(path, settings.row_speed_window));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -838,7 +896,7 @@ mod tests {
     use agent_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
     use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
     use agent_island_core::pricing::TokenUsage;
-    use agent_island_core::settings::{LimitRingMode, OuterRing, Placement};
+    use agent_island_core::settings::{LimitRingMode, OuterRing, Placement, SpeedWindows};
     use chrono::{DateTime, Utc};
     use slint::platform::{PointerEventButton, WindowEvent};
     use std::path::Path;
@@ -1287,6 +1345,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );
@@ -1790,6 +1849,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );
@@ -2016,6 +2076,105 @@ mod tests {
     }
 
     #[test]
+    fn the_speed_window_controls_start_at_the_saved_choices_and_save_their_clicks() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows");
+        let path = scratch
+            .file("show_speed = true\npill_speed_window = \"15s\"\nrow_speed_window = \"2m\"\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window.get_pill_window(),
+            SpeedWindow::S15.to_u8() as i32,
+            "the file says 15 s and the pill control starts elsewhere"
+        );
+        assert_eq!(
+            window.get_row_window(),
+            SpeedWindow::M2.to_u8() as i32,
+            "the file says 2 m and the row control starts elsewhere"
+        );
+        assert!(
+            !window.get_pill_window_dimmed(),
+            "the pill window control is dim while the speed is on"
+        );
+        assert!(
+            !window.get_row_window_dimmed(),
+            "the row window control is dim while the speed is on"
+        );
+        window.invoke_pill_window_changed(SpeedWindow::M5.to_u8() as i32);
+        assert_eq!(panel.settings.borrow().pill_speed_window, SpeedWindow::M5);
+        assert_eq!(panel.rings.speed.pill(), SpeedWindow::M5);
+        window.invoke_row_window_changed(SpeedWindow::S30.to_u8() as i32);
+        assert_eq!(panel.settings.borrow().row_speed_window, SpeedWindow::S30);
+        assert_eq!(panel.rings.speed.row(), SpeedWindow::S30);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("pill_speed_window = \"5m\""), "{text}");
+        assert!(text.contains("row_speed_window = \"30s\""), "{text}");
+        assert!(text.contains("show_speed = true"), "{text}");
+        assert_eq!(text.matches("pill_speed_window").count(), 1, "{text}");
+        assert_eq!(text.matches("row_speed_window").count(), 1, "{text}");
+        assert_eq!(
+            window.get_pill_window(),
+            SpeedWindow::M5.to_u8() as i32,
+            "the pill control did not move the highlight"
+        );
+        assert_eq!(
+            window.get_row_window(),
+            SpeedWindow::S30.to_u8() as i32,
+            "the row control did not move the highlight"
+        );
+    }
+
+    #[test]
+    fn the_speed_window_controls_go_dim_while_the_speed_is_off() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows-dimmed");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert!(
+            window.get_pill_window_dimmed(),
+            "the pill window control is live although the speed is off"
+        );
+        assert!(
+            window.get_row_window_dimmed(),
+            "the row window control is live although the speed is off"
+        );
+        window.invoke_show_speed_changed(1);
+        assert!(
+            !window.get_pill_window_dimmed(),
+            "the pill window control stayed dim after the speed went on"
+        );
+        assert!(
+            !window.get_row_window_dimmed(),
+            "the row window control stayed dim after the speed went on"
+        );
+        window.invoke_show_speed_changed(0);
+        assert!(
+            window.get_pill_window_dimmed(),
+            "the pill window control stayed live after the speed went off"
+        );
+        assert!(
+            window.get_row_window_dimmed(),
+            "the row window control stayed live after the speed went off"
+        );
+    }
+
+    #[test]
+    fn the_speed_window_controls_default_to_60s_and_5m_when_the_file_says_nothing() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows-default");
+        let path = scratch.file("session_filters = []\nshow_speed = true\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(window.get_pill_window(), SpeedWindow::M1.to_u8() as i32);
+        assert_eq!(window.get_row_window(), SpeedWindow::M5.to_u8() as i32);
+    }
+
+    #[test]
     fn a_limit_ring_choice_redraws_the_pill_at_once() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
@@ -2050,6 +2209,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );
@@ -2098,7 +2258,15 @@ mod tests {
         }
         let mut prices = PriceTable::embedded();
         prices.set_overrides(config::load_settings(Some(file)).settings.prices);
-        build_snapshot(store.sessions(), &[], &prices, &[], panel_now(), &Utc)
+        build_snapshot(
+            store.sessions(),
+            &[],
+            &prices,
+            &[],
+            panel_now(),
+            &Utc,
+            SpeedWindows::default(),
+        )
     }
 
     fn within(cost: f64, expected: f64) -> bool {
@@ -2791,6 +2959,41 @@ mod tests {
         assert_eq!(before, after, "a click on the dimmed control saved");
     }
 
+    fn pill_window_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        for step in 0..240 {
+            let y = 40.0 + step as f32 * 2.0;
+            click(window, RIGHT_SEGMENT_X, y);
+            if panel.rings.speed.pill() == SpeedWindow::M5 {
+                return Some(y);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_click_on_a_dimmed_speed_window_control_changes_nothing() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows-click");
+        let path = scratch.file("show_speed = true\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        crate::test_platform::render_last_window(720, 640);
+        let y =
+            pill_window_row_y(&window, &panel).expect("a click reaches the Pill window control");
+        click(&window, LEFT_SEGMENT_X, y);
+        let landed = panel.settings.borrow().pill_speed_window;
+        assert_ne!(landed, SpeedWindow::M5, "the live click did not land");
+        window.invoke_show_speed_changed(0);
+        let before = std::fs::read_to_string(&path).unwrap();
+        crate::test_platform::render_last_window(720, 640);
+        click(&window, LEFT_SEGMENT_X, y);
+        let dimmed = panel.settings.borrow().pill_speed_window;
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(dimmed, landed, "a dimmed Pill window control took a click");
+        assert_eq!(before, after, "a click on the dimmed control saved");
+    }
+
     #[test]
     fn the_outer_ring_choice_swaps_the_pill_at_once() {
         use agent_island_core::limits::LimitKind;
@@ -2827,6 +3030,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );
@@ -2899,6 +3103,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );
@@ -2956,6 +3161,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );
@@ -3058,6 +3264,7 @@ mod tests {
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
                 show_speed: Arc::new(AtomicBool::new(false)),
+                speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
         );

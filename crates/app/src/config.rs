@@ -6,14 +6,15 @@ use agent_island_core::island::week_start;
 use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
-    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, with_limit_ring,
-    with_outer_ring, with_position, with_price_changes, with_share_rings, with_show_speed,
+    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, SpeedWindow,
+    with_limit_ring, with_outer_ring, with_pill_speed_window, with_position, with_price_changes,
+    with_row_speed_window, with_share_rings, with_show_speed,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
 
 use crate::cli::Options;
-use crate::data::{Clock, DataSource, LedgerConfig};
+use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
 
 pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if let Some(path) = flag {
@@ -247,6 +248,36 @@ pub fn save_outer_ring(path: &Path, outer: OuterRing) -> std::io::Result<()> {
     )
 }
 
+pub fn save_pill_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the pill speed window was not saved",
+        |text| with_pill_speed_window(text, window),
+        || {
+            Settings {
+                pill_speed_window: window,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_row_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the row speed window was not saved",
+        |text| with_row_speed_window(text, window),
+        || {
+            Settings {
+                row_speed_window: window,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
 pub fn save_prices(
     path: &Path,
     changes: &BTreeMap<String, Option<ModelPrice>>,
@@ -322,7 +353,8 @@ pub fn source_from_options(
         clock() - chrono::TimeDelta::seconds(agent_island_core::island::LEDGER_GRACE_SECONDS),
         &Local,
     );
-    let mut source = DataSource::new(store, prices.clone(), clock, Local);
+    let mut source = DataSource::new(store, prices.clone(), clock, Local)
+        .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
     let ledger = match ledger_file(options) {
         Some(path) => LedgerConfig {
             path: Some(path.clone()),
@@ -966,6 +998,47 @@ mod tests {
         assert!(text.contains("outer_ring = \"week\""), "{text}");
         assert!(!text.contains("limit_ring"), "{text}");
         assert_eq!(read_back(&file).outer_ring, OuterRing::Week);
+    }
+
+    #[test]
+    fn save_pill_speed_window_keeps_the_prices_and_the_position_and_writes_one_key() {
+        let dir = TempDir::new("save-pill-window");
+        let file = dir.write(
+            "settings.toml",
+            "session_filters = []\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+        );
+        save_pill_speed_window(&file, SpeedWindow::S15).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("pill_speed_window = \"15s\""), "{text}");
+        assert!(
+            !text.contains("row_speed_window"),
+            "one control wrote the other key: {text}"
+        );
+        let settings = read_back(&file);
+        assert_eq!(settings.pill_speed_window, SpeedWindow::S15);
+        assert_eq!(settings.row_speed_window, SpeedWindow::M5);
+        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY2".to_string()),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn save_row_speed_window_creates_a_file_with_the_choice_and_the_default_pill() {
+        let dir = TempDir::new("save-row-window");
+        let file = dir.path.join("settings.toml");
+        save_row_speed_window(&file, SpeedWindow::M2).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("row_speed_window = \"2m\""), "{text}");
+        assert!(text.contains("pill_speed_window = \"60s\""), "{text}");
+        assert_eq!(read_back(&file).row_speed_window, SpeedWindow::M2);
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{:?}",
+            tmp_files(&dir.path)
+        );
     }
 
     #[test]

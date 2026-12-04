@@ -251,6 +251,7 @@ mod tests {
     use super::*;
     use crate::island::build_snapshot;
     use crate::pricing::PriceTable;
+    use crate::settings::SpeedWindows;
     use chrono::Utc;
 
     fn stamp(text: &str) -> DateTime<Utc> {
@@ -893,7 +894,15 @@ mod tests {
             answer("s1", "free", "gateway/mixed", usage(0, 5_000_000), 0.0),
         ]);
         let prices = PriceTable::embedded();
-        let snapshot = build_snapshot(store.sessions(), &[], &prices, &[], at(10, 5), &Utc);
+        let snapshot = build_snapshot(
+            store.sessions(),
+            &[],
+            &prices,
+            &[],
+            at(10, 5),
+            &Utc,
+            SpeedWindows::default(),
+        );
         assert!(within(snapshot.today_usd, 0.5), "{:?}", snapshot.today_usd);
         assert!(
             snapshot.unpriced_models.contains("gateway/mixed"),
@@ -977,6 +986,7 @@ mod tests {
             &[],
             at(10, 2),
             &Utc,
+            SpeedWindows::default(),
         );
         eprintln!(
             "k5c: unpriced {:?}, week ${:.2}",

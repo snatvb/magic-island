@@ -5,7 +5,8 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc};
 use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::pricing::PriceTable;
-use crate::session::{ANSWER_SPEED_WINDOW, AnswerSpeed, OUTPUT_RATE_WINDOW, Provider, Session};
+use crate::session::{AnswerSpeed, Provider, Session};
+use crate::settings::{SpeedWindow, SpeedWindows};
 
 pub const MAX_ROWS: usize = 8;
 
@@ -203,6 +204,7 @@ fn thread_candidate(
     members: &[&Session],
     prices: &PriceTable,
     now: DateTime<Utc>,
+    row_window: SpeedWindow,
 ) -> Candidate {
     let running_since = members
         .iter()
@@ -216,7 +218,7 @@ fn thread_candidate(
     let thread_speed = members
         .iter()
         .fold(AnswerSpeed::default(), |total, member| {
-            total.joined(&member.answer_speed_between(now - ANSWER_SPEED_WINDOW, now))
+            total.joined(&member.answer_speed_between(now - window_delta(row_window), now))
         });
     Candidate {
         row: SessionRow {
@@ -232,7 +234,7 @@ fn thread_candidate(
                 .iter()
                 .filter_map(|member| member.last_activity())
                 .max(),
-            children: running_children(root, members, prices, now),
+            children: running_children(root, members, prices, now, row_window),
         },
         running: running_since.is_some(),
         running_providers,
@@ -244,6 +246,7 @@ fn running_children(
     members: &[&Session],
     prices: &PriceTable,
     now: DateTime<Utc>,
+    row_window: SpeedWindow,
 ) -> Vec<SessionRow> {
     let root_key = session_key(root);
     let mut folded: Vec<&Session> = members
@@ -255,11 +258,16 @@ fn running_children(
     folded.sort_by_key(|member| (member.running_since(now), session_key(member)));
     folded
         .into_iter()
-        .map(|member| member_row(member, prices, now))
+        .map(|member| member_row(member, prices, now, row_window))
         .collect()
 }
 
-fn member_row(member: &Session, prices: &PriceTable, now: DateTime<Utc>) -> SessionRow {
+fn member_row(
+    member: &Session,
+    prices: &PriceTable,
+    now: DateTime<Utc>,
+    row_window: SpeedWindow,
+) -> SessionRow {
     SessionRow {
         provider: member.provider(),
         name: member.name(),
@@ -269,13 +277,17 @@ fn member_row(member: &Session, prices: &PriceTable, now: DateTime<Utc>) -> Sess
         cost_usd: member.cost_total(prices),
         tokens_per_second: member.running_since(now).and(
             member
-                .answer_speed_between(now - ANSWER_SPEED_WINDOW, now)
+                .answer_speed_between(now - window_delta(row_window), now)
                 .tokens_per_second(),
         ),
         running_since: member.running_since(now),
         last_activity: member.last_activity(),
         children: Vec::new(),
     }
+}
+
+fn window_delta(window: SpeedWindow) -> TimeDelta {
+    TimeDelta::seconds(window.seconds())
 }
 
 pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
@@ -294,6 +306,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     limits: &[LimitWindow],
     now: DateTime<Utc>,
     tz: &Tz,
+    windows: SpeedWindows,
 ) -> IslandSnapshot {
     let today = now.with_timezone(tz).date_naive();
     let day_start = day_bounds(today, tz).0;
@@ -348,7 +361,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         if thread.is_empty() {
             continue;
         }
-        let candidate = thread_candidate(root, thread, prices, now);
+        let candidate = thread_candidate(root, thread, prices, now, windows.row);
         let is_today = candidate.running
             || candidate
                 .row
@@ -385,13 +398,14 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
 
     let live_tokens_per_second = (running_count > 0)
         .then(|| {
+            let window = window_delta(windows.pill);
             sessions
                 .iter()
-                .map(|session| session.output_tokens_ended_between(now - OUTPUT_RATE_WINDOW, now))
+                .map(|session| session.output_tokens_ended_between(now - window, now))
                 .sum::<u64>()
         })
         .filter(|tokens| *tokens > 0)
-        .map(|tokens| tokens as f64 / OUTPUT_RATE_WINDOW.num_seconds() as f64);
+        .map(|tokens| tokens as f64 / windows.pill.seconds() as f64);
 
     candidates.sort_by(|a, b| {
         b.running
@@ -808,7 +822,25 @@ mod tests {
         now: &str,
         offset: i32,
     ) -> IslandSnapshot {
-        build_snapshot(sessions, &[], &prices(), limits, utc(now), &tz(offset))
+        snapshot_with_windows(sessions, limits, now, offset, SpeedWindows::default())
+    }
+
+    fn snapshot_with_windows(
+        sessions: &[Session],
+        limits: &[LimitWindow],
+        now: &str,
+        offset: i32,
+        windows: SpeedWindows,
+    ) -> IslandSnapshot {
+        build_snapshot(
+            sessions,
+            &[],
+            &prices(),
+            limits,
+            utc(now),
+            &tz(offset),
+            windows,
+        )
     }
 
     fn answer_at(at: DateTime<Utc>, message_id: &str, closing: bool, output: u64) -> ClaudeRecord {
@@ -900,6 +932,105 @@ mod tests {
             snapshot(&[stale], &[], "2026-12-02T12:00:00Z", 0).live_tokens_per_second,
             None,
             "the running session's last answer ended over a minute ago"
+        );
+    }
+
+    #[test]
+    fn the_pill_window_decides_which_output_counts_and_what_it_is_divided_by() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let sessions = || {
+            [
+                running_with_output(
+                    Provider::Claude,
+                    "older",
+                    now - TimeDelta::seconds(90),
+                    now - TimeDelta::seconds(20),
+                    300,
+                ),
+                running_with_output(
+                    Provider::OpenCode,
+                    "recent",
+                    now - TimeDelta::seconds(90),
+                    now - TimeDelta::seconds(5),
+                    150,
+                ),
+            ]
+        };
+        let minute = snapshot_with_windows(
+            &sessions(),
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                pill: SpeedWindow::M1,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(
+                minute.live_tokens_per_second.unwrap_or_default(),
+                450.0 / 60.0
+            ),
+            "a 60 s window must count the answer that ended 20 s ago and divide by 60"
+        );
+        let quarter = snapshot_with_windows(
+            &sessions(),
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                pill: SpeedWindow::S15,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(
+                quarter.live_tokens_per_second.unwrap_or_default(),
+                150.0 / 15.0
+            ),
+            "a 15 s window must drop the answer that ended 20 s ago and divide by 15"
+        );
+    }
+
+    #[test]
+    fn the_row_window_decides_whether_an_answer_three_minutes_ago_still_gives_a_row_a_speed() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let answered = || {
+            running_with_output(
+                Provider::Claude,
+                "slow",
+                now - TimeDelta::minutes(4),
+                now - TimeDelta::minutes(3),
+                2_000,
+            )
+        };
+        let five_minutes = snapshot_with_windows(
+            &[answered()],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                pill: SpeedWindow::M1,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            five_minutes.rows[0].tokens_per_second.is_some(),
+            "a 5 m row window must still count the answer that ended 3 minutes ago"
+        );
+        let two_minutes = snapshot_with_windows(
+            &[answered()],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                pill: SpeedWindow::M1,
+                row: SpeedWindow::M2,
+            },
+        );
+        assert_eq!(
+            two_minutes.rows[0].tokens_per_second, None,
+            "a 2 m row window must forget the answer that ended 3 minutes ago"
         );
     }
 
@@ -1471,7 +1602,15 @@ mod tests {
     }
 
     fn linked(sessions: &[Session], links: &[SessionLink], now: &str) -> IslandSnapshot {
-        build_snapshot(sessions, links, &prices(), &[], utc(now), &tz(0))
+        build_snapshot(
+            sessions,
+            links,
+            &prices(),
+            &[],
+            utc(now),
+            &tz(0),
+            SpeedWindows::default(),
+        )
     }
 
     fn running_collapse(snapshot: &IslandSnapshot) -> (Vec<Provider>, f64, usize) {
@@ -2670,7 +2809,15 @@ mod tests {
     }
 
     fn share_snapshot(sessions: &[Session], now: &str) -> IslandSnapshot {
-        build_snapshot(sessions, &[], &share_prices(), &[], utc(now), &tz(0))
+        build_snapshot(
+            sessions,
+            &[],
+            &share_prices(),
+            &[],
+            utc(now),
+            &tz(0),
+            SpeedWindows::default(),
+        )
     }
 
     fn labels(shares: &[Share]) -> Vec<&str> {
@@ -3219,7 +3366,15 @@ mod tests {
                 utc("2026-12-02T12:00:00Z") + TimeDelta::minutes(rng.below(7 * 24 * 60) as i64);
             let count = 1 + rng.below(25) as usize;
             let sessions = random_sessions(&mut rng, now, count);
-            let snapshot = build_snapshot(&sessions, &[], &prices, &[], now, &tz(hours));
+            let snapshot = build_snapshot(
+                &sessions,
+                &[],
+                &prices,
+                &[],
+                now,
+                &tz(hours),
+                SpeedWindows::default(),
+            );
             let what = format!("round {round}");
             assert_shares_well_formed(
                 &snapshot.week_models,
@@ -3255,6 +3410,7 @@ mod tests {
             &[],
             utc("2026-12-02T12:00:00Z"),
             &tz(0),
+            SpeedWindows::default(),
         );
         assert!(
             (snapshot.week_usd - 3.0).abs() < 1e-9,
@@ -3304,7 +3460,15 @@ mod tests {
                 ),
             ],
         );
-        let snapshot = build_snapshot(&[claude, oc, cl2], &[], &random_prices(), &[], now, &tz(0));
+        let snapshot = build_snapshot(
+            &[claude, oc, cl2],
+            &[],
+            &random_prices(),
+            &[],
+            now,
+            &tz(0),
+            SpeedWindows::default(),
+        );
         let labelled: Vec<(&str, f64)> = snapshot
             .week_models
             .iter()

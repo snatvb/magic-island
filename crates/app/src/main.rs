@@ -67,6 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("{warning}");
     }
     let source = config::source_from_options(&options, &loaded.settings)?;
+    let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.position.clone(), placed.clone())?;
@@ -204,6 +205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             limit_ring: switches.limit_ring.clone(),
             outer_ring: switches.outer_ring.clone(),
             show_speed: switches.show_speed.clone(),
+            speed: speed_switches,
             clock: config::clock_from_options(&options),
         },
     );
@@ -251,7 +253,8 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
         dump::render_snapshot(
             &source.snapshot(),
             loaded.settings.limit_ring,
-            loaded.settings.outer_ring
+            loaded.settings.outer_ring,
+            loaded.settings.pill_speed_window,
         )
     );
     Ok(())

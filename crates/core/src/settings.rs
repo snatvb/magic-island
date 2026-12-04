@@ -161,6 +161,92 @@ impl OuterRing {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeedWindow {
+    S15,
+    S30,
+    M1,
+    M2,
+    M5,
+}
+
+pub const PILL_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M1;
+pub const ROW_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M5;
+
+impl SpeedWindow {
+    pub fn seconds(self) -> i64 {
+        match self {
+            SpeedWindow::S15 => 15,
+            SpeedWindow::S30 => 30,
+            SpeedWindow::M1 => 60,
+            SpeedWindow::M2 => 120,
+            SpeedWindow::M5 => 300,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            SpeedWindow::S15 => "15s",
+            SpeedWindow::S30 => "30s",
+            SpeedWindow::M1 => "60s",
+            SpeedWindow::M2 => "2m",
+            SpeedWindow::M5 => "5m",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<SpeedWindow> {
+        match word {
+            "15s" => Some(SpeedWindow::S15),
+            "30s" => Some(SpeedWindow::S30),
+            "60s" => Some(SpeedWindow::M1),
+            "2m" => Some(SpeedWindow::M2),
+            "5m" => Some(SpeedWindow::M5),
+            _ => None,
+        }
+    }
+
+    pub fn to_u8(self) -> u8 {
+        match self {
+            SpeedWindow::S15 => 0,
+            SpeedWindow::S30 => 1,
+            SpeedWindow::M1 => 2,
+            SpeedWindow::M2 => 3,
+            SpeedWindow::M5 => 4,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> SpeedWindow {
+        match value {
+            0 => SpeedWindow::S15,
+            1 => SpeedWindow::S30,
+            3 => SpeedWindow::M2,
+            4 => SpeedWindow::M5,
+            _ => SpeedWindow::M1,
+        }
+    }
+}
+
+impl serde::Serialize for SpeedWindow {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.word())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpeedWindows {
+    pub pill: SpeedWindow,
+    pub row: SpeedWindow,
+}
+
+impl Default for SpeedWindows {
+    fn default() -> SpeedWindows {
+        SpeedWindows {
+            pill: PILL_SPEED_DEFAULT,
+            row: ROW_SPEED_DEFAULT,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(from = "RawSettings")]
 pub struct Settings {
@@ -180,6 +266,10 @@ pub struct Settings {
     pub outer_ring: OuterRing,
     #[serde(default)]
     pub show_speed: bool,
+    #[serde(default)]
+    pub pill_speed_window: SpeedWindow,
+    #[serde(default)]
+    pub row_speed_window: SpeedWindow,
 }
 
 #[derive(serde::Deserialize)]
@@ -200,6 +290,10 @@ struct RawSettings {
     outer_ring: Option<toml::Value>,
     #[serde(default)]
     show_speed: Option<toml::Value>,
+    #[serde(default)]
+    pill_speed_window: Option<toml::Value>,
+    #[serde(default)]
+    row_speed_window: Option<toml::Value>,
 }
 
 fn period_of_word(word: &str) -> Option<SharePeriod> {
@@ -252,6 +346,13 @@ fn show_speed_flag(value: Option<&toml::Value>) -> bool {
     value.and_then(toml::Value::as_bool).unwrap_or(false)
 }
 
+fn speed_window_word(value: Option<&toml::Value>, fallback: SpeedWindow) -> SpeedWindow {
+    value
+        .and_then(toml::Value::as_str)
+        .and_then(SpeedWindow::of_word)
+        .unwrap_or(fallback)
+}
+
 fn rings_and_period(
     rings: Option<&toml::Value>,
     period: Option<&toml::Value>,
@@ -283,6 +384,11 @@ impl From<RawSettings> for Settings {
             limit_ring: limit_ring_word(raw.limit_ring.as_ref()),
             outer_ring: outer_ring_word(raw.outer_ring.as_ref()),
             show_speed: show_speed_flag(raw.show_speed.as_ref()),
+            pill_speed_window: speed_window_word(
+                raw.pill_speed_window.as_ref(),
+                PILL_SPEED_DEFAULT,
+            ),
+            row_speed_window: speed_window_word(raw.row_speed_window.as_ref(), ROW_SPEED_DEFAULT),
         }
     }
 }
@@ -305,6 +411,8 @@ impl Default for Settings {
             limit_ring: LimitRingMode::default(),
             outer_ring: OuterRing::default(),
             show_speed: false,
+            pill_speed_window: PILL_SPEED_DEFAULT,
+            row_speed_window: ROW_SPEED_DEFAULT,
         }
     }
 }
@@ -372,6 +480,21 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert("show_speed".to_string(), toml::Value::Boolean(show_speed));
+    toml::to_string(&table).ok()
+}
+
+pub fn with_pill_speed_window(text: &str, window: SpeedWindow) -> Option<String> {
+    with_speed_window_key(text, "pill_speed_window", window)
+}
+
+pub fn with_row_speed_window(text: &str, window: SpeedWindow) -> Option<String> {
+    with_speed_window_key(text, "row_speed_window", window)
+}
+
+fn with_speed_window_key(text: &str, key: &str, window: SpeedWindow) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert(key.to_string(), toml::Value::try_from(window).ok()?);
     toml::to_string(&table).ok()
 }
 
@@ -461,6 +584,8 @@ mod tests {
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
             show_speed: false,
+            pill_speed_window: SpeedWindow::M1,
+            row_speed_window: SpeedWindow::M5,
         }
     }
 
@@ -627,6 +752,8 @@ monitor = "\\\\.\\DISPLAY1""#,
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
             show_speed: true,
+            pill_speed_window: SpeedWindow::S30,
+            row_speed_window: SpeedWindow::M2,
         };
         let text = settings.to_toml();
         assert_eq!(Settings::from_toml(&text).unwrap(), settings);
@@ -1065,6 +1192,78 @@ monitor = "\\\\.\\DISPLAY1""#,
             Settings::from_toml(text).expect("an unknown ring value must not break the file");
         assert_eq!(settings.limit_ring, LimitRingMode::Both);
         assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+    }
+
+    #[test]
+    fn the_speed_windows_default_to_60s_for_the_pill_and_5m_for_the_rows() {
+        assert_eq!(Settings::default().pill_speed_window, SpeedWindow::M1);
+        assert_eq!(Settings::default().row_speed_window, SpeedWindow::M5);
+        assert_eq!(
+            Settings::from_toml("").unwrap().pill_speed_window,
+            SpeedWindow::M1
+        );
+        assert_eq!(
+            Settings::from_toml("").unwrap().row_speed_window,
+            SpeedWindow::M5
+        );
+    }
+
+    #[test]
+    fn every_speed_window_round_trips_as_its_word() {
+        for (word, window) in [
+            ("15s", SpeedWindow::S15),
+            ("30s", SpeedWindow::S30),
+            ("60s", SpeedWindow::M1),
+            ("2m", SpeedWindow::M2),
+            ("5m", SpeedWindow::M5),
+        ] {
+            let settings = Settings {
+                pill_speed_window: window,
+                row_speed_window: window,
+                ..Settings::default()
+            };
+            let text = settings.to_toml();
+            assert!(
+                text.contains(&format!("pill_speed_window = \"{word}\"")),
+                "{text}"
+            );
+            assert!(
+                text.contains(&format!("row_speed_window = \"{word}\"")),
+                "{text}"
+            );
+            assert_eq!(Settings::from_toml(&text).unwrap(), settings, "{word}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_speed_window_word_or_type_reads_the_default_without_breaking_the_file() {
+        let settings = Settings::from_toml(
+            "pill_speed_window = \"week\"\nrow_speed_window = 5\nshow_speed = true\n",
+        )
+        .expect("an unknown speed window value must not break the file");
+        assert_eq!(settings.pill_speed_window, SpeedWindow::M1);
+        assert_eq!(settings.row_speed_window, SpeedWindow::M5);
+        assert!(settings.show_speed);
+    }
+
+    #[test]
+    fn saving_a_speed_window_keeps_the_prices_the_position_and_the_other_window() {
+        let saved = with_pill_speed_window(&sample().to_toml(), SpeedWindow::S15)
+            .expect("a pill window must be savable over the sample file");
+        let settings = Settings::from_toml(&saved).unwrap();
+        assert_eq!(settings.pill_speed_window, SpeedWindow::S15);
+        assert_eq!(settings.row_speed_window, SpeedWindow::M5);
+        assert_eq!(settings.prices, sample().prices);
+        assert_eq!(settings.position, sample().position);
+        let saved =
+            with_row_speed_window(&saved, SpeedWindow::M2).expect("a row window must be savable");
+        let settings = Settings::from_toml(&saved).unwrap();
+        assert_eq!(settings.pill_speed_window, SpeedWindow::S15);
+        assert_eq!(settings.row_speed_window, SpeedWindow::M2);
+        assert_eq!(settings.prices, sample().prices);
+        assert_eq!(settings.position, sample().position);
+        assert_eq!(saved.matches("pill_speed_window").count(), 1, "{saved}");
+        assert_eq!(saved.matches("row_speed_window").count(), 1, "{saved}");
     }
 
     #[test]

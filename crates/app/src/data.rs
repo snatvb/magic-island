@@ -3,6 +3,8 @@ use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -19,6 +21,7 @@ use agent_island_core::opencode::OpenCodeStore;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::session::{Provider, Session};
+use agent_island_core::settings::{Settings, SpeedWindow, SpeedWindows};
 use agent_island_core::store::SessionStore;
 
 use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
@@ -71,6 +74,7 @@ pub struct DataSource<Tz: TimeZone> {
     t3: Option<T3Part>,
     prices: PriceTable,
     limits: Vec<LimitWindow>,
+    speed: SpeedWindowSwitches,
     clock: Clock,
     tz: Tz,
     ledger: Option<Ledger>,
@@ -91,6 +95,60 @@ pub struct LedgerConfig {
     pub memory_since: DateTime<Utc>,
 }
 
+#[derive(Clone, Debug)]
+pub struct SpeedWindowSwitches {
+    pill: Arc<AtomicU8>,
+    row: Arc<AtomicU8>,
+}
+
+impl SpeedWindowSwitches {
+    pub fn new(pill: SpeedWindow, row: SpeedWindow) -> SpeedWindowSwitches {
+        SpeedWindowSwitches {
+            pill: Arc::new(AtomicU8::new(pill.to_u8())),
+            row: Arc::new(AtomicU8::new(row.to_u8())),
+        }
+    }
+
+    pub fn from_settings(settings: &Settings) -> SpeedWindowSwitches {
+        SpeedWindowSwitches::new(settings.pill_speed_window, settings.row_speed_window)
+    }
+
+    pub fn pill(&self) -> SpeedWindow {
+        SpeedWindow::from_u8(self.pill.load(Ordering::Relaxed))
+    }
+
+    pub fn row(&self) -> SpeedWindow {
+        SpeedWindow::from_u8(self.row.load(Ordering::Relaxed))
+    }
+
+    pub fn set_pill(&self, window: SpeedWindow) {
+        self.pill.store(window.to_u8(), Ordering::Relaxed);
+    }
+
+    pub fn set_row(&self, window: SpeedWindow) {
+        self.row.store(window.to_u8(), Ordering::Relaxed);
+    }
+
+    pub fn windows(&self) -> SpeedWindows {
+        SpeedWindows {
+            pill: self.pill(),
+            row: self.row(),
+        }
+    }
+}
+
+impl From<SpeedWindows> for SpeedWindowSwitches {
+    fn from(windows: SpeedWindows) -> SpeedWindowSwitches {
+        SpeedWindowSwitches::new(windows.pill, windows.row)
+    }
+}
+
+impl Default for SpeedWindowSwitches {
+    fn default() -> SpeedWindowSwitches {
+        SpeedWindowSwitches::from(SpeedWindows::default())
+    }
+}
+
 impl<Tz: TimeZone> DataSource<Tz> {
     pub fn new(store: SessionStore, prices: PriceTable, clock: Clock, tz: Tz) -> DataSource<Tz> {
         DataSource {
@@ -99,6 +157,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             t3: None,
             prices,
             limits: Vec::new(),
+            speed: SpeedWindowSwitches::default(),
             clock,
             tz,
             ledger: None,
@@ -116,6 +175,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub fn attach_backfill_tx(&mut self, tx: Sender<Vec<(NaiveDate, LedgerDay)>>) {
         self.backfill_tx = Some(tx);
+    }
+
+    pub fn with_speed_switches(self, speed: SpeedWindowSwitches) -> DataSource<Tz> {
+        DataSource { speed, ..self }
+    }
+
+    pub fn speed_switches(&self) -> SpeedWindowSwitches {
+        self.speed.clone()
     }
 
     pub fn with_ledger(self, config: LedgerConfig) -> DataSource<Tz> {
@@ -639,8 +706,15 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let sessions = self.sessions();
         let links = self.t3.as_ref().map_or(&[][..], |part| &part.links);
         let now = (self.clock)();
-        let mut snapshot =
-            build_snapshot(sessions, links, &self.prices, &self.limits, now, &self.tz);
+        let mut snapshot = build_snapshot(
+            sessions,
+            links,
+            &self.prices,
+            &self.limits,
+            now,
+            &self.tz,
+            self.speed.windows(),
+        );
         if let Some(ledger) = self.ledger.as_ref() {
             let memory_since = self
                 .memory_since
@@ -1471,8 +1545,13 @@ mod tests {
         assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
         assert!(snapshot.rows.is_empty());
         assert!(
-            render_snapshot(&snapshot, LimitRingMode::Both, OuterRing::FiveHour)
-                .starts_with("collapsed idle today=$0.00\n")
+            render_snapshot(
+                &snapshot,
+                LimitRingMode::Both,
+                OuterRing::FiveHour,
+                SpeedWindow::M1,
+            )
+            .starts_with("collapsed idle today=$0.00\n")
         );
     }
 
@@ -2019,6 +2098,54 @@ mod tests {
         assert!(
             waited < Duration::from_secs(6),
             "the speed sat on the pill {waited:?} after its minute ran out: while a live \
+             speed is published the loop must wake at least every five seconds"
+        );
+        expect_no_snapshot(&snapshots, Duration::from_secs(6));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_fifteen_second_pill_window_takes_the_speed_out_within_twenty_seconds_of_the_output() {
+        let root = TempRoot::new("loop-speed-15s");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:25Z"));
+        let mut source = root
+            .source(clock)
+            .with_speed_switches(SpeedWindowSwitches::new(SpeedWindow::S15, SpeedWindow::M5));
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(
+            first.live_tokens_per_second,
+            Some(80.0),
+            "a 15 s window must divide the 1 200 output tokens by 15"
+        );
+
+        seconds.store(utc("2026-12-04T12:00:40Z").timestamp(), Ordering::SeqCst);
+        let started = Instant::now();
+        let faded = next_snapshot(&snapshots, Duration::from_secs(12));
+        let waited = started.elapsed();
+        assert_eq!(
+            faded.live_tokens_per_second, None,
+            "20 s after the last answer a 15 s window has nothing left to show"
+        );
+        assert!(
+            waited < Duration::from_secs(6),
+            "the speed sat on the pill {waited:?} after its 15 s window ran out: while a live \
              speed is published the loop must wake at least every five seconds"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
