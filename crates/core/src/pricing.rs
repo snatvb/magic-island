@@ -33,6 +33,10 @@ impl TokenUsage {
         self.input + self.output + self.cache_write_5m + self.cache_write_1h
     }
 
+    pub fn processed_tokens(&self) -> u64 {
+        self.prompt_tokens() + self.output
+    }
+
     pub fn max_each(self, other: TokenUsage) -> TokenUsage {
         TokenUsage {
             input: self.input.max(other.input),
@@ -285,7 +289,7 @@ impl PriceTable {
         long_context: bool,
         reported_usd: f64,
     ) -> f64 {
-        match self.overrides.get(model_id) {
+        match self.override_for(model_id) {
             Some(price) => price.subtotal(tokens),
             None => {
                 reported_usd
@@ -322,7 +326,7 @@ impl PriceTable {
         speed: Speed,
         reported: Option<f64>,
     ) -> Option<f64> {
-        if let Some(price) = self.overrides.get(model_id) {
+        if let Some(price) = self.override_for(model_id) {
             return Some(price.subtotal(usage));
         }
         match reported {
@@ -347,8 +351,23 @@ impl PriceTable {
             })
     }
 
+    fn override_for(&self, model_id: &str) -> Option<&ModelPrice> {
+        if let Some(price) = self.overrides.get(model_id) {
+            return Some(price);
+        }
+        let suffix = format!("/{model_id}");
+        let mut routed = self
+            .overrides
+            .iter()
+            .filter(|(key, _price)| key.ends_with(&suffix));
+        match (routed.next(), routed.next()) {
+            (Some((_key, price)), None) => Some(price),
+            _ => None,
+        }
+    }
+
     fn resolve(&self, model_id: &str) -> Resolved<'_> {
-        match self.overrides.get(model_id) {
+        match self.override_for(model_id) {
             Some(price) => Resolved::Override { price },
             None => self.resolve_table(model_id),
         }
@@ -583,6 +602,77 @@ mod tests {
                 Speed::Standard
             ),
             Some(1.0)
+        );
+    }
+
+    fn routed(keys: &[(&str, f64)]) -> PriceTable {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(
+            keys.iter()
+                .flat_map(|(key, input)| flat(key, *input))
+                .collect(),
+        );
+        table
+    }
+
+    fn million_input_cost(table: &PriceTable, model: &str) -> Option<f64> {
+        table.cost_usd(model, &usage(1_000_000, 0, 0, 0, 0), Speed::Standard)
+    }
+
+    #[test]
+    fn an_override_routed_through_a_provider_prices_the_bare_model_id() {
+        let table = routed(&[("gateway/qwen3.8-flash-next", 0.5)]);
+        let (price, source) = priced(table.lookup("qwen3.8-flash-next", &TokenUsage::default()));
+        assert_eq!(source, PriceSource::Override);
+        assert_eq!(price.input, 0.5);
+        assert_eq!(million_input_cost(&table, "qwen3.8-flash-next"), Some(0.5));
+        assert_eq!(
+            table.cost_with_report(
+                "qwen3.8-flash-next",
+                &usage(1_000_000, 0, 0, 0, 0),
+                Speed::Standard,
+                Some(9.0)
+            ),
+            Some(0.5)
+        );
+        assert_eq!(
+            table.cost_of_row(
+                "qwen3.8-flash-next",
+                &usage(1_000_000, 0, 0, 0, 0),
+                &TokenUsage::default(),
+                Speed::Standard,
+                false,
+                0.0
+            ),
+            0.5
+        );
+        assert_eq!(million_input_cost(&table, "flash-next"), None);
+    }
+
+    #[test]
+    fn two_providers_routing_the_same_model_leave_it_unpriced() {
+        let table = routed(&[
+            ("gateway/qwen3.8-flash-next", 0.5),
+            ("other/qwen3.8-flash-next", 0.7),
+        ]);
+        assert_eq!(
+            table.lookup("qwen3.8-flash-next", &TokenUsage::default()),
+            PriceLookup::Unknown
+        );
+        assert_eq!(million_input_cost(&table, "qwen3.8-flash-next"), None);
+    }
+
+    #[test]
+    fn an_exact_override_wins_over_a_routed_one() {
+        let table = routed(&[
+            ("qwen3.8-flash-next", 2.0),
+            ("gateway/qwen3.8-flash-next", 0.5),
+            ("other/qwen3.8-flash-next", 0.7),
+        ]);
+        assert_eq!(million_input_cost(&table, "qwen3.8-flash-next"), Some(2.0));
+        assert_eq!(
+            million_input_cost(&table, "gateway/qwen3.8-flash-next"),
+            Some(0.5)
         );
     }
 

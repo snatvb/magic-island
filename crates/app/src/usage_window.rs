@@ -6,13 +6,14 @@ use std::sync::{Arc, Mutex};
 
 use agent_island_core::island::LimitBar;
 use agent_island_core::limits::LimitKind;
+use agent_island_core::money::round_to_cents;
 use agent_island_core::session::Provider;
 use agent_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use chrono::{DateTime, NaiveDateTime, Utc};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::NORMAL_WINDOW;
-use crate::bridge::{LOW_LEFT, bar_kind, format_reset, provider_key, shown_left, token_amount};
+use crate::bridge::{LOW_LEFT, bar_kind, format_reset, provider_key, shown_left};
 use crate::data::DataEvent;
 use crate::placement::paint_title_bar_once_created;
 use crate::{
@@ -83,7 +84,7 @@ impl UsagePanel {
     pub fn open(self: &Rc<Self>, slot: &RefCell<Option<UsageWindow>>) {
         if slot.borrow().is_none() {
             NORMAL_WINDOW.store(true, Ordering::Relaxed);
-            let created = UsageWindow::new();
+            let created = new_usage_window();
             NORMAL_WINDOW.store(false, Ordering::Relaxed);
             match created {
                 Ok(window) => {
@@ -151,7 +152,6 @@ impl UsagePanel {
         window.on_hover_ended(move || {
             if let Some(window) = for_hover_end.window() {
                 window.set_hovered(false);
-                repaint_whole(&window);
             }
         });
         let for_refresh = Rc::clone(self);
@@ -201,7 +201,6 @@ impl UsagePanel {
         window.set_tip_title(SharedString::from(tip.title.as_str()));
         window.set_tip_rows(model(tip.rows));
         window.set_tip_total(SharedString::from(tip.total.as_str()));
-        repaint_whole(window);
     }
 }
 
@@ -264,16 +263,28 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     render(&window, &report);
 }
 
-fn repaint_whole(window: &UsageWindow) {
-    window.set_repaint_generation(window.get_repaint_generation().wrapping_add(1));
+pub(crate) fn new_usage_window() -> Result<UsageWindow, slint::PlatformError> {
+    let window = UsageWindow::new()?;
+    let view = chart_view(&window);
+    window.on_draw_plot(move |width, height, line, layers| {
+        plot_image(
+            PlotSize {
+                width: f64::from(width).round(),
+                height: f64::from(height).round(),
+                line: f64::from(line),
+            },
+            view,
+            &layers.iter().collect::<Vec<_>>(),
+        )
+    });
+    Ok(window)
 }
 
 fn render(window: &UsageWindow, report: &UsageReport) {
-    repaint_whole(window);
     let tokens = window.get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
     let total = if tokens {
-        token_amount(report.work_tokens)
+        token_count(report.processed_tokens)
     } else {
         let money = usd(report.usd);
         format!("{prefix}{money}")
@@ -339,9 +350,9 @@ fn period_caption(period: UsagePeriod) -> &'static str {
 fn chart_title(period: UsagePeriod, tokens: bool) -> &'static str {
     match (period, tokens) {
         (UsagePeriod::Hours24, false) => "Hourly cost",
-        (UsagePeriod::Hours24, true) => "Hourly tokens",
+        (UsagePeriod::Hours24, true) => "Hourly processed tokens",
         (_, false) => "Daily cost",
-        (_, true) => "Daily tokens",
+        (_, true) => "Daily processed tokens",
     }
 }
 
@@ -398,7 +409,7 @@ fn entry(
 
 fn value(usage: &ProviderUsage, tokens: bool) -> f64 {
     if tokens {
-        usage.work_tokens as f64
+        usage.processed_tokens as f64
     } else {
         usage.usd
     }
@@ -482,15 +493,39 @@ fn chart_ticks(axis: &ChartAxis, tokens: bool) -> Vec<ChartTick> {
 
 fn amount(value: f64, tokens: bool) -> String {
     if tokens {
-        token_amount(value.max(0.0).round() as u64)
+        token_count(value.max(0.0).round() as u64)
     } else {
         usd(value)
     }
 }
 
+const TOKEN_UNITS: [(u64, char); 3] = [(1_000, 'k'), (1_000_000, 'M'), (1_000_000_000, 'B')];
+
+fn token_count(tokens: u64) -> String {
+    if tokens < 1_000 {
+        return tokens.to_string();
+    }
+    let (unit, suffix) = TOKEN_UNITS
+        .into_iter()
+        .find(|(unit, _)| rounded_division(tokens, *unit) < 1_000)
+        .unwrap_or(TOKEN_UNITS[2]);
+    let tenths = rounded_division(tokens.saturating_mul(10), unit);
+    if tenths >= 1_000 {
+        return format!("{}{suffix}", rounded_division(tokens, unit));
+    }
+    match tenths % 10 {
+        0 => format!("{}{suffix}", tenths / 10),
+        digit => format!("{}.{digit}{suffix}", tenths / 10),
+    }
+}
+
+fn rounded_division(value: u64, by: u64) -> u64 {
+    value / by + u64::from(value % by >= by - by / 2)
+}
+
 fn axis_amount(value: f64, tokens: bool) -> String {
     if tokens {
-        token_amount(value.max(0.0).round() as u64).replace(".0", "")
+        token_count(value.max(0.0).round() as u64)
     } else if value == 0.0 {
         "$0".to_string()
     } else if value >= 1.0 && value.fract() == 0.0 {
@@ -635,6 +670,88 @@ fn monotone_tangents(run: &[(f64, f64)]) -> Vec<f64> {
     tangents
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PlotSize {
+    width: f64,
+    height: f64,
+    line: f64,
+}
+
+const AREA_OPACITY: f64 = 0.22;
+
+fn plot_image(size: PlotSize, view: ChartView, layers: &[ChartLayer]) -> slint::Image {
+    if size.width < 1.0 || size.height < 1.0 {
+        return slint::Image::default();
+    }
+    slint::Image::load_from_svg_data(plot_svg(size, view, layers).as_bytes())
+        .ok()
+        .and_then(|image| image.to_rgba8_premultiplied())
+        .map(slint::Image::from_rgba8_premultiplied)
+        .unwrap_or_default()
+}
+
+fn plot_svg(size: PlotSize, view: ChartView, layers: &[ChartLayer]) -> String {
+    let place = |x: f64, y: f64| {
+        (
+            size.line / 2.0 + x / view.width * (size.width - size.line),
+            size.line / 2.0 + y / view.height * (size.height - size.line),
+        )
+    };
+    let areas = layers.iter().map(|layer| {
+        format!(
+            r#"<path d="{}" fill="{}" fill-opacity="{AREA_OPACITY}"/>"#,
+            placed_commands(&layer.fill_commands, place),
+            hex(layer.colour)
+        )
+    });
+    let lines = layers.iter().map(|layer| {
+        format!(
+            r#"<path d="{}" fill="none" stroke="{}" stroke-width="{}"/>"#,
+            placed_commands(&layer.stroke_commands, place),
+            hex(layer.colour),
+            size.line
+        )
+    });
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{1}" viewBox="0 0 {0} {1}">{2}</svg>"#,
+        size.width,
+        size.height,
+        areas.chain(lines).collect::<String>()
+    )
+}
+
+fn placed_commands(commands: &str, place: impl Fn(f64, f64) -> (f64, f64)) -> String {
+    commands
+        .split_whitespace()
+        .map(|token| {
+            let verb_end = token
+                .find(|character: char| !character.is_ascii_alphabetic())
+                .unwrap_or(token.len());
+            let (verb, point) = token.split_at(verb_end);
+            let parsed = point
+                .split_once(',')
+                .and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)));
+            match parsed {
+                Some((x, y)) => {
+                    let (x, y) = place(x, y);
+                    format!("{verb}{x:.2},{y:.2}")
+                }
+                None => token.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn hex(colour: slint::Color) -> String {
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        colour.red(),
+        colour.green(),
+        colour.blue()
+    )
+}
+
 pub(crate) fn hover_index(share: f64, count: usize) -> i32 {
     if count == 0 {
         return -1;
@@ -740,9 +857,9 @@ fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usag
         .iter()
         .map(|share| {
             let money = usd(share.usd);
-            let count = token_amount(share.work_tokens);
+            let count = token_count(share.processed_tokens);
             let usage_percent = percent(if tokens {
-                share_value(share.work_tokens, report.work_tokens)
+                share_value(share.processed_tokens, report.processed_tokens)
             } else {
                 share.share_percent
             });
@@ -767,11 +884,11 @@ fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
     let totals = report.tokens;
     let processed = totals.input + totals.output + totals.cache_write + totals.cache_read;
     [
-        ("Processed tokens", token_amount(processed)),
-        ("Cached input", token_amount(totals.cache_read)),
-        ("Uncached input", token_amount(totals.input)),
-        ("Cache write", token_amount(totals.cache_write)),
-        ("Output", token_amount(totals.output)),
+        ("Processed tokens", token_count(processed)),
+        ("Cached input", token_count(totals.cache_read)),
+        ("Uncached input", token_count(totals.input)),
+        ("Cache write", token_count(totals.cache_write)),
+        ("Output", token_count(totals.output)),
         ("Cache savings", usd(report.cache_savings_usd)),
     ]
     .map(|(label, amount)| {
@@ -789,13 +906,9 @@ fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
 }
 
 fn usd(dollars: f64) -> String {
-    let cents = (dollars * 100.0).round() as i64;
-    let sign = if cents < 0 { "-" } else { "" };
-    format!(
-        "{sign}${}.{:02}",
-        thousands((cents.abs() / 100) as u64),
-        cents.abs() % 100
-    )
+    let rounded = round_to_cents(dollars);
+    let sign = if rounded.negative { "-" } else { "" };
+    format!("{sign}${}.{:02}", thousands(rounded.whole), rounded.cents)
 }
 
 fn thousands(whole: u64) -> String {
@@ -845,7 +958,7 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
             label: SharedString::from(label),
             amount: SharedString::from(
                 if tokens {
-                    token_amount(part.round() as u64)
+                    token_count(part.round() as u64)
                 } else {
                     usd(part)
                 }
@@ -870,9 +983,9 @@ fn breakdown_rows(
             .iter()
             .map(|share| {
                 let money = usd(share.usd);
-                let count = token_amount(share.work_tokens);
+                let count = token_count(share.processed_tokens);
                 let share_text = percent(if tokens {
-                    share_value(share.work_tokens, report.work_tokens)
+                    share_value(share.processed_tokens, report.processed_tokens)
                 } else {
                     share.share_percent
                 });
@@ -892,7 +1005,7 @@ fn breakdown_rows(
         .iter()
         .map(|day| {
             let money = usd(day.usd);
-            let count = token_amount(day.work_tokens);
+            let count = token_count(day.processed_tokens);
             entry(
                 &stamp(day.start_local, report.period),
                 if tokens { &count } else { &money },
@@ -914,7 +1027,7 @@ mod tests {
     use agent_island_core::limits::{LimitKind, PaceVerdict};
     use agent_island_core::settings::{SharePeriod, ShareRings};
     use agent_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
-    use slint::Model;
+
     use slint::platform::WindowEvent;
     use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
     use std::cell::Cell;
@@ -927,11 +1040,11 @@ mod tests {
             .with_timezone(&Utc)
     }
 
-    fn used(provider: Provider, usd: f64, work_tokens: u64) -> ProviderUsage {
+    fn used(provider: Provider, usd: f64, processed_tokens: u64) -> ProviderUsage {
         ProviderUsage {
             provider,
             usd,
-            work_tokens,
+            processed_tokens,
         }
     }
 
@@ -960,18 +1073,18 @@ mod tests {
             ],
             complete: false,
             usd: 5610.51,
-            work_tokens: 330_012_345,
+            processed_tokens: 330_012_345,
             providers: vec![
                 ProviderShare {
                     provider: Provider::Claude,
                     usd: 5610.20,
-                    work_tokens: 330_000_000,
+                    processed_tokens: 330_000_000,
                     share_percent: 99.995,
                 },
                 ProviderShare {
                     provider: Provider::OpenCode,
                     usd: 0.31,
-                    work_tokens: 12_345,
+                    processed_tokens: 12_345,
                     share_percent: 0.0055,
                 },
             ],
@@ -994,14 +1107,14 @@ mod tests {
                     label: "opus".to_string(),
                     provider: Provider::Claude,
                     usd: 5610.20,
-                    work_tokens: 330_000_000,
+                    processed_tokens: 330_000_000,
                     share_percent: 99.995,
                 },
                 ModelShare {
                     label: "qwen".to_string(),
                     provider: Provider::OpenCode,
                     usd: 0.31,
-                    work_tokens: 12_345,
+                    processed_tokens: 12_345,
                     share_percent: 0.0055,
                 },
             ],
@@ -1010,13 +1123,13 @@ mod tests {
                     start: utc("2026-11-29T00:00:00Z"),
                     start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                     usd: 5200.31,
-                    work_tokens: 300_012_345,
+                    processed_tokens: 300_012_345,
                 },
                 TimeShare {
                     start: utc("2026-11-27T00:00:00Z"),
                     start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                     usd: 410.20,
-                    work_tokens: 30_000_000,
+                    processed_tokens: 30_000_000,
                 },
             ],
         }
@@ -1024,7 +1137,7 @@ mod tests {
 
     fn fresh_window() -> UsageWindow {
         crate::test_platform::install();
-        UsageWindow::new().expect("usage window on the software platform")
+        new_usage_window().expect("usage window on the software platform")
     }
 
     fn shown(report: UsageReport) -> UsageWindow {
@@ -1384,7 +1497,7 @@ mod tests {
             card_rows(&tokens),
             [
                 row("claude", "Claude", "300M"),
-                row("opencode", "OpenCode", "12k")
+                row("opencode", "OpenCode", "12.3k")
             ]
         );
         assert_eq!(tokens.total, "300M");
@@ -1428,7 +1541,7 @@ mod tests {
         assert_eq!(first.secondary.to_string(), "100.0 % · 330M tokens");
         let second = window.get_agents().row_data(1).expect("the OpenCode row");
         assert_eq!(second.amount.to_string(), "$0.31");
-        assert_eq!(second.secondary.to_string(), "<0.1 % · 12k tokens");
+        assert_eq!(second.secondary.to_string(), "<0.1 % · 12.3k tokens");
         let amounts: Vec<String> = (0..window.get_totals().row_count())
             .map(|row| {
                 window
@@ -1441,7 +1554,7 @@ mod tests {
             .collect();
         assert_eq!(
             amounts,
-            ["9.7M", "5.0M", "4.2M", "180k", "311k", "$52,971.36"].map(String::from)
+            ["9.7M", "5M", "4.2M", "180k", "311k", "$52,971.36"].map(String::from)
         );
         let labels: Vec<String> = (0..window.get_totals().row_count())
             .map(|row| {
@@ -1494,6 +1607,58 @@ mod tests {
         assert_eq!(usd(999.999), "$1,000.00");
         assert_eq!(usd(1_234_567.8), "$1,234,567.80");
         assert_eq!(usd(-52_971.36), "-$52,971.36");
+    }
+
+    #[test]
+    fn the_tokens_chart_is_titled_as_processed_tokens() {
+        assert_eq!(
+            chart_title(UsagePeriod::Hours24, true),
+            "Hourly processed tokens"
+        );
+        assert_eq!(
+            chart_title(UsagePeriod::Days7, true),
+            "Daily processed tokens"
+        );
+        assert_eq!(chart_title(UsagePeriod::Days30, false), "Daily cost");
+    }
+
+    #[test]
+    fn token_counts_keep_one_decimal_only_under_a_hundred_units() {
+        for (tokens, shown) in [
+            (999, "999"),
+            (1_000, "1k"),
+            (16_000, "16k"),
+            (16_440, "16.4k"),
+            (99_949, "99.9k"),
+            (99_950, "100k"),
+            (999_000, "999k"),
+            (999_499, "999k"),
+            (999_950, "1M"),
+            (9_700_000, "9.7M"),
+            (9_949_999, "9.9M"),
+            (9_950_000, "10M"),
+            (37_600_000, "37.6M"),
+            (99_949_999, "99.9M"),
+            (99_950_000, "100M"),
+            (321_000_000, "321M"),
+            (999_500_000, "1B"),
+            (15_700_000_000, "15.7B"),
+            (1_570_000_000_000, "1570B"),
+        ] {
+            assert_eq!(token_count(tokens), shown, "{tokens}");
+        }
+    }
+
+    #[test]
+    fn the_window_and_the_island_round_half_cents_alike() {
+        for dollars in [1000.005, 2.675, 5610.205, 0.005, -0.005, 999.995, 1.005] {
+            assert_eq!(
+                usd(dollars).replace(',', ""),
+                agent_island_core::money::format_usd(dollars),
+                "{dollars}"
+            );
+        }
+        assert_eq!(usd(5610.205), "$5,610.21");
     }
 
     #[test]
@@ -1616,12 +1781,15 @@ mod tests {
     }
 
     #[test]
-    fn the_tokens_tab_shows_work_tokens_instead_of_money() {
+    fn the_tokens_tab_shows_processed_tokens_instead_of_money() {
         let window = shown(report());
         window.set_tab(1);
         render(&window, &report());
         assert_eq!(window.get_total().to_string(), "330M");
-        assert_eq!(window.get_chart_title().to_string(), "Daily tokens");
+        assert_eq!(
+            window.get_chart_title().to_string(),
+            "Daily processed tokens"
+        );
         assert_eq!(window.get_types_title().to_string(), "Tokens by type");
         assert_eq!(
             window
@@ -1870,7 +2038,7 @@ mod tests {
                     start_local: start.naive_utc(),
                     start,
                     usd: day as f64,
-                    work_tokens: 1_000,
+                    processed_tokens: 1_000,
                 }
             })
             .collect();
@@ -2004,13 +2172,13 @@ mod tests {
                 start: utc("2026-11-29T00:00:00Z"),
                 start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                 usd: 123.45,
-                work_tokens: 100_000,
+                processed_tokens: 100_000,
             },
             TimeShare {
                 start: utc("2026-11-27T00:00:00Z"),
                 start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                 usd: 1.0,
-                work_tokens: 999,
+                processed_tokens: 999,
             },
         ];
         let window = fresh_window();
@@ -2546,12 +2714,156 @@ mod tests {
     }
 
     fn full_render(report: &UsageReport, hovered: Option<usize>) -> Vec<slint::Rgb8Pixel> {
-        let (window, _panel) = attached(report, 1);
+        full_render_scrolled(report, hovered, 0.0, &[])
+    }
+
+    fn full_render_scrolled(
+        report: &UsageReport,
+        hovered: Option<usize>,
+        scroll: f32,
+        limits: &[LimitBar],
+    ) -> Vec<slint::Rgb8Pixel> {
+        let (window, panel) = attached(report, 1);
+        push_limits(&panel.handle, limits, clock());
+        window.set_scroll_y(scroll);
         crate::test_platform::render_last_window(SCREEN_WIDTH, SCREEN_HEIGHT);
         if let Some(index) = hovered {
             pointer_to(&window, over_point(&window, index, report.points.len()));
         }
         crate::test_platform::render_last_window_to_buffer(SCREEN_WIDTH, SCREEN_HEIGHT)
+    }
+
+    struct ReusedScreen {
+        window: UsageWindow,
+        panel: Rc<UsagePanel>,
+        screen: Rc<slint::platform::software_renderer::MinimalSoftwareWindow>,
+        pixels: Vec<slint::Rgb8Pixel>,
+    }
+
+    impl ReusedScreen {
+        fn open(report: &UsageReport) -> ReusedScreen {
+            crate::test_platform::install();
+            crate::test_platform::reuse_the_buffer_of_the_next_window();
+            let (window, panel) = attached(report, 1);
+            let screen = crate::test_platform::last_window().expect("the reused-buffer window");
+            let mut shown = ReusedScreen {
+                window,
+                panel,
+                screen,
+                pixels: vec![slint::Rgb8Pixel::default(); (SCREEN_WIDTH * SCREEN_HEIGHT) as usize],
+            };
+            shown.redraw();
+            shown
+        }
+
+        fn redraw(&mut self) {
+            crate::test_platform::redraw_into(
+                &self.screen,
+                &mut self.pixels,
+                SCREEN_WIDTH,
+                SCREEN_HEIGHT,
+            );
+        }
+
+        fn wheel(&mut self, delta_y: f32) {
+            let (x, y) = (
+                self.window.get_chart_x() - 200.0,
+                self.window.get_chart_y() + 20.0,
+            );
+            self.window
+                .window()
+                .dispatch_event(WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(x, y),
+                    delta_x: 0.0,
+                    delta_y,
+                });
+            self.redraw();
+        }
+    }
+
+    #[test]
+    fn a_scrolled_chart_matches_a_full_render() {
+        let report = ridge_report();
+        let mut screen = ReusedScreen::open(&report);
+        for scroll in [37.0, 13.0, 160.0, 90.0, 0.0] {
+            screen.window.set_scroll_y(scroll);
+            screen.redraw();
+            assert_same_pixels(
+                &screen.pixels,
+                &full_render_scrolled(&report, None, scroll, &[]),
+                &format!("scrolled to {scroll}"),
+            );
+        }
+    }
+
+    #[test]
+    fn a_chart_scrolled_by_the_wheel_matches_a_full_render() {
+        let report = ridge_report();
+        let mut screen = ReusedScreen::open(&report);
+        for delta in [-40.0, -40.0, 25.0] {
+            screen.wheel(delta);
+            let scroll = screen.window.get_scrolled_by();
+            assert_same_pixels(
+                &screen.pixels,
+                &full_render_scrolled(&report, None, scroll, &[]),
+                &format!("after a wheel step of {delta} to {scroll}"),
+            );
+        }
+        assert!(
+            screen.window.get_scrolled_by() > 0.0,
+            "the wheel does not scroll"
+        );
+    }
+
+    #[test]
+    fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
+        let report = ridge_report();
+        let mut screen = ReusedScreen::open(&report);
+        for index in [3, 9, 20] {
+            pointer_to(&screen.window, over_point(&screen.window, index, 30));
+            screen.redraw();
+        }
+        screen
+            .window
+            .window()
+            .dispatch_event(WindowEvent::PointerExited);
+        screen.redraw();
+        let first = limit_bars();
+        push_limits(&screen.panel.handle, &first, clock());
+        screen.redraw();
+        assert_same_pixels(
+            &screen.pixels,
+            &full_render_scrolled(&report, None, 0.0, &first),
+            "after the first limits",
+        );
+        let mut later = limit_bars();
+        later[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
+        for _ in 0..3 {
+            push_limits(&screen.panel.handle, &later, clock());
+            screen.redraw();
+        }
+        assert_same_pixels(
+            &screen.pixels,
+            &full_render_scrolled(&report, None, 0.0, &later),
+            "after later limits",
+        );
+    }
+
+    #[test]
+    fn the_chart_matches_a_full_render_after_a_refresh() {
+        let report = ridge_report();
+        let mut screen = ReusedScreen::open(&report);
+        screen.window.set_scroll_y(37.0);
+        screen.redraw();
+        screen.panel.refresh();
+        screen.redraw();
+        deliver(&screen.panel.handle, report.clone());
+        screen.redraw();
+        assert_same_pixels(
+            &screen.pixels,
+            &full_render(&report, None),
+            "after a refresh",
+        );
     }
 
     fn assert_same_pixels(partial: &[slint::Rgb8Pixel], full: &[slint::Rgb8Pixel], when: &str) {
@@ -2653,6 +2965,37 @@ mod tests {
                         "the card covers the line at the right edge: {at}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_card_never_covers_the_hover_line_and_stays_in_the_content() {
+        let report = month_report();
+        let count = report.points.len();
+        for width in [560u32, 712, 1060] {
+            let (window, _panel) = attached(&report, 1);
+            crate::test_platform::render_last_window(width, 700);
+            for index in 0..count {
+                pointer_to(&window, over_point(&window, index, count));
+                assert!(
+                    window.get_hovered(),
+                    "no card at point {index}, width {width}"
+                );
+                let line = window.get_line_x();
+                let left = window.get_card_x();
+                let right = left + window.get_card_width();
+                let at =
+                    format!("point {index}, window {width}: line {line}, card {left}..{right}");
+                assert!(
+                    right <= line || left >= line + 1.0,
+                    "the card covers the line: {at}"
+                );
+                assert!(
+                    window.get_chart_x() + left >= window.get_content_x(),
+                    "the card leaves the content on the left: {at}"
+                );
+                assert!(right <= window.get_chart_width(), "{at}");
             }
         }
     }

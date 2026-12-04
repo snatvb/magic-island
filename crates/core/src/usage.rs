@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, LocalResult, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
 
-use crate::island::{LEDGER_MONTH_DAYS, Memory, add_days, day_rows, short_model};
+use crate::island::{LEDGER_MONTH_DAYS, Memory, add_days, day_rows};
 use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
 use crate::pricing::{PriceLookup, PriceSource, PriceTable, TokenUsage};
 use crate::session::{Provider, Session};
@@ -21,7 +21,7 @@ pub enum UsagePeriod {
 pub struct ProviderUsage {
     pub provider: Provider,
     pub usd: f64,
-    pub work_tokens: u64,
+    pub processed_tokens: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,7 +52,7 @@ pub struct CostByType {
 pub struct ProviderShare {
     pub provider: Provider,
     pub usd: f64,
-    pub work_tokens: u64,
+    pub processed_tokens: u64,
     pub share_percent: f64,
 }
 
@@ -61,7 +61,7 @@ pub struct ModelShare {
     pub label: String,
     pub provider: Provider,
     pub usd: f64,
-    pub work_tokens: u64,
+    pub processed_tokens: u64,
     pub share_percent: f64,
 }
 
@@ -70,7 +70,7 @@ pub struct TimeShare {
     pub start: DateTime<Utc>,
     pub start_local: NaiveDateTime,
     pub usd: f64,
-    pub work_tokens: u64,
+    pub processed_tokens: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,7 +79,7 @@ pub struct UsageReport {
     pub points: Vec<UsagePoint>,
     pub complete: bool,
     pub usd: f64,
-    pub work_tokens: u64,
+    pub processed_tokens: u64,
     pub providers: Vec<ProviderShare>,
     pub tokens: TokenTotals,
     pub cost_by_type: CostByType,
@@ -91,7 +91,7 @@ pub struct UsageReport {
 #[derive(Default)]
 struct Totals {
     usd: f64,
-    work_tokens: u64,
+    processed_tokens: u64,
     tokens: TokenTotals,
     cost: CostByType,
     cache_savings_usd: f64,
@@ -102,9 +102,9 @@ struct Totals {
 impl Totals {
     fn add_rows(&mut self, prices: &PriceTable, rows: &[LedgerRow], costs: &[f64]) {
         for (row, &usd) in rows.iter().zip(costs) {
-            let tokens = row.tokens.work_tokens();
+            let tokens = row.tokens.processed_tokens();
             self.usd += usd;
-            self.work_tokens += tokens;
+            self.processed_tokens += tokens;
             self.tokens.input += row.tokens.input;
             self.tokens.output += row.tokens.output;
             self.tokens.cache_write += row.tokens.cache_write_5m + row.tokens.cache_write_1h;
@@ -122,12 +122,14 @@ impl Totals {
                 &row.unreported
             };
             self.add_cost(prices, row, overridden, priced);
-            self.cache_savings_usd += cache_savings_usd(prices, row, overridden, priced);
+            self.cache_savings_usd += cache_savings_usd(prices, row, overridden);
             let provider = self.providers.entry(row.provider).or_default();
             provider.0 += usd;
             provider.1 += tokens;
-            let label = short_model(prices, &row.model);
-            let model = self.models.entry((row.provider, label)).or_default();
+            let model = self
+                .models
+                .entry((row.provider, row.model.clone()))
+                .or_default();
             model.0 += usd;
             model.1 += tokens;
         }
@@ -151,18 +153,13 @@ impl Totals {
     }
 }
 
-fn cache_savings_usd(
-    prices: &PriceTable,
-    row: &LedgerRow,
-    overridden: bool,
-    priced: &TokenUsage,
-) -> f64 {
-    if priced.cache_read == 0 {
+fn cache_savings_usd(prices: &PriceTable, row: &LedgerRow, overridden: bool) -> f64 {
+    if row.tokens.cache_read == 0 {
         return 0.0;
     }
     let at_rate = |as_input: bool| TokenUsage {
-        input: if as_input { priced.cache_read } else { 0 },
-        cache_read: if as_input { 0 } else { priced.cache_read },
+        input: if as_input { row.tokens.cache_read } else { 0 },
+        cache_read: if as_input { 0 } else { row.tokens.cache_read },
         ..TokenUsage::default()
     };
     let value = |usage: TokenUsage| {
@@ -261,7 +258,7 @@ fn build_report<Tz: TimeZone>(
                     start,
                     start_local,
                     usd: costs.iter().sum(),
-                    work_tokens: rows.iter().map(|row| row.tokens.work_tokens()).sum(),
+                    processed_tokens: rows.iter().map(|row| row.tokens.processed_tokens()).sum(),
                 });
                 Some(provider_usages(rows, &costs))
             }
@@ -284,7 +281,7 @@ fn build_report<Tz: TimeZone>(
         points,
         complete,
         usd: totals.usd,
-        work_tokens: totals.work_tokens,
+        processed_tokens: totals.processed_tokens,
         providers,
         tokens: totals.tokens,
         cost_by_type: totals.cost,
@@ -299,15 +296,15 @@ fn provider_usages(rows: &[LedgerRow], costs: &[f64]) -> Vec<ProviderUsage> {
     for (row, &usd) in rows.iter().zip(costs) {
         let entry = totals.entry(row.provider).or_default();
         entry.0 += usd;
-        entry.1 += row.tokens.work_tokens();
+        entry.1 += row.tokens.processed_tokens();
     }
     totals
         .into_iter()
         .filter(|(_, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|(provider, (usd, work_tokens))| ProviderUsage {
+        .map(|(provider, (usd, processed_tokens))| ProviderUsage {
             provider,
             usd,
-            work_tokens,
+            processed_tokens,
         })
         .collect()
 }
@@ -316,10 +313,10 @@ fn provider_shares(totals: &BTreeMap<Provider, (f64, u64)>, total_usd: f64) -> V
     let mut shares: Vec<ProviderShare> = totals
         .iter()
         .filter(|(_, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|(provider, (usd, work_tokens))| ProviderShare {
+        .map(|(provider, (usd, processed_tokens))| ProviderShare {
             provider: *provider,
             usd: *usd,
-            work_tokens: *work_tokens,
+            processed_tokens: *processed_tokens,
             share_percent: percent(*usd, total_usd),
         })
         .collect();
@@ -338,11 +335,11 @@ fn model_shares(
     let mut shares: Vec<ModelShare> = totals
         .iter()
         .filter(|(_, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|((provider, label), (usd, work_tokens))| ModelShare {
+        .map(|((provider, label), (usd, processed_tokens))| ModelShare {
             label: label.clone(),
             provider: *provider,
             usd: *usd,
-            work_tokens: *work_tokens,
+            processed_tokens: *processed_tokens,
             share_percent: percent(*usd, total_usd),
         })
         .collect();
@@ -710,7 +707,7 @@ mod tests {
             "an empty hour is a known zero, not a gap"
         );
         assert!(within(report.usd, 7.0123), "{}", report.usd);
-        assert_eq!(report.work_tokens, 7 * 1_000_000 + 1_500);
+        assert_eq!(report.processed_tokens, 7 * 1_000_000 + 1_500);
     }
 
     #[test]
@@ -886,7 +883,7 @@ mod tests {
         assert!(report.complete);
         assert!(within(report.usd, month), "{} vs {month}", report.usd);
         assert!(within(month, 30.0), "days outside the window must stay out");
-        assert_eq!(report.work_tokens, 30 * 1_000_000);
+        assert_eq!(report.processed_tokens, 30 * 1_000_000);
     }
 
     #[test]
@@ -991,7 +988,7 @@ mod tests {
         assert_eq!(report.tokens.output, 710_900);
         assert_eq!(report.tokens.cache_write, 180_000);
         assert_eq!(report.tokens.cache_read, 5_000_000);
-        assert_eq!(report.work_tokens, 7_093_900);
+        assert_eq!(report.processed_tokens, 12_093_900);
     }
 
     fn stored_report(prices: &PriceTable, rows: Vec<LedgerRow>) -> UsageReport {
@@ -1093,7 +1090,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_savings_is_zero_when_nothing_was_priced_from_the_cache() {
+    fn cache_savings_is_zero_without_cache_reads() {
         let priced = stored_report(
             &PriceTable::embedded(),
             vec![ledger_row(
@@ -1110,21 +1107,167 @@ mod tests {
             "{}",
             priced.cache_savings_usd
         );
-        let reported = stored_report(
+    }
+
+    fn reported_read_row(model: &str, cache_read: u64) -> LedgerRow {
+        ledger_row(
+            Provider::OpenCode,
+            model,
+            usage(1_000_000, 0, cache_read, 0, 0),
+            TokenUsage::default(),
+            1.5,
+            false,
+        )
+    }
+
+    #[test]
+    fn cache_savings_count_reads_the_agent_priced_when_the_model_has_a_price() {
+        let report = stored_report(
             &PriceTable::embedded(),
-            vec![ledger_row(
-                Provider::Claude,
-                OPUS,
-                usage(1_000_000, 0, 1_000_000, 0, 0),
-                usage(1_000_000, 0, 0, 0, 0),
-                1.5,
-                false,
-            )],
+            vec![reported_read_row(OPUS, 1_000_000)],
         );
         assert!(
-            within(reported.cache_savings_usd, 0.0),
-            "a cache read already paid for by the agent is not a saving: {}",
-            reported.cache_savings_usd
+            within(
+                report.cache_savings_usd,
+                1_000_000.0 * (4.0 - 0.20) / 1_000_000.0
+            ),
+            "{}",
+            report.cache_savings_usd
+        );
+        assert!(within(report.usd, 1.5), "{}", report.usd);
+    }
+
+    #[test]
+    fn cache_savings_of_agent_priced_reads_follow_a_routed_override() {
+        let mut prices = PriceTable::embedded();
+        prices.set_overrides(BTreeMap::from([(
+            format!("gateway/{QWEN}"),
+            ModelPrice {
+                input: 1.0,
+                cache_read: 0.25,
+                ..ModelPrice::default()
+            },
+        )]));
+        let report = stored_report(&prices, vec![reported_read_row(QWEN, 2_000_000)]);
+        assert!(
+            within(
+                report.cache_savings_usd,
+                2_000_000.0 * (1.0 - 0.25) / 1_000_000.0
+            ),
+            "{}",
+            report.cache_savings_usd
+        );
+    }
+
+    #[test]
+    fn cache_savings_of_agent_priced_reads_stay_zero_without_a_price() {
+        let report = stored_report(
+            &PriceTable::embedded(),
+            vec![reported_read_row("glm-x", 1_000_000)],
+        );
+        assert!(
+            within(report.cache_savings_usd, 0.0),
+            "{}",
+            report.cache_savings_usd
+        );
+    }
+
+    #[test]
+    fn every_token_total_counts_processed_tokens_with_cache_reads() {
+        let claude_tokens = usage(1_000, 200, 50_000, 300, 400);
+        let opencode_tokens = usage(2_000, 100, 7_000, 0, 0);
+        let report = stored_report(
+            &PriceTable::embedded(),
+            vec![
+                ledger_row(
+                    Provider::Claude,
+                    OPUS,
+                    claude_tokens,
+                    claude_tokens,
+                    0.0,
+                    false,
+                ),
+                ledger_row(
+                    Provider::OpenCode,
+                    "glm-x",
+                    opencode_tokens,
+                    TokenUsage::default(),
+                    0.5,
+                    false,
+                ),
+            ],
+        );
+        let claude = 1_000 + 200 + 50_000 + 300 + 400;
+        let opencode = 2_000 + 100 + 7_000;
+        assert_eq!(report.processed_tokens, claude + opencode);
+        let providers: Vec<(Provider, u64)> = report
+            .providers
+            .iter()
+            .map(|share| (share.provider, share.processed_tokens))
+            .collect();
+        assert!(
+            providers.contains(&(Provider::Claude, claude)),
+            "{providers:?}"
+        );
+        assert!(
+            providers.contains(&(Provider::OpenCode, opencode)),
+            "{providers:?}"
+        );
+        let models: Vec<(&str, u64)> = report
+            .models
+            .iter()
+            .map(|share| (share.label.as_str(), share.processed_tokens))
+            .collect();
+        assert!(models.contains(&(OPUS, claude)), "{models:?}");
+        assert!(models.contains(&("glm-x", opencode)), "{models:?}");
+        let stored_day: Vec<u64> = report
+            .breakdown
+            .iter()
+            .map(|day| day.processed_tokens)
+            .filter(|tokens| *tokens > 0)
+            .collect();
+        assert_eq!(stored_day, [claude + opencode]);
+        let charted: u64 = report
+            .points
+            .iter()
+            .filter_map(|point| point.providers.as_ref())
+            .flatten()
+            .map(|usage| usage.processed_tokens)
+            .sum();
+        assert_eq!(charted, claude + opencode);
+    }
+
+    fn input_row(provider: Provider, model: &str) -> LedgerRow {
+        let tokens = usage(1_000, 0, 0, 0, 0);
+        ledger_row(provider, model, tokens, tokens, 0.0, false)
+    }
+
+    #[test]
+    fn the_model_breakdown_keeps_full_ids_apart_per_agent() {
+        let report = stored_report(
+            &flat_prices(),
+            vec![
+                input_row(Provider::Claude, OPUS),
+                input_row(Provider::Claude, "claude-opus-5"),
+                input_row(Provider::Claude, QWEN),
+                input_row(Provider::OpenCode, QWEN),
+                input_row(Provider::Claude, OPUS),
+            ],
+        );
+        let mut rows: Vec<(Provider, &str)> = report
+            .models
+            .iter()
+            .map(|share| (share.provider, share.label.as_str()))
+            .collect();
+        rows.sort();
+        assert_eq!(
+            rows,
+            [
+                (Provider::Claude, "claude-opus-5"),
+                (Provider::Claude, OPUS),
+                (Provider::Claude, QWEN),
+                (Provider::OpenCode, QWEN),
+            ]
         );
     }
 
@@ -1176,7 +1319,7 @@ mod tests {
             .iter()
             .map(|share| share.label.as_str())
             .collect();
-        assert_eq!(labels, ["opus", "haiku", "qwen3.8-flash-next", "sonnet"]);
+        assert_eq!(labels, [OPUS, HAIKU, "gateway/qwen3.8-flash-next", SONNET]);
         assert!(
             report
                 .models
@@ -1197,7 +1340,7 @@ mod tests {
         assert!(within(provider_usd, report.usd));
         assert_eq!(report.providers[0].provider, Provider::Claude);
         assert!(within(report.providers[0].usd, 10.0));
-        assert_eq!(report.providers[1].work_tokens, 1_000_000);
+        assert_eq!(report.providers[1].processed_tokens, 1_000_000);
     }
 
     #[test]

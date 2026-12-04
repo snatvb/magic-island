@@ -50,24 +50,14 @@ export component RefreshIcon inherits Rectangle {
     in property <color> ink;
     width: 12px;
     height: 12px;
-    Path {
+    Image {
+        x: 0px;
+        y: 0px;
         width: 100%;
         height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        commands: "M 13 8 A 5 5 0 1 1 10.5 3.67";
-        stroke: root.ink;
-        stroke-width: 1.5px;
-        fill: transparent;
-    }
-    Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        commands: "M 12.1 4.6 L 8.2 4.9 L 10.5 1.2 Z";
-        fill: root.ink;
-        stroke: transparent;
+        image-fit: fill;
+        source: @image-url("assets/refresh.svg");
+        colorize: root.ink;
     }
 }
 

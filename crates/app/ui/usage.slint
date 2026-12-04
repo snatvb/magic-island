@@ -240,36 +240,25 @@ component UsageChart inherits Rectangle {
     out property <length> card-y: card.y;
     out property <length> card-width: card.width;
     out property <length> card-height: card.height;
-    property <length> line-x: Math.round((ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width)) / 1px) * 1px;
+    in property <length> left-room;
+    out property <length> line-x: Math.round((ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width)) / 1px) * 1px;
     property <length> card-gap: 8px;
     callback hovered-at(float);
     callback hover-ended();
+    pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
     for tick in root.ticks : Rectangle {
         y: Math.round((ChartGeometry.line-width / 2 + (1 - tick.share) * (root.height - ChartGeometry.line-width)) / 1px - 0.5) * 1px;
         width: 100%;
         height: 1px;
         background: Theme.card;
     }
-    for layer in root.layers : Path {
+    Image {
+        x: 0px;
+        y: 0px;
         width: 100%;
         height: 100%;
-        viewbox-width: ChartGeometry.view-width;
-        viewbox-height: ChartGeometry.view-height;
-        fit: fill;
-        commands: layer.fill-commands;
-        fill: layer.colour.with-alpha(0.22);
-        stroke: transparent;
-        stroke-width: ChartGeometry.line-width;
-    }
-    for layer in root.layers : Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: ChartGeometry.view-width;
-        viewbox-height: ChartGeometry.view-height;
-        fit: fill;
-        commands: layer.stroke-commands;
-        stroke: layer.colour;
-        stroke-width: ChartGeometry.line-width;
+        image-fit: fill;
+        source: root.draw-plot(self.width / 1phx, self.height / 1phx, ChartGeometry.line-width / 1phx, root.layers);
     }
     Rectangle {
         x: root.line-x;
@@ -283,7 +272,7 @@ component UsageChart inherits Rectangle {
         title: root.tip-title;
         rows: root.tip-rows;
         total: root.tip-total;
-        x: clamp(root.line-x + root.card-gap + self.width <= root.width ? root.line-x + root.card-gap : root.line-x - root.card-gap - self.width, 0px, max(0px, root.width - self.width));
+        x: root.line-x + root.card-gap + self.width <= root.width ? root.line-x + root.card-gap : clamp(root.line-x - root.card-gap - self.width, -root.left-room, max(-root.left-room, root.width - self.width));
         y: max(0px, Math.round((root.height - self.height) / 2 / 1px) * 1px);
     }
     touch := TouchArea {
@@ -470,12 +459,15 @@ export component UsageWindow inherits Window {
     out property <length> chart-x: for-chart.absolute-position.x;
     out property <length> chart-y: for-chart.absolute-position.y;
     out property <length> chart-width: for-chart.width;
+    out property <length> line-x: for-chart.line-x;
     out property <length> card-x: for-chart.card-x;
     out property <length> card-y: for-chart.card-y;
     out property <length> card-width: for-chart.card-width;
     out property <length> card-height: for-chart.card-height;
+    out property <length> content-x: content-col.absolute-position.x;
     out property <length> content-right: content-col.absolute-position.x + content-col.width;
     out property <length> scroll-right: scroll.absolute-position.x + scroll.width;
+    out property <length> scrolled-by: -scroll.content-y;
     out property <length> period-switch-right: period-switch.absolute-position.x + period-switch.width;
     out property <length> refresh-x: refresh-button.absolute-position.x;
     out property <length> refresh-y: refresh-button.absolute-position.y;
@@ -497,14 +489,10 @@ export component UsageWindow inherits Window {
     callback hovered-at(float);
     callback hover-ended();
     callback refresh();
-    in property <int> repaint-generation;
+    pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
 
     init => {
         Palette.color-scheme = ColorScheme.dark;
-    }
-    // Slint 1.19 blends a translucent path once per overlapping dirty box, so a chart change repaints the window as one box.
-    Rectangle {
-        background: Math.mod(root.repaint-generation, 2) == 0 ? Theme.ground : root.background;
     }
     VerticalLayout {
         padding-top: root.margin;
@@ -663,11 +651,15 @@ export component UsageWindow inherits Window {
                                         tip-total: root.tip-total;
                                         hovered: root.hovered;
                                         marker-share: root.marker-share;
+                                        left-room: self.absolute-position.x - content-col.absolute-position.x;
                                         hovered-at(x) => {
                                             root.hovered-at(x);
                                         }
                                         hover-ended => {
                                             root.hover-ended();
+                                        }
+                                        draw-plot(width, height, line, layers) => {
+                                            return root.draw-plot(width, height, line, layers);
                                         }
                                     }
                                 }
