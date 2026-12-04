@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use agent_island_core::island::IslandSnapshot;
 use agent_island_core::pricing::{
-    ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable, format_price,
-    parse_price_input,
+    DEFAULT_TIER_THRESHOLD, ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable,
+    Tier, format_price, parse_price_input, parse_threshold,
 };
 use agent_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
@@ -50,6 +50,9 @@ pub struct PriceRow {
     pub added: bool,
     pub removable: bool,
     pub fields: [String; FIELDS],
+    pub long_context: bool,
+    pub tier_threshold: String,
+    pub tier_fields: [String; FIELDS],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +73,20 @@ fn price_values(price: &ModelPrice) -> [f64; FIELDS] {
 
 fn price_texts(price: &ModelPrice) -> [String; FIELDS] {
     price_values(price).map(format_price)
+}
+
+fn tier_texts(tier: &Tier) -> (String, [String; FIELDS]) {
+    (
+        tier.above_prompt_tokens.to_string(),
+        price_texts(&tier.price),
+    )
+}
+
+fn untiered_texts() -> (String, [String; FIELDS]) {
+    (
+        DEFAULT_TIER_THRESHOLD.to_string(),
+        ["0"; FIELDS].map(str::to_string),
+    )
 }
 
 fn rates_text(price: &ModelPrice) -> String {
@@ -131,11 +148,20 @@ pub fn price_rows_with_snapshot(
             let lookup = table.builtin_lookup(model);
             let priced_by_agent =
                 matches!(lookup, PriceLookup::Unknown) && reported.contains(model);
-            let builtin_fields = match lookup {
-                PriceLookup::Priced { price, .. } => price_texts(&price),
+            let builtin_fields = match &lookup {
+                PriceLookup::Priced { price, .. } => price_texts(price),
                 _ => ["0"; FIELDS].map(str::to_string),
             };
             let own = overrides.get(model);
+            let builtin_tier = table.builtin_tier(model);
+            let long_context = own
+                .map(|price| price.long_context.is_some())
+                .unwrap_or_else(|| builtin_tier.is_some());
+            let (tier_threshold, tier_fields) = own
+                .and_then(|price| price.long_context.as_deref())
+                .or(builtin_tier.as_ref())
+                .map(tier_texts)
+                .unwrap_or_else(untiered_texts);
             PriceRow {
                 model: model.clone(),
                 builtin: match own {
@@ -151,6 +177,9 @@ pub fn price_rows_with_snapshot(
                 added: false,
                 removable: snapshot_arrived && !models_seen.contains(model),
                 fields: own.map(price_texts).unwrap_or(builtin_fields),
+                long_context,
+                tier_threshold,
+                tier_fields,
             }
         })
         .collect();
@@ -171,10 +200,14 @@ fn new_model_row(
         return Err(format!("{model} is already in the list"));
     }
     let lookup = table.builtin_lookup(model);
-    let fields = match lookup {
-        PriceLookup::Priced { price, .. } => price_texts(&price),
+    let fields = match &lookup {
+        PriceLookup::Priced { price, .. } => price_texts(price),
         _ => ["0"; FIELDS].map(str::to_string),
     };
+    let (tier_threshold, tier_fields) = table
+        .builtin_tier(model)
+        .map(|tier| tier_texts(&tier))
+        .unwrap_or_else(untiered_texts);
     Ok(PriceRow {
         model: model.to_string(),
         builtin: builtin_text(table, model, &lookup),
@@ -183,6 +216,9 @@ fn new_model_row(
         added: true,
         removable: true,
         fields,
+        long_context: false,
+        tier_threshold,
+        tier_fields,
     })
 }
 
@@ -215,7 +251,40 @@ fn merged_price(
         cache_read: values[2],
         cache_write_5m: values[3],
         cache_write_1h: values[4],
+        long_context: None,
     })
+}
+
+fn threshold_message(error: PriceInputError) -> String {
+    match error {
+        PriceInputError::Negative | PriceInputError::NotANumber => {
+            "Long context threshold: not a whole number".to_string()
+        }
+        PriceInputError::TooLarge => "Long context threshold: too large".to_string(),
+    }
+}
+
+fn merged_tier(row: &PriceRow, base: Option<&Tier>) -> Result<Option<Box<Tier>>, String> {
+    if !row.long_context {
+        return Ok(None);
+    }
+    let above_prompt_tokens = match base {
+        Some(tier) if row.tier_threshold == tier.above_prompt_tokens.to_string() => {
+            tier.above_prompt_tokens
+        }
+        _ => parse_threshold(&row.tier_threshold).map_err(threshold_message)?,
+    };
+    let price = merged_price(&row.tier_fields, base.map(|tier| &tier.price))?;
+    Ok(Some(Box::new(Tier {
+        above_prompt_tokens,
+        price,
+    })))
+}
+
+fn row_price(row: &PriceRow, base: Option<&ModelPrice>) -> Result<ModelPrice, String> {
+    let mut price = merged_price(&row.fields, base)?;
+    price.long_context = merged_tier(row, base.and_then(|price| price.long_context.as_deref()))?;
+    Ok(price)
 }
 
 pub fn collect_changes(rows: &[PriceRow], base: &BTreeMap<String, ModelPrice>) -> Collected {
@@ -228,18 +297,24 @@ pub fn collect_changes(rows: &[PriceRow], base: &BTreeMap<String, ModelPrice>) -
                 String::new()
             }
             (false, None) => String::new(),
-            (true, None) => match merged_price(&row.fields, None) {
+            (true, None) => match row_price(row, None) {
                 Ok(price) => {
-                    if !row.added || price_values(&price).iter().any(|value| *value != 0.0) {
+                    if !row.added
+                        || price_values(&price).iter().any(|value| *value != 0.0)
+                        || row.long_context
+                    {
                         changes.insert(row.model.clone(), Some(price));
                     }
                     String::new()
                 }
                 Err(message) => format!("{message}; the last valid price stays in use"),
             },
-            (true, Some(price)) => match merged_price(&row.fields, Some(price)) {
+            (true, Some(price)) => match row_price(row, Some(price)) {
                 Ok(parsed) => {
-                    if row.added && price_values(&parsed).iter().all(|value| *value == 0.0) {
+                    if row.added
+                        && price_values(&parsed).iter().all(|value| *value == 0.0)
+                        && !row.long_context
+                    {
                         changes.insert(row.model.clone(), None);
                     } else if parsed != *price {
                         changes.insert(row.model.clone(), Some(parsed));
@@ -277,6 +352,11 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
         fields: texts(&row.fields),
         error: error.into(),
         removable: row.removable,
+        tier_visible: row.custom || row.long_context,
+        long_context: row.long_context,
+        tier_editable: row.custom,
+        tier_threshold: row.tier_threshold.as_str().into(),
+        tier_fields: texts(&row.tier_fields),
     }
 }
 
@@ -378,6 +458,14 @@ impl SettingsPanel {
         let for_toggle = Rc::clone(self);
         window.on_custom_toggled(move |row, on| {
             for_toggle.toggle(row, on);
+        });
+        let for_tier_edit = Rc::clone(self);
+        window.on_tier_field_edited(move |row, field, text| {
+            for_tier_edit.tier_edit(row, field, text.to_string());
+        });
+        let for_tier_toggle = Rc::clone(self);
+        window.on_tier_toggled(move |row, on| {
+            for_tier_toggle.tier_toggle(row, on);
         });
         let for_position = Rc::clone(self);
         window.on_reset_position(move || {
@@ -576,6 +664,16 @@ impl SettingsPanel {
         }
     }
 
+    fn arm_autosave(&self) {
+        let me = self.me.borrow().clone();
+        self.pending
+            .start(TimerMode::SingleShot, SAVE_AFTER, move || {
+                if let Some(panel) = me.upgrade() {
+                    panel.autosave();
+                }
+            });
+    }
+
     fn edit(&self, row: i32, field: i32, text: String) {
         let (Ok(row), Ok(field)) = (usize::try_from(row), usize::try_from(field)) else {
             return;
@@ -586,13 +684,25 @@ impl SettingsPanel {
             }
             target.added = false;
         }
-        let me = self.me.borrow().clone();
-        self.pending
-            .start(TimerMode::SingleShot, SAVE_AFTER, move || {
-                if let Some(panel) = me.upgrade() {
-                    panel.autosave();
+        self.arm_autosave();
+    }
+
+    fn tier_edit(&self, row: i32, field: i32, text: String) {
+        let (Ok(row), Ok(field)) = (usize::try_from(row), usize::try_from(field)) else {
+            return;
+        };
+        if let Some(target) = self.rows.borrow_mut().get_mut(row) {
+            match field {
+                0 => target.tier_threshold = text,
+                _ => {
+                    if let Some(value) = target.tier_fields.get_mut(field - 1) {
+                        *value = text;
+                    }
                 }
-            });
+            }
+            target.added = false;
+        }
+        self.arm_autosave();
     }
 
     fn toggle(&self, row: i32, on: bool) {
@@ -601,6 +711,19 @@ impl SettingsPanel {
         };
         if let Some(target) = self.rows.borrow_mut().get_mut(index) {
             target.custom = on;
+            target.added = false;
+        }
+        self.refresh_row(index);
+        self.pending.stop();
+        self.autosave();
+    }
+
+    fn tier_toggle(&self, row: i32, on: bool) {
+        let Ok(index) = usize::try_from(row) else {
+            return;
+        };
+        if let Some(target) = self.rows.borrow_mut().get_mut(index) {
+            target.long_context = on;
             target.added = false;
         }
         self.refresh_row(index);
@@ -660,13 +783,7 @@ impl SettingsPanel {
         let _ = self.views.remove_row(index);
         self.removed.borrow_mut().insert(model.clone());
         self.set_status(&format!("Removed {model}"), true);
-        let me = self.me.borrow().clone();
-        self.pending
-            .start(TimerMode::SingleShot, SAVE_AFTER, move || {
-                if let Some(panel) = me.upgrade() {
-                    panel.autosave();
-                }
-            });
+        self.arm_autosave();
     }
 
     fn autosave(&self) {
@@ -704,7 +821,7 @@ impl SettingsPanel {
                 for (model, change) in &collected.changes {
                     match change {
                         Some(price) => {
-                            built.insert(model.clone(), *price);
+                            built.insert(model.clone(), price.clone());
                         }
                         None => {
                             built.remove(model);
@@ -990,6 +1107,7 @@ mod tests {
             cache_read,
             cache_write_5m,
             cache_write_1h,
+            long_context: None,
         }
     }
 
@@ -1006,6 +1124,9 @@ mod tests {
             added: false,
             removable: false,
             fields: fields.map(str::to_string),
+            long_context: false,
+            tier_threshold: DEFAULT_TIER_THRESHOLD.to_string(),
+            tier_fields: ["0"; FIELDS].map(str::to_string),
         }
     }
 
@@ -1699,6 +1820,78 @@ mod tests {
             merged_price(&fields, Some(&base)).unwrap_err(),
             "Output: not a number"
         );
+    }
+
+    #[test]
+    fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
+        let rows = rows_for(&["claude-haiku-5-5", "claude-opus-5"]);
+        let haiku = rows
+            .iter()
+            .find(|row| row.model == "claude-haiku-5-5")
+            .expect("the haiku row");
+        assert!(haiku.long_context);
+        assert_eq!(haiku.tier_threshold, "100000");
+        assert_eq!(haiku.tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
+        let view = row_view(haiku, "");
+        assert!(view.tier_visible);
+        assert!(view.long_context);
+        assert!(!view.tier_editable);
+        let opus = rows
+            .iter()
+            .find(|row| row.model == "claude-opus-5")
+            .expect("the opus row");
+        assert!(!opus.long_context);
+        assert_eq!(opus.tier_threshold, "200000");
+        assert_eq!(opus.tier_fields, ["0"; FIELDS]);
+        assert!(!row_view(opus, "").tier_visible);
+    }
+
+    #[test]
+    fn an_overridden_tier_shows_the_own_values_editable_and_not_the_built_in_ones() {
+        let overrides = BTreeMap::from([(
+            "claude-haiku-5-5".to_string(),
+            ModelPrice {
+                long_context: Some(Box::new(Tier {
+                    above_prompt_tokens: 150_000,
+                    price: price(0.4, 2.4, 0.04, 0.6, 1.2),
+                })),
+                ..price(0.1, 0.4, 0.01, 0.125, 0.2)
+            },
+        )]);
+        let rows = price_rows(
+            &seen(&["claude-haiku-5-5"]),
+            &overrides,
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+        assert!(rows[0].long_context);
+        assert_eq!(rows[0].tier_threshold, "150000");
+        assert_eq!(rows[0].tier_fields, ["0.4", "2.4", "0.04", "0.6", "1.2"]);
+        let view = row_view(&rows[0], "");
+        assert!(view.tier_editable);
+    }
+
+    #[test]
+    fn a_custom_price_without_a_tier_offers_the_switch_off_prefilled_with_the_built_in_tier() {
+        let overrides = BTreeMap::from([(
+            "claude-haiku-5-5".to_string(),
+            price(0.1, 0.4, 0.01, 0.125, 0.2),
+        )]);
+        let rows = price_rows(
+            &seen(&["claude-haiku-5-5"]),
+            &overrides,
+            &PriceTable::embedded(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+        assert!(!rows[0].long_context);
+        assert_eq!(rows[0].tier_threshold, "100000");
+        assert_eq!(rows[0].tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
+        let view = row_view(&rows[0], "");
+        assert!(view.tier_visible);
+        assert!(!view.long_context);
+        assert!(view.tier_editable);
     }
 
     #[test]
@@ -3965,7 +4158,8 @@ mod tests {
                 output: 0.0,
                 cache_read: 0.0,
                 cache_write_5m: 0.0,
-                cache_write_1h: 0.0
+                cache_write_1h: 0.0,
+                long_context: None,
             }),
             "a remove + Add made while the file was broken wrote an all-zero own price once it was fixed"
         );
@@ -4000,5 +4194,201 @@ mod tests {
         crate::test_platform::install();
         let window = SettingsWindow::new().expect("settings window on the software platform");
         assert_eq!(window.get_reset_cursor(), pointer_cursor());
+    }
+
+    #[test]
+    fn switching_the_tier_on_collects_the_tier_with_the_typed_values() {
+        let mut row = row_with("gateway/x", true, ["1"; FIELDS]);
+        row.long_context = true;
+        row.tier_threshold = "150000".to_string();
+        row.tier_fields = ["3", "9", "0.3", "3.75", "6"].map(String::from);
+        let collected = collect_changes(&[row], &BTreeMap::new());
+        let saved = collected.changes["gateway/x"]
+            .as_ref()
+            .expect("a tier must reach the saved price");
+        let tier = saved.long_context.as_deref().expect("the collected tier");
+        assert_eq!(tier.above_prompt_tokens, 150_000);
+        assert_eq!(tier.price, price(3.0, 9.0, 0.3, 3.75, 6.0));
+        assert_eq!(collected.errors, vec![String::new()]);
+    }
+
+    #[test]
+    fn touching_a_row_without_changing_the_tier_produces_no_change() {
+        let stored = ModelPrice {
+            long_context: Some(Box::new(Tier {
+                above_prompt_tokens: 200_000,
+                price: price(0.05, 0.1, 0.025, 0.0625, 0.2),
+            })),
+            ..price(1.0, 2.0, 0.25, 0.5, 1.0)
+        };
+        let base = BTreeMap::from([("gateway/x".to_string(), stored)]);
+        let mut row = row_with("gateway/x", true, ["1", "2", "0.25", "0.5", "1"]);
+        row.long_context = true;
+        row.tier_threshold = "200000".to_string();
+        row.tier_fields = ["0.05", "0.1", "0.025", "0.0625", "0.2"].map(String::from);
+        let collected = collect_changes(&[row], &base);
+        assert!(
+            collected.changes.is_empty(),
+            "untouched tier text was rewritten: {:?}",
+            collected.changes
+        );
+    }
+
+    #[test]
+    fn switching_the_tier_off_collects_a_price_without_the_tier() {
+        let stored = ModelPrice {
+            long_context: Some(Box::new(Tier {
+                above_prompt_tokens: 200_000,
+                price: price(3.0, 9.0, 0.3, 3.75, 6.0),
+            })),
+            ..price(1.0, 2.0, 0.25, 0.5, 1.0)
+        };
+        let base = BTreeMap::from([("gateway/x".to_string(), stored)]);
+        let mut row = row_with("gateway/x", true, ["1", "2", "0.25", "0.5", "1"]);
+        row.long_context = false;
+        let collected = collect_changes(&[row], &base);
+        let saved = collected.changes["gateway/x"]
+            .as_ref()
+            .expect("switching the tier off must be a change");
+        assert!(
+            saved.long_context.is_none(),
+            "the tier survived the switch-off"
+        );
+    }
+
+    #[test]
+    fn an_added_all_zero_row_with_the_tier_on_is_still_saved() {
+        let mut row = row_with("gateway/x", true, ["0"; FIELDS]);
+        row.added = true;
+        row.long_context = true;
+        let collected = collect_changes(&[row], &BTreeMap::new());
+        assert!(
+            collected.changes.contains_key("gateway/x"),
+            "a switched-on tier on an otherwise empty new row was dropped"
+        );
+    }
+
+    #[test]
+    fn a_bad_tier_threshold_names_the_threshold_and_keeps_the_last_valid_price() {
+        let base = BTreeMap::from([("gateway/x".to_string(), price(1.0, 2.0, 0.25, 0.5, 1.0))]);
+        let mut row = row_with("gateway/x", true, ["1", "2", "0.25", "0.5", "1"]);
+        row.long_context = true;
+        row.tier_threshold = "lots".to_string();
+        let collected = collect_changes(&[row], &base);
+        assert!(collected.changes.is_empty());
+        assert_eq!(
+            collected.errors,
+            vec![
+                "Long context threshold: not a whole number; the last valid price stays in use"
+                    .to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn switching_long_context_on_saves_the_tier_with_the_default_threshold() {
+        let scratch = Scratch::new("tier-on");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        panel.toggle(index as i32, true);
+        panel.tier_toggle(index as i32, true);
+        let saved = prices_on_disk(&path);
+        let tier = saved["gateway/team-model"]
+            .long_context
+            .as_deref()
+            .expect("the tier is on disk");
+        assert_eq!(tier.above_prompt_tokens, DEFAULT_TIER_THRESHOLD);
+        assert_eq!(tier.price, price(0.0, 0.0, 0.0, 0.0, 0.0));
+        assert!(panel.views.row_data(index).unwrap().long_context);
+    }
+
+    #[test]
+    fn editing_the_tier_fields_saves_the_typed_threshold_and_prices() {
+        let scratch = Scratch::new("tier-fields");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        panel.toggle(index as i32, true);
+        panel.tier_toggle(index as i32, true);
+        panel.tier_edit(index as i32, 0, "150000".to_string());
+        panel.tier_edit(index as i32, 1, "3".to_string());
+        panel.tier_edit(index as i32, 5, "6".to_string());
+        panel.pending.stop();
+        panel.autosave();
+        let saved = prices_on_disk(&path);
+        let tier = saved["gateway/team-model"]
+            .long_context
+            .as_deref()
+            .expect("the typed tier is on disk");
+        assert_eq!(tier.above_prompt_tokens, 150_000);
+        assert_eq!(tier.price.input, 3.0);
+        assert_eq!(tier.price.cache_write_1h, 6.0);
+        assert_eq!(panel.status.borrow().0, "✓ Saved");
+    }
+
+    #[test]
+    fn switching_long_context_off_removes_the_tier_from_the_file() {
+        let scratch = Scratch::new("tier-off");
+        let path = scratch.file(
+            "[prices.\"gateway/team-model\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n\n[prices.\"gateway/team-model\".long_context]\nabove_prompt_tokens = 200000\ninput = 3.0\noutput = 9.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
+        );
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        assert!(panel.rows.borrow()[index].long_context);
+        panel.tier_toggle(index as i32, false);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("long_context"),
+            "the tier table survived the switch-off: {text}"
+        );
+        assert_eq!(
+            prices_on_disk(&path)["gateway/team-model"],
+            price(1.0, 2.0, 0.0, 0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn touching_the_read_only_built_in_tier_of_an_untouched_row_saves_nothing() {
+        let scratch = Scratch::new("tier-readonly");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-haiku-5-5"]);
+        panel.rebuild();
+        let index = row_of(&panel, "claude-haiku-5-5");
+        panel.tier_edit(index as i32, 1, "9".to_string());
+        panel.tier_toggle(index as i32, false);
+        panel.pending.stop();
+        panel.autosave();
+        assert!(
+            prices_on_disk(&path).is_empty(),
+            "a row whose My price is off saved a price: {}",
+            std::fs::read_to_string(&path).unwrap()
+        );
+    }
+
+    #[test]
+    fn the_window_tier_callbacks_reach_the_panel_and_the_view() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("tier-window");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        panel.rebuild();
+        let index = row_of(&panel, "gateway/team-model");
+        window.invoke_custom_toggled(index as i32, true);
+        window.invoke_tier_toggled(index as i32, true);
+        window.invoke_tier_field_edited(index as i32, 0, "150000".into());
+        panel.flush_pending();
+        assert!(panel.views.row_data(index).unwrap().long_context);
+        let saved = prices_on_disk(&path);
+        let tier = saved["gateway/team-model"]
+            .long_context
+            .as_deref()
+            .expect("the callback-typed tier is on disk");
+        assert_eq!(tier.above_prompt_tokens, 150_000);
     }
 }

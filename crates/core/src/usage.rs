@@ -78,6 +78,7 @@ pub struct UsageReport {
     pub period: UsagePeriod,
     pub points: Vec<UsagePoint>,
     pub complete: bool,
+    pub recounting: bool,
     pub usd: f64,
     pub processed_tokens: u64,
     pub providers: Vec<ProviderShare>,
@@ -280,6 +281,7 @@ fn build_report<Tz: TimeZone>(
         period,
         points,
         complete,
+        recounting: false,
         usd: totals.usd,
         processed_tokens: totals.processed_tokens,
         providers,
@@ -897,6 +899,7 @@ mod tests {
                 cache_read: 0.25,
                 cache_write_5m: 0.5,
                 cache_write_1h: 1.0,
+                long_context: None,
             },
         )]));
         let mut ledger = empty_ledger(&prices);
@@ -1057,6 +1060,7 @@ mod tests {
                 cache_read: 0.25,
                 cache_write_5m: 0.5,
                 cache_write_1h: 1.0,
+                long_context: None,
             },
         )]));
         let report = stored_report(&prices, vec![read_row(Provider::OpenCode, QWEN, 3_000_000)]);

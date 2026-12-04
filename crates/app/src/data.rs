@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -12,8 +13,8 @@ use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use notify::Watcher;
 
 use agent_island_core::island::{
-    IslandSnapshot, LEDGER_GRACE_SECONDS, LedgerSyncPlan, Memory, SessionLink, build_snapshot,
-    fill_month, ledger_sync_plan, week_start,
+    IslandSnapshot, LEDGER_GRACE_SECONDS, LEDGER_MONTH_DAYS, LedgerSyncPlan, Memory, SessionLink,
+    build_snapshot, fill_month, ledger_sync_plan, week_start,
 };
 use agent_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
 use agent_island_core::limits::LimitWindow;
@@ -82,6 +83,7 @@ pub struct DataSource<Tz: TimeZone> {
     clock: Clock,
     tz: Tz,
     ledger: Option<Ledger>,
+    provisional: Option<Ledger>,
     ledger_path: Option<PathBuf>,
     memory_since: Option<DateTime<Utc>>,
     scan_whole: bool,
@@ -190,6 +192,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             clock,
             tz,
             ledger: None,
+            provisional: None,
             ledger_path: None,
             memory_since: None,
             scan_whole: false,
@@ -221,6 +224,72 @@ impl<Tz: TimeZone> DataSource<Tz> {
             memory_since: Some(config.memory_since),
             ..self
         }
+    }
+
+    pub fn with_provisional_ledger(self, provisional: Ledger) -> DataSource<Tz> {
+        let mut source = DataSource {
+            provisional: Some(provisional),
+            ..self
+        };
+        source.settle_provisional();
+        source
+    }
+
+    fn settle_provisional(&mut self) {
+        let (Some(provisional), Some(ledger)) = (self.provisional.as_ref(), self.ledger.as_ref())
+        else {
+            self.provisional = None;
+            return;
+        };
+        let (first, today) = self.month_dates((self.clock)());
+        let mut kept = Ledger::new(BTreeMap::new(), Vec::new());
+        for date in ledger.missing(first, today, &self.tz) {
+            if let Some(day) = provisional.stored_day(date, &self.tz) {
+                kept.insert(date, day.clone());
+            }
+        }
+        self.provisional = (!kept.is_empty()).then_some(kept);
+    }
+
+    fn month_dates(&self, now: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+        let today = now.with_timezone(&self.tz).date_naive();
+        let first = today - TimeDelta::days(LEDGER_MONTH_DAYS - 1);
+        (first, today)
+    }
+
+    fn provisional_dates(
+        &self,
+        ledger: &Ledger,
+        memory: Memory,
+        now: DateTime<Utc>,
+    ) -> Vec<NaiveDate> {
+        let Some(provisional) = self.provisional.as_ref() else {
+            return Vec::new();
+        };
+        let (first, today) = self.month_dates(now);
+        ledger
+            .missing(first, today, &self.tz)
+            .into_iter()
+            .filter(|date| provisional.contains_day(*date, &self.tz))
+            .filter(|date| !memory.whole || day_bounds(*date, &self.tz).0 < memory.since)
+            .collect()
+    }
+
+    fn with_provisional_days<'a>(
+        &self,
+        ledger: &'a Ledger,
+        dates: &[NaiveDate],
+    ) -> Cow<'a, Ledger> {
+        let Some(provisional) = self.provisional.as_ref().filter(|_| !dates.is_empty()) else {
+            return Cow::Borrowed(ledger);
+        };
+        let mut merged = ledger.clone();
+        for date in dates {
+            if let Some(day) = provisional.stored_day(*date, &self.tz) {
+                merged.insert(*date, day.clone());
+            }
+        }
+        Cow::Owned(merged)
     }
 
     pub fn with_opencode(self, db: PathBuf) -> DataSource<Tz> {
@@ -409,6 +478,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     #[cfg(test)]
+    pub fn provisional_days(&self) -> usize {
+        self.provisional.as_ref().map_or(0, Ledger::len)
+    }
+
+    #[cfg(test)]
     pub fn forget_old(&mut self) -> usize {
         let now = (self.clock)();
         let before = week_start(now, &self.tz);
@@ -491,6 +565,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         for (date, day) in days {
             ledger.insert(date, day);
         }
+        self.settle_provisional();
         true
     }
 
@@ -539,6 +614,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             changed
         };
         if changed {
+            self.settle_provisional();
             self.save_ledger();
         }
         changed
@@ -745,18 +821,19 @@ impl<Tz: TimeZone> DataSource<Tz> {
             self.speed.windows(),
         );
         if let Some(ledger) = self.ledger.as_ref() {
-            let memory_since = self
-                .memory_since
-                .unwrap_or_else(|| week_start(now, &self.tz));
+            let memory = Memory {
+                since: self
+                    .memory_since
+                    .unwrap_or_else(|| week_start(now, &self.tz)),
+                whole: self.memory_whole(),
+            };
+            let dates = self.provisional_dates(ledger, memory, now);
             fill_month(
                 &mut snapshot,
                 self.sessions(),
-                ledger,
+                &self.with_provisional_days(ledger, &dates),
                 &self.prices,
-                Memory {
-                    since: memory_since,
-                    whole: self.memory_whole(),
-                },
+                memory,
                 now,
                 &self.tz,
             );
@@ -774,15 +851,23 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 .unwrap_or_else(|| self.memory_window_start()),
             whole: self.memory_whole(),
         };
-        usage_report(
+        let dates = self.provisional_dates(ledger, memory, now);
+        let mut report = usage_report(
             self.sessions(),
-            ledger,
+            &self.with_provisional_days(ledger, &dates),
             &self.prices,
             memory,
             period,
             now,
             &self.tz,
-        )
+        );
+        report.recounting = period != UsagePeriod::Hours24
+            && report.points.first().is_some_and(|first| {
+                let first = first.start_local.date();
+                dates.iter().any(|date| *date >= first)
+            });
+        report.complete &= !report.recounting;
+        report
     }
 }
 
@@ -2956,6 +3041,62 @@ mod tests {
     }
 
     #[test]
+    fn a_month_request_after_the_rebuild_landed_is_complete() {
+        let root = TempRoot::new("usage-rebuild-again");
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: Ledger::new(PriceTable::embedded().tiers(), Vec::new()),
+            memory_since: week_start(now, &Utc),
+        });
+        source.cold_scan().expect("the scan succeeds");
+        let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+
+        let first = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the first report arrives");
+        assert!(!first.complete, "the rebuild is still in flight");
+        let landed = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the landed rebuild re-delivers the report");
+        assert_eq!(landed.period, UsagePeriod::Days30);
+        assert!(landed.complete, "the rebuild completes the month");
+
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+        let reopened = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the reopen gets a report");
+        assert!(reopened.complete, "a reopen after the rebuild is complete");
+        assert!(within(reopened.usd, landed.usd), "{}", reopened.usd);
+
+        events.send(DataEvent::OpenCodeChanged).unwrap();
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+        let refreshed = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the refresh gets a report");
+        assert!(
+            refreshed.complete,
+            "a refresh after the rebuild is complete"
+        );
+        expect_no_report(&reports_rx, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
     fn a_complete_usage_report_gets_no_follow_up_after_the_backfill_lands() {
         let (_root, source) = month_backfill_source("usage-backfill-complete", far_day());
         let (events, reports_rx, snapshots, handle) = spawn_usage_loop(source);
@@ -3364,6 +3505,7 @@ mod tests {
                 cache_read: 0.0,
                 cache_write_5m: 0.0,
                 cache_write_1h: 0.0,
+                long_context: None,
             },
         )])
     }
@@ -5759,6 +5901,141 @@ mod tests {
 
     fn ledger_file(root: &TempRoot, name: &str) -> PathBuf {
         root.path.join(format!("{name}-days.json"))
+    }
+
+    const OLD_MODEL: &str = "claude-opus-5-5";
+
+    fn old_rows(input: u64) -> Vec<agent_island_core::ledger::LedgerRow> {
+        let tokens = agent_island_core::pricing::TokenUsage {
+            input,
+            ..Default::default()
+        };
+        vec![agent_island_core::ledger::LedgerRow {
+            provider: Provider::Claude,
+            model: OLD_MODEL.to_string(),
+            speed: agent_island_core::pricing::Speed::Standard,
+            long_context: false,
+            tokens,
+            unreported: tokens,
+            reported_usd: 0.0,
+        }]
+    }
+
+    fn outdated_ledger_file(root: &TempRoot, now: DateTime<Utc>) -> PathBuf {
+        let mut old = preseeded_ledger(now, &[]);
+        for (day, input) in [("2026-11-22", 2_000_000), ("2026-11-20", 1_000_000)] {
+            let date = day_of(&format!("{day}T00:00:00Z"));
+            let (start, end) = day_bounds(date, &Utc);
+            old.insert(
+                date,
+                LedgerDay {
+                    start,
+                    end,
+                    rows: old_rows(input),
+                    claude_absent: false,
+                },
+            );
+        }
+        let text = old.to_json().replace(
+            &format!("\"version\":{}", agent_island_core::ledger::LEDGER_VERSION),
+            "\"version\":0",
+        );
+        let path = ledger_file(root, "outdated");
+        fs::write(&path, text).expect("the old ledger file is written");
+        path
+    }
+
+    fn provisional_source(name: &str) -> (TempRoot, PathBuf, DataSource<Utc>) {
+        let root = TempRoot::new(name);
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let prices = PriceTable::embedded();
+        let old = outdated_ledger_file(&root, now);
+        assert!(crate::config::load_ledger(&old, &prices, &[]).is_empty());
+        let provisional = crate::config::load_provisional_ledger(&old, &prices, &[])
+            .expect("the outdated ledger is kept as provisional days");
+        let ledger_path = ledger_file(&root, "fresh");
+        let mut source = root
+            .source(clock)
+            .with_ledger(LedgerConfig {
+                path: Some(ledger_path.clone()),
+                ledger: Ledger::new(prices.tiers(), Vec::new()),
+                memory_since: week_start(now, &Utc),
+            })
+            .with_provisional_ledger(provisional);
+        source.cold_scan().expect("the scan succeeds");
+        (root, ledger_path, source)
+    }
+
+    fn point_usd(report: &UsageReport, day: &str) -> Option<f64> {
+        let date = day_of(&format!("{day}T00:00:00Z"));
+        report
+            .points
+            .iter()
+            .find(|point| point.start_local.date() == date)
+            .and_then(|point| point.providers.as_ref())
+            .map(|providers| providers.iter().map(|usage| usage.usd).sum())
+    }
+
+    #[test]
+    fn an_outdated_ledger_shows_its_days_until_the_rebuild_lands() {
+        let (_root, _ledger_path, mut source) = provisional_source("provisional-shown");
+        let month = source.snapshot().month_usd;
+        assert!(
+            month.is_some_and(|usd| within(usd, 12.0)),
+            "the old days count for the island month: {month:?}"
+        );
+        let report = source.usage_report(UsagePeriod::Days30);
+        assert!(report.points.iter().all(|point| point.providers.is_some()));
+        assert!(within(report.usd, 12.0), "{}", report.usd);
+        assert!(point_usd(&report, "2026-11-22").is_some_and(|usd| within(usd, 8.0)));
+        assert!(!report.complete, "old days are only a guess");
+        assert!(report.recounting);
+        assert!(source.usage_report(UsagePeriod::Days7).recounting);
+        let hours = source.usage_report(UsagePeriod::Hours24);
+        assert!(!hours.recounting);
+        assert!(hours.complete);
+
+        source.run_ledger_backfill_sync();
+
+        assert_eq!(source.provisional_days(), 0, "the fresh days replace them");
+        let month = source.snapshot().month_usd;
+        assert!(month.is_some_and(|usd| within(usd, 4.0)), "{month:?}");
+        let report = source.usage_report(UsagePeriod::Days30);
+        assert!(report.complete);
+        assert!(!report.recounting);
+        assert!(within(report.usd, 4.0), "{}", report.usd);
+        assert!(point_usd(&report, "2026-11-22").is_some_and(|usd| within(usd, 4.0)));
+        assert!(point_usd(&report, "2026-11-20").is_some_and(|usd| within(usd, 0.0)));
+    }
+
+    #[test]
+    fn provisional_days_are_never_written_to_the_ledger_file() {
+        let (_root, ledger_path, mut source) = provisional_source("provisional-unsaved");
+        source.capture_ledger_days();
+        let written = fs::read_to_string(&ledger_path).expect("the captured days are saved");
+        let saved = Ledger::from_json(&written).expect("the file parses");
+        assert_eq!(saved.len(), 2, "only this week's captured days");
+        assert!(
+            saved
+                .stored_day(day_of("2026-11-22T00:00:00Z"), &Utc)
+                .is_none()
+        );
+        assert!(source.provisional_days() > 0);
+
+        source.run_ledger_backfill_sync();
+        let written = fs::read_to_string(&ledger_path).expect("the backfill is saved");
+        let saved = Ledger::from_json(&written).expect("the file parses");
+        let far = saved
+            .stored_day(day_of("2026-11-22T00:00:00Z"), &Utc)
+            .expect("the fresh far day");
+        let input: u64 = far.rows.iter().map(|row| row.tokens.input).sum();
+        assert_eq!(input, 1_000_000, "the far day holds the fresh count");
     }
 
     fn preseeded_ledger(now: DateTime<Utc>, skip: &[NaiveDate]) -> Ledger {

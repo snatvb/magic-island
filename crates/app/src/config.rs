@@ -255,7 +255,7 @@ pub fn save_prices(
 fn added_prices(changes: &BTreeMap<String, Option<ModelPrice>>) -> BTreeMap<String, ModelPrice> {
     changes
         .iter()
-        .filter_map(|(model, change)| change.map(|price| (model.clone(), price)))
+        .filter_map(|(model, change)| change.clone().map(|price| (model.clone(), price)))
         .collect()
 }
 
@@ -305,19 +305,28 @@ pub fn source_from_options(
     );
     let mut source = DataSource::new(store, prices.clone(), clock, Local)
         .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
-    let ledger = match ledger_file(options) {
-        Some(path) => LedgerConfig {
-            path: Some(path.clone()),
-            ledger: load_ledger(&path, &prices, &settings.session_filters),
-            memory_since,
-        },
-        None => LedgerConfig {
-            path: None,
-            ledger: Ledger::new(prices.tiers(), settings.session_filters.clone()),
-            memory_since,
-        },
+    let (ledger, provisional) = match ledger_file(options) {
+        Some(path) => (
+            LedgerConfig {
+                path: Some(path.clone()),
+                ledger: load_ledger(&path, &prices, &settings.session_filters),
+                memory_since,
+            },
+            load_provisional_ledger(&path, &prices, &settings.session_filters),
+        ),
+        None => (
+            LedgerConfig {
+                path: None,
+                ledger: Ledger::new(prices.tiers(), settings.session_filters.clone()),
+                memory_since,
+            },
+            None,
+        ),
     };
     source = source.with_ledger(ledger);
+    if let Some(provisional) = provisional {
+        source = source.with_provisional_ledger(provisional);
+    }
     if let Some(db) = t3_db(
         options.t3_db.as_deref(),
         options.logs_dir.as_deref(),
@@ -336,11 +345,24 @@ pub fn source_from_options(
 }
 
 pub(crate) fn load_ledger(path: &Path, prices: &PriceTable, filters: &[String]) -> Ledger {
+    stored_ledger(path)
+        .filter(|ledger| ledger.fits(&prices.tiers(), filters))
+        .unwrap_or_else(|| Ledger::new(prices.tiers(), filters.to_vec()))
+}
+
+pub(crate) fn load_provisional_ledger(
+    path: &Path,
+    prices: &PriceTable,
+    filters: &[String],
+) -> Option<Ledger> {
+    stored_ledger(path)
+        .filter(|ledger| !ledger.is_empty() && !ledger.fits(&prices.tiers(), filters))
+}
+
+fn stored_ledger(path: &Path) -> Option<Ledger> {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| Ledger::from_json(&text).ok())
-        .filter(|ledger| ledger.fits(&prices.tiers(), filters))
-        .unwrap_or_else(|| Ledger::new(prices.tiers(), filters.to_vec()))
 }
 
 fn environment(name: &str) -> Option<OsString> {
@@ -757,6 +779,7 @@ mod tests {
                 cache_read: 0.1,
                 cache_write_5m: 0.0,
                 cache_write_1h: 0.0,
+                long_context: None,
             }
         );
     }
@@ -1148,6 +1171,7 @@ mod tests {
             cache_read: 0.05,
             cache_write_5m: 0.0,
             cache_write_1h: 0.0,
+            long_context: None,
         }
     }
 
@@ -1476,6 +1500,31 @@ mod tests {
             load_ledger(&old, &prices, &filters).is_empty(),
             "days written while filters dropped sessions must not be reused"
         );
+    }
+
+    #[test]
+    fn a_ledger_that_no_longer_fits_is_kept_as_provisional_days() {
+        let dir = TempDir::new("ledger-provisional");
+        let prices = PriceTable::embedded();
+        let filters = vec!["p/**/*.jsonl".to_string()];
+        let saved = ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone()))
+            .to_json()
+            .replace(
+                &format!("\"version\":{}", agent_island_core::ledger::LEDGER_VERSION),
+                "\"version\":0",
+            );
+        let old = dir.write("old.json", &saved);
+        let provisional =
+            load_provisional_ledger(&old, &prices, &filters).expect("the old days are kept");
+        assert_eq!(provisional.len(), 1);
+        assert!(load_ledger(&old, &prices, &filters).is_empty());
+        let current = dir.write(
+            "current.json",
+            &ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone())).to_json(),
+        );
+        assert!(load_provisional_ledger(&current, &prices, &filters).is_none());
+        let garbage = dir.write("garbage.json", "not json at all");
+        assert!(load_provisional_ledger(&garbage, &prices, &filters).is_none());
     }
 
     fn ledger_with_one_day(mut ledger: Ledger) -> Ledger {

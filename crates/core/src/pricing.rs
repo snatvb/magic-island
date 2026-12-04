@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 const PER_MILLION: f64 = 1_000_000.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ModelPrice {
     pub input: f64,
@@ -12,6 +12,16 @@ pub struct ModelPrice {
     pub cache_read: f64,
     pub cache_write_5m: f64,
     pub cache_write_1h: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long_context: Option<Box<Tier>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Tier {
+    pub above_prompt_tokens: u64,
+    #[serde(flatten)]
+    pub price: ModelPrice,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -57,6 +67,29 @@ impl ModelPrice {
             + self.cache_write_1h * usage.cache_write_1h as f64)
             / PER_MILLION
     }
+
+    pub fn tier_applies(&self, usage: &TokenUsage) -> bool {
+        self.long_context
+            .as_ref()
+            .is_some_and(|tier| usage.prompt_tokens() > tier.above_prompt_tokens)
+    }
+
+    pub fn tier_price(&self, long_context: bool) -> ModelPrice {
+        match &self.long_context {
+            Some(tier) if long_context => ModelPrice {
+                long_context: None,
+                ..tier.price.clone()
+            },
+            _ => ModelPrice {
+                long_context: None,
+                ..self.clone()
+            },
+        }
+    }
+
+    pub fn price_for(&self, usage: &TokenUsage) -> ModelPrice {
+        self.tier_price(self.tier_applies(usage))
+    }
 }
 
 #[derive(
@@ -94,6 +127,23 @@ pub enum PriceInputError {
 
 pub const MAX_PRICE: f64 = 10_000.0;
 
+pub const DEFAULT_TIER_THRESHOLD: u64 = 200_000;
+
+pub fn parse_threshold(text: &str) -> Result<u64, PriceInputError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_TIER_THRESHOLD);
+    }
+    let digits = trimmed.replace(',', "");
+    let value = digits
+        .parse::<u64>()
+        .map_err(|_| PriceInputError::NotANumber)?;
+    if value > i64::MAX as u64 {
+        return Err(PriceInputError::TooLarge);
+    }
+    Ok(value)
+}
+
 pub fn parse_price_input(text: &str) -> Result<f64, PriceInputError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -128,7 +178,7 @@ pub fn format_price(value: f64) -> String {
         .to_string()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PriceLookup {
     Priced {
         price: ModelPrice,
@@ -144,15 +194,6 @@ struct Entry {
     base: ModelPrice,
     #[serde(default = "multiplier_one")]
     fast_multiplier: f64,
-    #[serde(default)]
-    long_context: Option<Tier>,
-}
-
-#[derive(Clone, Deserialize)]
-struct Tier {
-    above_prompt_tokens: u64,
-    #[serde(flatten)]
-    price: ModelPrice,
 }
 
 #[derive(Deserialize)]
@@ -169,20 +210,15 @@ fn multiplier_one() -> f64 {
 
 impl Entry {
     fn price_for(&self, usage: &TokenUsage) -> ModelPrice {
-        self.priced(self.tier_applies(usage))
+        self.base.price_for(usage)
     }
 
     fn tier_applies(&self, usage: &TokenUsage) -> bool {
-        self.long_context
-            .as_ref()
-            .is_some_and(|tier| usage.prompt_tokens() > tier.above_prompt_tokens)
+        self.base.tier_applies(usage)
     }
 
     fn priced(&self, long_context: bool) -> ModelPrice {
-        match &self.long_context {
-            Some(tier) if long_context => tier.price,
-            _ => self.base,
-        }
+        self.base.tier_price(long_context)
     }
 }
 
@@ -240,7 +276,7 @@ impl PriceTable {
     pub fn lookup(&self, model_id: &str, usage: &TokenUsage) -> PriceLookup {
         match self.resolve(model_id) {
             Resolved::Override { price } => PriceLookup::Priced {
-                price: *price,
+                price: price.price_for(usage),
                 source: PriceSource::Override,
             },
             Resolved::Free => PriceLookup::Free,
@@ -254,7 +290,7 @@ impl PriceTable {
 
     pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
         match self.resolve(model_id) {
-            Resolved::Override { price } => Some(price.subtotal(usage)),
+            Resolved::Override { price } => Some(price.price_for(usage).subtotal(usage)),
             _ => self.cost_of_tokens(model_id, usage, speed, self.long_context(model_id, usage)),
         }
     }
@@ -290,7 +326,7 @@ impl PriceTable {
         reported_usd: f64,
     ) -> f64 {
         match self.override_for(model_id) {
-            Some(price) => price.subtotal(tokens),
+            Some(price) => price.tier_price(long_context).subtotal(tokens),
             None => {
                 reported_usd
                     + self
@@ -301,21 +337,39 @@ impl PriceTable {
     }
 
     pub fn tiers(&self) -> BTreeMap<String, u64> {
-        self.models
+        let mut tiers: BTreeMap<String, u64> = self
+            .models
             .iter()
             .filter_map(|(model, entry)| {
                 entry
+                    .base
                     .long_context
                     .as_ref()
                     .map(|tier| (model.clone(), tier.above_prompt_tokens))
             })
-            .collect()
+            .collect();
+        for (key, price) in &self.overrides {
+            if let Some(tier) = price.long_context.as_ref() {
+                tiers.insert(key.clone(), tier.above_prompt_tokens);
+            }
+        }
+        tiers
     }
 
     pub fn long_context(&self, model_id: &str, usage: &TokenUsage) -> bool {
+        if let Some(price) = self.override_for(model_id) {
+            return price.tier_applies(usage);
+        }
         match self.resolve_table(model_id) {
             Resolved::Table { entry, .. } => entry.tier_applies(usage),
             _ => false,
+        }
+    }
+
+    pub fn builtin_tier(&self, model_id: &str) -> Option<Tier> {
+        match self.resolve_table(model_id) {
+            Resolved::Table { entry, .. } => entry.base.long_context.as_deref().cloned(),
+            _ => None,
         }
     }
 
@@ -327,7 +381,7 @@ impl PriceTable {
         reported: Option<f64>,
     ) -> Option<f64> {
         if let Some(price) = self.override_for(model_id) {
-            return Some(price.subtotal(usage));
+            return Some(price.price_for(usage).subtotal(usage));
         }
         match reported {
             Some(reported) if reported > 0.0 => Some(reported),
@@ -425,6 +479,23 @@ mod tests {
             id.to_string(),
             ModelPrice {
                 input,
+                ..ModelPrice::default()
+            },
+        )])
+    }
+
+    fn tiered(id: &str, input: f64, above: u64, tier_input: f64) -> BTreeMap<String, ModelPrice> {
+        BTreeMap::from([(
+            id.to_string(),
+            ModelPrice {
+                input,
+                long_context: Some(Box::new(Tier {
+                    above_prompt_tokens: above,
+                    price: ModelPrice {
+                        input: tier_input,
+                        ..ModelPrice::default()
+                    },
+                })),
                 ..ModelPrice::default()
             },
         )])
@@ -864,5 +935,152 @@ mod tests {
             Some(0.5),
         );
         assert_eq!(cost, Some(1.0));
+    }
+
+    #[test]
+    fn a_user_price_tier_applies_above_its_own_threshold() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(tiered("qwen3.8-flash-next", 1.0, 50_000, 3.0));
+        assert!(
+            within(
+                table.cost_usd(
+                    "qwen3.8-flash-next",
+                    &usage(50_000, 0, 0, 0, 0),
+                    Speed::Standard
+                ),
+                0.05
+            ),
+            "the price at the threshold must stay the base one"
+        );
+        assert!(
+            within(
+                table.cost_usd(
+                    "qwen3.8-flash-next",
+                    &usage(50_001, 0, 0, 0, 0),
+                    Speed::Standard
+                ),
+                50_001.0 * 3.0 / 1_000_000.0
+            ),
+            "the price above the threshold must be the tier one"
+        );
+        assert!(table.long_context("qwen3.8-flash-next", &usage(60_000, 0, 0, 0, 0)));
+        assert!(!table.long_context("qwen3.8-flash-next", &usage(40_000, 0, 0, 0, 0)));
+    }
+
+    #[test]
+    fn a_routed_override_tier_prices_the_bare_model_above_the_threshold() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(tiered("gateway/qwen3.8-flash-next", 0.5, 200_000, 1.5));
+        assert!(
+            within(
+                table.cost_usd(
+                    "qwen3.8-flash-next",
+                    &usage(100_000, 0, 0, 0, 0),
+                    Speed::Standard
+                ),
+                0.05
+            ),
+            "the routed base price must apply below the threshold"
+        );
+        let above = usage(200_001, 0, 0, 0, 0);
+        assert!(
+            within(
+                table.cost_usd("qwen3.8-flash-next", &above, Speed::Standard),
+                200_001.0 * 1.5 / 1_000_000.0
+            ),
+            "the routed tier must price the bare model above its threshold"
+        );
+        assert!(table.long_context("qwen3.8-flash-next", &above));
+        assert_eq!(
+            table.cost_with_report("qwen3.8-flash-next", &above, Speed::Standard, Some(9.0)),
+            Some(200_001.0 * 1.5 / 1_000_000.0)
+        );
+    }
+
+    #[test]
+    fn an_override_row_prices_with_its_stored_tier_flag() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(tiered("qwen3.8-flash-next", 1.0, 100_000, 3.0));
+        let tokens = usage(200_000, 0, 0, 0, 0);
+        assert!(
+            within(
+                Some(table.cost_of_row(
+                    "qwen3.8-flash-next",
+                    &tokens,
+                    &TokenUsage::default(),
+                    Speed::Standard,
+                    true,
+                    0.0
+                )),
+                0.6
+            ),
+            "a row stored with the tier flag must use the tier price"
+        );
+        assert!(
+            within(
+                Some(table.cost_of_row(
+                    "qwen3.8-flash-next",
+                    &tokens,
+                    &TokenUsage::default(),
+                    Speed::Standard,
+                    false,
+                    0.0
+                )),
+                0.2
+            ),
+            "a row stored without the tier flag must use the base price"
+        );
+    }
+
+    #[test]
+    fn tiers_lists_user_tiers_beside_the_built_in_ones() {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(tiered("qwen3.8-flash-next", 1.0, 200_000, 3.0));
+        assert_eq!(
+            table.tiers(),
+            BTreeMap::from([
+                ("claude-haiku-5-5".to_string(), 100_000),
+                ("qwen3.8-flash-next".to_string(), 200_000),
+            ])
+        );
+    }
+
+    #[test]
+    fn builtin_tier_reports_the_built_in_threshold_and_none_otherwise() {
+        let table = PriceTable::embedded();
+        let tier = table
+            .builtin_tier("claude-haiku-5-5")
+            .expect("haiku has a tier");
+        assert_eq!(tier.above_prompt_tokens, 100_000);
+        assert_eq!(tier.price.input, 0.50);
+        assert_eq!(tier.price.output, 2.50);
+        assert_eq!(tier.price.cache_read, 0.05);
+        assert_eq!(tier.price.cache_write_5m, 0.625);
+        assert_eq!(tier.price.cache_write_1h, 1.0);
+        assert_eq!(table.builtin_tier("claude-opus-5-5"), None);
+        assert_eq!(table.builtin_tier("qwen3.8-flash-next"), None);
+        let mut table = PriceTable::embedded();
+        table.set_overrides(tiered("claude-opus-5-5", 1.0, 200_000, 3.0));
+        assert_eq!(
+            table.builtin_tier("claude-opus-5-5"),
+            None,
+            "a user tier must not be reported as a built-in one"
+        );
+    }
+
+    #[test]
+    fn threshold_input_parses_whole_tokens_with_a_default() {
+        assert_eq!(parse_threshold(""), Ok(DEFAULT_TIER_THRESHOLD));
+        assert_eq!(parse_threshold("   "), Ok(DEFAULT_TIER_THRESHOLD));
+        assert_eq!(parse_threshold(" 300000 "), Ok(300_000));
+        assert_eq!(parse_threshold("200,000"), Ok(200_000));
+        assert_eq!(parse_threshold("0"), Ok(0));
+        assert_eq!(parse_threshold("abc"), Err(PriceInputError::NotANumber));
+        assert_eq!(parse_threshold("-5"), Err(PriceInputError::NotANumber));
+        assert_eq!(parse_threshold("1e9"), Err(PriceInputError::NotANumber));
+        assert_eq!(
+            parse_threshold("9223372036854775808"),
+            Err(PriceInputError::TooLarge)
+        );
     }
 }

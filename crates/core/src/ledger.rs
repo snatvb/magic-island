@@ -243,7 +243,7 @@ mod tests {
     use super::*;
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
     use crate::opencode::OpenCodeAnswer;
-    use crate::pricing::ModelPrice;
+    use crate::pricing::{ModelPrice, Tier};
     use crate::session::Stream;
     use chrono::{FixedOffset, NaiveDateTime};
 
@@ -715,6 +715,32 @@ mod tests {
         assert!(!ledger.fits(&tiers, &["proj-b".to_string()]));
         ledger.version += 1;
         assert!(!ledger.fits(&tiers, &filters));
+    }
+
+    #[test]
+    fn a_user_tier_joins_the_tier_map_and_stops_an_older_ledger_from_fitting() {
+        let mut prices = PriceTable::embedded();
+        let base = ModelPrice {
+            input: 1.0,
+            output: 2.0,
+            ..ModelPrice::default()
+        };
+        prices.set_overrides(BTreeMap::from([(QWEN.to_string(), base.clone())]));
+        let ledger = Ledger::new(prices.tiers(), Vec::new());
+        assert!(ledger.fits(&prices.tiers(), &Vec::new()));
+        let tiered = ModelPrice {
+            long_context: Some(Box::new(Tier {
+                above_prompt_tokens: 200_000,
+                price: base,
+            })),
+            ..ModelPrice::default()
+        };
+        prices.set_overrides(BTreeMap::from([(QWEN.to_string(), tiered)]));
+        assert_eq!(prices.tiers().get(QWEN), Some(&200_000));
+        assert!(
+            !ledger.fits(&prices.tiers(), &Vec::new()),
+            "a day summarised before the tier exists must be rebuilt"
+        );
     }
 
     #[test]

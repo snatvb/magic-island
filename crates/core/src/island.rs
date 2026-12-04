@@ -800,7 +800,7 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
 
 pub const LEDGER_GRACE_SECONDS: i64 = 30 * 60;
 
-pub(crate) const LEDGER_MONTH_DAYS: i64 = 30;
+pub const LEDGER_MONTH_DAYS: i64 = 30;
 const LEDGER_RETENTION_DAYS: i64 = 35;
 
 pub fn week_start<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
@@ -4364,6 +4364,7 @@ mod tests {
                     cache_read: 0.0,
                     cache_write_5m: 0.0,
                     cache_write_1h: 0.0,
+                    long_context: None,
                 },
             ),
             (
@@ -4374,6 +4375,7 @@ mod tests {
                     cache_read: 0.0,
                     cache_write_5m: 0.0,
                     cache_write_1h: 0.0,
+                    long_context: None,
                 },
             ),
         ]));

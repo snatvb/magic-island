@@ -435,6 +435,7 @@ export component UsageWindow inherits Window {
     in property <bool> loading: true;
     in property <string> total;
     in property <string> note;
+    in property <bool> recounting;
     in property <string> period-caption;
     in property <[UsageAgent]> agents;
     in property <string> chart-title;
@@ -606,11 +607,15 @@ export component UsageWindow inherits Window {
                                     font-size: 30px;
                                     font-weight: 700;
                                 }
-                                if root.note != "" : Text {
-                                    text: root.note;
-                                    color: Theme.secondary;
-                                    font-size: 11px;
-                                    wrap: word-wrap;
+                                if root.note != "" : HorizontalLayout {
+                                    spacing: 6px;
+                                    if root.recounting : Spinner { }
+                                    Text {
+                                        text: root.note;
+                                        color: Theme.secondary;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                    }
                                 }
                                 Text {
                                     text: root.period-caption;

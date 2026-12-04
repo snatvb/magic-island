@@ -1068,11 +1068,17 @@ export struct PriceRowView {
     fields: [string],
     error: string,
     removable: bool,
+    tier-visible: bool,
+    long-context: bool,
+    tier-editable: bool,
+    tier-threshold: string,
+    tier-fields: [string],
 }
 
 component IosInput inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
+    in property <bool> editable: true;
     callback edited(string);
     callback accepted(string);
     height: 32px;
@@ -1081,6 +1087,7 @@ component IosInput inherits Rectangle {
     background: input.has-focus ? Theme.separator : Theme.fill;
     forward-focus: input;
     TouchArea {
+        enabled: root.editable;
         clicked => {
             input.focus();
         }
@@ -1091,6 +1098,7 @@ component IosInput inherits Rectangle {
         font-size: 14px;
         color: Theme.label;
         vertical-alignment: center;
+        enabled: root.editable;
         edited => {
             root.edited(self.text);
         }
@@ -1118,15 +1126,18 @@ component IosInput inherits Rectangle {
 
 component IosSwitch inherits Rectangle {
     in property <bool> checked;
+    in property <bool> editable: true;
     callback toggled(bool);
     width: 51px;
     height: 31px;
     border-radius: 15.5px;
     background: root.checked ? Theme.green : Theme.fill;
     TouchArea {
-        mouse-cursor: MouseCursor.pointer;
+        mouse-cursor: root.editable ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
-            root.toggled(!root.checked);
+            if root.editable {
+                root.toggled(!root.checked);
+            }
         }
     }
     Rectangle {
@@ -1144,6 +1155,7 @@ component IosSwitch inherits Rectangle {
 component PriceColumn inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
+    in property <bool> editable: true;
     callback edited(string);
     spacing: 4px;
     alignment: start;
@@ -1157,6 +1169,7 @@ component PriceColumn inherits VerticalLayout {
     }
     IosInput {
         value: root.value;
+        editable: root.editable;
         edited(text) => {
             root.edited(text);
         }
@@ -1168,6 +1181,8 @@ component PriceRow inherits VerticalLayout {
     in property <int> index;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
+    callback tier-toggled(int, bool);
+    callback tier-field-edited(int, int, string);
     callback model-removed(int);
     padding-top: 12px;
     padding-bottom: 12px;
@@ -1273,6 +1288,81 @@ component PriceRow inherits VerticalLayout {
             }
         }
     }
+    if root.view.tier-visible : VerticalLayout {
+        padding-top: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Long context";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                IosSwitch {
+                    checked: root.view.long-context;
+                    editable: root.view.tier-editable;
+                    toggled(on) => {
+                        root.tier-toggled(root.index, on);
+                    }
+                }
+            }
+        }
+        if root.view.long-context : HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            PriceColumn {
+                label: "Above prompt tokens";
+                value: root.view.tier-threshold;
+                editable: root.view.tier-editable;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 0, text);
+                }
+            }
+            PriceColumn {
+                label: "Input";
+                value: root.view.tier-fields[0];
+                editable: root.view.tier-editable;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 1, text);
+                }
+            }
+            PriceColumn {
+                label: "Output";
+                value: root.view.tier-fields[1];
+                editable: root.view.tier-editable;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 2, text);
+                }
+            }
+            PriceColumn {
+                label: "Cache read";
+                value: root.view.tier-fields[2];
+                editable: root.view.tier-editable;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 3, text);
+                }
+            }
+            PriceColumn {
+                label: "Cache write 5m";
+                value: root.view.tier-fields[3];
+                editable: root.view.tier-editable;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 4, text);
+                }
+            }
+            PriceColumn {
+                label: "Cache write 1h";
+                value: root.view.tier-fields[4];
+                editable: root.view.tier-editable;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 5, text);
+                }
+            }
+        }
+    }
     if root.view.error != "" : VerticalLayout {
         padding-top: 6px;
         Text {
@@ -1332,6 +1422,8 @@ export component SettingsWindow inherits Window {
     out property <MouseCursor> reset-cursor: reset-touch.mouse-cursor;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
+    callback tier-toggled(int, bool);
+    callback tier-field-edited(int, int, string);
     callback reset-position();
     callback add-model(string);
     callback model-removed(int);
@@ -1676,6 +1768,12 @@ export component SettingsWindow inherits Window {
                             }
                             custom-toggled(row, on) => {
                                 root.custom-toggled(row, on);
+                            }
+                            tier-toggled(row, on) => {
+                                root.tier-toggled(row, on);
+                            }
+                            tier-field-edited(row, field, text) => {
+                                root.tier-field-edited(row, field, text);
                             }
                             model-removed(row) => {
                                 root.model-removed(row);

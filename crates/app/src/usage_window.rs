@@ -290,13 +290,8 @@ fn render(window: &UsageWindow, report: &UsageReport) {
         format!("{prefix}{money}")
     };
     window.set_total(SharedString::from(total.as_str()));
-    window.set_note(SharedString::from(
-        if !report.complete && report.period != UsagePeriod::Hours24 {
-            "Some days are not stored yet, so this is a lower bound."
-        } else {
-            ""
-        },
-    ));
+    window.set_note(SharedString::from(usage_note(report)));
+    window.set_recounting(report.recounting);
     window.set_period_caption(SharedString::from(period_caption(report.period)));
     window.set_chart_title(SharedString::from(chart_title(report.period, tokens)));
     let (amount_header, last_header) = if tokens {
@@ -336,6 +331,16 @@ pub(crate) fn period_index(period: UsagePeriod) -> i32 {
         UsagePeriod::Hours24 => 0,
         UsagePeriod::Days7 => 1,
         UsagePeriod::Days30 => 2,
+    }
+}
+
+fn usage_note(report: &UsageReport) -> &'static str {
+    if report.recounting {
+        "Recounting older days…"
+    } else if !report.complete && report.period != UsagePeriod::Hours24 {
+        "Some days are not stored yet, so this is a lower bound."
+    } else {
+        ""
     }
 }
 
@@ -1072,6 +1077,7 @@ mod tests {
                 },
             ],
             complete: false,
+            recounting: false,
             usd: 5610.51,
             processed_tokens: 330_012_345,
             providers: vec![
@@ -1385,6 +1391,65 @@ mod tests {
             shown(report()).get_note().to_string(),
             "Some days are not stored yet, so this is a lower bound."
         );
+    }
+
+    #[test]
+    fn recounting_old_days_replaces_the_lower_bound_note_with_a_spinner() {
+        let recounting = shown(UsageReport {
+            recounting: true,
+            ..report()
+        });
+        assert_eq!(recounting.get_note().to_string(), "Recounting older days…");
+        assert!(recounting.get_recounting());
+        render(&recounting, &report());
+        assert_eq!(
+            recounting.get_note().to_string(),
+            "Some days are not stored yet, so this is a lower bound."
+        );
+        assert!(!recounting.get_recounting());
+        let fresh = UsageReport {
+            complete: true,
+            ..report()
+        };
+        render(&recounting, &fresh);
+        assert_eq!(recounting.get_note().to_string(), "");
+    }
+
+    #[test]
+    fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
+        let window = fresh_window();
+        window.set_period(period_index(UsagePeriod::Days30));
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        let panel = UsagePanel::new(handle.clone());
+        let (events, seen) = mpsc::channel();
+        panel.attach_sender(events);
+        panel.refresh();
+        assert_eq!(seen.try_recv(), Ok(DataEvent::OpenCodeChanged));
+        assert_eq!(
+            seen.try_recv(),
+            Ok(DataEvent::UsageRequested(UsagePeriod::Days30))
+        );
+        let recounting = UsageReport {
+            period: UsagePeriod::Days30,
+            recounting: true,
+            ..report()
+        };
+        deliver(&handle, recounting);
+        assert_eq!(window.get_note().to_string(), "Recounting older days…");
+        let landed = UsageReport {
+            period: UsagePeriod::Days30,
+            complete: true,
+            ..report()
+        };
+        deliver(&handle, landed.clone());
+        assert_eq!(window.get_note().to_string(), "");
+        assert!(!window.get_total().to_string().starts_with('≥'));
+        panel.refresh();
+        assert!(window.get_loading());
+        deliver(&handle, landed);
+        assert!(!window.get_loading());
+        assert_eq!(window.get_note().to_string(), "");
     }
 
     #[test]

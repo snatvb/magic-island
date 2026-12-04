@@ -587,7 +587,7 @@ pub fn with_price_changes(
                     Some(toml::Value::Table(entry)) => Some(entry),
                     _ => None,
                 };
-                prices.insert(model.clone(), toml::Value::Table(price_entry(*price, kept)));
+                prices.insert(model.clone(), toml::Value::Table(price_entry(price, kept)));
             }
             None => {
                 prices.remove(model);
@@ -600,16 +600,39 @@ pub fn with_price_changes(
     toml::to_string(&table).ok()
 }
 
-fn price_entry(price: ModelPrice, kept: Option<toml::Table>) -> toml::Table {
-    let mut entry = kept.unwrap_or_default();
-    for (key, value) in [
+fn price_fields(price: &ModelPrice) -> [(&'static str, f64); 5] {
+    [
         ("input", price.input),
         ("output", price.output),
         ("cache_read", price.cache_read),
         ("cache_write_5m", price.cache_write_5m),
         ("cache_write_1h", price.cache_write_1h),
-    ] {
+    ]
+}
+
+fn price_entry(price: &ModelPrice, kept: Option<toml::Table>) -> toml::Table {
+    let mut entry = kept.unwrap_or_default();
+    for (key, value) in price_fields(price) {
         entry.insert(key.to_string(), toml::Value::Float(value));
+    }
+    match price.long_context.as_deref() {
+        Some(tier) => {
+            let mut tier_table = match entry.remove("long_context") {
+                Some(toml::Value::Table(table)) => table,
+                _ => toml::Table::new(),
+            };
+            tier_table.insert(
+                "above_prompt_tokens".to_string(),
+                toml::Value::Integer(tier.above_prompt_tokens as i64),
+            );
+            for (key, value) in price_fields(&tier.price) {
+                tier_table.insert(key.to_string(), toml::Value::Float(value));
+            }
+            entry.insert("long_context".to_string(), toml::Value::Table(tier_table));
+        }
+        None => {
+            entry.remove("long_context");
+        }
     }
     entry
 }
@@ -617,6 +640,7 @@ fn price_entry(price: ModelPrice, kept: Option<toml::Table>) -> toml::Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pricing::Tier;
 
     fn price(
         input: f64,
@@ -631,6 +655,21 @@ mod tests {
             cache_read,
             cache_write_5m,
             cache_write_1h,
+            long_context: None,
+        }
+    }
+
+    fn long_tier() -> Box<Tier> {
+        Box::new(Tier {
+            above_prompt_tokens: 200_000,
+            price: price(3.0, 9.0, 0.3, 3.75, 6.0),
+        })
+    }
+
+    fn tiered_price() -> ModelPrice {
+        ModelPrice {
+            long_context: Some(long_tier()),
+            ..price(1.0, 2.0, 0.1, 1.25, 2.0)
         }
     }
 
@@ -1085,7 +1124,7 @@ monitor = "\\\\.\\DISPLAY1""#,
         let back = Settings::from_toml(&text).expect("the rewrite parses");
         let written: BTreeMap<String, ModelPrice> = changes
             .iter()
-            .map(|(model, change)| (model.clone(), change.expect("a price")))
+            .map(|(model, change)| (model.clone(), change.clone().expect("a price")))
             .collect();
         assert_eq!(back.prices, written, "{text}");
         assert_eq!(back.session_filters, Vec::<String>::new());
@@ -1822,5 +1861,45 @@ monitor = "\\\\.\\DISPLAY1""#,
         assert_eq!(settings.share_rings, ShareRings::Off);
         assert_eq!(settings.share_period, SharePeriod::Today);
         assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_user_price_with_a_long_context_tier_round_trips_through_the_file() {
+        let text = "[prices.\"m\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 1.25\ncache_write_1h = 2.0\n\n[prices.\"m\".long_context]\nabove_prompt_tokens = 200000\ninput = 3.0\noutput = 9.0\ncache_read = 0.3\ncache_write_5m = 3.75\ncache_write_1h = 6.0\n";
+        let settings = Settings::from_toml(text)
+            .unwrap_or_else(|error| panic!("a tiered price must load: {error}"));
+        assert_eq!(settings.prices["m"], tiered_price());
+        let written = settings.to_toml();
+        assert_eq!(
+            Settings::from_toml(&written).unwrap(),
+            settings,
+            "{written}"
+        );
+        assert!(
+            !sample().to_toml().contains("long_context"),
+            "a price without a tier must not write a tier table: {}",
+            sample().to_toml()
+        );
+    }
+
+    #[test]
+    fn with_price_changes_writes_the_tier_table_and_removes_it_with_the_price_s_none() {
+        let saved = with_price_changes(
+            "[prices.\"m\"]\ninput = 1.0\n",
+            &BTreeMap::from([("m".to_string(), Some(tiered_price()))]),
+        )
+        .expect("a valid file has a rewrite");
+        assert!(saved.contains("[prices.m.long_context]"), "{saved}");
+        assert!(saved.contains("above_prompt_tokens = 200000"), "{saved}");
+        let back = Settings::from_toml(&saved).expect("the tiered file reads back");
+        assert_eq!(back.prices["m"], tiered_price());
+        let removed = with_price_changes(
+            &saved,
+            &BTreeMap::from([("m".to_string(), Some(price(1.0, 2.0, 0.1, 1.25, 2.0)))]),
+        )
+        .expect("a valid file has a rewrite");
+        assert!(!removed.contains("long_context"), "{removed}");
+        let back = Settings::from_toml(&removed).expect("the untiered file reads back");
+        assert_eq!(back.prices["m"], price(1.0, 2.0, 0.1, 1.25, 2.0));
     }
 }
