@@ -9,7 +9,7 @@ use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::session::Provider;
 use agent_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::NORMAL_WINDOW;
@@ -23,18 +23,14 @@ pub const PERIODS: [UsagePeriod; 3] = [
     UsagePeriod::Days7,
     UsagePeriod::Days30,
 ];
-pub const CHART_WIDTH: f64 = 336.0;
+pub const CHART_WIDTH: f64 = 346.0;
 pub const CHART_HEIGHT: f64 = 150.0;
 
-const CLAUDE_COLOUR: (u8, u8, u8) = (0xd9, 0x77, 0x57);
-const OPENCODE_COLOUR: (u8, u8, u8) = (0x0a, 0x84, 0xff);
-const TYPE_COLOURS: [(u8, u8, u8); 5] = [
-    (0x66, 0xb5, 0xff),
-    (0x30, 0xd1, 0x58),
-    (0xbf, 0x5a, 0xf2),
-    (0xff, 0x9f, 0x0a),
-    (0x98, 0x98, 0x9f),
-];
+pub(crate) struct Palette {
+    claude: slint::Color,
+    opencode: slint::Color,
+    types: [slint::Color; 5],
+}
 
 #[derive(Default)]
 pub struct UsageShared {
@@ -162,15 +158,15 @@ impl UsagePanel {
         }
     }
 
-    fn hover(&self, window: &UsageWindow, x: f64) {
+    fn hover(&self, window: &UsageWindow, share: f64) {
         let shared = self.handle.lock().unwrap();
         let Some(report) = shared.report.as_ref() else {
             return;
         };
         let count = report.points.len();
-        let index = hover_index(x, count);
+        let index = hover_index(share, count);
         window.set_hovered(index >= 0);
-        window.set_marker_x(point_x(index.max(0) as usize, count) as f32);
+        window.set_marker_share(point_share(index.max(0) as usize, count));
         window.set_tooltip(SharedString::from(
             tooltip(report, index, window.get_tab() == 1).as_str(),
         ));
@@ -250,11 +246,13 @@ fn render(window: &UsageWindow, report: &UsageReport) {
         format!("{prefix}{money}")
     };
     window.set_total(SharedString::from(total.as_str()));
-    window.set_note(SharedString::from(if report.complete {
-        ""
-    } else {
-        "Some days are not stored yet, so this is a lower bound."
-    }));
+    window.set_note(SharedString::from(
+        if !report.complete && report.period != UsagePeriod::Hours24 {
+            "Some days are not stored yet, so this is a lower bound."
+        } else {
+            ""
+        },
+    ));
     window.set_period_caption(SharedString::from(period_caption(report.period)));
     window.set_chart_title(SharedString::from(chart_title(report.period, tokens)));
     window.set_types_title(SharedString::from(if tokens {
@@ -262,8 +260,9 @@ fn render(window: &UsageWindow, report: &UsageReport) {
     } else {
         "Cost by type"
     }));
-    window.set_agents(model(agent_rows(report, tokens)));
-    window.set_layers(model(chart_layers(report, tokens)));
+    let colours = palette(window);
+    window.set_agents(model(agent_rows(report, tokens, &colours)));
+    window.set_layers(model(chart_layers(report, tokens, &colours)));
     let axis = axis_max(report, tokens);
     window.set_axis_top(SharedString::from(axis_amount(axis, tokens).as_str()));
     window.set_axis_mid(SharedString::from(axis_amount(axis / 2.0, tokens).as_str()));
@@ -272,11 +271,12 @@ fn render(window: &UsageWindow, report: &UsageReport) {
     window.set_x_middle(SharedString::from(labels.1.as_str()));
     window.set_x_right(SharedString::from(labels.2.as_str()));
     window.set_totals(model(totals_rows(report)));
-    window.set_types(model(type_rows(report, tokens)));
+    window.set_types(model(type_rows(report, tokens, &colours)));
     window.set_breakdown(model(breakdown_rows(
         report,
         window.get_breakdown_choice() == 0,
         tokens,
+        &colours,
     )));
 }
 
@@ -312,15 +312,26 @@ fn provider_name(provider: Provider) -> &'static str {
     }
 }
 
-fn provider_colour(provider: Provider) -> (u8, u8, u8) {
+fn provider_colour(palette: &Palette, provider: Provider) -> slint::Color {
     match provider {
-        Provider::Claude => CLAUDE_COLOUR,
-        Provider::OpenCode => OPENCODE_COLOUR,
+        Provider::Claude => palette.claude,
+        Provider::OpenCode => palette.opencode,
     }
 }
 
-fn colour(rgb: (u8, u8, u8)) -> slint::Color {
-    slint::Color::from_rgb_u8(rgb.0, rgb.1, rgb.2)
+fn palette(window: &UsageWindow) -> Palette {
+    let theme = window.global::<Theme>();
+    Palette {
+        claude: theme.get_claude(),
+        opencode: theme.get_blue(),
+        types: [
+            theme.get_speed(),
+            theme.get_green(),
+            theme.get_purple(),
+            theme.get_orange(),
+            theme.get_secondary(),
+        ],
+    }
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -332,7 +343,7 @@ fn entry(
     amount: &str,
     share: &str,
     tokens: &str,
-    rgb: (u8, u8, u8),
+    ink: slint::Color,
     dotted: bool,
 ) -> UsageEntry {
     UsageEntry {
@@ -340,7 +351,7 @@ fn entry(
         amount: SharedString::from(amount),
         share: SharedString::from(share),
         tokens: SharedString::from(tokens),
-        colour: colour(rgb),
+        colour: ink,
         dotted,
     }
 }
@@ -408,15 +419,6 @@ fn axis_amount(value: f64, tokens: bool) -> String {
     }
 }
 
-fn share_of(part: u64, total: u64) -> String {
-    let percent = if total > 0 {
-        part as f64 / total as f64 * 100.0
-    } else {
-        0.0
-    };
-    format!("{percent:.0}%")
-}
-
 fn point_x(index: usize, count: usize) -> f64 {
     if count < 2 {
         return 0.0;
@@ -428,7 +430,11 @@ fn stack_y(value: f64, axis: f64) -> f64 {
     CHART_HEIGHT - value / axis * CHART_HEIGHT
 }
 
-pub(crate) fn chart_layers(report: &UsageReport, tokens: bool) -> Vec<ChartLayer> {
+pub(crate) fn chart_layers(
+    report: &UsageReport,
+    tokens: bool,
+    palette: &Palette,
+) -> Vec<ChartLayer> {
     let count = report.points.len();
     if count == 0 {
         return Vec::new();
@@ -472,20 +478,57 @@ pub(crate) fn chart_layers(report: &UsageReport, tokens: bool) -> Vec<ChartLayer
         }
         close_run(&mut fill, &run, &bottom);
         close_stroke(&mut stroke, &stroke_run);
+        fill.push_str(&dots(&stacked, layer, axis, count));
         if fill.is_empty() {
             continue;
         }
         layers.push(ChartLayer {
             fill_commands: SharedString::from(fill.as_str()),
             stroke_commands: SharedString::from(stroke.as_str()),
-            colour: colour(if layer == 0 {
-                CLAUDE_COLOUR
+            colour: if layer == 0 {
+                palette.claude
             } else {
-                OPENCODE_COLOUR
-            }),
+                palette.opencode
+            },
         });
     }
     layers
+}
+
+fn dots(stacked: &[Option<[f64; 2]>], layer: usize, axis: f64, count: usize) -> String {
+    let top = |index: usize| {
+        stacked
+            .get(index)
+            .copied()
+            .flatten()
+            .map_or(0.0, |values| values[layer])
+    };
+    let mut out = String::new();
+    for (index, values) in stacked.iter().enumerate() {
+        let Some(height) = values
+            .map(|values| values[layer])
+            .filter(|height| *height > 0.0)
+        else {
+            continue;
+        };
+        let alone_left = index == 0 || top(index - 1) <= 0.0;
+        let alone_right = index + 1 == count || top(index + 1) <= 0.0;
+        if !(alone_left && alone_right) {
+            continue;
+        }
+        let x = point_x(index, count);
+        let y = stack_y(height, axis);
+        out.push_str(&format!(
+            " M{:.1},{:.1} A2.5,2.5 0 1 0 {:.1},{:.1} A2.5,2.5 0 1 0 {:.1},{:.1} Z",
+            x - 2.5,
+            y,
+            x + 2.5,
+            y,
+            x - 2.5,
+            y
+        ));
+    }
+    out
 }
 
 fn close_run(fill: &mut String, run: &[(f64, f64)], bottom: &[(f64, f64)]) {
@@ -529,15 +572,21 @@ fn chain(from: (f64, f64), points: &[(f64, f64)]) -> String {
     out
 }
 
-pub(crate) fn hover_index(x: f64, count: usize) -> i32 {
+pub(crate) fn hover_index(share: f64, count: usize) -> i32 {
     if count == 0 {
         return -1;
     }
     if count == 1 {
         return 0;
     }
-    let step = CHART_WIDTH / (count - 1) as f64;
-    ((x / step).round() as i32).clamp(0, count as i32 - 1)
+    ((share * (count - 1) as f64).round() as i32).clamp(0, count as i32 - 1)
+}
+
+fn point_share(index: usize, count: usize) -> f32 {
+    if count < 2 {
+        return 0.0;
+    }
+    (index as f64 / (count - 1) as f64) as f32
 }
 
 pub(crate) fn tooltip(report: &UsageReport, index: i32, tokens: bool) -> String {
@@ -550,7 +599,7 @@ pub(crate) fn tooltip(report: &UsageReport, index: i32, tokens: bool) -> String 
     let Some(providers) = point.providers.as_ref() else {
         return String::new();
     };
-    let mut out = stamp(point.start, report.period);
+    let mut out = stamp(point.start_local, report.period);
     for usage in providers {
         out.push_str(&format!(
             " · {} {}",
@@ -561,7 +610,7 @@ pub(crate) fn tooltip(report: &UsageReport, index: i32, tokens: bool) -> String 
     out
 }
 
-fn stamp(start: DateTime<Utc>, period: UsagePeriod) -> String {
+fn stamp(start: NaiveDateTime, period: UsagePeriod) -> String {
     match period {
         UsagePeriod::Hours24 => start.format("%b %-d %H:%M").to_string(),
         _ => start.format("%b %-d").to_string(),
@@ -570,8 +619,8 @@ fn stamp(start: DateTime<Utc>, period: UsagePeriod) -> String {
 
 fn x_labels(report: &UsageReport) -> (String, String, String) {
     let label = |point: &UsagePoint| match report.period {
-        UsagePeriod::Hours24 => point.start.format("%H:00").to_string(),
-        _ => point.start.format("%b %-d").to_string(),
+        UsagePeriod::Hours24 => point.start_local.format("%H:00").to_string(),
+        _ => point.start_local.format("%b %-d").to_string(),
     };
     (
         report.points.first().map(label).unwrap_or_default(),
@@ -596,7 +645,7 @@ fn percent(value: f64) -> String {
     format!("{value:.1} %")
 }
 
-fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> {
+fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageAgent> {
     report
         .providers
         .iter()
@@ -619,7 +668,7 @@ fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> {
                     }
                     .as_str(),
                 ),
-                colour: colour(provider_colour(share.provider)),
+                colour: provider_colour(palette, share.provider),
             }
         })
         .collect()
@@ -633,11 +682,20 @@ fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
         ("Cache read", report.tokens.cache_read),
     ]
     .into_iter()
-    .map(|(label, tokens)| entry(label, &token_amount(tokens), "", "", (0, 0, 0), false))
+    .map(|(label, tokens)| {
+        entry(
+            label,
+            &token_amount(tokens),
+            "",
+            "",
+            slint::Color::from_rgb_u8(0, 0, 0),
+            false,
+        )
+    })
     .collect()
 }
 
-fn type_rows(report: &UsageReport, tokens: bool) -> Vec<UsageType> {
+fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageType> {
     let parts: Vec<(&str, f64)> = if tokens {
         vec![
             ("Input", report.tokens.input as f64),
@@ -674,12 +732,17 @@ fn type_rows(report: &UsageReport, tokens: bool) -> Vec<UsageType> {
             } else {
                 0.0
             },
-            colour: colour(TYPE_COLOURS[index]),
+            colour: palette.types[index],
         })
         .collect()
 }
 
-fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<UsageEntry> {
+fn breakdown_rows(
+    report: &UsageReport,
+    by_model: bool,
+    tokens: bool,
+    palette: &Palette,
+) -> Vec<UsageEntry> {
     if by_model {
         return report
             .models
@@ -687,17 +750,17 @@ fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<Usa
             .map(|share| {
                 let money = format_usd(share.usd);
                 let count = token_amount(share.work_tokens);
-                let percent = if tokens {
-                    share_of(share.work_tokens, report.work_tokens)
+                let share_text = percent(if tokens {
+                    share_value(share.work_tokens, report.work_tokens)
                 } else {
-                    format!("{:.0}%", share.share_percent)
-                };
+                    share.share_percent
+                });
                 entry(
                     &share.label,
                     if tokens { &count } else { &money },
-                    &percent,
+                    &share_text,
                     if tokens { &money } else { &count },
-                    provider_colour(share.provider),
+                    provider_colour(palette, share.provider),
                     true,
                 )
             })
@@ -706,15 +769,15 @@ fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<Usa
     report
         .breakdown
         .iter()
-        .map(|share| {
-            let money = format_usd(share.usd);
-            let count = token_amount(share.work_tokens);
+        .map(|day| {
+            let money = format_usd(day.usd);
+            let count = token_amount(day.work_tokens);
             entry(
-                &stamp(share.start, report.period),
+                &stamp(day.start_local, report.period),
                 if tokens { &count } else { &money },
                 "",
                 if tokens { &money } else { &count },
-                (0, 0, 0),
+                slint::Color::from_rgb_u8(0, 0, 0),
                 false,
             )
         })
@@ -753,14 +816,17 @@ mod tests {
             points: vec![
                 UsagePoint {
                     start: utc("2026-11-27T00:00:00Z"),
+                    start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                     providers: Some(vec![used(Provider::Claude, 410.20, 30_000_000)]),
                 },
                 UsagePoint {
                     start: utc("2026-11-28T00:00:00Z"),
+                    start_local: utc("2026-11-28T00:00:00Z").naive_utc(),
                     providers: None,
                 },
                 UsagePoint {
                     start: utc("2026-11-29T00:00:00Z"),
+                    start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                     providers: Some(vec![
                         used(Provider::Claude, 5200.00, 300_000_000),
                         used(Provider::OpenCode, 0.31, 12_345),
@@ -816,11 +882,13 @@ mod tests {
             breakdown: vec![
                 TimeShare {
                     start: utc("2026-11-29T00:00:00Z"),
+                    start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                     usd: 5200.31,
                     work_tokens: 300_012_345,
                 },
                 TimeShare {
                     start: utc("2026-11-27T00:00:00Z"),
+                    start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                     usd: 410.20,
                     work_tokens: 30_000_000,
                 },
@@ -840,9 +908,13 @@ mod tests {
         window
     }
 
+    fn colours() -> Palette {
+        palette(&fresh_window())
+    }
+
     #[test]
     fn the_area_closes_to_the_baseline_and_the_line_skips_the_closing() {
-        let layers = chart_layers(&report(), false);
+        let layers = chart_layers(&report(), false, &colours());
         let claude = &layers[0];
         assert!(claude.fill_commands.as_str().starts_with('M'));
         assert!(claude.fill_commands.as_str().ends_with('Z'));
@@ -851,29 +923,175 @@ mod tests {
             "{}",
             claude.fill_commands
         );
-        assert!(claude.stroke_commands.as_str().contains("M336.0,72.0"));
+        assert!(claude.stroke_commands.as_str().contains("M346.0,72.0"));
         assert!(!claude.stroke_commands.as_str().contains('Z'));
         assert_eq!(layers.len(), 2);
     }
 
     #[test]
     fn an_unknown_point_splits_the_area_into_two_closed_segments() {
-        let layers = chart_layers(&report(), false);
+        let layers = chart_layers(&report(), false, &colours());
         let moves = layers[0].fill_commands.as_str().matches('M').count();
         let closes = layers[0].fill_commands.as_str().matches('Z').count();
-        assert_eq!(moves, 2, "{}", layers[0].fill_commands);
-        assert_eq!(closes, 2, "{}", layers[0].fill_commands);
+        assert_eq!(
+            moves, 4,
+            "two runs and two end dots expected: {}",
+            layers[0].fill_commands
+        );
+        assert_eq!(
+            closes, 4,
+            "two runs and two end dots expected: {}",
+            layers[0].fill_commands
+        );
+    }
+
+    #[test]
+    fn a_point_alone_between_unknown_neighbours_is_drawn_as_a_dot() {
+        let mut alone = report();
+        alone.points = vec![
+            UsagePoint {
+                start: utc("2026-11-28T00:00:00Z"),
+                start_local: utc("2026-11-28T00:00:00Z").naive_utc(),
+                providers: None,
+            },
+            UsagePoint {
+                start: utc("2026-11-29T00:00:00Z"),
+                start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
+                providers: Some(vec![used(Provider::Claude, 3.0, 30_000)]),
+            },
+            UsagePoint {
+                start: utc("2026-11-30T00:00:00Z"),
+                start_local: utc("2026-11-30T00:00:00Z").naive_utc(),
+                providers: None,
+            },
+        ];
+        let layers = chart_layers(&alone, false, &colours());
+        assert_eq!(layers.len(), 2, "the Claude layer vanishes with its point");
+        assert!(
+            layers[0].fill_commands.as_str().contains("A2.5,2.5"),
+            "no dot at the isolated point: {}",
+            layers[0].fill_commands
+        );
+        assert_eq!(
+            layers[0].fill_commands.as_str().matches("A2.5,2.5").count(),
+            2
+        );
+    }
+
+    #[test]
+    fn every_colour_comes_from_the_theme() {
+        let window = fresh_window();
+        let theme = window.global::<Theme>();
+        assert_eq!(
+            theme.get_claude(),
+            slint::Color::from_rgb_u8(0xd9, 0x77, 0x57),
+            "the Theme drifted off the reviewed Claude colour"
+        );
+        let colours = palette(&window);
+        let layers = chart_layers(&report(), false, &colours);
+        assert_eq!(layers[0].colour, theme.get_claude(), "the Claude layer");
+        assert_eq!(layers[1].colour, theme.get_blue(), "the OpenCode layer");
+        let agents = agent_rows(&report(), false, &colours);
+        assert_eq!(agents[0].colour, theme.get_claude(), "the Claude dot");
+        assert_eq!(agents[1].colour, theme.get_blue(), "the OpenCode dot");
+        let types = type_rows(&report(), false, &colours);
+        assert_eq!(types[0].colour, theme.get_speed(), "input");
+        assert_eq!(types[1].colour, theme.get_green(), "cache read");
+        assert_eq!(types[2].colour, theme.get_purple(), "cache write");
+        assert_eq!(types[3].colour, theme.get_orange(), "output");
+        assert_eq!(types[4].colour, theme.get_secondary(), "priced by agent");
+    }
+
+    #[test]
+    fn the_lower_bound_note_appears_only_for_day_periods() {
+        let hourly = shown(UsageReport {
+            period: UsagePeriod::Hours24,
+            ..report()
+        });
+        assert_eq!(
+            hourly.get_note().to_string(),
+            "",
+            "an hours window must not warn about unstored days"
+        );
+        assert_eq!(
+            shown(report()).get_note().to_string(),
+            "Some days are not stored yet, so this is a lower bound."
+        );
+    }
+
+    #[test]
+    fn the_breakdown_shares_use_the_one_decimal_percent_format() {
+        let window = shown(report());
+        let opus = window.get_breakdown().row_data(0).expect("the opus row");
+        assert_eq!(opus.share.to_string(), "100.0 %");
+        let qwen = window.get_breakdown().row_data(1).expect("the qwen row");
+        assert_eq!(qwen.share.to_string(), "0.0 %");
+        window.set_tab(1);
+        render(&window, &report());
+        let opus = window.get_breakdown().row_data(0).expect("the opus row");
+        assert_eq!(
+            opus.share.to_string(),
+            "100.0 %",
+            "token shares must read like money shares"
+        );
+    }
+
+    #[test]
+    fn the_axis_labels_and_tooltip_follow_the_local_start_of_a_point() {
+        let local_midnight = chrono::NaiveDate::from_ymd_opt(2026, 12, 4)
+            .expect("a day")
+            .and_hms_opt(0, 0, 0)
+            .expect("midnight");
+        let mut report = report();
+        report.points = vec![UsagePoint {
+            start: utc("2026-12-03T21:00:00Z"),
+            start_local: local_midnight,
+            providers: Some(vec![used(Provider::Claude, 1.0, 1_000)]),
+        }];
+        let window = shown(report.clone());
+        assert_eq!(window.get_x_left().to_string(), "Dec 4");
+        assert_eq!(window.get_x_right().to_string(), "Dec 4");
+        assert_eq!(
+            tooltip(&report, 0, false),
+            "Dec 4 · Claude $1.00",
+            "the tooltip must name the local day, not the UTC one"
+        );
+    }
+
+    #[test]
+    fn the_chart_fills_its_column_and_the_last_point_is_drawn_at_its_edge() {
+        let window = shown(report());
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        let chart_x = window.get_chart_x();
+        let chart_width = window.get_chart_width();
+        assert!(
+            chart_x + chart_width >= 674.0,
+            "the chart ends at {} instead of the column edge before the scroll bar",
+            chart_x + chart_width
+        );
+        let chart_x = chart_x.round() as usize;
+        let chart_y = window.get_chart_y().round() as usize;
+        let right = (chart_x + chart_width.round() as usize) - 2;
+        let drawn_at_the_edge = ((chart_y + 2)..(chart_y + 148)).any(|y| {
+            let pixel = &buffer[y * 712 + right];
+            pixel.r.max(pixel.g).max(pixel.b) > 60
+        });
+        assert!(
+            drawn_at_the_edge,
+            "nothing is drawn at the right edge of the widened chart"
+        );
     }
 
     #[test]
     fn the_hover_index_picks_the_nearest_point() {
         assert_eq!(hover_index(0.0, 3), 0);
-        assert_eq!(hover_index(-50.0, 3), 0);
-        assert_eq!(hover_index(100.0, 3), 1);
-        assert_eq!(hover_index(CHART_WIDTH, 3), 2);
-        assert_eq!(hover_index(CHART_WIDTH + 80.0, 3), 2);
-        assert_eq!(hover_index(10.0, 1), 0);
-        assert_eq!(hover_index(10.0, 0), -1);
+        assert_eq!(hover_index(-0.2, 3), 0);
+        assert_eq!(hover_index(0.5, 3), 1);
+        assert_eq!(hover_index(1.0, 3), 2);
+        assert_eq!(hover_index(1.8, 3), 2);
+        assert_eq!(hover_index(0.4, 1), 0);
+        assert_eq!(hover_index(0.4, 0), -1);
     }
 
     #[test]
@@ -1137,6 +1355,7 @@ mod tests {
             used(Provider::Claude, 60.0, 4_000_000),
             used(Provider::OpenCode, 0.31, 12_345),
         ]);
+        report.points[2].providers = Some(vec![used(Provider::Claude, 5200.00, 300_000_000)]);
         let window = shown(report);
         window.set_loading(false);
         let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
@@ -1147,7 +1366,9 @@ mod tests {
         let top = (chart_y + 2..chart_y + 140)
             .find(|&y| {
                 let pixel = &buffer[y * 712 + x];
-                pixel.r.max(pixel.g).max(pixel.b) > 60
+                let high = pixel.r.max(pixel.g).max(pixel.b);
+                let low = pixel.r.min(pixel.g).min(pixel.b);
+                high > 60 && high.saturating_sub(low) > 40
             })
             .expect("the chart stays empty");
         let pixel = &buffer[top * 712 + x];
@@ -1164,10 +1385,14 @@ mod tests {
     fn the_last_breakdown_row_is_reachable_by_scrolling() {
         let mut report = report();
         report.breakdown = (0..30)
-            .map(|day| TimeShare {
-                start: utc("2026-11-29T00:00:00Z") - chrono::Duration::days(day),
-                usd: day as f64,
-                work_tokens: 1_000,
+            .map(|day| {
+                let start = utc("2026-11-29T00:00:00Z") - chrono::Duration::days(day);
+                TimeShare {
+                    start_local: start.naive_utc(),
+                    start,
+                    usd: day as f64,
+                    work_tokens: 1_000,
+                }
             })
             .collect();
         let window = fresh_window();
@@ -1195,9 +1420,9 @@ mod tests {
     fn model_dots_take_the_colour_of_their_agent() {
         let window = shown(report());
         let claude = window.get_breakdown().row_data(0).expect("the opus row");
-        assert_eq!(claude.colour, colour(CLAUDE_COLOUR));
+        assert_eq!(claude.colour, window.global::<Theme>().get_claude());
         let opencode = window.get_breakdown().row_data(1).expect("the qwen row");
-        assert_eq!(opencode.colour, colour(OPENCODE_COLOUR));
+        assert_eq!(opencode.colour, window.global::<Theme>().get_blue());
     }
 
     #[test]
@@ -1288,11 +1513,13 @@ mod tests {
         report.breakdown = vec![
             TimeShare {
                 start: utc("2026-11-29T00:00:00Z"),
+                start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                 usd: 123.45,
                 work_tokens: 100_000,
             },
             TimeShare {
                 start: utc("2026-11-27T00:00:00Z"),
+                start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                 usd: 1.0,
                 work_tokens: 999,
             },

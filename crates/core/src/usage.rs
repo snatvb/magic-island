@@ -27,6 +27,7 @@ pub struct ProviderUsage {
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsagePoint {
     pub start: DateTime<Utc>,
+    pub start_local: NaiveDateTime,
     pub providers: Option<Vec<ProviderUsage>>,
 }
 
@@ -67,6 +68,7 @@ pub struct ModelShare {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TimeShare {
     pub start: DateTime<Utc>,
+    pub start_local: NaiveDateTime,
     pub usd: f64,
     pub work_tokens: u64,
 }
@@ -96,9 +98,8 @@ struct Totals {
 }
 
 impl Totals {
-    fn add_rows(&mut self, prices: &PriceTable, rows: &[LedgerRow]) {
-        for row in rows {
-            let usd = row_cost(prices, row);
+    fn add_rows(&mut self, prices: &PriceTable, rows: &[LedgerRow], costs: &[f64]) {
+        for (row, &usd) in rows.iter().zip(costs) {
             let tokens = row.tokens.work_tokens();
             self.usd += usd;
             self.work_tokens += tokens;
@@ -200,35 +201,43 @@ pub fn usage_report<'a, Tz: TimeZone>(
             day_buckets(&sessions, ledger, prices, memory, days, now, tz)
         }
     };
-    build_report(prices, period, buckets)
+    build_report(prices, period, buckets, tz)
 }
 
-fn build_report(
+fn build_report<Tz: TimeZone>(
     prices: &PriceTable,
     period: UsagePeriod,
     buckets: Vec<(DateTime<Utc>, Option<Vec<LedgerRow>>)>,
+    tz: &Tz,
 ) -> UsageReport {
     let mut totals = Totals::default();
     let mut points = Vec::new();
     let mut breakdown = Vec::new();
     let mut complete = true;
     for (start, rows) in buckets {
+        let start_local = start.with_timezone(tz).naive_local();
         let providers = match &rows {
             Some(rows) => {
-                totals.add_rows(prices, rows);
+                let costs: Vec<f64> = rows.iter().map(|row| row_cost(prices, row)).collect();
+                totals.add_rows(prices, rows, &costs);
                 breakdown.push(TimeShare {
                     start,
-                    usd: rows.iter().map(|row| row_cost(prices, row)).sum(),
+                    start_local,
+                    usd: costs.iter().sum(),
                     work_tokens: rows.iter().map(|row| row.tokens.work_tokens()).sum(),
                 });
-                Some(provider_usages(prices, rows))
+                Some(provider_usages(rows, &costs))
             }
             None => {
                 complete = false;
                 None
             }
         };
-        points.push(UsagePoint { start, providers });
+        points.push(UsagePoint {
+            start,
+            start_local,
+            providers,
+        });
     }
     breakdown.reverse();
     let providers = provider_shares(&totals.providers, totals.usd);
@@ -247,11 +256,11 @@ fn build_report(
     }
 }
 
-fn provider_usages(prices: &PriceTable, rows: &[LedgerRow]) -> Vec<ProviderUsage> {
+fn provider_usages(rows: &[LedgerRow], costs: &[f64]) -> Vec<ProviderUsage> {
     let mut totals: BTreeMap<Provider, (f64, u64)> = BTreeMap::new();
-    for row in rows {
+    for (row, &usd) in rows.iter().zip(costs) {
         let entry = totals.entry(row.provider).or_default();
-        entry.0 += row_cost(prices, row);
+        entry.0 += usd;
         entry.1 += row.tokens.work_tokens();
     }
     totals
@@ -870,6 +879,14 @@ mod tests {
                     false,
                 ),
                 ledger_row(
+                    Provider::OpenCode,
+                    QWEN,
+                    usage(2_000_000, 400_000, 0, 0, 0),
+                    usage(2_000_000, 400_000, 0, 0, 0),
+                    3.0,
+                    false,
+                ),
+                ledger_row(
                     Provider::Claude,
                     OPUS,
                     usage(1_000_000, 100_000, 2_000_000, 10_000, 20_000),
@@ -912,12 +929,16 @@ mod tests {
             utc("2026-12-02T12:00:00Z"),
             &tz(0),
         );
-        assert!(within(report.usd, 14.515), "{}", report.usd);
-        assert!(within(report.cost_by_type.input, 9.1));
-        assert!(within(report.cost_by_type.output, 2.425));
+        assert!(within(report.usd, 17.315), "{}", report.usd);
+        assert!(within(report.cost_by_type.input, 11.1));
+        assert!(within(report.cost_by_type.output, 3.225));
         assert!(within(report.cost_by_type.cache_write, 0.31));
         assert!(within(report.cost_by_type.cache_read, 1.15));
-        assert!(within(report.cost_by_type.agent_reported, 1.53));
+        assert!(
+            within(report.cost_by_type.agent_reported, 1.53),
+            "the agent price of an overridden row must stay out of the split: {}",
+            report.cost_by_type.agent_reported
+        );
         let split: f64 = report.cost_by_type.input
             + report.cost_by_type.output
             + report.cost_by_type.cache_write
@@ -928,11 +949,11 @@ mod tests {
             "cost by type must add up to the total: {split} vs {}",
             report.usd
         );
-        assert_eq!(report.tokens.input, 4_203_000);
-        assert_eq!(report.tokens.output, 310_900);
+        assert_eq!(report.tokens.input, 6_203_000);
+        assert_eq!(report.tokens.output, 710_900);
         assert_eq!(report.tokens.cache_write, 180_000);
         assert_eq!(report.tokens.cache_read, 5_000_000);
-        assert_eq!(report.work_tokens, 4_693_900);
+        assert_eq!(report.work_tokens, 7_093_900);
     }
 
     #[test]
@@ -1103,6 +1124,52 @@ mod tests {
         fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
             self.offset_at_utc(utc)
         }
+    }
+
+    #[test]
+    fn the_day_labels_of_a_report_are_written_in_the_zone_of_its_buckets() {
+        let east = tz(3);
+        let report = usage_report(
+            std::iter::empty::<&Session>(),
+            &empty_ledger(&flat_prices()),
+            &flat_prices(),
+            holding("2026-11-27T00:00:00Z", true),
+            UsagePeriod::Days7,
+            utc("2026-12-04T10:30:00Z"),
+            &east,
+        );
+        assert!(report.complete);
+        let last = report.points.last().expect("a last point");
+        assert_eq!(last.start, utc("2026-12-03T21:00:00Z"));
+        assert_eq!(
+            last.start_local,
+            naive(2026, 12, 4).and_hms_opt(0, 0, 0).expect("midnight")
+        );
+        let newest = report.breakdown.first().expect("a newest day");
+        assert_eq!(
+            newest.start_local,
+            naive(2026, 12, 4).and_hms_opt(0, 0, 0).expect("midnight")
+        );
+    }
+
+    #[test]
+    fn the_hour_labels_of_a_report_are_written_in_the_zone_of_its_buckets() {
+        let east = tz(3);
+        let report = usage_report(
+            std::iter::empty::<&Session>(),
+            &empty_ledger(&flat_prices()),
+            &flat_prices(),
+            holding("2026-12-03T00:00:00Z", true),
+            UsagePeriod::Hours24,
+            utc("2026-12-04T10:30:00Z"),
+            &east,
+        );
+        let last = report.points.last().expect("a last point");
+        assert_eq!(last.start, utc("2026-12-04T10:00:00Z"));
+        assert_eq!(
+            last.start_local,
+            naive(2026, 12, 4).and_hms_opt(13, 0, 0).expect("an hour")
+        );
     }
 
     #[test]

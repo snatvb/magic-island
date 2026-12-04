@@ -287,6 +287,7 @@ mod tests {
         name: &str,
     ) -> SessionRow {
         SessionRow {
+            id: name.to_string(),
             provider: Provider::Claude,
             name: name.to_string(),
             model: model.to_string(),

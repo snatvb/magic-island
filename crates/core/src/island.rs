@@ -24,6 +24,7 @@ pub enum Collapsed {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionRow {
+    pub id: String,
     pub provider: Provider,
     pub name: String,
     pub model: String,
@@ -223,6 +224,7 @@ fn thread_candidate(
         });
     Candidate {
         row: SessionRow {
+            id: root.id().to_string(),
             provider: root.provider(),
             name: root.name(),
             model: root
@@ -270,6 +272,7 @@ fn member_row(
     row_window: SpeedWindow,
 ) -> SessionRow {
     SessionRow {
+        id: member.id().to_string(),
         provider: member.provider(),
         name: member.name(),
         model: member

@@ -131,6 +131,7 @@ component Ring inherits Rectangle {
 }
 
 export struct RowView {
+    id: string,
     name: string,
     model: string,
     cost: string,
@@ -593,6 +594,7 @@ export component IslandWindow inherits Window {
                 }
             }
             amount-slot := VerticalLayout {
+                alignment: center;
                 padding-top: root.text-drop * 2;
                 amount-digits := Odometer {
                     glyphs: root.amount-glyphs;

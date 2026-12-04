@@ -183,7 +183,7 @@ pub fn demo_view(step: u32) -> CollapsedView {
 #[derive(Clone, PartialEq, Eq)]
 struct RowKey {
     provider: SharedString,
-    name: SharedString,
+    id: SharedString,
     sub: bool,
 }
 
@@ -255,11 +255,6 @@ impl IslandOdometers {
         island.set_agent_legend(model_of(&view.agent_legend, slint_legend));
     }
 
-    #[cfg(test)]
-    pub fn row_cost_identity(&self, index: usize) -> Option<usize> {
-        self.held.borrow().get(index).map(|row| row.cost.identity())
-    }
-
     fn bind(&self, island: &IslandWindow) {
         if self.bound.get() {
             return;
@@ -279,7 +274,7 @@ impl IslandOdometers {
         for row in &view.rows {
             let key = RowKey {
                 provider: row.provider.clone(),
-                name: row.name.clone(),
+                id: row.id.clone(),
                 sub: row.sub,
             };
             let reclaimed = pool.iter().position(|held| held.key == key);
@@ -661,6 +656,7 @@ fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, show_speed: bool) -
         .running_since
         .map_or_else(String::new, |since| format_turn(now - since));
     RowView {
+        id: row.id.as_str().into(),
         name: row.name.as_str().into(),
         model: row.model.as_str().into(),
         cost: format_usd(row.cost_usd).as_str().into(),
@@ -786,6 +782,7 @@ pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OdometerGlyph;
     use crate::presence_driver::{presence_frame, presence_target};
     use agent_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
     use agent_island_core::limits::{LimitKind, PaceVerdict};
@@ -1532,18 +1529,28 @@ mod tests {
 
     #[test]
     fn a_speed_that_goes_away_fades_its_slot_over_several_frames() {
-        let island = island_showing_speed("240 t/s");
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let odometers = IslandOdometers::default();
+        odometers.show_collapsed(&island, &running_view_showing("240 t/s"));
+        island.set_running_presence(1.0);
+        island.set_speed_presence(1.0);
+        settle_island();
         let full = island.get_speed_slot_width();
-        island.set_speed("".into());
+        let ink_full = speed_slot_ink(&island);
+        assert!(ink_full > 0, "the shown speed paints no digits in the slot");
+        let mut gone = running_view_showing("240 t/s");
+        gone.speed.clear();
+        odometers.show_collapsed(&island, &gone);
         let mut widths = Vec::new();
         let mut opacities = Vec::new();
-        let mut words = Vec::new();
+        let mut inks = Vec::new();
         for step in presence_steps(1.0, 0.0) {
             island.set_speed_presence(step);
             crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
             widths.push(island.get_speed_slot_width());
             opacities.push(island.get_speed_slot_opacity());
-            words.push(island.get_speed_shown_text().to_string());
+            inks.push(speed_slot_ink(&island));
         }
         assert_eq!(widths.first().copied(), Some(full));
         assert_eq!(widths.last().copied(), Some(0.0), "the slot must end gone");
@@ -1569,10 +1576,80 @@ mod tests {
                 .any(|opacity| *opacity > 0.0 && *opacity < 1.0),
             "the slot never faded: {opacities:?}"
         );
+        let peak_ink = inks.iter().copied().max().unwrap_or(0);
         assert!(
-            words.iter().all(|word| word == "⚡ 240 t/s"),
-            "the fading slot lost its last speed: {words:?}"
+            peak_ink * 3 >= ink_full * 2,
+            "the fading slot lost its last speed: the brightest frame painted \
+             {peak_ink} of the {ink_full} lit pixels a shown speed costs"
         );
+        assert_eq!(
+            inks.last().copied(),
+            Some(0),
+            "the gone slot still paints digits"
+        );
+    }
+
+    fn speed_slot_ink(island: &IslandWindow) -> usize {
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let left = island.get_island_x().floor() as usize;
+        let right = (island.get_island_x() + island.get_island_width()).ceil() as usize;
+        let top = island.get_island_y().floor() as usize;
+        let bottom = (island.get_island_y() + island.get_island_height()).ceil() as usize;
+        buffer
+            .iter()
+            .enumerate()
+            .filter(|(index, pixel)| {
+                let x = index % ISLAND_W as usize;
+                let y = index / ISLAND_W as usize;
+                x >= left
+                    && x < right
+                    && y >= top
+                    && y < bottom
+                    && pixel.b > 80
+                    && i16::from(pixel.b) - i16::from(pixel.r) > 40
+                    && pixel.g > 60
+            })
+            .count()
+    }
+
+    #[test]
+    fn twin_rows_keep_their_own_odometers_when_they_swap_places() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let odometers = IslandOdometers::default();
+        let mut one = running_row("twin");
+        one.id = "one".to_string();
+        one.cost_usd = 1.0;
+        let mut two = running_row("twin");
+        two.id = "two".to_string();
+        two.cost_usd = 9.0;
+        odometers.show_expanded(
+            &island,
+            &expanded(vec![one.clone(), two.clone()], 0, Vec::new()),
+        );
+        settle_island();
+        let one_before = odometers.row_cost_identity(0).expect("the first row");
+        let two_before = odometers.row_cost_identity(1).expect("the second row");
+        assert_ne!(one_before, two_before, "the twins share one odometer");
+        odometers.show_expanded(&island, &expanded(vec![two, one], 0, Vec::new()));
+        settle_island();
+        assert_eq!(
+            odometers.row_cost_identity(0),
+            Some(two_before),
+            "the swapped rows changed odometers instead of places"
+        );
+        assert_eq!(
+            odometers.row_cost_identity(1),
+            Some(one_before),
+            "the swapped rows changed odometers instead of places"
+        );
+    }
+
+    impl IslandOdometers {
+        fn row_cost_identity(&self, index: usize) -> Option<ModelRc<OdometerGlyph>> {
+            self.held.borrow().get(index).map(|row| row.cost.glyphs())
+        }
     }
 
     #[test]
@@ -1735,6 +1812,36 @@ mod tests {
         assert!(
             (width_mid - width_before).abs() < 0.01 && (width_settled - width_before).abs() < 0.01,
             "the island width jumped over the roll: {width_before}, {width_mid}, {width_settled}"
+        );
+    }
+
+    #[test]
+    fn the_collapsed_amount_sits_level_with_the_ring() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let odometers = IslandOdometers::default();
+        odometers.show_collapsed(&island, &running_view_showing(""));
+        island.set_running_presence(1.0);
+        island.set_speed_presence(0.0);
+        settle_island();
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let left = island.get_amount_x().floor() as usize;
+        let right = (island.get_amount_x() + island.get_amount_digit_width() * 6.0).ceil() as usize;
+        let white = |x: usize, y: usize| {
+            let pixel = &buffer[y * ISLAND_W as usize + x];
+            pixel.r > 200 && pixel.g > 200 && pixel.b > 200
+        };
+        let rows: Vec<usize> = (0..ISLAND_H as usize)
+            .filter(|&y| (left..right).any(|x| white(x, y)))
+            .collect();
+        let first = *rows.first().expect("the amount paints nothing");
+        let last = *rows.last().expect("the amount paints nothing");
+        let centre = (first + last) as f32 / 2.0;
+        let ring_centre = island.get_island_y() + island.get_collapsed_height() / 2.0;
+        assert!(
+            (centre - ring_centre).abs() <= 1.0,
+            "the amount ink runs y {first}..{last} (centre {centre}) while the ring is centred \
+             at y={ring_centre}"
         );
     }
 
@@ -2533,6 +2640,7 @@ mod tests {
         last_activity: Option<DateTime<Utc>>,
     ) -> SessionRow {
         SessionRow {
+            id: name.to_string(),
             provider: Provider::Claude,
             name: name.to_string(),
             model: model.to_string(),
@@ -2551,6 +2659,7 @@ mod tests {
         last_activity: &str,
     ) -> SessionRow {
         SessionRow {
+            id: name.to_string(),
             provider: Provider::OpenCode,
             name: name.to_string(),
             model: "qwen3.8-flash-next".to_string(),
@@ -2689,6 +2798,7 @@ mod tests {
         assert_eq!(
             expanded(vec![running], 0, Vec::new()).rows,
             vec![RowView {
+                id: "agent-island".into(),
                 name: "agent-island".into(),
                 model: "opus".into(),
                 cost: "$29.99".into(),
@@ -2714,6 +2824,7 @@ mod tests {
         assert_eq!(
             expanded(vec![idle], 0, Vec::new()).rows,
             vec![RowView {
+                id: "old".into(),
                 name: "old".into(),
                 model: "sonnet".into(),
                 cost: "$1.00".into(),
@@ -2771,6 +2882,7 @@ mod tests {
             expanded(vec![thread], 0, Vec::new()).rows,
             vec![
                 RowView {
+                    id: "thread".into(),
                     name: "thread".into(),
                     model: "opus".into(),
                     cost: "$5.00".into(),
@@ -2782,6 +2894,7 @@ mod tests {
                     ..Default::default()
                 },
                 RowView {
+                    id: "qwen one".into(),
                     name: "qwen one".into(),
                     model: "qwen3.8-flash-next".into(),
                     cost: "$2.00".into(),
@@ -2793,6 +2906,7 @@ mod tests {
                     ..Default::default()
                 },
                 RowView {
+                    id: "qwen two".into(),
                     name: "qwen two".into(),
                     model: "qwen3.8-flash-next".into(),
                     cost: "$1.00".into(),

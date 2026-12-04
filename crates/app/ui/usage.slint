@@ -127,13 +127,13 @@ component UsageChart inherits Rectangle {
     in property <[ChartLayer]> layers;
     in property <string> tooltip;
     in property <bool> hovered;
-    in property <length> marker-x;
-    callback hovered-at(length);
+    in property <float> marker-share;
+    callback hovered-at(float);
     clip: true;
     for layer in root.layers : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 336;
+        viewbox-width: 346;
         viewbox-height: 150;
         commands: layer.fill-commands;
         fill: layer.colour;
@@ -141,7 +141,7 @@ component UsageChart inherits Rectangle {
     for layer in root.layers : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 336;
+        viewbox-width: 346;
         viewbox-height: 150;
         commands: layer.stroke-commands;
         stroke: layer.colour;
@@ -152,14 +152,14 @@ component UsageChart inherits Rectangle {
     Rectangle {
         width: 1px;
         height: 100%;
-        x: root.marker-x;
+        x: root.marker-share * root.width;
         background: Theme.secondary;
         visible: root.hovered && touch.has-hover;
     }
     tip := Rectangle {
         visible: root.hovered && touch.has-hover;
         y: 4px;
-        x: clamp(4px, root.marker-x - self.width / 2, root.width - self.width - 4px);
+        x: clamp(4px, root.marker-share * root.width - self.width / 2, root.width - self.width - 4px);
         width: tip-text.preferred-width + 16px;
         height: tip-text.preferred-height + 10px;
         border-radius: 6px;
@@ -178,7 +178,9 @@ component UsageChart inherits Rectangle {
         width: 100%;
         height: 100%;
         moved => {
-            root.hovered-at(self.mouse-x);
+            if root.width > 0px {
+                root.hovered-at(self.mouse-x / root.width);
+            }
         }
     }
 }
@@ -358,7 +360,7 @@ export component UsageWindow inherits Window {
     in property <string> x-middle;
     in property <string> x-right;
     in property <bool> hovered;
-    in property <length> marker-x;
+    in property <float> marker-share;
     in property <string> tooltip;
     in property <string> types-title;
     in property <[UsageType]> types;
@@ -372,7 +374,7 @@ export component UsageWindow inherits Window {
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);
-    callback hovered-at(length);
+    callback hovered-at(float);
 
     init => {
         Palette.color-scheme = ColorScheme.dark;
@@ -436,6 +438,7 @@ export component UsageWindow inherits Window {
         }
         Rectangle { height: 16px; }
         scroll := ScrollView {
+            vertical-scrollbar-policy: ScrollBarPolicy.always-on;
             content-y: -root.scroll-y;
             content-height: content-col.preferred-height;
             content-width: scroll.visible-width;
@@ -519,12 +522,12 @@ export component UsageWindow inherits Window {
                                         }
                                     }
                                     for-chart := UsageChart {
-                                        width: 336px;
+                                        width: 346px;
                                         height: 150px;
                                         layers: root.layers;
                                         tooltip: root.tooltip;
                                         hovered: root.hovered;
-                                        marker-x: root.marker-x;
+                                        marker-share: root.marker-share;
                                         hovered-at(x) => {
                                             root.hovered-at(x);
                                         }

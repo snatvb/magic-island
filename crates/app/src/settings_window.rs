@@ -3496,6 +3496,7 @@ mod tests {
         };
         snapshot.live_tokens_per_second = Some(240.0);
         snapshot.rows = vec![SessionRow {
+            id: "agent-island".to_string(),
             provider: Provider::Claude,
             name: "agent-island".to_string(),
             model: "qwen3.8-flash-next".to_string(),
