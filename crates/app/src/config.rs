@@ -6,9 +6,10 @@ use agent_island_core::island::week_start;
 use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
-    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, SpeedWindow,
-    with_island_speed_window, with_limit_ring, with_outer_ring, with_position, with_price_changes,
-    with_row_speed_window, with_share_rings, with_show_speed,
+    IslandSpeedMode, LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
+    SpeedWindow, with_island_speed_mode, with_island_speed_window, with_limit_ring,
+    with_outer_ring, with_position, with_price_changes, with_row_speed_window, with_share_rings,
+    with_show_speed,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
@@ -226,6 +227,21 @@ pub fn save_show_speed(path: &Path, show_speed: bool) -> std::io::Result<()> {
         || {
             Settings {
                 show_speed,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_island_speed_mode(path: &Path, mode: IslandSpeedMode) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the island speed mode was not saved",
+        |text| with_island_speed_mode(text, mode),
+        || {
+            Settings {
+                island_speed_mode: mode,
                 ..Settings::default()
             }
             .to_toml()
@@ -936,6 +952,39 @@ mod tests {
         assert!(text.contains("share_period = \"month\""), "{text}");
         assert!(!text.contains("share_rings = \"month\""), "{text}");
         assert_eq!(read_back(&file).prices["m"].input, 1.0);
+    }
+
+    #[test]
+    fn save_island_speed_mode_creates_a_file_with_the_choice_when_it_is_missing() {
+        let dir = TempDir::new("save-speed-mode-new");
+        let file = dir.path.join("settings.toml");
+        save_island_speed_mode(&file, IslandSpeedMode::Combined).unwrap();
+        assert_eq!(
+            read_back(&file).island_speed_mode,
+            IslandSpeedMode::Combined
+        );
+    }
+
+    #[test]
+    fn save_island_speed_mode_keeps_prices_position_and_unknown_keys() {
+        let dir = TempDir::new("save-speed-mode-keep");
+        let file = dir.write(
+            "settings.toml",
+            "start_hidden = true\nshow_speed = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+        );
+        save_island_speed_mode(&file, IslandSpeedMode::Combined).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("start_hidden = true"), "{text}");
+        assert!(text.contains("island_speed_mode = \"combined\""), "{text}");
+        assert_eq!(text.matches("island_speed_mode").count(), 1, "{text}");
+        let settings = read_back(&file);
+        assert_eq!(settings.island_speed_mode, IslandSpeedMode::Combined);
+        assert!(settings.show_speed);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY1".to_string())
+        );
+        assert_eq!(settings.prices["my-model"].input, 1.0);
     }
 
     #[test]

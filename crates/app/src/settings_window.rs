@@ -13,7 +13,8 @@ use agent_island_core::pricing::{
     parse_price_input,
 };
 use agent_island_core::settings::{
-    LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, SpeedWindow,
+    IslandSpeedMode, LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
+    SpeedWindow,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -252,6 +253,16 @@ pub fn collect_changes(rows: &[PriceRow], base: &BTreeMap<String, ModelPrice>) -
     Collected { changes, errors }
 }
 
+fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
+    if !settings.show_speed {
+        return (true, true, true);
+    }
+    if settings.island_speed_mode == IslandSpeedMode::Combined {
+        return (false, true, false);
+    }
+    (false, false, false)
+}
+
 fn texts(values: &[String]) -> ModelRc<SharedString> {
     ModelRc::from(Rc::new(VecModel::from(
         values
@@ -417,15 +428,18 @@ impl SettingsPanel {
         window.on_show_speed_changed(move |index| {
             for_speed.set_show_speed(index != 0);
         });
-        let speed_shown = self.settings.borrow().show_speed;
+        window.set_island_speed_mode(self.settings.borrow().island_speed_mode.to_u8() as i32);
+        let for_speed_mode = Rc::clone(self);
+        window.on_island_speed_mode_changed(move |index| {
+            for_speed_mode.set_island_speed_mode(IslandSpeedMode::from_u8(index as u8));
+        });
+        self.repaint_speed_dimming(window);
         window.set_island_window(self.settings.borrow().island_speed_window.to_u8() as i32);
-        window.set_island_window_dimmed(!speed_shown);
         let for_island_window = Rc::clone(self);
         window.on_island_window_changed(move |index| {
             for_island_window.set_island_speed_window(SpeedWindow::from_u8(index as u8));
         });
         window.set_row_window(self.settings.borrow().row_speed_window.to_u8() as i32);
-        window.set_row_window_dimmed(!speed_shown);
         let for_row_window = Rc::clone(self);
         window.on_row_window_changed(move |index| {
             for_row_window.set_row_speed_window(SpeedWindow::from_u8(index as u8));
@@ -811,11 +825,28 @@ impl SettingsPanel {
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
             window.set_show_speed(i32::from(show_speed));
-            window.set_island_window_dimmed(!show_speed);
-            window.set_row_window_dimmed(!show_speed);
+            self.repaint_speed_dimming(&window);
         }
         self.redraw_collapsed();
         self.redraw_rings();
+    }
+
+    fn repaint_speed_dimming(&self, window: &SettingsWindow) {
+        let (mode_dimmed, island_dimmed, row_dimmed) = speed_dimming(&self.settings.borrow());
+        window.set_island_speed_mode_dimmed(mode_dimmed);
+        window.set_island_window_dimmed(island_dimmed);
+        window.set_row_window_dimmed(row_dimmed);
+    }
+
+    fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
+        self.rings.speed.set_mode(mode);
+        self.settings.borrow_mut().island_speed_mode = mode;
+        self.save_island_speed_mode_choice();
+        if let Some(window) = self.shown() {
+            window.set_island_speed_mode(mode.to_u8() as i32);
+            self.repaint_speed_dimming(&window);
+        }
+        self.redraw_collapsed();
     }
 
     fn set_island_speed_window(&self, speed: SpeedWindow) {
@@ -842,6 +873,18 @@ impl SettingsPanel {
             .settings_file
             .as_deref()
             .map(|path| config::save_show_speed(path, settings.show_speed));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn save_island_speed_mode_choice(&self) {
+        let settings = self.settings.borrow();
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_island_speed_mode(path, settings.island_speed_mode));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -884,6 +927,7 @@ impl SettingsPanel {
                     settings.limit_ring,
                     settings.outer_ring,
                     settings.show_speed,
+                    settings.island_speed_mode,
                 ),
             );
         }
@@ -1299,6 +1343,7 @@ mod tests {
         IslandSnapshot {
             collapsed: Collapsed::Idle { today_usd: 0.0 },
             live_tokens_per_second: None,
+            combined: None,
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),
@@ -2175,6 +2220,107 @@ mod tests {
     }
 
     #[test]
+    fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-mode-save");
+        let path = scratch.file("show_speed = true\nisland_speed_mode = \"combined\"\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window.get_island_speed_mode(),
+            IslandSpeedMode::Combined.to_u8() as i32,
+            "the file says Combined and the control starts elsewhere"
+        );
+        assert!(
+            !window.get_island_speed_mode_dimmed(),
+            "the island speed control is dim while the speed is on"
+        );
+        assert!(
+            window.get_island_window_dimmed(),
+            "the island window is live although Combined reads the row window"
+        );
+        assert!(
+            !window.get_row_window_dimmed(),
+            "the row window control is dim although Combined reads it"
+        );
+        window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.to_u8() as i32);
+        assert_eq!(
+            panel.settings.borrow().island_speed_mode,
+            IslandSpeedMode::Throughput
+        );
+        assert_eq!(panel.rings.speed.mode(), IslandSpeedMode::Throughput);
+        assert!(
+            !window.get_island_window_dimmed(),
+            "the island window stayed dim after the mode went back to Throughput"
+        );
+        assert_eq!(
+            window.get_island_speed_mode(),
+            IslandSpeedMode::Throughput.to_u8() as i32,
+            "the control did not move the highlight"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("island_speed_mode = \"throughput\""),
+            "{text}"
+        );
+        assert_eq!(text.matches("island_speed_mode").count(), 1, "{text}");
+        assert!(text.contains("show_speed = true"), "{text}");
+        assert_eq!(panel.status.borrow().0, "✓ Saved");
+    }
+
+    #[test]
+    fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-mode-inert");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert!(
+            window.get_island_speed_mode_dimmed(),
+            "the island speed control is live although the speed is off"
+        );
+        window.invoke_show_speed_changed(1);
+        crate::test_platform::render_last_window(720, 640);
+        let y =
+            speed_mode_row_y(&window, &panel).expect("a click reaches the Island speed control");
+        assert!(!window.get_island_speed_mode_dimmed());
+        click(&window, RIGHT_SEGMENT_X, y);
+        assert_eq!(
+            panel.settings.borrow().island_speed_mode,
+            IslandSpeedMode::Combined,
+            "a live click on the second segment did not choose Combined"
+        );
+        window.invoke_show_speed_changed(0);
+        let before = std::fs::read_to_string(&path).unwrap();
+        crate::test_platform::render_last_window(720, 640);
+        click(&window, LEFT_SEGMENT_X, y);
+        assert_eq!(
+            panel.settings.borrow().island_speed_mode,
+            IslandSpeedMode::Combined,
+            "a dimmed Island speed control took a click"
+        );
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(before, after, "a click on the dimmed control saved");
+    }
+
+    fn speed_mode_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        for step in 0..200 {
+            let y = 40.0 + step as f32 * 2.0;
+            click(window, RIGHT_SEGMENT_X, y);
+            if !panel.settings.borrow().show_speed {
+                window.invoke_show_speed_changed(1);
+            }
+            if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
+                window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.to_u8() as i32);
+                return Some(y);
+            }
+        }
+        None
+    }
+
+    #[test]
     fn a_limit_ring_choice_redraws_the_island_at_once() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
@@ -2843,7 +2989,7 @@ mod tests {
     const LEFT_SEGMENT_X: f32 = 480.0;
 
     fn period_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
-        for step in 0..240 {
+        for step in 0..320 {
             let y = 80.0 + step as f32 * 2.0;
             click(window, RIGHT_SEGMENT_X, y);
             if panel.settings.borrow().share_rings != ShareRings::Money {
@@ -2966,6 +3112,7 @@ mod tests {
         for step in 0..240 {
             let y = 40.0 + step as f32 * 2.0;
             click(window, RIGHT_SEGMENT_X, y);
+            keep_island_window_live(window, panel);
             if panel.rings.speed.island() == SpeedWindow::M5 {
                 return Some(y);
             }
@@ -2973,14 +3120,24 @@ mod tests {
         None
     }
 
+    fn keep_island_window_live(window: &SettingsWindow, panel: &SettingsPanel) {
+        if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
+            window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.to_u8() as i32);
+        }
+        if !panel.settings.borrow().show_speed {
+            window.invoke_show_speed_changed(1);
+        }
+    }
+
     fn island_window_row_y_at(
         window: &SettingsWindow,
         panel: &SettingsPanel,
         x: f32,
     ) -> Option<f32> {
-        for step in 0..160 {
+        for step in 0..240 {
             let y = 40.0 + step as f32 * 2.0;
             click(window, x, y);
+            keep_island_window_live(window, panel);
             if panel.rings.speed.island() == SpeedWindow::M5 {
                 return Some(y);
             }
@@ -3017,7 +3174,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        crate::test_platform::render_last_window(560, 360);
+        crate::test_platform::render_last_window(560, 620);
         let y = island_window_row_y_at(&window, &panel, MIN_LAST_SEGMENT_X).expect(
             "the last segment of the Island window control is clickable at the minimum width",
         );

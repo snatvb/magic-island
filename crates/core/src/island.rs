@@ -67,6 +67,7 @@ pub struct Share {
 pub struct IslandSnapshot {
     pub collapsed: Collapsed,
     pub live_tokens_per_second: Option<f64>,
+    pub combined: Option<f64>,
     pub rows: Vec<SessionRow>,
     pub hidden_rows: usize,
     pub bars: Vec<LimitBar>,
@@ -415,6 +416,16 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     });
     let hidden_rows = candidates.len().saturating_sub(MAX_ROWS);
     candidates.truncate(MAX_ROWS);
+    let rows: Vec<SessionRow> = candidates
+        .into_iter()
+        .map(|candidate| candidate.row)
+        .collect();
+    let combined = rows
+        .iter()
+        .fold(None, |total, row| match row.tokens_per_second {
+            Some(speed) => Some(total.unwrap_or(0.0) + speed),
+            None => total,
+        });
 
     let bars = [LimitKind::FiveHour, LimitKind::SevenDay]
         .into_iter()
@@ -458,10 +469,8 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     IslandSnapshot {
         collapsed,
         live_tokens_per_second,
-        rows: candidates
-            .into_iter()
-            .map(|candidate| candidate.row)
-            .collect(),
+        combined,
+        rows,
         hidden_rows,
         bars,
         rings,
@@ -1132,6 +1141,99 @@ mod tests {
             row.children[0].tokens_per_second.unwrap_or_default(),
             10.0
         ));
+    }
+
+    #[test]
+    fn combined_adds_the_speed_of_each_running_row_and_leaves_the_throughput_as_it_was() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let first = running_with_output(
+            Provider::Claude,
+            "a",
+            now - TimeDelta::seconds(90),
+            now - TimeDelta::seconds(30),
+            1_200,
+        );
+        let second = running_with_output(
+            Provider::OpenCode,
+            "b",
+            now - TimeDelta::seconds(150),
+            now - TimeDelta::seconds(90),
+            600,
+        );
+        let snapshot = snapshot(&[first, second], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(within(
+            snapshot.live_tokens_per_second.unwrap_or_default(),
+            20.0
+        ));
+        assert!(within(snapshot.combined.unwrap_or_default(), 30.0));
+    }
+
+    #[test]
+    fn combined_counts_a_folded_child_only_inside_its_thread_row() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let parent = running_with_output(
+            Provider::Claude,
+            "parent",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(10),
+            1_200,
+        );
+        let child = running_with_output(
+            Provider::OpenCode,
+            "ses_child",
+            now - TimeDelta::seconds(40),
+            now - TimeDelta::seconds(10),
+            300,
+        );
+        let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        let row = &snapshot.rows[0];
+        assert_eq!(row.children.len(), 1);
+        assert!(
+            within(
+                snapshot.combined.unwrap_or_default(),
+                row.tokens_per_second.unwrap_or_default()
+            ),
+            "{:?}",
+            snapshot.combined
+        );
+        assert!(
+            snapshot.combined.unwrap_or_default() < 20.0,
+            "the child's own speed was counted a second time: {:?}",
+            snapshot.combined
+        );
+    }
+
+    #[test]
+    fn combined_is_out_when_no_row_has_a_speed_although_the_throughput_counted_the_tokens() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let short_answers = running_with_output(
+            Provider::Claude,
+            "a",
+            now - TimeDelta::seconds(40),
+            now - TimeDelta::seconds(10),
+            50,
+        );
+        let running = snapshot(&[short_answers], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(running.live_tokens_per_second.is_some());
+        assert_eq!(running.combined, None);
+        let closed = {
+            let mut session = Session::new(Provider::Claude, "closed".to_string());
+            push(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::seconds(40),
+                    },
+                    answer_at(now - TimeDelta::seconds(20), "msg_1", true, 1_000),
+                ],
+            );
+            session
+        };
+        let closed_snapshot = snapshot(&[closed], &[], "2026-12-02T12:00:00Z", 0);
+        assert_eq!(
+            closed_snapshot.combined, None,
+            "an idle row must not feed the combined sum"
+        );
     }
 
     #[test]

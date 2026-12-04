@@ -9,10 +9,13 @@ use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
-use agent_island_core::settings::{LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings};
+use agent_island_core::settings::{
+    IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
+};
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+use crate::data::SpeedWindowSwitches;
 use crate::{BarView, IslandWindow, LegendEntry, RowView, ShareSlice};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,6 +112,7 @@ pub fn collapsed_view(
     mode: LimitRingMode,
     outer: OuterRing,
     show_speed: bool,
+    speed_mode: IslandSpeedMode,
 ) -> CollapsedView {
     let (running, amount, count, providers) = match &snapshot.collapsed {
         Collapsed::Running {
@@ -127,7 +131,11 @@ pub fn collapsed_view(
         Collapsed::Idle { today_usd } => (false, format_usd(*today_usd), 0, Vec::new()),
     };
     let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
-    let speed = match (running, show_speed, snapshot.live_tokens_per_second) {
+    let shown_speed = match speed_mode {
+        IslandSpeedMode::Throughput => snapshot.live_tokens_per_second,
+        IslandSpeedMode::Combined => snapshot.combined,
+    };
+    let speed = match (running, show_speed, shown_speed) {
         (true, true, Some(speed)) => speed_amount(speed),
         _ => String::new(),
     };
@@ -206,16 +214,18 @@ pub struct DisplaySwitches {
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
     pub show_speed: Arc<AtomicBool>,
+    pub speed: SpeedWindowSwitches,
 }
 
 impl DisplaySwitches {
-    pub fn from_settings(settings: &Settings) -> DisplaySwitches {
+    pub fn from_settings(settings: &Settings, speed: SpeedWindowSwitches) -> DisplaySwitches {
         DisplaySwitches {
             rings: Arc::new(AtomicU8::new(settings.share_rings.to_u8())),
             period: Arc::new(AtomicU8::new(settings.share_period.to_u8())),
             limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.to_u8())),
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.to_u8())),
             show_speed: Arc::new(AtomicBool::new(settings.show_speed)),
+            speed,
         }
     }
 
@@ -227,6 +237,7 @@ impl DisplaySwitches {
             mode,
             outer,
             self.show_speed.load(Ordering::Relaxed),
+            self.speed.mode(),
         )
     }
 
@@ -702,6 +713,7 @@ mod tests {
         IslandSnapshot {
             collapsed,
             live_tokens_per_second: None,
+            combined: None,
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),
@@ -754,7 +766,13 @@ mod tests {
             },
         );
         assert_eq!(
-            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true),
+            collapsed_view(
+                &snapshot,
+                LimitRingMode::Fuller,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput
+            ),
             CollapsedView {
                 running: true,
                 amount: "$29.99".to_string(),
@@ -776,7 +794,13 @@ mod tests {
     fn an_idle_snapshot_shows_todays_dollars_alone() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 214.73 }, LimitRings::default());
         assert_eq!(
-            collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, true),
+            collapsed_view(
+                &snapshot,
+                LimitRingMode::Both,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput
+            ),
             CollapsedView {
                 running: false,
                 amount: "$214.73".to_string(),
@@ -802,7 +826,14 @@ mod tests {
             },
         );
         assert_eq!(
-            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true).outer_ring,
+            collapsed_view(
+                &snapshot,
+                LimitRingMode::Fuller,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput
+            )
+            .outer_ring,
             Some(RingView {
                 left_percent: 100.0,
                 tone: RingTone::Calm,
@@ -826,7 +857,13 @@ mod tests {
     #[test]
     fn both_mode_draws_the_five_hour_outside_and_the_week_inside() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, true);
+        let view = collapsed_view(
+            &snapshot,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert!(view.has_inner, "both mode must draw the inner ring too");
         assert_eq!(
             view.outer_ring,
@@ -847,7 +884,13 @@ mod tests {
     #[test]
     fn the_outer_ring_choice_moves_the_week_outside_and_the_five_hour_inside() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::Week, true);
+        let view = collapsed_view(
+            &snapshot,
+            LimitRingMode::Both,
+            OuterRing::Week,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert_eq!(
             view.outer_ring,
             Some(RingView {
@@ -867,7 +910,13 @@ mod tests {
     #[test]
     fn each_single_mode_shows_only_its_own_window() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let five = collapsed_view(&snapshot, LimitRingMode::FiveHour, OuterRing::Week, true);
+        let five = collapsed_view(
+            &snapshot,
+            LimitRingMode::FiveHour,
+            OuterRing::Week,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert!(!five.has_inner);
         assert_eq!(
             five.outer_ring,
@@ -877,7 +926,13 @@ mod tests {
             })
         );
         assert_eq!(five.inner_ring, None);
-        let week = collapsed_view(&snapshot, LimitRingMode::Week, OuterRing::FiveHour, true);
+        let week = collapsed_view(
+            &snapshot,
+            LimitRingMode::Week,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert!(!week.has_inner);
         assert_eq!(
             week.outer_ring,
@@ -887,7 +942,13 @@ mod tests {
             })
         );
         assert_eq!(week.inner_ring, None);
-        let fuller = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::Week, true);
+        let fuller = collapsed_view(
+            &snapshot,
+            LimitRingMode::Fuller,
+            OuterRing::Week,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert!(!fuller.has_inner);
         assert_eq!(
             fuller.outer_ring,
@@ -902,7 +963,13 @@ mod tests {
     #[test]
     fn off_mode_shows_no_ring_at_all() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let view = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true);
+        let view = collapsed_view(
+            &snapshot,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert!(!view.has_inner);
         assert_eq!(view.outer_ring, None);
         assert_eq!(view.inner_ring, None);
@@ -918,7 +985,13 @@ mod tests {
                 fuller: Some(ring(60.0)),
             },
         );
-        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, true);
+        let view = collapsed_view(
+            &snapshot,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert!(view.has_inner, "the unknown inner side must keep its track");
         assert_eq!(view.inner_ring, None);
         assert_eq!(
@@ -1019,7 +1092,13 @@ mod tests {
             running(vec![Provider::Claude], 0.0, 1),
             LimitRings::default(),
         );
-        let view = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true);
+        let view = collapsed_view(
+            &snapshot,
+            LimitRingMode::Fuller,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert_eq!(view.amount, "$0.00");
         assert_eq!(view.count, 1);
     }
@@ -1031,11 +1110,23 @@ mod tests {
             LimitRings::default(),
         );
         live.live_tokens_per_second = Some(240.0);
-        let view = collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour, true);
+        let view = collapsed_view(
+            &live,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert_eq!(view.speed, "240 t/s");
         let mut idle = snapshot(Collapsed::Idle { today_usd: 5.0 }, LimitRings::default());
         idle.live_tokens_per_second = Some(240.0);
-        let view = collapsed_view(&idle, LimitRingMode::Off, OuterRing::FiveHour, true);
+        let view = collapsed_view(
+            &idle,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert_eq!(
             view.speed, "",
             "the island must stay as it was while nothing runs"
@@ -1065,7 +1156,13 @@ mod tests {
         live.live_tokens_per_second = Some(98.4);
         show_collapsed(
             &island,
-            &collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour, true),
+            &collapsed_view(
+                &live,
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         assert_eq!(island.get_speed().to_string(), "98 t/s");
@@ -1076,6 +1173,7 @@ mod tests {
                 LimitRingMode::Off,
                 OuterRing::FiveHour,
                 true,
+                IslandSpeedMode::Throughput,
             ),
         );
         assert_eq!(island.get_speed().to_string(), "");
@@ -1112,15 +1210,107 @@ mod tests {
             limit_ring: Arc::new(AtomicU8::new(mode.to_u8())),
             outer_ring: Arc::new(AtomicU8::new(outer.to_u8())),
             show_speed: Arc::new(AtomicBool::new(show_speed)),
+            speed: SpeedWindowSwitches::default(),
         }
+    }
+
+    fn live_snapshot_with_two_numbers(throughput: f64, row_speed: f64) -> IslandSnapshot {
+        let mut snapshot = live_snapshot_with_row(throughput);
+        snapshot.rows[0].tokens_per_second = Some(row_speed);
+        snapshot.combined = Some(row_speed);
+        snapshot
+    }
+
+    #[test]
+    fn the_collapsed_island_shows_the_chosen_speed_number() {
+        let snapshot = live_snapshot_with_two_numbers(240.0, 98.4);
+        let throughput = collapsed_view(
+            &snapshot,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
+        assert_eq!(throughput.speed, "240 t/s");
+        let combined = collapsed_view(
+            &snapshot,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Combined,
+        );
+        assert_eq!(combined.speed, "98 t/s");
+        let mut without_sum = snapshot.clone();
+        without_sum.combined = None;
+        let no_sum = collapsed_view(
+            &without_sum,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Combined,
+        );
+        assert_eq!(
+            no_sum.speed, "",
+            "Combined must not fall back to the throughput number"
+        );
+    }
+
+    #[test]
+    fn the_island_speed_switch_answers_for_the_collapsed_number() {
+        let snapshot = live_snapshot_with_two_numbers(240.0, 98.4);
+        let now = utc("2026-11-25T06:20:00Z");
+        let switches = switches(
+            ShareRings::Off,
+            SharePeriod::Week,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+        );
+        let (collapsed, _) = switches.views(&snapshot, now);
+        assert_eq!(collapsed.speed, "240 t/s");
+        switches.speed.set_mode(IslandSpeedMode::Combined);
+        let (collapsed, _) = switches.views(&snapshot, now);
+        assert_eq!(
+            collapsed.speed, "98 t/s",
+            "the island must show the sum the rows add to"
+        );
+    }
+
+    #[test]
+    fn the_island_speed_switch_starts_where_the_settings_file_said() {
+        let settings = Settings {
+            show_speed: true,
+            island_speed_mode: IslandSpeedMode::Combined,
+            ..Settings::default()
+        };
+        let switches = DisplaySwitches::from_settings(
+            &settings,
+            SpeedWindowSwitches::from_settings(&settings),
+        );
+        assert_eq!(switches.speed.mode(), IslandSpeedMode::Combined);
+        let snapshot = live_snapshot_with_two_numbers(240.0, 98.4);
+        let collapsed = switches.collapsed(&snapshot);
+        assert_eq!(collapsed.speed, "98 t/s");
     }
 
     #[test]
     fn the_island_hides_the_speed_text_when_the_switch_is_off() {
         let snapshot = live_snapshot_with_row(240.0);
-        let on = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true);
+        let on = collapsed_view(
+            &snapshot,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            true,
+            IslandSpeedMode::Throughput,
+        );
         assert_eq!(on.speed, "240 t/s");
-        let off = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, false);
+        let off = collapsed_view(
+            &snapshot,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+        );
         assert_eq!(off.speed, "", "an off switch must cost no words");
         assert_eq!(off.running, on.running);
         assert_eq!(off.amount, on.amount);
@@ -1145,13 +1335,25 @@ mod tests {
         let snapshot = live_snapshot_with_row(240.0);
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true),
+            &collapsed_view(
+                &snapshot,
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         let with_speed = island.get_island_width();
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, false),
+            &collapsed_view(
+                &snapshot,
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+                false,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         let off_width = island.get_island_width();
@@ -1163,7 +1365,13 @@ mod tests {
         no_live.live_tokens_per_second = None;
         show_collapsed(
             &island,
-            &collapsed_view(&no_live, LimitRingMode::Off, OuterRing::FiveHour, true),
+            &collapsed_view(
+                &no_live,
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         assert!(
@@ -1278,7 +1486,10 @@ mod tests {
             show_speed: true,
             ..Settings::default()
         };
-        let switches = DisplaySwitches::from_settings(&settings);
+        let switches = DisplaySwitches::from_settings(
+            &settings,
+            SpeedWindowSwitches::from_settings(&settings),
+        );
         assert_eq!(
             switches.rings.load(Ordering::Relaxed),
             ShareRings::Tokens.to_u8()
@@ -1417,7 +1628,7 @@ mod tests {
         let mut found = Vec::new();
         for (label, rings, mode, outer) in cases {
             let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, rings);
-            let view = collapsed_view(&snapshot, mode, outer, false);
+            let view = collapsed_view(&snapshot, mode, outer, false, IslandSpeedMode::Throughput);
             found.push((label, ring_box_hash(&island, &view)));
         }
         eprintln!("k10 ring hashes: {found:?}");
@@ -1437,7 +1648,13 @@ mod tests {
         );
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, false),
+            &collapsed_view(
+                &snapshot,
+                LimitRingMode::Both,
+                OuterRing::FiveHour,
+                false,
+                IslandSpeedMode::Throughput,
+            ),
         );
         island.set_ring_refreshing(true);
         let spinner = spinner_pixels_in_ring_box(&island, true);
@@ -1455,7 +1672,13 @@ mod tests {
         for mode in [LimitRingMode::Both, LimitRingMode::Fuller] {
             show_collapsed(
                 &island,
-                &collapsed_view(&snapshot, mode, OuterRing::FiveHour, false),
+                &collapsed_view(
+                    &snapshot,
+                    mode,
+                    OuterRing::FiveHour,
+                    false,
+                    IslandSpeedMode::Throughput,
+                ),
             );
             island.set_ring_refreshing(true);
             let found = spinner_pixels_in_ring_box(&island, mode == LimitRingMode::Both);
@@ -1648,6 +1871,7 @@ mod tests {
             mode,
             OuterRing::FiveHour,
             false,
+            IslandSpeedMode::Throughput,
         )
     }
 
@@ -1778,6 +2002,7 @@ mod tests {
                     LimitRingMode::Both,
                     OuterRing::FiveHour,
                     show_speed,
+                    IslandSpeedMode::Throughput,
                 ),
             );
             let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
@@ -1871,6 +2096,7 @@ mod tests {
         let snapshot = IslandSnapshot {
             collapsed: Collapsed::Idle { today_usd: 0.0 },
             live_tokens_per_second: None,
+            combined: None,
             rows,
             hidden_rows,
             bars,
@@ -2940,13 +3166,25 @@ mod tests {
         );
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true),
+            &collapsed_view(
+                &snapshot,
+                LimitRingMode::Fuller,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         let with_ring = island.get_island_width();
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true),
+            &collapsed_view(
+                &snapshot,
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         let without_ring = island.get_island_width();
@@ -3432,7 +3670,13 @@ mod tests {
         let unknown = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
         show_collapsed(
             &island,
-            &collapsed_view(&unknown, LimitRingMode::Off, OuterRing::FiveHour, true),
+            &collapsed_view(
+                &unknown,
+                LimitRingMode::Off,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            ),
         );
         crate::test_platform::render_last_window(640, 200);
         let off = island.get_island_width();
@@ -3442,7 +3686,13 @@ mod tests {
             LimitRingMode::Week,
             LimitRingMode::Fuller,
         ] {
-            let view = collapsed_view(&unknown, mode, OuterRing::FiveHour, true);
+            let view = collapsed_view(
+                &unknown,
+                mode,
+                OuterRing::FiveHour,
+                true,
+                IslandSpeedMode::Throughput,
+            );
             assert!(
                 view.ring_visible,
                 "{mode:?} hides the ring while limits are unknown"

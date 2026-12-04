@@ -53,11 +53,14 @@ pub fn render_snapshot(
     render_rings(&mut text, snapshot, mode, outer);
     let _ = writeln!(
         text,
-        "tps {} window={}",
+        "tps {} window={} combined={}",
         snapshot
             .live_tokens_per_second
             .map_or_else(|| "-".to_string(), |speed| format!("{speed:.1}")),
-        island_window.word()
+        island_window.word(),
+        snapshot
+            .combined
+            .map_or_else(|| "-".to_string(), |speed| format!("{speed:.1}")),
     );
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
@@ -299,6 +302,7 @@ mod tests {
         IslandSnapshot {
             collapsed: Collapsed::Idle { today_usd: 0.0 },
             live_tokens_per_second: None,
+            combined: None,
             rows,
             hidden_rows: 0,
             bars: Vec::new(),
@@ -342,7 +346,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             dump(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntps - window=60s\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nhidden 0\nring -\ntps - window=60s combined=-\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
         );
     }
 
@@ -710,13 +714,13 @@ mod tests {
         let mut snapshot = empty_snapshot();
         snapshot.live_tokens_per_second = Some(240.5);
         assert!(
-            dump(&snapshot).contains("ring -\ntps 240.5 window=60s\ntoday $0.00\n"),
+            dump(&snapshot).contains("ring -\ntps 240.5 window=60s combined=-\ntoday $0.00\n"),
             "{}",
             dump(&snapshot)
         );
         snapshot.live_tokens_per_second = None;
         assert!(
-            dump(&snapshot).contains("ring -\ntps - window=60s\ntoday $0.00\n"),
+            dump(&snapshot).contains("ring -\ntps - window=60s combined=-\ntoday $0.00\n"),
             "{}",
             dump(&snapshot)
         );
@@ -734,11 +738,27 @@ mod tests {
             ("5m", SpeedWindow::M5),
         ] {
             assert!(
-                dump_with_window(&snapshot, window).contains(&format!("tps 10.0 window={word}\n")),
+                dump_with_window(&snapshot, window)
+                    .contains(&format!("tps 10.0 window={word} combined=-\n")),
                 "{word}: {}",
                 dump_with_window(&snapshot, window)
             );
         }
+    }
+
+    #[test]
+    fn the_tps_line_carries_the_combined_sum_and_a_dash_when_there_is_none() {
+        let mut snapshot = empty_snapshot();
+        snapshot.live_tokens_per_second = Some(20.0);
+        snapshot.combined = Some(30.5);
+        let text = dump(&snapshot);
+        assert!(
+            text.contains("tps 20.0 window=60s combined=30.5\n"),
+            "{text}"
+        );
+        snapshot.combined = None;
+        let text = dump(&snapshot);
+        assert!(text.contains("tps 20.0 window=60s combined=-\n"), "{text}");
     }
 
     #[test]
@@ -803,7 +823,7 @@ mod tests {
                 "hidden 1\n",
                 "bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n",
                 "ring five-hour used=60.0\n",
-                "tps - window=60s\n",
+                "tps - window=60s combined=-\n",
                 "today $4.50\n",
                 "week $6.50\n",
                 "month —\n",

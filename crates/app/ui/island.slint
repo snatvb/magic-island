@@ -1120,6 +1120,9 @@ export component SettingsWindow inherits Window {
     in property <bool> outer-ring-dimmed: true;
     in property <int> show-speed: 0;
     out property <[string]> show-speed-options: ["Off", "On"];
+    in property <int> island-speed-mode: 0;
+    out property <[string]> island-speed-mode-options: ["Throughput", "Combined"];
+    in property <bool> island-speed-mode-dimmed: true;
     in property <int> island-window: 3;
     out property <[string]> island-window-options: ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
     in property <bool> island-window-dimmed: true;
@@ -1136,6 +1139,7 @@ export component SettingsWindow inherits Window {
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback show-speed-changed(int);
+    callback island-speed-mode-changed(int);
     callback island-window-changed(int);
     callback row-window-changed(int);
     init => {
@@ -1250,6 +1254,39 @@ export component SettingsWindow inherits Window {
                                 root.show-speed-changed(index);
                             }
                         }
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Island speed";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 280px;
+                            selected: root.island-speed-mode;
+                            options: root.island-speed-mode-options;
+                            dimmed: root.island-speed-mode-dimmed;
+                            chosen(index) => {
+                                root.island-speed-mode-changed(index);
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Throughput: all agents' output per second. Combined: the sum of each running agent's speed.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
                     }
                     HorizontalLayout {
                         padding-left: 0px;

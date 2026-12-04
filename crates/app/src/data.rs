@@ -21,7 +21,7 @@ use agent_island_core::opencode::OpenCodeStore;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::session::{Provider, Session};
-use agent_island_core::settings::{Settings, SpeedWindow, SpeedWindows};
+use agent_island_core::settings::{IslandSpeedMode, Settings, SpeedWindow, SpeedWindows};
 use agent_island_core::store::SessionStore;
 
 use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
@@ -99,6 +99,7 @@ pub struct LedgerConfig {
 pub struct SpeedWindowSwitches {
     island: Arc<AtomicU8>,
     row: Arc<AtomicU8>,
+    mode: Arc<AtomicU8>,
 }
 
 impl SpeedWindowSwitches {
@@ -106,11 +107,16 @@ impl SpeedWindowSwitches {
         SpeedWindowSwitches {
             island: Arc::new(AtomicU8::new(island.to_u8())),
             row: Arc::new(AtomicU8::new(row.to_u8())),
+            mode: Arc::new(AtomicU8::new(IslandSpeedMode::default().to_u8())),
         }
     }
 
     pub fn from_settings(settings: &Settings) -> SpeedWindowSwitches {
-        SpeedWindowSwitches::new(settings.island_speed_window, settings.row_speed_window)
+        SpeedWindowSwitches {
+            island: Arc::new(AtomicU8::new(settings.island_speed_window.to_u8())),
+            row: Arc::new(AtomicU8::new(settings.row_speed_window.to_u8())),
+            mode: Arc::new(AtomicU8::new(settings.island_speed_mode.to_u8())),
+        }
     }
 
     pub fn island(&self) -> SpeedWindow {
@@ -119,6 +125,14 @@ impl SpeedWindowSwitches {
 
     pub fn row(&self) -> SpeedWindow {
         SpeedWindow::from_u8(self.row.load(Ordering::Relaxed))
+    }
+
+    pub fn mode(&self) -> IslandSpeedMode {
+        IslandSpeedMode::from_u8(self.mode.load(Ordering::Relaxed))
+    }
+
+    pub fn set_mode(&self, mode: IslandSpeedMode) {
+        self.mode.store(mode.to_u8(), Ordering::Relaxed);
     }
 
     pub fn set_island(&self, window: SpeedWindow) {
@@ -977,14 +991,22 @@ pub fn run_loop<Tz>(
         } else {
             timings.idle_rebuild
         };
-        let speed_shown = last.live_tokens_per_second.is_some();
+        let mode = source.speed.mode();
+        let speed_shown = match mode {
+            IslandSpeedMode::Throughput => last.live_tokens_per_second.is_some(),
+            IslandSpeedMode::Combined => last.combined.is_some(),
+        };
         let timeout = if source.backfill_running {
             base.min(BACKFILL_POLL)
         } else {
             base
         };
         let timeout = if speed_shown {
-            timeout.min(speed_rebuild_interval(source.speed.island()))
+            let window = match mode {
+                IslandSpeedMode::Throughput => source.speed.island(),
+                IslandSpeedMode::Combined => source.speed.row(),
+            };
+            timeout.min(speed_rebuild_interval(window))
         } else {
             timeout
         };

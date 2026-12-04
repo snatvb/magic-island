@@ -161,6 +161,39 @@ impl OuterRing {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub enum IslandSpeedMode {
+    #[default]
+    #[serde(rename = "throughput")]
+    Throughput,
+    #[serde(rename = "combined")]
+    Combined,
+}
+
+impl IslandSpeedMode {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            IslandSpeedMode::Throughput => 0,
+            IslandSpeedMode::Combined => 1,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> IslandSpeedMode {
+        match value {
+            1 => IslandSpeedMode::Combined,
+            _ => IslandSpeedMode::Throughput,
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<IslandSpeedMode> {
+        match word {
+            "throughput" => Some(IslandSpeedMode::Throughput),
+            "combined" => Some(IslandSpeedMode::Combined),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeedWindow {
     S5,
@@ -273,6 +306,8 @@ pub struct Settings {
     #[serde(default)]
     pub show_speed: bool,
     #[serde(default)]
+    pub island_speed_mode: IslandSpeedMode,
+    #[serde(default)]
     pub island_speed_window: SpeedWindow,
     #[serde(default)]
     pub row_speed_window: SpeedWindow,
@@ -296,6 +331,8 @@ struct RawSettings {
     outer_ring: Option<toml::Value>,
     #[serde(default)]
     show_speed: Option<toml::Value>,
+    #[serde(default)]
+    island_speed_mode: Option<toml::Value>,
     #[serde(default)]
     island_speed_window: Option<toml::Value>,
     #[serde(default)]
@@ -392,6 +429,12 @@ impl From<RawSettings> for Settings {
             limit_ring: limit_ring_word(raw.limit_ring.as_ref()),
             outer_ring: outer_ring_word(raw.outer_ring.as_ref()),
             show_speed: show_speed_flag(raw.show_speed.as_ref()),
+            island_speed_mode: raw
+                .island_speed_mode
+                .as_ref()
+                .and_then(toml::Value::as_str)
+                .and_then(IslandSpeedMode::of_word)
+                .unwrap_or_default(),
             island_speed_window: speed_window_word(
                 raw.island_speed_window
                     .as_ref()
@@ -421,6 +464,7 @@ impl Default for Settings {
             limit_ring: LimitRingMode::default(),
             outer_ring: OuterRing::default(),
             show_speed: false,
+            island_speed_mode: IslandSpeedMode::default(),
             island_speed_window: ISLAND_SPEED_DEFAULT,
             row_speed_window: ROW_SPEED_DEFAULT,
         }
@@ -490,6 +534,16 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert("show_speed".to_string(), toml::Value::Boolean(show_speed));
+    toml::to_string(&table).ok()
+}
+
+pub fn with_island_speed_mode(text: &str, mode: IslandSpeedMode) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert(
+        "island_speed_mode".to_string(),
+        toml::Value::try_from(mode).ok()?,
+    );
     toml::to_string(&table).ok()
 }
 
@@ -602,6 +656,7 @@ mod tests {
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
             show_speed: false,
+            island_speed_mode: IslandSpeedMode::Throughput,
             island_speed_window: SpeedWindow::M1,
             row_speed_window: SpeedWindow::M5,
         }
@@ -770,6 +825,7 @@ monitor = "\\\\.\\DISPLAY1""#,
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
             show_speed: true,
+            island_speed_mode: IslandSpeedMode::Combined,
             island_speed_window: SpeedWindow::S30,
             row_speed_window: SpeedWindow::M2,
         };
@@ -1361,6 +1417,76 @@ monitor = "\\\\.\\DISPLAY1""#,
                 ..sample()
             }
         );
+    }
+
+    #[test]
+    fn the_island_speed_mode_defaults_to_throughput() {
+        assert_eq!(
+            Settings::default().island_speed_mode,
+            IslandSpeedMode::Throughput
+        );
+        assert_eq!(
+            Settings::from_toml("").unwrap().island_speed_mode,
+            IslandSpeedMode::Throughput
+        );
+    }
+
+    #[test]
+    fn the_island_speed_mode_round_trips_as_a_word() {
+        for (word, mode) in [
+            ("throughput", IslandSpeedMode::Throughput),
+            ("combined", IslandSpeedMode::Combined),
+        ] {
+            let text = format!("session_filters = []\nisland_speed_mode = \"{word}\"\n");
+            let settings = Settings::from_toml(&text)
+                .expect("a saved speed mode word must load without failing the file");
+            assert_eq!(settings.island_speed_mode, mode, "{word}");
+            let written = Settings {
+                island_speed_mode: mode,
+                ..Settings::default()
+            }
+            .to_toml();
+            assert!(
+                written.contains(&format!("island_speed_mode = \"{word}\"")),
+                "{written}"
+            );
+            assert_eq!(
+                Settings::from_toml(&written).unwrap().island_speed_mode,
+                mode
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_speed_mode_word_or_type_reads_the_default_without_breaking_the_file() {
+        for value in ["\"velocity\"", "2", "true"] {
+            let text = format!("island_speed_mode = {value}\nrow_speed_window = \"30s\"\n");
+            let settings = Settings::from_toml(&text)
+                .expect("an unknown speed mode value must not break the file");
+            assert_eq!(
+                settings.island_speed_mode,
+                IslandSpeedMode::Throughput,
+                "{value}"
+            );
+            assert_eq!(settings.row_speed_window, SpeedWindow::S30, "{value}");
+        }
+    }
+
+    #[test]
+    fn saving_the_island_speed_mode_writes_one_key_and_keeps_the_other_choices() {
+        let saved = with_island_speed_mode(&sample().to_toml(), IslandSpeedMode::Combined)
+            .expect("a speed mode must be savable over the sample file");
+        assert!(
+            saved.contains("island_speed_mode = \"combined\""),
+            "{saved}"
+        );
+        assert_eq!(saved.matches("island_speed_mode").count(), 1, "{saved}");
+        let settings = Settings::from_toml(&saved).unwrap();
+        assert_eq!(settings.island_speed_mode, IslandSpeedMode::Combined);
+        assert_eq!(settings.island_speed_window, SpeedWindow::M1);
+        assert_eq!(settings.row_speed_window, SpeedWindow::M5);
+        assert_eq!(settings.prices, sample().prices);
+        assert_eq!(settings.position, sample().position);
     }
 
     #[test]
