@@ -1,3 +1,422 @@
+import { Theme, Spinner, SegmentedChoice, SectionHeader } from "common.slint";
+import { Palette } from "std-widgets.slint";
+
+export struct UsageEntry {
+    leading: string,
+    amount: string,
+    share: string,
+    tokens: string,
+    colour: color,
+    dotted: bool,
+}
+
+export struct UsageType {
+    label: string,
+    amount: string,
+    fraction: float,
+    colour: color,
+}
+
+export struct ChartLayer {
+    fill-commands: string,
+    stroke-commands: string,
+    colour: color,
+}
+
+component Cell inherits Rectangle {
+    in property <string> value;
+    Text {
+        width: 100%;
+        text: root.value;
+        color: Theme.label;
+        font-size: 13px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component EntryLine inherits HorizontalLayout {
+    in property <UsageEntry> entry;
+    spacing: 8px;
+    Rectangle {
+        width: 10px;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            background: entry.colour;
+            visible: entry.dotted;
+        }
+    }
+    Text {
+        text: entry.leading;
+        color: Theme.label;
+        font-size: 13px;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Cell { width: 88px; value: entry.amount; }
+    Cell { width: 52px; value: entry.share; }
+    Cell { width: 72px; value: entry.tokens; }
+}
+
+component UsageChart inherits Rectangle {
+    in property <[ChartLayer]> layers;
+    in property <string> tooltip;
+    in property <bool> hovered;
+    in property <length> marker-x;
+    callback hovered-at(length);
+    clip: true;
+    for layer in root.layers : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 336;
+        viewbox-height: 150;
+        commands: layer.fill-commands;
+        fill: layer.colour;
+    }
+    for layer in root.layers : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 336;
+        viewbox-height: 150;
+        commands: layer.stroke-commands;
+        stroke: layer.colour;
+        stroke-width: 1.5px;
+    }
+    Rectangle { width: 100%; height: 1px; background: Theme.separator; }
+    Rectangle { width: 100%; height: 1px; y: root.height / 2; background: Theme.separator; }
+    Rectangle {
+        width: 1px;
+        height: 100%;
+        x: root.marker-x;
+        background: Theme.secondary;
+        visible: root.hovered && touch.has-hover;
+    }
+    tip := Rectangle {
+        visible: root.hovered && touch.has-hover;
+        y: 4px;
+        x: clamp(4px, root.marker-x - self.width / 2, root.width - self.width - 4px);
+        width: tip-text.preferred-width + 16px;
+        height: tip-text.preferred-height + 10px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.separator;
+        background: Theme.card;
+        tip-text := Text {
+            x: 8px;
+            y: 5px;
+            text: root.tooltip;
+            color: Theme.label;
+            font-size: 12px;
+        }
+    }
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        moved => {
+            root.hovered-at(self.mouse-x);
+        }
+    }
+}
+
 export component UsageWindow inherits Window {
     title: "Usage";
+    icon: @image-url("assets/tray.png");
+    default-font-family: "Bahnschrift";
+    background: Theme.ground;
+    preferred-width: 712px;
+    preferred-height: 620px;
+    min-width: 560px;
+    min-height: 420px;
+
+    in-out property <int> period: 2;
+    in-out property <int> tab;
+    in-out property <int> breakdown-choice;
+    in-out property <int> requested-period: 2;
+    in property <bool> loading: true;
+    in property <string> total;
+    in property <string> note;
+    in property <string> period-caption;
+    in property <[UsageEntry]> agents;
+    in property <string> chart-title;
+    in property <[ChartLayer]> layers;
+    in property <string> axis-top;
+    in property <string> axis-mid;
+    in property <string> x-left;
+    in property <string> x-middle;
+    in property <string> x-right;
+    in property <bool> hovered;
+    in property <length> marker-x;
+    in property <string> tooltip;
+    in property <string> types-title;
+    in property <[UsageType]> types;
+    in property <[UsageEntry]> totals;
+    in property <[UsageEntry]> breakdown;
+    callback period-chosen(int);
+    callback tab-chosen(int);
+    callback breakdown-chosen(int);
+    callback hovered-at(length);
+
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 0;
+        HorizontalLayout {
+            Text {
+                text: "Usage / All agents";
+                color: Theme.label;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            SegmentedChoice {
+                width: 170px;
+                options: ["24h", "7 d", "30 d"];
+                selected: root.period;
+                chosen(index) => {
+                    root.period-chosen(index);
+                }
+            }
+        }
+        Rectangle { height: 18px; }
+        HorizontalLayout {
+            spacing: 12px;
+            SegmentedChoice {
+                width: 260px;
+                options: ["Cost", "Tokens", "Limits"];
+                selected: root.tab;
+                chosen(t) => {
+                    root.tab-chosen(t);
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.loading : Rectangle {
+                width: 32px;
+                height: 32px;
+                Spinner {
+                    x: 8px;
+                    y: 8px;
+                }
+            }
+        }
+        Rectangle { height: 20px; }
+        if root.tab == 2 : Text {
+            text: "Limits — coming next";
+            color: Theme.secondary;
+            font-size: 14px;
+        }
+        if root.tab != 2 && !root.loading : content := VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 20px;
+                VerticalLayout {
+                    width: 256px;
+                    spacing: 6px;
+                    Text {
+                        text: root.total;
+                        color: Theme.label;
+                        font-size: 30px;
+                        font-weight: 700;
+                    }
+                    if root.note != "" : Text {
+                        text: root.note;
+                        color: Theme.secondary;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.period-caption;
+                        color: Theme.secondary;
+                        font-size: 12px;
+                    }
+                    Rectangle { height: 6px; }
+                    for row in root.agents : EntryLine {
+                        entry: row;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Text {
+                        text: root.chart-title;
+                        color: Theme.secondary;
+                        font-size: 12px;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            width: 50px;
+                            height: 150px;
+                            Text {
+                                width: 100%;
+                                y: -7px;
+                                text: root.axis-top;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                width: 100%;
+                                y: 68px;
+                                text: root.axis-mid;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        UsageChart {
+                            width: 336px;
+                            height: 150px;
+                            layers: root.layers;
+                            tooltip: root.tooltip;
+                            hovered: root.hovered;
+                            marker-x: root.marker-x;
+                            hovered-at(x) => {
+                                root.hovered-at(x);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle { width: 50px; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: root.x-left;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: root.x-middle;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: root.x-right;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.separator; }
+            SectionHeader { text: "Totals"; }
+            HorizontalLayout {
+                spacing: 8px;
+                for row in root.totals : VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: row.leading;
+                        color: Theme.secondary;
+                        font-size: 11px;
+                    }
+                    Text {
+                        text: row.amount;
+                        color: Theme.label;
+                        font-size: 14px;
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.separator; }
+            SectionHeader { text: root.types-title; }
+            HorizontalLayout {
+                height: 10px;
+                spacing: 1px;
+                for kind in root.types : Rectangle {
+                    horizontal-stretch: kind.fraction * 1000;
+                    background: kind.colour;
+                }
+            }
+            Rectangle { height: 6px; }
+            HorizontalLayout {
+                spacing: 12px;
+                for kind in root.types : HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        width: 7px;
+                        height: 7px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 2px;
+                        background: kind.colour;
+                    }
+                    Text {
+                        text: kind.label;
+                        color: Theme.secondary;
+                        font-size: 11px;
+                    }
+                    Text {
+                        text: kind.amount;
+                        color: Theme.label;
+                        font-size: 11px;
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.separator; }
+            HorizontalLayout {
+                Text {
+                    text: "Breakdown";
+                    color: Theme.secondary;
+                    font-size: 12px;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                SegmentedChoice {
+                    width: 150px;
+                    options: ["Model", "Day"];
+                    selected: root.breakdown-choice;
+                    chosen(choice) => {
+                        root.breakdown-chosen(choice);
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { width: 10px; }
+                Text {
+                    text: root.breakdown-choice == 0 ? "Model" : "Day";
+                    color: Theme.tertiary;
+                    font-size: 11px;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    width: 88px;
+                    text: "Cost";
+                    color: Theme.tertiary;
+                    font-size: 11px;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    width: 52px;
+                    text: "Share";
+                    color: Theme.tertiary;
+                    font-size: 11px;
+                    horizontal-alignment: right;
+                }
+                Text {
+                    width: 72px;
+                    text: "Tokens";
+                    color: Theme.tertiary;
+                    font-size: 11px;
+                    horizontal-alignment: right;
+                }
+            }
+            for row in root.breakdown : EntryLine {
+                entry: row;
+            }
+        }
+    }
 }

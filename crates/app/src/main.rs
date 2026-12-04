@@ -110,22 +110,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weak = island.as_weak();
     let latest_for_data = latest.clone();
     let switches_for_data = switches.clone();
-    let data_events = data::spawn_data_thread(source, move |snapshot| {
-        let clock = config::clock_from_options(&clock_options);
-        let (collapsed, expanded) = switches_for_data.views(&snapshot, clock());
-        if let Ok(mut guard) = latest_for_data.lock() {
-            *guard = Some(snapshot.clone());
-        }
-        let weak = weak.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(window) = weak.upgrade() {
-                if !demo_width {
-                    bridge::show_collapsed(&window, &collapsed);
-                }
-                bridge::show_expanded(&window, &expanded);
+    let usage_handle = usage_window::usage_handle();
+    let usage_panel = usage_window::UsagePanel::new(usage_handle.clone());
+    let usage_for_data = usage_handle.clone();
+    let data_events = data::spawn_data_thread(
+        source,
+        move |snapshot| {
+            let clock = config::clock_from_options(&clock_options);
+            let (collapsed, expanded) = switches_for_data.views(&snapshot, clock());
+            if let Ok(mut guard) = latest_for_data.lock() {
+                *guard = Some(snapshot.clone());
             }
-        });
-    })?;
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    if !demo_width {
+                        bridge::show_collapsed(&window, &collapsed);
+                    }
+                    bridge::show_expanded(&window, &expanded);
+                }
+            });
+        },
+        move |report| {
+            let usage_for_data = usage_for_data.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                usage_window::deliver(&usage_for_data, report);
+            });
+        },
+    )?;
 
     let demo_timer = Timer::default();
     if demo_width {
@@ -215,6 +227,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let open_panel = Rc::clone(&settings_panel);
     let open_slot = Rc::clone(&settings_slot);
     let open_settings = Rc::new(move || open_panel.open(&open_slot));
+    usage_panel.attach_sender(data_events.clone());
+    let usage_slot: Rc<RefCell<Option<UsageWindow>>> = Rc::new(RefCell::new(None));
+    let open_usage = {
+        let panel = Rc::clone(&usage_panel);
+        let slot = Rc::clone(&usage_slot);
+        Rc::new(move || panel.open(&slot))
+    };
     tray::wire_tray(
         &island_tray,
         placed.clone(),
@@ -222,6 +241,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         wake_sender,
         about,
         open_settings,
+        open_usage,
     );
 
     if let Some(delay) = options.exit_after {

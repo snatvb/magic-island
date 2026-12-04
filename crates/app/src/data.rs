@@ -26,6 +26,7 @@ use agent_island_core::settings::{
     SpeedWindows,
 };
 use agent_island_core::store::SessionStore;
+use agent_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
 use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
 use crate::t3_source::read_links;
@@ -762,6 +763,27 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         snapshot
     }
+
+    pub fn usage_report(&self, period: UsagePeriod) -> UsageReport {
+        let now = (self.clock)();
+        let empty = Ledger::new(self.prices.tiers(), Vec::new());
+        let ledger = self.ledger.as_ref().unwrap_or(&empty);
+        let memory = Memory {
+            since: self
+                .memory_since
+                .unwrap_or_else(|| self.memory_window_start()),
+            whole: self.memory_whole(),
+        };
+        usage_report(
+            self.sessions(),
+            ledger,
+            &self.prices,
+            memory,
+            period,
+            now,
+            &self.tz,
+        )
+    }
 }
 
 fn warn_once(part: &mut OpenCodePart, error: &str) {
@@ -848,6 +870,7 @@ pub enum DataEvent {
     Limits(Vec<LimitWindow>),
     Prices(BTreeMap<String, ModelPrice>),
     SpeedChanged,
+    UsageRequested(UsagePeriod),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -926,6 +949,12 @@ fn remember_opencode(seen: &mut bool, event: &DataEvent) {
     }
 }
 
+fn remember_usage(latest: &mut Option<UsagePeriod>, event: &DataEvent) {
+    if let DataEvent::UsageRequested(period) = event {
+        *latest = Some(*period);
+    }
+}
+
 fn drain_backfill(rx: &Receiver<Vec<(NaiveDate, LedgerDay)>>) -> Vec<(NaiveDate, LedgerDay)> {
     let mut days = Vec::new();
     while let Ok(batch) = rx.try_recv() {
@@ -983,6 +1012,7 @@ pub fn run_loop<Tz>(
     timings: LoopTimings,
     mut on_maintenance: impl FnMut(&mut DataSource<Tz>),
     mut on_snapshot: impl FnMut(IslandSnapshot),
+    mut on_usage: impl FnMut(UsageReport),
 ) where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
@@ -1064,10 +1094,12 @@ pub fn run_loop<Tz>(
         let mut latest_limits: Option<Vec<LimitWindow>> = None;
         let mut latest_prices: Option<BTreeMap<String, ModelPrice>> = None;
         let mut opencode_changed = false;
+        let mut usage_request: Option<UsagePeriod> = None;
         add_event_paths(&mut paths, &first);
         remember_limits(&mut latest_limits, &first);
         remember_prices(&mut latest_prices, &first);
         remember_opencode(&mut opencode_changed, &first);
+        remember_usage(&mut usage_request, &first);
         let mut disconnected = false;
         loop {
             let now = Instant::now();
@@ -1080,6 +1112,7 @@ pub fn run_loop<Tz>(
                     remember_limits(&mut latest_limits, &event);
                     remember_prices(&mut latest_prices, &event);
                     remember_opencode(&mut opencode_changed, &event);
+                    remember_usage(&mut usage_request, &event);
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -1117,6 +1150,10 @@ pub fn run_loop<Tz>(
         }
         if maintained {
             last_opencode_read = Instant::now();
+        }
+        if let Some(period) = usage_request {
+            let report = source.usage_report(period);
+            on_usage(report);
         }
         let snapshot = source.snapshot();
         eprintln!("{}", update_message(count, started.elapsed()));
@@ -1251,16 +1288,17 @@ impl LogsWatch {
 
 fn run_data_thread<Tz>(
     mut source: DataSource<Tz>,
-    root: PathBuf,
-    opencode_db: Option<PathBuf>,
     events: Receiver<DataEvent>,
     watcher_events: Sender<DataEvent>,
     timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot),
+    on_usage: impl FnMut(UsageReport),
 ) where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
 {
+    let root = source.root().to_path_buf();
+    let opencode_db = source.opencode_db().map(PathBuf::from);
     let mut watch = LogsWatch::new(root.clone(), opencode_db, watcher_events);
     eprintln!("{}", cold_scan_message(&root, &source.cold_scan()));
     run_loop(
@@ -1269,6 +1307,7 @@ fn run_data_thread<Tz>(
         timings,
         move |source| watch.refresh(source),
         on_snapshot,
+        on_usage,
     );
 }
 
@@ -1276,6 +1315,7 @@ pub fn spawn_data_thread_with<Tz>(
     source: DataSource<Tz>,
     timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
+    on_usage: impl FnMut(UsageReport) + Send + 'static,
 ) -> io::Result<Sender<DataEvent>>
 where
     Tz: TimeZone + Send + 'static,
@@ -1283,19 +1323,16 @@ where
 {
     let (sender, receiver) = mpsc::channel();
     let watcher_events = sender.clone();
-    let root = source.root().to_path_buf();
-    let opencode_db = source.opencode_db().map(PathBuf::from);
     std::thread::Builder::new()
         .name("data".to_string())
         .spawn(move || {
             run_data_thread(
                 source,
-                root,
-                opencode_db,
                 receiver,
                 watcher_events,
                 timings,
                 on_snapshot,
+                on_usage,
             );
         })?;
     Ok(sender)
@@ -1304,12 +1341,13 @@ where
 pub fn spawn_data_thread<Tz>(
     source: DataSource<Tz>,
     on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
+    on_usage: impl FnMut(UsageReport) + Send + 'static,
 ) -> io::Result<Sender<DataEvent>>
 where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
 {
-    spawn_data_thread_with(source, LoopTimings::default(), on_snapshot)
+    spawn_data_thread_with(source, LoopTimings::default(), on_snapshot, on_usage)
 }
 
 #[cfg(test)]
@@ -1635,6 +1673,7 @@ mod tests {
                 move |snapshot| {
                     let _ = snapshots.send(snapshot);
                 },
+                |_| {},
             );
         });
         (events, snapshots_rx, handle)
@@ -1678,9 +1717,13 @@ mod tests {
     ) -> (Sender<DataEvent>, Receiver<IslandSnapshot>) {
         let (_, clock) = movable_clock(utc(instant));
         let (snapshots, snapshots_rx) = mpsc::channel();
-        let events = spawn_data_thread(root.source(clock), move |snapshot| {
-            let _ = snapshots.send(snapshot);
-        })
+        let events = spawn_data_thread(
+            root.source(clock),
+            move |snapshot| {
+                let _ = snapshots.send(snapshot);
+            },
+            |_| {},
+        )
         .expect("the data thread starts");
         (events, snapshots_rx)
     }
@@ -2554,10 +2597,14 @@ mod tests {
         let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
         let (snapshots, snapshots_rx) = mpsc::channel();
         let (names, names_rx) = mpsc::channel();
-        let events = spawn_data_thread(root.source(clock), move |snapshot| {
-            let _ = names.send(thread::current().name().unwrap_or_default().to_string());
-            let _ = snapshots.send(snapshot);
-        })
+        let events = spawn_data_thread(
+            root.source(clock),
+            move |snapshot| {
+                let _ = names.send(thread::current().name().unwrap_or_default().to_string());
+                let _ = snapshots.send(snapshot);
+            },
+            |_| {},
+        )
         .expect("the data thread starts");
 
         next_snapshot(&snapshots_rx, Duration::from_secs(5));
@@ -2656,6 +2703,93 @@ mod tests {
         handle.join().expect("the loop thread ends");
     }
 
+    fn usage_fixture_root(name: &str) -> (TempRoot, Clock) {
+        let root = TempRoot::new(name);
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-11-25T06:05:00.000Z"),
+            opus_line("2026-11-25T06:06:00.000Z", "msg_a", "end_turn")
+        );
+        root.write("p/a.jsonl", &content, None);
+        let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
+        (root, clock)
+    }
+
+    #[test]
+    fn a_usage_request_answers_with_a_report_for_that_period() {
+        let (root, clock) = usage_fixture_root("usage-period");
+        let (events, receiver) = mpsc::channel();
+        events
+            .send(changed(vec![root.path.join("p/a.jsonl")]))
+            .unwrap();
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Hours24))
+            .unwrap();
+        let (reports, reports_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            run_loop(
+                root.source(clock),
+                receiver,
+                loop_timings(20, 10_000),
+                |_| {},
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+            )
+        });
+
+        let report = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a report arrives");
+        assert_eq!(report.period, UsagePeriod::Hours24);
+        assert_eq!(report.points.len(), 24);
+        assert!(
+            report.usd > 0.0,
+            "the current hour is priced: {}",
+            report.usd
+        );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_period_switch_while_one_is_in_flight_delivers_only_the_latest() {
+        let (root, clock) = usage_fixture_root("usage-latest");
+        let (events, receiver) = mpsc::channel();
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days7))
+            .unwrap();
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+        let (reports, reports_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            run_loop(
+                root.source(clock),
+                receiver,
+                loop_timings(20, 10_000),
+                |_| {},
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+            )
+        });
+
+        let report = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a report arrives");
+        assert_eq!(report.period, UsagePeriod::Days30);
+        assert_eq!(report.points.len(), 30);
+        assert!(
+            reports_rx.recv_timeout(Duration::from_millis(500)).is_err(),
+            "only the latest period must be answered"
+        );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
     fn spawn_loop_counting(
         source: DataSource<Utc>,
         timings: LoopTimings,
@@ -2678,6 +2812,7 @@ mod tests {
                 move |snapshot| {
                     let _ = snapshots.send(snapshot);
                 },
+                |_| {},
             )
         });
         (events, snapshots_rx, handle)
@@ -2694,9 +2829,14 @@ mod tests {
     ) -> (Sender<DataEvent>, Receiver<IslandSnapshot>) {
         let (_, clock) = movable_clock(utc(instant));
         let (snapshots, snapshots_rx) = mpsc::channel();
-        let events = spawn_data_thread_with(root.source(clock), timings, move |snapshot| {
-            let _ = snapshots.send(snapshot);
-        })
+        let events = spawn_data_thread_with(
+            root.source(clock),
+            timings,
+            move |snapshot| {
+                let _ = snapshots.send(snapshot);
+            },
+            |_| {},
+        )
         .expect("the data thread starts");
         (events, snapshots_rx)
     }
@@ -2764,6 +2904,7 @@ mod tests {
                 move |source| {
                     let _ = left_over.send(source.forget_old());
                 },
+                |_| {},
                 |_| {},
             )
         });
