@@ -1,0 +1,234 @@
+use super::*;
+
+#[test]
+fn the_ring_and_period_choices_take_their_segment_indices() {
+    assert_eq!(ShareRings::Off.index(), 0);
+    assert_eq!(ShareRings::Money.index(), 1);
+    assert_eq!(ShareRings::Tokens.index(), 2);
+    for (index, rings) in [
+        (0u8, ShareRings::Off),
+        (1, ShareRings::Money),
+        (2, ShareRings::Tokens),
+    ] {
+        assert_eq!(ShareRings::from_index(index), rings, "index {index}");
+    }
+    for index in [3, 9, u8::MAX] {
+        assert_eq!(
+            ShareRings::from_index(index),
+            ShareRings::Money,
+            "index {index}"
+        );
+    }
+    assert_eq!(SharePeriod::Today.index(), 0);
+    assert_eq!(SharePeriod::Week.index(), 1);
+    assert_eq!(SharePeriod::Month.index(), 2);
+    for (index, period) in [
+        (0u8, SharePeriod::Today),
+        (1, SharePeriod::Week),
+        (2, SharePeriod::Month),
+    ] {
+        assert_eq!(SharePeriod::from_index(index), period, "index {index}");
+    }
+    for index in [3, 9, u8::MAX] {
+        assert_eq!(
+            SharePeriod::from_index(index),
+            SharePeriod::Week,
+            "index {index}"
+        );
+    }
+}
+
+#[test]
+fn the_limit_ring_controls_take_their_segment_indices() {
+    assert_eq!(LimitRingMode::Both.index(), 0);
+    assert_eq!(LimitRingMode::FiveHour.index(), 1);
+    assert_eq!(LimitRingMode::Week.index(), 2);
+    assert_eq!(LimitRingMode::Fuller.index(), 3);
+    assert_eq!(LimitRingMode::Off.index(), 4);
+    for (index, mode) in [
+        (0u8, LimitRingMode::Both),
+        (1, LimitRingMode::FiveHour),
+        (2, LimitRingMode::Week),
+        (3, LimitRingMode::Fuller),
+        (4, LimitRingMode::Off),
+    ] {
+        assert_eq!(LimitRingMode::from_index(index), mode, "index {index}");
+    }
+    for index in [5, 9, u8::MAX] {
+        assert_eq!(
+            LimitRingMode::from_index(index),
+            LimitRingMode::Both,
+            "index {index}"
+        );
+    }
+    assert_eq!(OuterRing::FiveHour.index(), 0);
+    assert_eq!(OuterRing::Week.index(), 1);
+    assert_eq!(OuterRing::from_index(0), OuterRing::FiveHour);
+    assert_eq!(OuterRing::from_index(1), OuterRing::Week);
+    for index in [2, 9, u8::MAX] {
+        assert_eq!(
+            OuterRing::from_index(index),
+            OuterRing::FiveHour,
+            "index {index}"
+        );
+    }
+}
+
+fn choice_shape<C: Choice>(name: &str) {
+    assert_eq!(C::ALL.len(), C::LABELS.len(), "{name}");
+    let words = C::ALL
+        .iter()
+        .map(|choice| choice.word())
+        .collect::<Vec<&str>>();
+    let unique = words
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<&str>>()
+        .len();
+    assert_eq!(unique, words.len(), "{name} words repeat: {words:?}");
+}
+
+#[test]
+fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
+    choice_shape::<ShareRings>("share_rings");
+    choice_shape::<SharePeriod>("share_period");
+    choice_shape::<LimitRingMode>("limit_ring");
+    choice_shape::<OuterRing>("outer_ring");
+    choice_shape::<TimeMark>("time_mark");
+    choice_shape::<IslandSpeedMode>("island_speed_mode");
+    choice_shape::<SpeedWindow>("speed_window");
+    assert_eq!(
+        labels::<ShareRings>(),
+        ["Off", "$", "Tokens"].map(str::to_string)
+    );
+    assert_eq!(
+        labels::<SharePeriod>(),
+        ["Today", "Week", "30 days"].map(str::to_string)
+    );
+    assert_eq!(
+        labels::<LimitRingMode>(),
+        ["Both", "5 h", "Week", "Fuller", "Off"].map(str::to_string)
+    );
+    assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
+    assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
+    assert_eq!(
+        labels::<IslandSpeedMode>(),
+        ["Throughput", "Combined"].map(str::to_string)
+    );
+    assert_eq!(
+        labels::<SpeedWindow>(),
+        ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"].map(str::to_string)
+    );
+}
+
+#[test]
+fn every_stored_default_is_the_default_of_its_choice() {
+    assert_eq!(SHARE_RINGS.default, ShareRings::default());
+    assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
+    assert_eq!(LIMIT_RING.default, LimitRingMode::default());
+    assert_eq!(OUTER_RING.default, OuterRing::default());
+    assert_eq!(TIME_MARK.default, TimeMark::default());
+    assert_eq!(ISLAND_SPEED_MODE.default, IslandSpeedMode::default());
+    assert_eq!(ISLAND_SPEED_WINDOW.default, ISLAND_SPEED_DEFAULT);
+    assert_eq!(ROW_SPEED_WINDOW.default, ROW_SPEED_DEFAULT);
+}
+
+#[test]
+fn every_limit_ring_mode_round_trips_as_a_lowercase_word() {
+    for (word, mode) in [
+        ("both", LimitRingMode::Both),
+        ("five_hour", LimitRingMode::FiveHour),
+        ("week", LimitRingMode::Week),
+        ("fuller", LimitRingMode::Fuller),
+        ("off", LimitRingMode::Off),
+    ] {
+        let settings = Settings {
+            limit_ring: mode,
+            ..Settings::default()
+        };
+        let text = settings.to_toml();
+        assert!(text.contains(&format!("limit_ring = \"{word}\"")), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap().limit_ring, mode);
+    }
+}
+
+#[test]
+fn every_outer_ring_choice_round_trips_as_a_lowercase_word() {
+    for (word, outer) in [
+        ("five_hour", OuterRing::FiveHour),
+        ("week", OuterRing::Week),
+    ] {
+        let settings = Settings {
+            outer_ring: outer,
+            ..Settings::default()
+        };
+        let text = settings.to_toml();
+        assert!(text.contains(&format!("outer_ring = \"{word}\"")), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap().outer_ring, outer);
+    }
+}
+
+#[test]
+fn the_time_mark_defaults_to_on_and_round_trips_as_a_lowercase_word() {
+    assert_eq!(Settings::default().time_mark, TimeMark::On);
+    for (word, mark) in [("off", TimeMark::Off), ("on", TimeMark::On)] {
+        let settings = Settings {
+            time_mark: mark,
+            ..Settings::default()
+        };
+        let text = settings.to_toml();
+        assert!(text.contains(&format!("time_mark = \"{word}\"")), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap().time_mark, mark);
+    }
+}
+
+#[test]
+fn an_off_time_mark_survives_the_file_and_an_unknown_word_reads_on() {
+    let saved = Settings::from_toml("session_filters = []\ntime_mark = \"off\"\n").unwrap();
+    assert_eq!(saved.time_mark, TimeMark::Off);
+    let broken = Settings::from_toml("session_filters = []\ntime_mark = \"banana\"\n").unwrap();
+    assert_eq!(broken.time_mark, TimeMark::On);
+}
+
+#[test]
+fn a_file_without_the_ring_keys_reads_both_and_five_hour() {
+    let old = "session_filters = [\"-x-\"]\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"m\"]\ninput = 1.0\n";
+    let settings = Settings::from_toml(old).expect("a file written before the ring keys loads");
+    assert_eq!(settings.limit_ring, LimitRingMode::Both);
+    assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+    let empty = Settings::from_toml("").unwrap();
+    assert_eq!(empty.limit_ring, LimitRingMode::Both);
+    assert_eq!(empty.outer_ring, OuterRing::FiveHour);
+}
+
+#[test]
+fn an_unknown_ring_word_or_type_reads_the_default_without_breaking_the_file() {
+    let text = "limit_ring = \"spiral\"\nouter_ring = 7\n";
+    let settings =
+        Settings::from_toml(text).expect("an unknown ring value must not break the file");
+    assert_eq!(settings.limit_ring, LimitRingMode::Both);
+    assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+}
+
+#[test]
+fn with_choice_refuses_a_valid_toml_that_is_not_settings() {
+    assert_eq!(
+        with_choice("position = 5\n", &LIMIT_RING, LimitRingMode::Week),
+        None
+    );
+}
+
+#[test]
+fn a_capitalised_choice_word_reads_the_default_of_its_key() {
+    let settings = Settings::from_toml(
+        "share_rings = \"TOKENS\"\nshare_period = \"MONTH\"\nlimit_ring = \"Week\"\nouter_ring = \"Week\"\nisland_speed_mode = \"Combined\"\nisland_speed_window = \"5M\"\nrow_speed_window = \"2M\"\n",
+    )
+    .expect("a capitalised word must not break the file");
+    assert_eq!(settings.share_rings, ShareRings::Money);
+    assert_eq!(settings.share_period, SharePeriod::Week);
+    assert_eq!(settings.limit_ring, LimitRingMode::Both);
+    assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+    assert_eq!(settings.island_speed_mode, IslandSpeedMode::Throughput);
+    assert_eq!(settings.island_speed_window, SpeedWindow::M1);
+    assert_eq!(settings.row_speed_window, SpeedWindow::M5);
+}
