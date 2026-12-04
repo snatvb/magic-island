@@ -670,6 +670,7 @@ fn model_of<T, U: Clone + 'static>(items: &[T], convert: impl Fn(&T) -> U) -> Mo
 
 pub fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
     island.set_rows(model_of(&view.rows, Clone::clone));
+    island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
     island.set_hidden(view.hidden);
     island.set_bars(model_of(&view.bars, Clone::clone));
     island.set_today(view.today.as_str().into());
@@ -2344,6 +2345,37 @@ mod tests {
         let rows = expanded(vec![running_row("thread")], 0, Vec::new()).rows;
         assert_eq!(rows.len(), 1);
         assert!(!rows[0].sub);
+    }
+
+    #[test]
+    fn a_row_without_speed_keeps_its_cost_in_the_cost_column_when_another_row_has_a_speed() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let mut fast = running_row("fast");
+        fast.tokens_per_second = Some(131.0);
+        let mut quiet = running_row("quiet");
+        quiet.cost_usd = 0.17;
+        let view = expanded(vec![fast, quiet], 0, Vec::new());
+        assert_eq!(view.rows[1].speed, "");
+        show_expanded(&island, &view);
+        assert!(island.get_rows_speed_column());
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let content_right = island.get_island_x() + island.get_island_width() - 14.0;
+        let band_left = (content_right - 48.0) as usize;
+        let band_right = content_right as usize;
+        let ink = (44..62)
+            .flat_map(|y| (band_left..band_right).map(move |x| (x, y)))
+            .filter(|(x, y)| {
+                let pixel = buffer[y * 640 + x];
+                pixel.r > 0x60 && pixel.r.abs_diff(pixel.g) < 24 && pixel.g.abs_diff(pixel.b) < 24
+            })
+            .count();
+        assert_eq!(
+            ink, 0,
+            "the second row has no speed, yet something is drawn in the speed column \
+             [{band_left}, {band_right}): its cost slid right out of the cost column"
+        );
     }
 
     #[test]

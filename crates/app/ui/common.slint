@@ -1,0 +1,88 @@
+export global Theme {
+    out property <color> ground: #000000;
+    out property <color> card: #1c1c1e;
+    out property <color> fill: #2c2c2e;
+    out property <color> separator: #38383a;
+    out property <color> label: #ffffff;
+    out property <color> secondary: #98989f;
+    out property <color> tertiary: #636366;
+    out property <color> spinner: #ebebf5;
+    out property <color> orange: #ff9f0a;
+    out property <color> purple: #bf5af2;
+    out property <color> purple-light: #da8fff;
+    out property <color> red: #ff453a;
+    out property <color> yellow: #ffd60a;
+    out property <color> green: #30d158;
+    out property <color> blue: #0a84ff;
+    out property <color> speed: #66b5ff;
+}
+
+export component Spinner inherits Rectangle {
+    width: 16px;
+    height: 16px;
+    property <angle> start: mod(animation-tick() / 1ms, 900) / 900 * 360deg;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: Theme.spinner;
+        stroke-width: 2px;
+        MoveTo { x: 8 + 6 * Math.sin(root.start); y: 8 - 6 * Math.cos(root.start); }
+        ArcTo {
+            x: 8 + 6 * Math.sin(root.start + 100deg);
+            y: 8 - 6 * Math.cos(root.start + 100deg);
+            radius-x: 6;
+            radius-y: 6;
+            sweep: true;
+        }
+    }
+}
+
+export component AgentIcon inherits Image {
+    in property <string> provider;
+    source: root.provider == "opencode" ? @image-url("assets/opencode.svg") : @image-url("assets/claude.svg");
+}
+
+export component SectionHeader inherits Text {
+    color: Theme.secondary;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+export component SegmentedChoice inherits Rectangle {
+    in property <int> selected;
+    in property <[string]> options;
+    in property <bool> dimmed;
+    out property <MouseCursor> segment-cursor: root.dimmed ? MouseCursor.default : MouseCursor.pointer;
+    callback chosen(int);
+    height: 32px;
+    border-radius: 8px;
+    clip: true;
+    background: Theme.fill;
+    opacity: root.dimmed ? 0.4 : 1;
+    HorizontalLayout {
+        spacing: 2px;
+        padding: 2px;
+        for option[index] in root.options : Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 6px;
+            background: index == root.selected ? Theme.card : transparent;
+            Text {
+                text: option;
+                color: index == root.selected ? Theme.label : Theme.secondary;
+                font-size: 13px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                enabled: !root.dimmed;
+                mouse-cursor: root.segment-cursor;
+                clicked => {
+                    root.chosen(index);
+                }
+            }
+        }
+    }
+}

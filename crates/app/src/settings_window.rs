@@ -255,13 +255,8 @@ pub fn collect_changes(rows: &[PriceRow], base: &BTreeMap<String, ModelPrice>) -
 }
 
 fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
-    if !settings.show_speed {
-        return (true, true, true);
-    }
-    if settings.island_speed_mode == IslandSpeedMode::Combined {
-        return (false, true, false);
-    }
-    (false, false, false)
+    let off = !settings.show_speed;
+    (off, off, off)
 }
 
 fn texts(values: &[String]) -> ModelRc<SharedString> {
@@ -2313,8 +2308,8 @@ mod tests {
             "the island speed control is dim while the speed is on"
         );
         assert!(
-            window.get_island_window_dimmed(),
-            "the island window is live although Combined reads the row window"
+            !window.get_island_window_dimmed(),
+            "the island window is dim although Combined sums the speeds over it"
         );
         assert!(
             !window.get_row_window_dimmed(),

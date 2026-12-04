@@ -1,25 +1,8 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+import { Theme, Spinner, AgentIcon, SectionHeader, SegmentedChoice } from "common.slint";
+export { Theme } from "common.slint";
 export { OdometerGlyph } from "odometer.slint";
 export { UsageWindow } from "usage.slint";
-
-export global Theme {
-    out property <color> ground: #000000;
-    out property <color> card: #1c1c1e;
-    out property <color> fill: #2c2c2e;
-    out property <color> separator: #38383a;
-    out property <color> label: #ffffff;
-    out property <color> secondary: #98989f;
-    out property <color> tertiary: #636366;
-    out property <color> spinner: #ebebf5;
-    out property <color> orange: #ff9f0a;
-    out property <color> purple: #bf5af2;
-    out property <color> purple-light: #da8fff;
-    out property <color> red: #ff453a;
-    out property <color> yellow: #ffd60a;
-    out property <color> green: #30d158;
-    out property <color> blue: #0a84ff;
-    out property <color> speed: #66b5ff;
-}
 
 component Ring inherits Rectangle {
     in property <bool> known;
@@ -141,28 +124,6 @@ component Ring inherits Rectangle {
             y: root.centre - root.outer-radius * Math.cos(root.spin + 100deg);
             radius-x: root.outer-radius;
             radius-y: root.outer-radius;
-            sweep: true;
-        }
-    }
-}
-
-component Spinner inherits Rectangle {
-    width: 16px;
-    height: 16px;
-    property <angle> start: mod(animation-tick() / 1ms, 900) / 900 * 360deg;
-    Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: Theme.spinner;
-        stroke-width: 2px;
-        MoveTo { x: 8 + 6 * Math.sin(root.start); y: 8 - 6 * Math.cos(root.start); }
-        ArcTo {
-            x: 8 + 6 * Math.sin(root.start + 100deg);
-            y: 8 - 6 * Math.cos(root.start + 100deg);
-            radius-x: 6;
-            radius-y: 6;
             sweep: true;
         }
     }
@@ -399,13 +360,9 @@ component LimitBar inherits Rectangle {
     }
 }
 
-component AgentIcon inherits Image {
-    in property <string> provider;
-    source: root.provider == "opencode" ? @image-url("assets/opencode.svg") : @image-url("assets/claude.svg");
-}
-
 component SessionRow inherits Rectangle {
     in property <RowView> session;
+    in property <bool> speed-column;
     height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
         spacing: 8px;
@@ -469,7 +426,7 @@ component SessionRow inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        if root.session.speed != "" : Text {
+        if root.speed-column : Text {
             width: 52px;
             text: root.session.speed;
             color: Theme.secondary;
@@ -502,6 +459,7 @@ export component IslandWindow inherits Window {
     in property <bool> ring-refreshing;
     in property <float> ring-scale: 1;
     in property <[RowView]> rows;
+    in property <bool> rows-speed-column;
     in property <int> hidden;
     in property <[BarView]> bars;
     in property <string> today;
@@ -662,7 +620,10 @@ export component IslandWindow inherits Window {
             panel := VerticalLayout {
                 padding: root.panel-padding;
                 spacing: 6px;
-                for row in root.rows : SessionRow { session: row; }
+                for row in root.rows : SessionRow {
+                    session: row;
+                    speed-column: root.rows-speed-column;
+                }
                 if root.hidden > 0 : Text {
                     text: "+\{root.hidden} more";
                     color: Theme.secondary;
@@ -748,6 +709,7 @@ export component IslandTray inherits SystemTrayIcon {
     callback toggle-island(bool);
     callback refresh-limits();
     callback open-settings();
+    callback open-usage();
     callback icon-clicked();
     callback toggle-autostart(bool);
     callback open-about();
@@ -771,6 +733,12 @@ export component IslandTray inherits SystemTrayIcon {
             enabled: root.can-refresh;
             activated => {
                 root.refresh-limits();
+            }
+        }
+        MenuItem {
+            title: "Usage…";
+            activated => {
+                root.open-usage();
             }
         }
         MenuItem {
@@ -1054,49 +1022,6 @@ component PriceRow inherits VerticalLayout {
             text: root.view.error;
             color: Theme.red;
             font-size: 12px;
-        }
-    }
-}
-
-component SectionHeader inherits Text {
-    color: Theme.secondary;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-component SegmentedChoice inherits Rectangle {
-    in property <int> selected;
-    in property <[string]> options;
-    in property <bool> dimmed;
-    out property <MouseCursor> segment-cursor: root.dimmed ? MouseCursor.default : MouseCursor.pointer;
-    callback chosen(int);
-    height: 32px;
-    border-radius: 8px;
-    clip: true;
-    background: Theme.fill;
-    opacity: root.dimmed ? 0.4 : 1;
-    HorizontalLayout {
-        spacing: 2px;
-        padding: 2px;
-        for option[index] in root.options : Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 6px;
-            background: index == root.selected ? Theme.card : transparent;
-            Text {
-                text: option;
-                color: index == root.selected ? Theme.label : Theme.secondary;
-                font-size: 13px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            TouchArea {
-                enabled: !root.dimmed;
-                mouse-cursor: root.segment-cursor;
-                clicked => {
-                    root.chosen(index);
-                }
-            }
         }
     }
 }
