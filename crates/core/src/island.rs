@@ -568,18 +568,9 @@ pub fn fill_month<'a, Tz: TimeZone>(
     let mut incomplete = false;
     for offset in 0..LEDGER_MONTH_DAYS {
         let date = add_days(window_start, offset);
-        let (start, end) = day_bounds(date, tz);
-        let rows: Vec<LedgerRow> = match ledger.stored_day(date, tz) {
-            Some(day) => day.rows.clone(),
-            None => {
-                #[cfg(test)]
-                SUMMARIZE_CALLS.with(|calls| calls.set(calls.get() + 1));
-                if date < today && (start < memory.since || !memory.whole) {
-                    incomplete = true;
-                    break;
-                }
-                summarize_day(sessions.iter().copied(), prices, start, end).rows
-            }
+        let Some(rows) = day_rows(&sessions, ledger, prices, memory, date, today, tz) else {
+            incomplete = true;
+            break;
         };
         for row in &rows {
             let usd = row_cost(prices, row);
@@ -604,6 +595,27 @@ pub fn fill_month<'a, Tz: TimeZone>(
     snapshot.month_usd = Some(total);
     snapshot.month_models = sorted_shares(models);
     snapshot.month_agents = sorted_shares(agents);
+}
+
+pub(crate) fn day_rows<Tz: TimeZone>(
+    sessions: &[&Session],
+    ledger: &Ledger,
+    prices: &PriceTable,
+    memory: Memory,
+    date: NaiveDate,
+    today: NaiveDate,
+    tz: &Tz,
+) -> Option<Vec<LedgerRow>> {
+    let (start, end) = day_bounds(date, tz);
+    if let Some(day) = ledger.stored_day(date, tz) {
+        return Some(day.rows.clone());
+    }
+    #[cfg(test)]
+    SUMMARIZE_CALLS.with(|calls| calls.set(calls.get() + 1));
+    if date < today && (start < memory.since || !memory.whole) {
+        return None;
+    }
+    Some(summarize_day(sessions.iter().copied(), prices, start, end).rows)
 }
 
 fn provider_label(provider: Provider) -> &'static str {
@@ -664,7 +676,7 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
 
 pub const LEDGER_GRACE_SECONDS: i64 = 30 * 60;
 
-const LEDGER_MONTH_DAYS: i64 = 30;
+pub(crate) const LEDGER_MONTH_DAYS: i64 = 30;
 const LEDGER_RETENTION_DAYS: i64 = 35;
 
 pub fn week_start<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
@@ -673,7 +685,7 @@ pub fn week_start<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
     day_bounds(add_days(today, -days_from_monday), tz).0
 }
 
-fn add_days(date: NaiveDate, days: i64) -> NaiveDate {
+pub(crate) fn add_days(date: NaiveDate, days: i64) -> NaiveDate {
     date.checked_add_signed(TimeDelta::days(days))
         .expect("date stays inside the chrono range")
 }
