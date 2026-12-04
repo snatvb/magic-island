@@ -21,3 +21,5 @@ pub use window::{
     primary_top_center_anchor, primary_work_area, set_click_through, set_window_rect,
     set_window_shown, window_origin, window_shown,
 };
+
+pub const HOME_VAR: &str = "USERPROFILE";

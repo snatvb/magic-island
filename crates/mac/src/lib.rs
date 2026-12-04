@@ -1,6 +1,7 @@
 #![cfg(target_os = "macos")]
 
 mod autostart;
+pub mod coords;
 mod fullscreen;
 mod input;
 pub mod instance;
@@ -15,3 +16,5 @@ pub use input::*;
 pub use monitor::*;
 pub use thread::*;
 pub use window::*;
+
+pub const HOME_VAR: &str = "HOME";

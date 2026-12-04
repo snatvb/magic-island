@@ -340,7 +340,7 @@ fn apply_dump_limits(options: &cli::Options, source: &mut DataSource<Local>) {
 fn find_claude_from_environment() -> Option<limits::UsageCommand> {
     let program = limits::find_claude(
         std::env::var_os("PATH"),
-        std::env::var_os("USERPROFILE"),
+        std::env::var_os(platform::HOME_VAR),
         |path| path.is_file(),
     )?;
     Some(limits::UsageCommand::claude(program, std::env::temp_dir()))
