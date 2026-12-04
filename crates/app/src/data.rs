@@ -544,11 +544,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         changed
     }
 
-    pub fn finish_ledger_backfill(&mut self, days: Vec<(NaiveDate, LedgerDay)>) {
+    pub fn finish_ledger_backfill(&mut self, days: Vec<(NaiveDate, LedgerDay)>) -> bool {
         self.backfill_running = false;
         self.backfill_join = None;
         self.backfill_retry = Some(Instant::now() + LEDGER_BACKFILL_RETRY);
-        self.remember_ledger_days(days);
+        self.remember_ledger_days(days)
     }
 
     fn retention_date(&self) -> NaiveDate {
@@ -968,6 +968,21 @@ fn drain_backfill(rx: &Receiver<Vec<(NaiveDate, LedgerDay)>>) -> Vec<(NaiveDate,
     days
 }
 
+fn redeliver_incomplete_usage<Tz: TimeZone>(
+    source: &mut DataSource<Tz>,
+    pending: &mut Option<UsagePeriod>,
+    on_usage: &mut impl FnMut(UsageReport),
+) {
+    let Some(period) = *pending else {
+        return;
+    };
+    let report = source.usage_report(period);
+    if report.complete {
+        *pending = None;
+    }
+    on_usage(report);
+}
+
 fn maintenance_if_due<Tz>(
     source: &mut DataSource<Tz>,
     on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
@@ -1029,6 +1044,7 @@ pub fn run_loop<Tz>(
     let (backfill_tx, backfill_rx) = mpsc::channel();
     source.attach_backfill_tx(backfill_tx);
     source.start_ledger_backfill();
+    let mut pending_usage: Option<UsagePeriod> = None;
     loop {
         let polling =
             source.opencode_db().is_some_and(|db| db.is_file()) && anything_running(&last, &source);
@@ -1079,9 +1095,7 @@ pub fn run_loop<Tz>(
                 };
                 let backfilled = drain_backfill(&backfill_rx);
                 let had_backfill = !backfilled.is_empty();
-                if had_backfill {
-                    source.finish_ledger_backfill(backfilled);
-                }
+                let days_added = had_backfill && source.finish_ledger_backfill(backfilled);
                 let died = !had_backfill && source.note_backfill_stopped();
                 if read || had_backfill || died || speed_shown {
                     let snapshot = source.snapshot();
@@ -1089,6 +1103,9 @@ pub fn run_loop<Tz>(
                         on_snapshot(snapshot.clone());
                         last = snapshot;
                     }
+                }
+                if days_added {
+                    redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
                 }
                 continue;
             }
@@ -1133,9 +1150,7 @@ pub fn run_loop<Tz>(
             source.set_price_overrides(overrides);
         }
         let backfilled = drain_backfill(&backfill_rx);
-        if !backfilled.is_empty() {
-            source.finish_ledger_backfill(backfilled);
-        }
+        let days_added = !backfilled.is_empty() && source.finish_ledger_backfill(backfilled);
         let known = source.session_keys();
         let count = source.ingest_changed(paths);
         if opencode_changed {
@@ -1158,7 +1173,10 @@ pub fn run_loop<Tz>(
         }
         if let Some(period) = usage_request {
             let report = source.usage_report(period);
+            pending_usage = if report.complete { None } else { Some(period) };
             on_usage(report);
+        } else if days_added {
+            redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
         }
         let snapshot = source.snapshot();
         eprintln!("{}", update_message(count, started.elapsed()));
@@ -2808,6 +2826,201 @@ mod tests {
             reports_rx.recv_timeout(Duration::from_millis(500)).is_err(),
             "only the latest period must be answered"
         );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    fn spawn_usage_loop(
+        source: DataSource<Utc>,
+    ) -> (
+        Sender<DataEvent>,
+        Receiver<UsageReport>,
+        Receiver<IslandSnapshot>,
+        thread::JoinHandle<()>,
+    ) {
+        let (events, receiver) = mpsc::channel();
+        let (reports, reports_rx) = mpsc::channel();
+        let (snapshots, snapshots_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            run_loop(
+                source,
+                receiver,
+                loop_timings(0, 10_000),
+                |_| {},
+                move |snapshot| {
+                    let _ = snapshots.send(snapshot);
+                },
+                move |report| {
+                    let _ = reports.send(report);
+                },
+            )
+        });
+        (events, reports_rx, snapshots_rx, handle)
+    }
+
+    fn expect_no_report(rx: &Receiver<UsageReport>, wait: Duration) {
+        match rx.recv_timeout(wait) {
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(report) => panic!("expected no report, got {report:?}"),
+            Err(RecvTimeoutError::Disconnected) => {
+                panic!("expected no report, the loop returned")
+            }
+        }
+    }
+
+    fn month_backfill_source(name: &str, skip: NaiveDate) -> (TempRoot, DataSource<Utc>) {
+        let root = TempRoot::new(name);
+        root.write(
+            "p/far.jsonl",
+            &dated_session("2026-11-22", "msg_far"),
+            Some(epoch("2026-11-22T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[skip]),
+            memory_since: week_start(now, &Utc),
+        });
+        source.cold_scan().expect("the scan succeeds");
+        (root, source)
+    }
+
+    #[test]
+    fn an_incomplete_usage_report_is_recomputed_when_the_backfill_lands() {
+        let (_root, source) = month_backfill_source("usage-backfill-follow", far_day());
+        let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+
+        let first = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the first report arrives");
+        assert_eq!(first.period, UsagePeriod::Days30);
+        assert!(!first.complete, "2026-11-22 is not in the ledger yet");
+        let unknown = first
+            .points
+            .iter()
+            .filter(|point| point.providers.is_none())
+            .count();
+        assert_eq!(unknown, 1);
+
+        let second = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stored day brings a second report");
+        assert_eq!(second.period, UsagePeriod::Days30);
+        assert!(second.complete, "the stored day completes the period");
+        assert!(second.points.iter().all(|point| point.providers.is_some()));
+        assert!(second.usd > first.usd, "{} vs {}", second.usd, first.usd);
+        assert!(within(second.usd, 4.0), "{}", second.usd);
+        expect_no_report(&reports_rx, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_backfill_landing_between_file_events_redelivers_the_incomplete_report() {
+        let (root, source) = month_backfill_source("usage-backfill-events", far_day());
+        let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+
+        let first = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the first report arrives");
+        assert!(!first.complete, "2026-11-22 is not in the ledger yet");
+
+        let far = root.path.join("p/far.jsonl");
+        let stream = events.clone();
+        let ticker = thread::spawn(move || {
+            for _ in 0..40 {
+                if stream.send(changed(vec![far.clone()])).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        });
+
+        let second = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stored day brings a second report");
+        assert_eq!(second.period, UsagePeriod::Days30);
+        assert!(second.complete, "the stored day completes the period");
+        assert!(within(second.usd, 4.0), "{}", second.usd);
+        ticker.join().expect("the event stream ends");
+        expect_no_report(&reports_rx, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_complete_usage_report_gets_no_follow_up_after_the_backfill_lands() {
+        let (_root, source) = month_backfill_source("usage-backfill-complete", far_day());
+        let (events, reports_rx, snapshots, handle) = spawn_usage_loop(source);
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Hours24))
+            .unwrap();
+
+        let report = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the report arrives");
+        assert_eq!(report.period, UsagePeriod::Hours24);
+        assert!(report.complete);
+        assert_eq!(report.points.len(), 24);
+
+        next_matching_snapshot(&snapshots, Duration::from_secs(5), |snapshot| {
+            snapshot.month_usd.is_some_and(|usd| within(usd, 4.0))
+        });
+        expect_no_report(&reports_rx, Duration::from_millis(500));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
+        let root = TempRoot::new("usage-backfill-switch");
+        root.write(
+            "p/near.jsonl",
+            &dated_session("2026-11-29", "msg_near"),
+            Some(epoch("2026-11-29T10:01:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[day_of("2026-11-29T00:00:00Z")]),
+            memory_since: week_start(now, &Utc),
+        });
+        source.cold_scan().expect("the scan succeeds");
+        let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days7))
+            .unwrap();
+
+        let first = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the weekly report arrives");
+        assert_eq!(first.period, UsagePeriod::Days7);
+        assert!(!first.complete, "2026-11-29 is not in the ledger yet");
+
+        events
+            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+            .unwrap();
+        let second = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the monthly report arrives");
+        assert_eq!(second.period, UsagePeriod::Days30);
+        assert!(!second.complete);
+
+        let third = reports_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the stored day brings a second monthly report");
+        assert_eq!(third.period, UsagePeriod::Days30);
+        assert!(third.complete, "the stored day completes the month");
+        assert!(within(third.usd, 4.0), "{}", third.usd);
+        expect_no_report(&reports_rx, Duration::from_millis(500));
         drop(events);
         handle.join().expect("the loop thread ends");
     }
@@ -6486,6 +6699,28 @@ mod tests {
         source.start_ledger_backfill();
         assert!(!source.backfill_running, "a second backfill started");
         assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
+    }
+
+    #[test]
+    fn finishing_a_backfill_reports_whether_it_stored_a_new_day() {
+        let root = TempRoot::new("finish-stored");
+        let now = utc("2026-12-02T12:00:00Z");
+        let (start, end) = day_bounds(far_day(), &Utc);
+        let day = LedgerDay {
+            start,
+            end,
+            rows: Vec::new(),
+            claude_absent: false,
+        };
+        let (_, clock) = movable_clock(now);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[far_day()]),
+            memory_since: week_start(now, &Utc),
+        });
+        assert!(source.finish_ledger_backfill(vec![(far_day(), day.clone())]));
+        assert!(!source.finish_ledger_backfill(vec![(far_day(), day)]));
+        assert!(!source.finish_ledger_backfill(Vec::new()));
     }
 
     #[test]
