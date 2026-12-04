@@ -276,15 +276,19 @@ fn member_row(
             .model()
             .map_or_else(String::new, |model| short_model(prices, model)),
         cost_usd: member.cost_total(prices),
-        tokens_per_second: member.running_since(now).and(
-            member
-                .answer_speed_between(now - window_delta(row_window), now)
-                .tokens_per_second(),
-        ),
+        tokens_per_second: running_speed(member, now, row_window),
         running_since: member.running_since(now),
         last_activity: member.last_activity(),
         children: Vec::new(),
     }
+}
+
+fn running_speed(session: &Session, now: DateTime<Utc>, window: SpeedWindow) -> Option<f64> {
+    session.running_since(now).and(
+        session
+            .answer_speed_between(now - window_delta(window), now)
+            .tokens_per_second(),
+    )
 }
 
 fn window_delta(window: SpeedWindow) -> TimeDelta {
@@ -358,6 +362,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             members[root].push(session);
         }
     }
+    let mut combined: Option<f64> = None;
     for (root, thread) in sessions.iter().zip(&members) {
         if thread.is_empty() {
             continue;
@@ -369,6 +374,11 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
                 .last_activity
                 .is_some_and(|at| at >= day_start && at < day_end);
         if is_today {
+            for &member in thread {
+                if let Some(speed) = running_speed(member, now, windows.island) {
+                    combined = Some(combined.unwrap_or(0.0) + speed);
+                }
+            }
             candidates.push(candidate);
         }
     }
@@ -413,12 +423,6 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             .cmp(&a.running)
             .then_with(|| b.row.last_activity.cmp(&a.row.last_activity))
             .then_with(|| a.row.name.cmp(&b.row.name))
-    });
-    let combined = candidates.iter().fold(None, |total, candidate| {
-        match candidate.row.tokens_per_second {
-            Some(speed) => Some(total.unwrap_or(0.0) + speed),
-            None => total,
-        }
     });
     let hidden_rows = candidates.len().saturating_sub(MAX_ROWS);
     candidates.truncate(MAX_ROWS);
@@ -1168,16 +1172,16 @@ mod tests {
         let second = running_with_output(
             Provider::OpenCode,
             "b",
-            now - TimeDelta::seconds(150),
-            now - TimeDelta::seconds(90),
+            now - TimeDelta::seconds(165),
+            now - TimeDelta::seconds(45),
             600,
         );
         let snapshot = snapshot(&[first, second], &[], "2026-12-02T12:00:00Z", 0);
         assert!(within(
             snapshot.live_tokens_per_second.unwrap_or_default(),
-            20.0
+            30.0
         ));
-        assert!(within(snapshot.combined.unwrap_or_default(), 30.0));
+        assert!(within(snapshot.combined.unwrap_or_default(), 25.0));
     }
 
     #[test]
@@ -1205,7 +1209,7 @@ mod tests {
     }
 
     #[test]
-    fn combined_counts_a_folded_child_only_inside_its_thread_row() {
+    fn combined_counts_each_thread_member_once_by_its_own_speed() {
         let now = utc("2026-12-02T12:00:00Z");
         let parent = running_with_output(
             Provider::Claude,
@@ -1222,20 +1226,128 @@ mod tests {
             300,
         );
         let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
-        let row = &snapshot.rows[0];
-        assert_eq!(row.children.len(), 1);
+        assert_eq!(snapshot.rows[0].children.len(), 1);
         assert!(
-            within(
-                snapshot.combined.unwrap_or_default(),
-                row.tokens_per_second.unwrap_or_default()
-            ),
-            "{:?}",
+            within(snapshot.combined.unwrap_or_default(), 30.0),
+            "the parent's own 20 t/s and the child's own 10 t/s must both count once: {:?}",
             snapshot.combined
         );
+    }
+
+    #[test]
+    fn combined_adds_the_own_speeds_of_a_thread_parent_and_its_two_running_children() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let parent = running_with_output(
+            Provider::Claude,
+            "parent",
+            now - TimeDelta::seconds(90),
+            now - TimeDelta::seconds(30),
+            1_200,
+        );
+        let first = running_with_output(
+            Provider::OpenCode,
+            "ses_a",
+            now - TimeDelta::seconds(100),
+            now - TimeDelta::seconds(40),
+            600,
+        );
+        let second = running_with_output(
+            Provider::OpenCode,
+            "ses_b",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(40),
+            300,
+        );
+        let links = [
+            link((Provider::OpenCode, "ses_a"), (Provider::Claude, "parent")),
+            link((Provider::OpenCode, "ses_b"), (Provider::Claude, "parent")),
+        ];
+        let snapshot = linked(&[parent, first, second], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].children.len(), 2);
         assert!(
-            snapshot.combined.unwrap_or_default() < 20.0,
-            "the child's own speed was counted a second time: {:?}",
+            within(snapshot.combined.unwrap_or_default(), 40.0),
+            "20 t/s of the parent, 10 t/s of each child must add to 40: {:?}",
             snapshot.combined
+        );
+    }
+
+    #[test]
+    fn combined_ignores_an_idle_root_and_counts_only_the_running_child() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let root = {
+            let mut session = Session::new(Provider::Claude, "parent".to_string());
+            push(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::minutes(2),
+                    },
+                    answer_at(now - TimeDelta::minutes(1), "msg_1", true, 1_200),
+                ],
+            );
+            session
+        };
+        let child = running_with_output(
+            Provider::OpenCode,
+            "ses_child",
+            now - TimeDelta::seconds(40),
+            now - TimeDelta::seconds(10),
+            300,
+        );
+        let snapshot = linked(&[root, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        assert!(
+            within(snapshot.combined.unwrap_or_default(), 10.0),
+            "only the running child's own 10 t/s counts: {:?}",
+            snapshot.combined
+        );
+    }
+
+    #[test]
+    fn the_island_window_decides_what_the_combined_sum_counts_not_the_row_window() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let answered = || {
+            running_with_output(
+                Provider::Claude,
+                "slow",
+                now - TimeDelta::minutes(4),
+                now - TimeDelta::minutes(2),
+                2_400,
+            )
+        };
+        let faded = snapshot_with_windows(
+            &[answered()],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                island: SpeedWindow::M1,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(faded.rows[0].tokens_per_second.unwrap_or_default(), 20.0),
+            "the 5 m row window must still show the answer that ended 2 minutes ago"
+        );
+        assert_eq!(
+            faded.combined, None,
+            "the 60 s island window must have forgotten the answer that ended 2 minutes ago"
+        );
+        let counted = snapshot_with_windows(
+            &[answered()],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                island: SpeedWindow::M2,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(counted.combined.unwrap_or_default(), 20.0),
+            "the 2 m island window must still count the answer that ended 2 minutes ago: {:?}",
+            counted.combined
         );
     }
 

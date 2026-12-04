@@ -1018,11 +1018,7 @@ pub fn run_loop<Tz>(
             base
         };
         let timeout = if speed_shown {
-            let window = match mode {
-                IslandSpeedMode::Throughput => source.speed.island(),
-                IslandSpeedMode::Combined => source.speed.row(),
-            };
-            timeout.min(speed_rebuild_interval(window))
+            timeout.min(speed_rebuild_interval(source.speed.island()))
         } else {
             timeout
         };
@@ -2248,7 +2244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fifteen_second_row_window_takes_the_combined_speed_out_within_six_seconds() {
+    fn a_fifteen_second_island_window_takes_the_combined_speed_out_within_six_seconds() {
         let root = TempRoot::new("loop-combined-15s");
         let content = format!(
             "{}\n{}",
@@ -2264,7 +2260,7 @@ mod tests {
         );
         root.write("p/live.jsonl", &content, None);
         let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:26Z"));
-        let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::S15);
+        let speed = SpeedWindowSwitches::new(SpeedWindow::S15, SpeedWindow::M5);
         speed.set_shown(true);
         speed.set_mode(IslandSpeedMode::Combined);
         let mut source = root.source(clock).with_speed_switches(speed);
@@ -2272,12 +2268,12 @@ mod tests {
         let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
 
         let first = next_snapshot(&snapshots, Duration::from_secs(2));
-        assert_eq!(first.live_tokens_per_second, None);
         assert_eq!(
             first.combined,
             Some(60.0),
-            "the row window must keep the combined speed after the island window has faded"
+            "the island window must keep the combined speed while the answer is inside it"
         );
+        assert_eq!(first.rows[0].tokens_per_second, Some(60.0));
 
         seconds.store(utc("2026-12-04T12:00:36Z").timestamp(), Ordering::SeqCst);
         let started = Instant::now();
@@ -2285,12 +2281,17 @@ mod tests {
         let waited = started.elapsed();
         assert_eq!(
             faded.combined, None,
-            "16 s after the answer a 15 s row window has nothing left to add"
+            "16 s after the answer a 15 s island window has nothing left to add"
+        );
+        assert_eq!(
+            faded.rows[0].tokens_per_second,
+            Some(60.0),
+            "the row window must keep the row speed after the island window has faded"
         );
         assert!(
             waited < Duration::from_secs(6),
-            "the combined speed sat on the island {waited:?} after its row window ran out: \
-             while a combined speed is published the loop must wake at the row-window pace"
+            "the combined speed sat on the island {waited:?} after its island window ran out: \
+             while a combined speed is published the loop must wake at the island-window pace"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);
@@ -2298,7 +2299,7 @@ mod tests {
     }
 
     #[test]
-    fn a_five_second_row_window_takes_the_combined_speed_out_within_four_seconds() {
+    fn a_five_second_island_window_takes_the_combined_speed_out_within_four_seconds() {
         let root = TempRoot::new("loop-combined-5s");
         let content = format!(
             "{}\n{}",
@@ -2314,7 +2315,7 @@ mod tests {
         );
         root.write("p/live.jsonl", &content, None);
         let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:22Z"));
-        let speed = SpeedWindowSwitches::new(SpeedWindow::M1, SpeedWindow::S5);
+        let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5);
         speed.set_shown(true);
         speed.set_mode(IslandSpeedMode::Combined);
         let mut source = root.source(clock).with_speed_switches(speed);
@@ -2323,7 +2324,7 @@ mod tests {
 
         let first = next_snapshot(&snapshots, Duration::from_secs(2));
         assert_eq!(first.combined, Some(60.0));
-        assert_eq!(first.live_tokens_per_second, Some(20.0));
+        assert_eq!(first.live_tokens_per_second, Some(240.0));
 
         seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
         let started = Instant::now();
@@ -2331,17 +2332,21 @@ mod tests {
         let waited = started.elapsed();
         assert_eq!(
             faded.combined, None,
-            "6 s after the answer a 5 s row window has nothing left to add"
+            "6 s after the answer a 5 s island window has nothing left to add"
         );
         assert_eq!(
-            faded.live_tokens_per_second,
-            Some(20.0),
-            "only the row window may take the combined speed out, not the island one"
+            faded.live_tokens_per_second, None,
+            "the island number fades with the island window it shares with combined"
+        );
+        assert_eq!(
+            faded.rows[0].tokens_per_second,
+            Some(60.0),
+            "only the row window may keep a row speed, and it does"
         );
         assert!(
             waited < Duration::from_secs(4),
-            "the combined speed sat on the island {waited:?} after its 5 s row window ran out: \
-             the loop must wake at half the row window, not half the island window"
+            "the combined speed sat on the island {waited:?} after its 5 s island window ran \
+             out: the loop must wake at half the island window"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);
