@@ -418,11 +418,11 @@ impl SettingsPanel {
             for_speed.set_show_speed(index != 0);
         });
         let speed_shown = self.settings.borrow().show_speed;
-        window.set_pill_window(self.settings.borrow().pill_speed_window.to_u8() as i32);
-        window.set_pill_window_dimmed(!speed_shown);
-        let for_pill_window = Rc::clone(self);
-        window.on_pill_window_changed(move |index| {
-            for_pill_window.set_pill_speed_window(SpeedWindow::from_u8(index as u8));
+        window.set_island_window(self.settings.borrow().island_speed_window.to_u8() as i32);
+        window.set_island_window_dimmed(!speed_shown);
+        let for_island_window = Rc::clone(self);
+        window.on_island_window_changed(move |index| {
+            for_island_window.set_island_speed_window(SpeedWindow::from_u8(index as u8));
         });
         window.set_row_window(self.settings.borrow().row_speed_window.to_u8() as i32);
         window.set_row_window_dimmed(!speed_shown);
@@ -766,7 +766,7 @@ impl SettingsPanel {
             window.set_limit_ring(mode.to_u8() as i32);
             window.set_outer_ring_dimmed(mode != LimitRingMode::Both);
         }
-        self.redraw_pill();
+        self.redraw_collapsed();
     }
 
     fn set_outer_ring(&self, outer: OuterRing) {
@@ -778,7 +778,7 @@ impl SettingsPanel {
         if let Some(window) = self.shown() {
             window.set_outer_ring(outer.to_u8() as i32);
         }
-        self.redraw_pill();
+        self.redraw_collapsed();
     }
 
     fn save_limit_ring_choice(&self) {
@@ -811,19 +811,19 @@ impl SettingsPanel {
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
             window.set_show_speed(i32::from(show_speed));
-            window.set_pill_window_dimmed(!show_speed);
+            window.set_island_window_dimmed(!show_speed);
             window.set_row_window_dimmed(!show_speed);
         }
-        self.redraw_pill();
+        self.redraw_collapsed();
         self.redraw_rings();
     }
 
-    fn set_pill_speed_window(&self, speed: SpeedWindow) {
-        self.rings.speed.set_pill(speed);
-        self.settings.borrow_mut().pill_speed_window = speed;
-        self.save_pill_speed_window_choice();
+    fn set_island_speed_window(&self, speed: SpeedWindow) {
+        self.rings.speed.set_island(speed);
+        self.settings.borrow_mut().island_speed_window = speed;
+        self.save_island_speed_window_choice();
         if let Some(window) = self.shown() {
-            window.set_pill_window(speed.to_u8() as i32);
+            window.set_island_window(speed.to_u8() as i32);
         }
     }
 
@@ -848,12 +848,12 @@ impl SettingsPanel {
         }
     }
 
-    fn save_pill_speed_window_choice(&self) {
+    fn save_island_speed_window_choice(&self) {
         let settings = self.settings.borrow();
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_pill_speed_window(path, settings.pill_speed_window));
+            .map(|path| config::save_island_speed_window(path, settings.island_speed_window));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -872,7 +872,7 @@ impl SettingsPanel {
         }
     }
 
-    fn redraw_pill(&self) {
+    fn redraw_collapsed(&self) {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {
@@ -2052,7 +2052,7 @@ mod tests {
     }
 
     #[test]
-    fn the_outer_ring_control_goes_dim_while_the_pill_shows_one_ring() {
+    fn the_outer_ring_control_goes_dim_while_the_island_shows_one_ring() {
         crate::test_platform::install();
         let scratch = Scratch::new("outer-ring-dimmed");
         let path = scratch.file("session_filters = []\n");
@@ -2061,17 +2061,17 @@ mod tests {
         panel.attach(&window);
         assert!(
             !window.get_outer_ring_dimmed(),
-            "Outer ring starts dim although the pill shows both"
+            "Outer ring starts dim although the island shows both"
         );
         window.invoke_limit_ring_changed(3);
         assert!(
             window.get_outer_ring_dimmed(),
-            "Outer ring stayed live while the pill shows one ring"
+            "Outer ring stayed live while the island shows one ring"
         );
         window.invoke_limit_ring_changed(0);
         assert!(
             !window.get_outer_ring_dimmed(),
-            "Outer ring stayed dim after the pill went back to both"
+            "Outer ring stayed dim after the island went back to both"
         );
     }
 
@@ -2080,14 +2080,14 @@ mod tests {
         crate::test_platform::install();
         let scratch = Scratch::new("speed-windows");
         let path = scratch
-            .file("show_speed = true\npill_speed_window = \"15s\"\nrow_speed_window = \"2m\"\n");
+            .file("show_speed = true\nisland_speed_window = \"15s\"\nrow_speed_window = \"2m\"\n");
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
         assert_eq!(
-            window.get_pill_window(),
+            window.get_island_window(),
             SpeedWindow::S15.to_u8() as i32,
-            "the file says 15 s and the pill control starts elsewhere"
+            "the file says 15 s and the island window control starts elsewhere"
         );
         assert_eq!(
             window.get_row_window(),
@@ -2095,29 +2095,29 @@ mod tests {
             "the file says 2 m and the row control starts elsewhere"
         );
         assert!(
-            !window.get_pill_window_dimmed(),
-            "the pill window control is dim while the speed is on"
+            !window.get_island_window_dimmed(),
+            "the island window control is dim while the speed is on"
         );
         assert!(
             !window.get_row_window_dimmed(),
             "the row window control is dim while the speed is on"
         );
-        window.invoke_pill_window_changed(SpeedWindow::M5.to_u8() as i32);
-        assert_eq!(panel.settings.borrow().pill_speed_window, SpeedWindow::M5);
-        assert_eq!(panel.rings.speed.pill(), SpeedWindow::M5);
+        window.invoke_island_window_changed(SpeedWindow::M5.to_u8() as i32);
+        assert_eq!(panel.settings.borrow().island_speed_window, SpeedWindow::M5);
+        assert_eq!(panel.rings.speed.island(), SpeedWindow::M5);
         window.invoke_row_window_changed(SpeedWindow::S30.to_u8() as i32);
         assert_eq!(panel.settings.borrow().row_speed_window, SpeedWindow::S30);
         assert_eq!(panel.rings.speed.row(), SpeedWindow::S30);
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("pill_speed_window = \"5m\""), "{text}");
+        assert!(text.contains("island_speed_window = \"5m\""), "{text}");
         assert!(text.contains("row_speed_window = \"30s\""), "{text}");
         assert!(text.contains("show_speed = true"), "{text}");
-        assert_eq!(text.matches("pill_speed_window").count(), 1, "{text}");
+        assert_eq!(text.matches("island_speed_window").count(), 1, "{text}");
         assert_eq!(text.matches("row_speed_window").count(), 1, "{text}");
         assert_eq!(
-            window.get_pill_window(),
+            window.get_island_window(),
             SpeedWindow::M5.to_u8() as i32,
-            "the pill control did not move the highlight"
+            "the island window control did not move the highlight"
         );
         assert_eq!(
             window.get_row_window(),
@@ -2135,8 +2135,8 @@ mod tests {
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
         assert!(
-            window.get_pill_window_dimmed(),
-            "the pill window control is live although the speed is off"
+            window.get_island_window_dimmed(),
+            "the island window control is live although the speed is off"
         );
         assert!(
             window.get_row_window_dimmed(),
@@ -2144,8 +2144,8 @@ mod tests {
         );
         window.invoke_show_speed_changed(1);
         assert!(
-            !window.get_pill_window_dimmed(),
-            "the pill window control stayed dim after the speed went on"
+            !window.get_island_window_dimmed(),
+            "the island window control stayed dim after the speed went on"
         );
         assert!(
             !window.get_row_window_dimmed(),
@@ -2153,8 +2153,8 @@ mod tests {
         );
         window.invoke_show_speed_changed(0);
         assert!(
-            window.get_pill_window_dimmed(),
-            "the pill window control stayed live after the speed went off"
+            window.get_island_window_dimmed(),
+            "the island window control stayed live after the speed went off"
         );
         assert!(
             window.get_row_window_dimmed(),
@@ -2170,12 +2170,12 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        assert_eq!(window.get_pill_window(), SpeedWindow::M1.to_u8() as i32);
+        assert_eq!(window.get_island_window(), SpeedWindow::M1.to_u8() as i32);
         assert_eq!(window.get_row_window(), SpeedWindow::M5.to_u8() as i32);
     }
 
     #[test]
-    fn a_limit_ring_choice_redraws_the_pill_at_once() {
+    fn a_limit_ring_choice_redraws_the_island_at_once() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let scratch = Scratch::new("limit-ring-redraw");
@@ -2221,7 +2221,10 @@ mod tests {
         );
         assert!(island.get_ring_known(), "Both hid the known five-hour side");
         panel.set_limit_ring(LimitRingMode::Off);
-        assert!(!island.get_ring_visible(), "Off left the ring in the pill");
+        assert!(
+            !island.get_ring_visible(),
+            "Off left the ring in the island"
+        );
         panel.set_limit_ring(LimitRingMode::Week);
         assert!(island.get_ring_visible(), "Week hid the ring slot");
         assert!(
@@ -2959,22 +2962,26 @@ mod tests {
         assert_eq!(before, after, "a click on the dimmed control saved");
     }
 
-    fn pill_window_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+    fn island_window_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
         for step in 0..240 {
             let y = 40.0 + step as f32 * 2.0;
             click(window, RIGHT_SEGMENT_X, y);
-            if panel.rings.speed.pill() == SpeedWindow::M5 {
+            if panel.rings.speed.island() == SpeedWindow::M5 {
                 return Some(y);
             }
         }
         None
     }
 
-    fn pill_window_row_y_at(window: &SettingsWindow, panel: &SettingsPanel, x: f32) -> Option<f32> {
+    fn island_window_row_y_at(
+        window: &SettingsWindow,
+        panel: &SettingsPanel,
+        x: f32,
+    ) -> Option<f32> {
         for step in 0..160 {
             let y = 40.0 + step as f32 * 2.0;
             click(window, x, y);
-            if panel.rings.speed.pill() == SpeedWindow::M5 {
+            if panel.rings.speed.island() == SpeedWindow::M5 {
                 return Some(y);
             }
         }
@@ -2997,13 +3004,13 @@ mod tests {
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
         let expected = vec!["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
-        assert_eq!(window_options(window.get_pill_window_options()), expected);
+        assert_eq!(window_options(window.get_island_window_options()), expected);
         assert_eq!(window_options(window.get_row_window_options()), expected);
     }
 
     #[test]
-    fn the_pill_window_row_fits_the_minimum_width_and_a_click_on_the_five_second_segment_saves_5s()
-    {
+    fn the_island_window_row_fits_the_minimum_width_and_a_click_on_the_five_second_segment_saves_5s()
+     {
         crate::test_platform::install();
         let scratch = Scratch::new("speed-windows-5s-click");
         let path = scratch.file("show_speed = true\nsession_filters = []\n");
@@ -3011,18 +3018,23 @@ mod tests {
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
         crate::test_platform::render_last_window(560, 360);
-        let y = pill_window_row_y_at(&window, &panel, MIN_LAST_SEGMENT_X).expect(
-            "the last segment of the Pill window control is clickable at the minimum width",
+        let y = island_window_row_y_at(&window, &panel, MIN_LAST_SEGMENT_X).expect(
+            "the last segment of the Island window control is clickable at the minimum width",
         );
         click(&window, MIN_FIRST_SEGMENT_X, y);
-        let chosen = panel.settings.borrow().pill_speed_window.word().to_string();
+        let chosen = panel
+            .settings
+            .borrow()
+            .island_speed_window
+            .word()
+            .to_string();
         let saved = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
             chosen, "5s",
-            "the first segment of the Pill window control is not 5 s"
+            "the first segment of the Island window control is not 5 s"
         );
         assert!(
-            saved.contains("pill_speed_window = \"5s\""),
+            saved.contains("island_speed_window = \"5s\""),
             "the click did not save the 5 s window: {saved}"
         );
     }
@@ -3036,23 +3048,26 @@ mod tests {
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
         crate::test_platform::render_last_window(720, 640);
-        let y =
-            pill_window_row_y(&window, &panel).expect("a click reaches the Pill window control");
+        let y = island_window_row_y(&window, &panel)
+            .expect("a click reaches the Island window control");
         click(&window, LEFT_SEGMENT_X, y);
-        let landed = panel.settings.borrow().pill_speed_window;
+        let landed = panel.settings.borrow().island_speed_window;
         assert_ne!(landed, SpeedWindow::M5, "the live click did not land");
         window.invoke_show_speed_changed(0);
         let before = std::fs::read_to_string(&path).unwrap();
         crate::test_platform::render_last_window(720, 640);
         click(&window, LEFT_SEGMENT_X, y);
-        let dimmed = panel.settings.borrow().pill_speed_window;
+        let dimmed = panel.settings.borrow().island_speed_window;
         let after = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(dimmed, landed, "a dimmed Pill window control took a click");
+        assert_eq!(
+            dimmed, landed,
+            "a dimmed Island window control took a click"
+        );
         assert_eq!(before, after, "a click on the dimmed control saved");
     }
 
     #[test]
-    fn the_outer_ring_choice_swaps_the_pill_at_once() {
+    fn the_outer_ring_choice_swaps_the_island_at_once() {
         use agent_island_core::limits::LimitKind;
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
@@ -3122,7 +3137,7 @@ mod tests {
     }
 
     #[test]
-    fn a_speed_choice_reaches_the_pill_the_rows_and_the_file_at_once() {
+    fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
         use agent_island_core::island::SessionRow;
         use agent_island_core::session::Provider;
         crate::test_platform::install();

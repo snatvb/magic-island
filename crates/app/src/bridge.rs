@@ -1025,7 +1025,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_carries_the_live_speed_only_while_something_runs() {
+    fn the_island_carries_the_live_speed_only_while_something_runs() {
         let mut live = snapshot(
             running(vec![Provider::Claude], 5.0, 1),
             LimitRings::default(),
@@ -1038,7 +1038,7 @@ mod tests {
         let view = collapsed_view(&idle, LimitRingMode::Off, OuterRing::FiveHour, true);
         assert_eq!(
             view.speed, "",
-            "the pill must stay as it was while nothing runs"
+            "the island must stay as it was while nothing runs"
         );
     }
 
@@ -1055,7 +1055,7 @@ mod tests {
     }
 
     #[test]
-    fn show_collapsed_puts_the_speed_text_on_the_pill() {
+    fn show_collapsed_puts_the_speed_text_on_the_island() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let mut live = snapshot(
@@ -1116,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_hides_the_speed_text_when_the_switch_is_off() {
+    fn the_island_hides_the_speed_text_when_the_switch_is_off() {
         let snapshot = live_snapshot_with_row(240.0);
         let on = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true);
         assert_eq!(on.speed, "240 t/s");
@@ -1138,7 +1138,7 @@ mod tests {
     }
 
     #[test]
-    fn an_off_speed_switch_leaves_the_running_pill_as_narrow_as_a_pill_without_speed() {
+    fn an_off_speed_switch_leaves_the_running_island_as_narrow_as_an_island_without_speed() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         island.set_running_presence(1.0);
@@ -1148,13 +1148,13 @@ mod tests {
             &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
-        let with_speed = island.get_pill_width();
+        let with_speed = island.get_island_width();
         show_collapsed(
             &island,
             &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, false),
         );
         crate::test_platform::render_last_window(640, 200);
-        let off_width = island.get_pill_width();
+        let off_width = island.get_island_width();
         assert!(
             with_speed > off_width,
             "the speed text costs no room even when it is shown: {with_speed} vs {off_width}"
@@ -1167,11 +1167,11 @@ mod tests {
         );
         crate::test_platform::render_last_window(640, 200);
         assert!(
-            (island.get_pill_width() - off_width).abs() < 0.01,
-            "an off switch leaves {}px of padding: a pill that never measured speed is \
+            (island.get_island_width() - off_width).abs() < 0.01,
+            "an off switch leaves {}px of padding: an island that never measured speed is \
              {}px wide",
-            island.get_pill_width() - off_width,
-            island.get_pill_width()
+            island.get_island_width() - off_width,
+            island.get_island_width()
         );
     }
 
@@ -1205,7 +1205,7 @@ mod tests {
     }
 
     #[test]
-    fn the_limit_ring_switches_answer_for_the_pill() {
+    fn the_limit_ring_switches_answer_for_the_island() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, two_windows());
         let now = utc("2026-11-25T06:20:00Z");
         let five_outside = switches(
@@ -1313,13 +1313,13 @@ mod tests {
         }
     }
 
-    const PILL_W: u32 = 640;
-    const PILL_H: u32 = 200;
+    const ISLAND_W: u32 = 640;
+    const ISLAND_H: u32 = 200;
 
     fn ring_box(island: &IslandWindow, has_inner: bool) -> (usize, usize, usize) {
         let size = if has_inner { 22.0 } else { 18.0 };
-        let centre_x = island.get_pill_x() + island.get_pill_width() - 10.0 - size / 2.0;
-        let centre_y = island.get_pill_y() + island.get_pill_height() / 2.0;
+        let centre_x = island.get_island_x() + island.get_island_width() - 10.0 - size / 2.0;
+        let centre_y = island.get_island_y() + island.get_island_height() / 2.0;
         let left = (centre_x - size / 2.0 - 1.0).floor() as usize;
         let top = (centre_y - size / 2.0 - 1.0).floor() as usize;
         (left, top, size as usize + 2)
@@ -1328,12 +1328,12 @@ mod tests {
     fn ring_box_hash(island: &IslandWindow, view: &CollapsedView) -> u64 {
         show_collapsed(island, view);
         island.set_ring_refreshing(false);
-        let buffer = crate::test_platform::render_last_window_to_buffer(PILL_W, PILL_H);
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
         let (left, top, span) = ring_box(island, view.has_inner);
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         for y in top..top + span {
             for x in left..left + span {
-                let pixel = buffer[y * PILL_W as usize + x];
+                let pixel = buffer[y * ISLAND_W as usize + x];
                 for byte in [pixel.r, pixel.g, pixel.b] {
                     hash ^= byte as u64;
                     hash = hash.wrapping_mul(0x0100_0000_01b3);
@@ -1344,14 +1344,14 @@ mod tests {
     }
 
     fn spinner_pixels_in_ring_box(island: &IslandWindow, has_inner: bool) -> usize {
-        let buffer = crate::test_platform::render_last_window_to_buffer(PILL_W, PILL_H);
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
         let (left, top, span) = ring_box(island, has_inner);
         buffer
             .iter()
             .enumerate()
             .filter(|(index, pixel)| {
-                let x = index % PILL_W as usize;
-                let y = index / PILL_W as usize;
+                let x = index % ISLAND_W as usize;
+                let y = index / ISLAND_W as usize;
                 x >= left
                     && x < left + span
                     && y >= top
@@ -1373,7 +1373,7 @@ mod tests {
     ];
 
     #[test]
-    fn the_pill_rings_render_the_reviewed_pixels() {
+    fn the_island_rings_render_the_reviewed_pixels() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let cases = [
@@ -1429,7 +1429,7 @@ mod tests {
             .collect();
         assert!(
             changed.is_empty(),
-            "the pill ring render changed for {changed:?}"
+            "the island ring render changed for {changed:?}"
         );
         let snapshot = snapshot(
             Collapsed::Idle { today_usd: 1.0 },
@@ -1470,7 +1470,7 @@ mod tests {
     use slint::platform::WindowEvent;
 
     const TRACK_R: f32 = 44.0;
-    const SPILL_LIMIT: usize = 16;
+    const OVERFLOW_LIMIT: usize = 16;
     const UNCOVERED_LIMIT: usize = 20;
     const MAX_EMPTY_SPEED_GAP: usize = 19;
 
@@ -1479,10 +1479,10 @@ mod tests {
         colour: (u8, u8, u8),
         tolerance: u8,
     ) -> Vec<usize> {
-        (0..PILL_W as usize)
+        (0..ISLAND_W as usize)
             .filter(|&x| {
-                (0..PILL_H as usize).any(|y| {
-                    let pixel = buffer[y * PILL_W as usize + x];
+                (0..ISLAND_H as usize).any(|y| {
+                    let pixel = buffer[y * ISLAND_W as usize + x];
                     pixel.r.abs_diff(colour.0) <= tolerance
                         && pixel.g.abs_diff(colour.1) <= tolerance
                         && pixel.b.abs_diff(colour.2) <= tolerance
@@ -1493,7 +1493,7 @@ mod tests {
 
     fn ring_start_in(buffer: &[slint::Rgb8Pixel]) -> usize {
         let track = columns_with(buffer, (0x2c, 0x2c, 0x2e), 0);
-        (PILL_W as usize / 2..)
+        (ISLAND_W as usize / 2..)
             .find(|&start| (start..start + 12).all(|x| track.contains(&x)))
             .expect("a ring track wide enough to measure")
     }
@@ -1543,13 +1543,13 @@ mod tests {
     }
 
     fn render_ring(island: &IslandWindow, view: &CollapsedView, scale: f32) -> RingSample {
-        let width = (PILL_W as f32 * scale).ceil() as u32;
-        let height = (PILL_H as f32 * scale).ceil() as u32;
+        let width = (ISLAND_W as f32 * scale).ceil() as u32;
+        let height = (ISLAND_H as f32 * scale).ceil() as u32;
         let pixels = crate::test_platform::render_last_window_to_buffer(width, height);
         let size = if view.has_inner { 22.0 } else { 18.0 };
         let centre = (
-            (island.get_pill_x() + island.get_pill_width() - 10.0 - size / 2.0) * scale,
-            (island.get_pill_y() + island.get_pill_height() / 2.0) * scale,
+            (island.get_island_x() + island.get_island_width() - 10.0 - size / 2.0) * scale,
+            (island.get_island_y() + island.get_island_height() / 2.0) * scale,
         );
         RingSample {
             width: width as usize,
@@ -1622,7 +1622,7 @@ mod tests {
     }
 
     fn arc_fit(arc: &RingSample, track: &RingSample, band: (f32, f32)) -> (usize, usize) {
-        let (mut spill, mut uncovered) = (0, 0);
+        let (mut overflow, mut uncovered) = (0, 0);
         for point in arc.points() {
             if point.radius < band.0 - 1.0 || point.radius >= band.1 + 1.0 {
                 continue;
@@ -1633,13 +1633,13 @@ mod tests {
             let a = arc_cover(arc, track, &point);
             let t = track_cover(track, &point);
             if a > 0.1 && t < 0.02 {
-                spill += 1;
+                overflow += 1;
             }
             if point.radius >= band.0 && point.radius < band.1 && t > 0.98 && a < 0.9 {
                 uncovered += 1;
             }
         }
-        (spill, uncovered)
+        (overflow, uncovered)
     }
 
     fn idle_view(mode: LimitRingMode, rings: LimitRings) -> CollapsedView {
@@ -1686,16 +1686,16 @@ mod tests {
                 ("inner", &both_arcs, &both_tracks, (4.0, 7.0)),
                 ("single", &single_arc, &single_tracks, (6.0, 9.0)),
             ] {
-                let (spill, uncovered) = arc_fit(arc, track, band);
-                report.push((scale, label, spill, uncovered));
+                let (overflow, uncovered) = arc_fit(arc, track, band);
+                report.push((scale, label, overflow, uncovered));
             }
         }
         assert!(
             report
                 .iter()
-                .all(|(_, _, spill, uncovered)| *spill <= SPILL_LIMIT
+                .all(|(_, _, overflow, uncovered)| *overflow <= OVERFLOW_LIMIT
                     && *uncovered <= UNCOVERED_LIMIT),
-            "arcs left their tracks (scale, ring, spill, uncovered): {report:?}"
+            "arcs left their tracks (scale, ring, overflow, uncovered): {report:?}"
         );
     }
 
@@ -1780,7 +1780,7 @@ mod tests {
                     show_speed,
                 ),
             );
-            let buffer = crate::test_platform::render_last_window_to_buffer(PILL_W, PILL_H);
+            let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
             let ring_start = ring_start_in(&buffer);
             let text_end = columns_with(&buffer, (0x98, 0x98, 0x9f), 12)
                 .into_iter()
@@ -2148,7 +2148,7 @@ mod tests {
         assert_eq!(view.rows[0].speed, "98 t/s");
         show_expanded(&island, &view);
         let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-        let content_right = island.get_pill_x() + island.get_pill_width() - 14.0;
+        let content_right = island.get_island_x() + island.get_island_width() - 14.0;
         let band_left = (content_right - 52.0) as usize;
         let band_right = content_right as usize;
         let ink = (14..38)
@@ -2164,7 +2164,7 @@ mod tests {
             ink >= 8,
             "the speed column of the row drew no secondary ink in [{band_left}, {band_right}): \
              the row overflowed the {room}px panel or the speed is missing",
-            room = island.get_pill_width() - 28.0,
+            room = island.get_island_width() - 28.0,
         );
     }
 
@@ -2927,7 +2927,7 @@ mod tests {
     }
 
     #[test]
-    fn the_off_pill_is_narrower_than_the_fuller_pill_by_the_ring_box_and_its_padding() {
+    fn the_off_island_is_narrower_than_the_fuller_island_by_the_ring_box_and_its_padding() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let snapshot = snapshot(
@@ -2943,17 +2943,17 @@ mod tests {
             &collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
-        let with_ring = island.get_pill_width();
+        let with_ring = island.get_island_width();
         show_collapsed(
             &island,
             &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
-        let without_ring = island.get_pill_width();
+        let without_ring = island.get_island_width();
         assert_eq!(
             with_ring - without_ring,
             18.0 + 8.0,
-            "the Off pill must lose exactly the ring box and its left padding"
+            "the Off island must lose exactly the ring box and its left padding"
         );
     }
 
@@ -2972,8 +2972,8 @@ mod tests {
         island.set_ring_inner_known(false);
         island.set_ring_refreshing(false);
         let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-        let centre_x = island.get_pill_x() + island.get_pill_width() - 10.0 - 9.0;
-        let centre_y = island.get_pill_y() + island.get_pill_height() / 2.0;
+        let centre_x = island.get_island_x() + island.get_island_width() - 10.0 - 9.0;
+        let centre_y = island.get_island_y() + island.get_island_height() / 2.0;
         let pixel = |x: f32, y: f32| -> slint::Rgb8Pixel {
             buffer[y.floor() as usize * 640 + x.floor() as usize]
         };
@@ -3435,7 +3435,7 @@ mod tests {
             &collapsed_view(&unknown, LimitRingMode::Off, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
-        let off = island.get_pill_width();
+        let off = island.get_island_width();
         for mode in [
             LimitRingMode::Both,
             LimitRingMode::FiveHour,
@@ -3450,8 +3450,8 @@ mod tests {
             show_collapsed(&island, &view);
             crate::test_platform::render_last_window(640, 200);
             assert!(
-                island.get_pill_width() > off,
-                "{mode:?} pill is as narrow as Off while limits are unknown"
+                island.get_island_width() > off,
+                "{mode:?} island is as narrow as Off while limits are unknown"
             );
             assert!(!island.get_ring_known());
         }

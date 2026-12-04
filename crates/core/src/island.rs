@@ -398,14 +398,14 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
 
     let live_tokens_per_second = (running_count > 0)
         .then(|| {
-            let window = window_delta(windows.pill);
+            let window = window_delta(windows.island);
             sessions
                 .iter()
                 .map(|session| session.output_tokens_ended_between(now - window, now))
                 .sum::<u64>()
         })
         .filter(|tokens| *tokens > 0)
-        .map(|tokens| tokens as f64 / windows.pill.seconds() as f64);
+        .map(|tokens| tokens as f64 / windows.island.seconds() as f64);
 
     candidates.sort_by(|a, b| {
         b.running
@@ -877,7 +877,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_speed_divides_the_last_minutes_output_by_its_window() {
+    fn the_island_speed_divides_the_last_minutes_output_by_its_window() {
         let now = utc("2026-12-02T12:00:00Z");
         let first = running_with_output(
             Provider::Claude,
@@ -901,7 +901,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_speed_is_out_while_nothing_runs_or_the_minute_counted_nothing() {
+    fn the_island_speed_is_out_while_nothing_runs_or_the_minute_counted_nothing() {
         let now = utc("2026-12-02T12:00:00Z");
         let closed = {
             let mut session = Session::new(Provider::Claude, "a".to_string());
@@ -919,7 +919,7 @@ mod tests {
         assert_eq!(
             snapshot(&[closed], &[], "2026-12-02T12:00:00Z", 0).live_tokens_per_second,
             None,
-            "a closed session must not light the pill speed"
+            "a closed session must not light the island speed"
         );
         let stale = running_with_output(
             Provider::Claude,
@@ -936,7 +936,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_window_decides_which_output_counts_and_what_it_is_divided_by() {
+    fn the_island_window_decides_which_output_counts_and_what_it_is_divided_by() {
         let now = utc("2026-12-02T12:00:00Z");
         let sessions = || {
             [
@@ -962,7 +962,7 @@ mod tests {
             "2026-12-02T12:00:00Z",
             0,
             SpeedWindows {
-                pill: SpeedWindow::M1,
+                island: SpeedWindow::M1,
                 row: SpeedWindow::M5,
             },
         );
@@ -979,7 +979,7 @@ mod tests {
             "2026-12-02T12:00:00Z",
             0,
             SpeedWindows {
-                pill: SpeedWindow::S15,
+                island: SpeedWindow::S15,
                 row: SpeedWindow::M5,
             },
         );
@@ -993,7 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn the_five_second_pill_window_counts_an_answer_three_seconds_ago_and_not_one_seven_seconds_ago()
+    fn the_five_second_island_window_counts_an_answer_three_seconds_ago_and_not_one_seven_seconds_ago()
      {
         let now = utc("2026-12-02T12:00:00Z");
         let sessions = [
@@ -1018,7 +1018,7 @@ mod tests {
             "2026-12-02T12:00:00Z",
             0,
             SpeedWindows {
-                pill: SpeedWindow::S5,
+                island: SpeedWindow::S5,
                 row: SpeedWindow::M5,
             },
         );
@@ -1047,7 +1047,7 @@ mod tests {
             "2026-12-02T12:00:00Z",
             0,
             SpeedWindows {
-                pill: SpeedWindow::M1,
+                island: SpeedWindow::M1,
                 row: SpeedWindow::M5,
             },
         );
@@ -1061,7 +1061,7 @@ mod tests {
             "2026-12-02T12:00:00Z",
             0,
             SpeedWindows {
-                pill: SpeedWindow::M1,
+                island: SpeedWindow::M1,
                 row: SpeedWindow::M2,
             },
         );

@@ -254,7 +254,7 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
             &source.snapshot(),
             loaded.settings.limit_ring,
             loaded.settings.outer_ring,
-            loaded.settings.pill_speed_window,
+            loaded.settings.island_speed_window,
         )
     );
     Ok(())

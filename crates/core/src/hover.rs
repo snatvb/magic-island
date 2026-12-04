@@ -110,7 +110,7 @@ fn resting_expansion(side: Side) -> f32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PillRect {
+pub struct CollapsedRect {
     pub x: f32,
     pub y: f32,
     pub width: f32,
@@ -119,14 +119,14 @@ pub struct PillRect {
 
 pub fn pointer_inside(
     window_origin: (i32, i32),
-    pill: PillRect,
+    collapsed: CollapsedRect,
     scale: f64,
     cursor: (i32, i32),
 ) -> bool {
-    let left = window_origin.0 as f64 + pill.x as f64 * scale;
-    let top = window_origin.1 as f64 + pill.y as f64 * scale;
-    let right = left + pill.width as f64 * scale;
-    let bottom = top + pill.height as f64 * scale;
+    let left = window_origin.0 as f64 + collapsed.x as f64 * scale;
+    let top = window_origin.1 as f64 + collapsed.y as f64 * scale;
+    let right = left + collapsed.width as f64 * scale;
+    let bottom = top + collapsed.height as f64 * scale;
     let x = f64::from(cursor.0);
     let y = f64::from(cursor.1);
     left <= x && x < right && top <= y && y < bottom
@@ -144,8 +144,8 @@ mod tests {
         assert!((actual - expected).abs() < 0.001, "{actual} vs {expected}");
     }
 
-    fn pill(x: f32, y: f32, width: f32, height: f32) -> PillRect {
-        PillRect {
+    fn collapsed(x: f32, y: f32, width: f32, height: f32) -> CollapsedRect {
+        CollapsedRect {
             x,
             y,
             width,
@@ -355,7 +355,7 @@ mod tests {
     fn inside_at_top_left_corner() {
         assert!(pointer_inside(
             (100, 8),
-            pill(23.0, 0.0, 146.0, 36.0),
+            collapsed(23.0, 0.0, 146.0, 36.0),
             1.0,
             (123, 8)
         ));
@@ -365,7 +365,7 @@ mod tests {
     fn inside_at_last_pixel_before_edges() {
         assert!(pointer_inside(
             (100, 8),
-            pill(23.0, 0.0, 146.0, 36.0),
+            collapsed(23.0, 0.0, 146.0, 36.0),
             1.0,
             (268, 43)
         ));
@@ -375,7 +375,7 @@ mod tests {
     fn outside_at_right_edge() {
         assert!(!pointer_inside(
             (100, 8),
-            pill(23.0, 0.0, 146.0, 36.0),
+            collapsed(23.0, 0.0, 146.0, 36.0),
             1.0,
             (269, 8)
         ));
@@ -385,7 +385,7 @@ mod tests {
     fn outside_before_left_edge() {
         assert!(!pointer_inside(
             (100, 8),
-            pill(23.0, 0.0, 146.0, 36.0),
+            collapsed(23.0, 0.0, 146.0, 36.0),
             1.0,
             (122, 8)
         ));
@@ -395,7 +395,7 @@ mod tests {
     fn outside_at_bottom_edge() {
         assert!(!pointer_inside(
             (100, 8),
-            pill(23.0, 0.0, 146.0, 36.0),
+            collapsed(23.0, 0.0, 146.0, 36.0),
             1.0,
             (123, 44)
         ));
@@ -405,7 +405,7 @@ mod tests {
     fn outside_above_top_edge() {
         assert!(!pointer_inside(
             (100, 8),
-            pill(23.0, 0.0, 146.0, 36.0),
+            collapsed(23.0, 0.0, 146.0, 36.0),
             1.0,
             (123, 7)
         ));
@@ -415,7 +415,7 @@ mod tests {
     fn inside_scaled_at_top_left() {
         assert!(pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 100.0, 36.0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
             1.5,
             (15, 0)
         ));
@@ -425,7 +425,7 @@ mod tests {
     fn outside_scaled_before_left_edge() {
         assert!(!pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 100.0, 36.0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
             1.5,
             (14, 0)
         ));
@@ -435,7 +435,7 @@ mod tests {
     fn inside_scaled_at_last_pixel() {
         assert!(pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 100.0, 36.0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
             1.5,
             (164, 53)
         ));
@@ -445,7 +445,7 @@ mod tests {
     fn outside_scaled_at_right_edge() {
         assert!(!pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 100.0, 36.0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
             1.5,
             (165, 0)
         ));
@@ -455,7 +455,7 @@ mod tests {
     fn outside_scaled_at_bottom_edge() {
         assert!(!pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 100.0, 36.0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
             1.5,
             (15, 54)
         ));
@@ -465,7 +465,7 @@ mod tests {
     fn inside_on_monitor_left_of_primary() {
         assert!(pointer_inside(
             (-1920, 8),
-            pill(0.0, 0.0, 146.0, 36.0),
+            collapsed(0.0, 0.0, 146.0, 36.0),
             1.0,
             (-1920, 8)
         ));
@@ -475,27 +475,27 @@ mod tests {
     fn outside_left_of_monitor_on_secondary_monitor() {
         assert!(!pointer_inside(
             (-1920, 8),
-            pill(0.0, 0.0, 146.0, 36.0),
+            collapsed(0.0, 0.0, 146.0, 36.0),
             1.0,
             (-1921, 8)
         ));
     }
 
     #[test]
-    fn zero_width_pill_contains_nothing() {
+    fn zero_width_collapsed_rect_contains_nothing() {
         assert!(!pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 0.0, 36.0),
+            collapsed(10.0, 0.0, 0.0, 36.0),
             1.0,
             (10, 0)
         ));
     }
 
     #[test]
-    fn zero_height_pill_contains_nothing() {
+    fn zero_height_collapsed_rect_contains_nothing() {
         assert!(!pointer_inside(
             (0, 0),
-            pill(10.0, 0.0, 100.0, 0.0),
+            collapsed(10.0, 0.0, 100.0, 0.0),
             1.0,
             (10, 0)
         ));

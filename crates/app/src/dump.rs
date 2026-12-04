@@ -16,7 +16,7 @@ pub fn render_snapshot(
     snapshot: &IslandSnapshot,
     mode: LimitRingMode,
     outer: OuterRing,
-    pill_window: SpeedWindow,
+    island_window: SpeedWindow,
 ) -> String {
     let mut text = String::new();
     match &snapshot.collapsed {
@@ -57,7 +57,7 @@ pub fn render_snapshot(
         snapshot
             .live_tokens_per_second
             .map_or_else(|| "-".to_string(), |speed| format!("{speed:.1}")),
-        pill_window.word()
+        island_window.word()
     );
     let _ = writeln!(text, "today {}", format_usd(snapshot.today_usd));
     let _ = writeln!(text, "week {}", format_usd(snapshot.week_usd));
@@ -261,12 +261,12 @@ mod tests {
         render_snapshot(snapshot, mode, outer, SpeedWindow::M1)
     }
 
-    fn dump_with_window(snapshot: &IslandSnapshot, pill_window: SpeedWindow) -> String {
+    fn dump_with_window(snapshot: &IslandSnapshot, island_window: SpeedWindow) -> String {
         render_snapshot(
             snapshot,
             LimitRingMode::Both,
             OuterRing::FiveHour,
-            pill_window,
+            island_window,
         )
     }
 

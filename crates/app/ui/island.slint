@@ -533,10 +533,10 @@ export component IslandWindow inherits Window {
     out property <length> model-amounts-preferred: shares-probe.model-amounts-preferred;
     out property <length> agent-amounts-width: shares-probe.agent-amounts-width;
     out property <length> agent-amounts-preferred: shares-probe.agent-amounts-preferred;
-    out property <length> pill-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
-    out property <length> pill-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
-    out property <length> pill-x: (root.width - root.pill-width) * root.h-align;
-    out property <length> pill-y: (root.height - root.pill-height) * root.v-align;
+    out property <length> island-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
+    out property <length> island-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
+    out property <length> island-x: (root.width - root.island-width) * root.h-align;
+    out property <length> island-y: (root.height - root.island-height) * root.v-align;
     callback expanded-height-changed();
     callback running-changed();
     callback drag-pressed();
@@ -549,10 +549,10 @@ export component IslandWindow inherits Window {
         root.running-changed();
     }
     Rectangle {
-        x: root.pill-x;
-        y: root.pill-y;
-        width: root.pill-width;
-        height: root.pill-height;
+        x: root.island-x;
+        y: root.island-y;
+        width: root.island-width;
+        height: root.island-height;
         border-radius: 18px;
         background: Theme.ground;
         clip: true;
@@ -637,7 +637,7 @@ export component IslandWindow inherits Window {
             if root.ring-visible : VerticalLayout {
                 padding-left: 8px;
                 alignment: center;
-                pill-ring := Ring {
+                collapsed-ring := Ring {
                     known: root.ring-known;
                     left: root.ring-left;
                     tone: root.ring-tone;
@@ -1120,9 +1120,9 @@ export component SettingsWindow inherits Window {
     in property <bool> outer-ring-dimmed: true;
     in property <int> show-speed: 0;
     out property <[string]> show-speed-options: ["Off", "On"];
-    in property <int> pill-window: 3;
-    out property <[string]> pill-window-options: ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
-    in property <bool> pill-window-dimmed: true;
+    in property <int> island-window: 3;
+    out property <[string]> island-window-options: ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
+    in property <bool> island-window-dimmed: true;
     in property <int> row-window: 5;
     out property <[string]> row-window-options: ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
     in property <bool> row-window-dimmed: true;
@@ -1136,7 +1136,7 @@ export component SettingsWindow inherits Window {
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback show-speed-changed(int);
-    callback pill-window-changed(int);
+    callback island-window-changed(int);
     callback row-window-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
@@ -1159,7 +1159,7 @@ export component SettingsWindow inherits Window {
             HorizontalLayout {
                 padding-left: 16px;
                 SectionHeader {
-                    text: "PILL";
+                    text: "ISLAND";
                 }
             }
             Rectangle { height: 6px; }
@@ -1177,7 +1177,7 @@ export component SettingsWindow inherits Window {
                         spacing: 12px;
                         Text {
                             horizontal-stretch: 1;
-                            text: "Show the limit rings in the collapsed pill";
+                            text: "Show the limit rings in the collapsed island";
                             color: Theme.label;
                             font-size: 14px;
                             wrap: word-wrap;
@@ -1263,18 +1263,18 @@ export component SettingsWindow inherits Window {
                         spacing: 12px;
                         Text {
                             horizontal-stretch: 1;
-                            text: "Pill window";
+                            text: "Island window";
                             color: Theme.label;
                             font-size: 14px;
                             vertical-alignment: center;
                         }
                         SegmentedChoice {
                             width: 280px;
-                            selected: root.pill-window;
-                            options: root.pill-window-options;
-                            dimmed: root.pill-window-dimmed;
+                            selected: root.island-window;
+                            options: root.island-window-options;
+                            dimmed: root.island-window-dimmed;
                             chosen(index) => {
-                                root.pill-window-changed(index);
+                                root.island-window-changed(index);
                             }
                         }
                     }

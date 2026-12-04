@@ -1,4 +1,4 @@
-use agent_island_core::hover::PillRect;
+use agent_island_core::hover::CollapsedRect;
 use agent_island_core::settings::{Anchor, Placement, Position};
 use agent_island_win::{
     HorizontalAnchor, Monitor, ScreenRect, Spot, VerticalAnchor, free_spot, nearest_snap,
@@ -83,11 +83,15 @@ pub fn anchor_for(horizontal: HorizontalAnchor, vertical: VerticalAnchor) -> Anc
     }
 }
 
-pub fn pill_screen_rect(window_origin: (i32, i32), pill: PillRect, scale: f64) -> ScreenRect {
-    let left = window_origin.0 + (f64::from(pill.x) * scale).round() as i32;
-    let top = window_origin.1 + (f64::from(pill.y) * scale).round() as i32;
-    let width = (f64::from(pill.width) * scale).round() as i32;
-    let height = (f64::from(pill.height) * scale).round() as i32;
+pub fn island_screen_rect(
+    window_origin: (i32, i32),
+    collapsed: CollapsedRect,
+    scale: f64,
+) -> ScreenRect {
+    let left = window_origin.0 + (f64::from(collapsed.x) * scale).round() as i32;
+    let top = window_origin.1 + (f64::from(collapsed.y) * scale).round() as i32;
+    let width = (f64::from(collapsed.width) * scale).round() as i32;
+    let height = (f64::from(collapsed.height) * scale).round() as i32;
     ScreenRect {
         left,
         top,
@@ -108,13 +112,13 @@ pub fn dragged_origin(
 }
 
 pub fn dropped(
-    pill: ScreenRect,
+    island: ScreenRect,
     monitor: &Monitor,
     margin: i32,
     threshold: i32,
     moved: Spot,
 ) -> (Spot, Position) {
-    let (spot, placement) = match nearest_snap(pill, monitor.work_area, margin, threshold) {
+    let (spot, placement) = match nearest_snap(island, monitor.work_area, margin, threshold) {
         Some(snap) => (
             snap,
             Placement::Snapped {
@@ -122,7 +126,7 @@ pub fn dropped(
             },
         ),
         None => {
-            let free = free_spot(pill, monitor.work_area);
+            let free = free_spot(island, monitor.work_area);
             let spot = if free.horizontal == moved.horizontal && free.vertical == moved.vertical {
                 moved
             } else {
@@ -419,8 +423,8 @@ mod tests {
         }
     }
 
-    fn pill(x: f32, y: f32, width: f32, height: f32) -> PillRect {
-        PillRect {
+    fn collapsed(x: f32, y: f32, width: f32, height: f32) -> CollapsedRect {
+        CollapsedRect {
             x,
             y,
             width,
@@ -493,25 +497,25 @@ mod tests {
     }
 
     #[test]
-    fn pill_screen_rect_follows_the_window_origin() {
+    fn island_screen_rect_follows_the_window_origin() {
         assert_eq!(
-            pill_screen_rect((1707, 8), pill(140.0, 0.0, 146.0, 36.0), 1.0),
+            island_screen_rect((1707, 8), collapsed(140.0, 0.0, 146.0, 36.0), 1.0),
             rect(1847, 8, 1993, 44)
         );
     }
 
     #[test]
-    fn pill_screen_rect_scales_and_rounds_half_away_from_zero() {
+    fn island_screen_rect_scales_and_rounds_half_away_from_zero() {
         assert_eq!(
-            pill_screen_rect((0, 0), pill(10.4, 0.0, 100.0, 36.0), 1.5),
+            island_screen_rect((0, 0), collapsed(10.4, 0.0, 100.0, 36.0), 1.5),
             rect(16, 0, 166, 54)
         );
     }
 
     #[test]
-    fn pill_screen_rect_rounds_on_a_negative_side_monitor() {
+    fn island_screen_rect_rounds_on_a_negative_side_monitor() {
         assert_eq!(
-            pill_screen_rect((-1920, 100), pill(0.0, 0.0, 146.0, 36.0), 1.25),
+            island_screen_rect((-1920, 100), collapsed(0.0, 0.0, 146.0, 36.0), 1.25),
             rect(-1920, 100, -1737, 145)
         );
     }
@@ -535,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn dropped_snaps_a_pill_near_top_center() {
+    fn dropped_snaps_an_island_near_top_center() {
         let (landed, saved) = dropped(
             rect(887, 8, 1033, 44),
             &first(),
@@ -573,7 +577,7 @@ mod tests {
     }
 
     #[test]
-    fn dropped_keeps_a_pill_one_pixel_beyond_the_threshold() {
+    fn dropped_keeps_an_island_one_pixel_beyond_the_threshold() {
         let (landed, saved) = dropped(
             rect(41, 8, 187, 44),
             &first(),
@@ -592,7 +596,7 @@ mod tests {
     }
 
     #[test]
-    fn dropped_places_a_pill_dropped_in_the_open() {
+    fn dropped_places_an_island_dropped_in_the_open() {
         let (landed, saved) = dropped(
             rect(100, 300, 246, 336),
             &first(),
@@ -611,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn dropped_measures_a_free_point_from_the_pill_edges() {
+    fn dropped_measures_a_free_point_from_the_island_edges() {
         let (landed, saved) = dropped(
             rect(1207, 600, 1353, 636),
             &first(),
@@ -649,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn dropped_snaps_a_pill_near_the_far_bottom_right() {
+    fn dropped_snaps_an_island_near_the_far_bottom_right() {
         let (landed, saved) = dropped(
             rect(4326, 1356, 4472, 1392),
             &second(),
@@ -679,11 +683,11 @@ mod tests {
             (rect(2020, 600, 2166, 636), second()),
             (rect(4326, 1356, 4472, 1392), second()),
         ];
-        for (pill, monitor) in drops {
-            let moved = free_spot(pill, monitor.work_area);
-            let (landed, saved) = dropped(pill, &monitor, MARGIN, THRESHOLD, moved);
+        for (island, monitor) in drops {
+            let moved = free_spot(island, monitor.work_area);
+            let (landed, saved) = dropped(island, &monitor, MARGIN, THRESHOLD, moved);
             let placed = resolve(&saved, &monitors, MARGIN).expect("two monitors");
-            assert_eq!(placed.spot, landed, "pill {pill:?} on {}", monitor.name);
+            assert_eq!(placed.spot, landed, "island {island:?} on {}", monitor.name);
             assert_eq!(placed.work_area, monitor.work_area);
         }
     }
@@ -793,46 +797,46 @@ mod tests {
         anchored_rect(anchor, size, spot.horizontal, spot.vertical, work_area)
     }
 
-    fn collapsed_pill_on_screen(
+    fn collapsed_island_on_screen(
         spot: Spot,
         work_area: ScreenRect,
         frame: LogicalSize,
-        pill_width: f32,
+        collapsed_width: f32,
         scale: f64,
     ) -> ScreenRect {
         let frame_rect = frame_on_screen(spot, work_area, frame, scale);
         let root_width = (frame_rect.right - frame_rect.left) as f32 / scale as f32;
         let root_height = (frame_rect.bottom - frame_rect.top) as f32 / scale as f32;
-        let pill = PillRect {
-            x: (root_width - pill_width) * horizontal_align(spot.horizontal),
+        let collapsed = CollapsedRect {
+            x: (root_width - collapsed_width) * horizontal_align(spot.horizontal),
             y: (root_height - COLLAPSED_HEIGHT) * vertical_align(spot.vertical),
-            width: pill_width,
+            width: collapsed_width,
             height: COLLAPSED_HEIGHT,
         };
-        pill_screen_rect((frame_rect.left, frame_rect.top), pill, scale)
+        island_screen_rect((frame_rect.left, frame_rect.top), collapsed, scale)
     }
 
     fn ctrl_click_without_moving(
         position: &Position,
         monitors: &[Monitor],
-        pill_width: f32,
+        collapsed_width: f32,
         scale: f64,
     ) -> Position {
         let margin = (8.0 * scale).round() as i32;
         let threshold = (32.0 * scale).round() as i32;
         let resolved = resolve(position, monitors, margin).expect("a monitor");
-        let pill = collapsed_pill_on_screen(
+        let collapsed = collapsed_island_on_screen(
             resolved.spot,
             resolved.work_area,
             frame(),
-            pill_width,
+            collapsed_width,
             scale,
         );
         let target = monitors
             .iter()
             .find(|candidate| candidate.work_area == resolved.work_area)
             .expect("the monitor of the spot");
-        dropped(pill, target, margin, threshold, resolved.spot).1
+        dropped(collapsed, target, margin, threshold, resolved.spot).1
     }
 
     #[test]
@@ -841,16 +845,17 @@ mod tests {
         let monitors = [screen.clone()];
         let mut drifted = Vec::new();
         for scale in [1.0, 1.25, 1.5, 1.75] {
-            for pill_width in [146.0_f32, 181.5, 219.0] {
+            for collapsed_width in [146.0_f32, 181.5, 219.0] {
                 for (x, y) in [(900, 300), (1500, 300), (900, 800), (300, 800)] {
                     let start = position(Some("\\\\.\\DISPLAY1"), Placement::Free { x, y });
                     let mut current = start.clone();
                     for _ in 0..10 {
-                        current = ctrl_click_without_moving(&current, &monitors, pill_width, scale);
+                        current =
+                            ctrl_click_without_moving(&current, &monitors, collapsed_width, scale);
                     }
                     if current != start {
                         drifted.push(format!(
-                            "scale {scale} pill {pill_width}: {:?} -> {:?}",
+                            "scale {scale} collapsed {collapsed_width}: {:?} -> {:?}",
                             start.placement, current.placement
                         ));
                     }

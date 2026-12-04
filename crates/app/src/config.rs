@@ -7,7 +7,7 @@ use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
     LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, SpeedWindow,
-    with_limit_ring, with_outer_ring, with_pill_speed_window, with_position, with_price_changes,
+    with_island_speed_window, with_limit_ring, with_outer_ring, with_position, with_price_changes,
     with_row_speed_window, with_share_rings, with_show_speed,
 };
 use agent_island_core::store::SessionStore;
@@ -248,14 +248,14 @@ pub fn save_outer_ring(path: &Path, outer: OuterRing) -> std::io::Result<()> {
     )
 }
 
-pub fn save_pill_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
+pub fn save_island_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
     save_field(
         path,
-        "the pill speed window was not saved",
-        |text| with_pill_speed_window(text, window),
+        "the island speed window was not saved",
+        |text| with_island_speed_window(text, window),
         || {
             Settings {
-                pill_speed_window: window,
+                island_speed_window: window,
                 ..Settings::default()
             }
             .to_toml()
@@ -1001,21 +1001,21 @@ mod tests {
     }
 
     #[test]
-    fn save_pill_speed_window_keeps_the_prices_and_the_position_and_writes_one_key() {
-        let dir = TempDir::new("save-pill-window");
+    fn save_island_speed_window_keeps_the_prices_and_the_position_and_writes_one_key() {
+        let dir = TempDir::new("save-island-window");
         let file = dir.write(
             "settings.toml",
             "session_filters = []\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
         );
-        save_pill_speed_window(&file, SpeedWindow::S15).unwrap();
+        save_island_speed_window(&file, SpeedWindow::S15).unwrap();
         let text = fs::read_to_string(&file).unwrap();
-        assert!(text.contains("pill_speed_window = \"15s\""), "{text}");
+        assert!(text.contains("island_speed_window = \"15s\""), "{text}");
         assert!(
             !text.contains("row_speed_window"),
             "one control wrote the other key: {text}"
         );
         let settings = read_back(&file);
-        assert_eq!(settings.pill_speed_window, SpeedWindow::S15);
+        assert_eq!(settings.island_speed_window, SpeedWindow::S15);
         assert_eq!(settings.row_speed_window, SpeedWindow::M5);
         assert_eq!(settings.prices["my-model"].input, 1.0);
         assert_eq!(
@@ -1026,13 +1026,37 @@ mod tests {
     }
 
     #[test]
-    fn save_row_speed_window_creates_a_file_with_the_choice_and_the_default_pill() {
+    fn save_island_speed_window_replaces_the_old_pill_key_and_keeps_everything_else() {
+        let dir = TempDir::new("save-island-window-migrate");
+        let file = dir.write(
+            "settings.toml",
+            "session_filters = [\"-x-\"]\nstart_hidden = true\npill_speed_window = \"30s\"\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+        );
+        save_island_speed_window(&file, SpeedWindow::S15).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("island_speed_window = \"15s\""), "{text}");
+        assert!(!text.contains("pill_speed_window"), "{text}");
+        assert_eq!(text.matches("island_speed_window").count(), 1, "{text}");
+        assert!(text.contains("start_hidden = true"), "{text}");
+        let settings = read_back(&file);
+        assert_eq!(settings.island_speed_window, SpeedWindow::S15);
+        assert_eq!(settings.session_filters, vec!["-x-".to_string()]);
+        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY2".to_string()),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn save_row_speed_window_creates_a_file_with_the_choice_and_the_default_island() {
         let dir = TempDir::new("save-row-window");
         let file = dir.path.join("settings.toml");
         save_row_speed_window(&file, SpeedWindow::M2).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("row_speed_window = \"2m\""), "{text}");
-        assert!(text.contains("pill_speed_window = \"60s\""), "{text}");
+        assert!(text.contains("island_speed_window = \"60s\""), "{text}");
         assert_eq!(read_back(&file).row_speed_window, SpeedWindow::M2);
         assert!(
             tmp_files(&dir.path).is_empty(),

@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use agent_island_core::hover::{HoverMotion, PillRect, pointer_inside};
+use agent_island_core::hover::{CollapsedRect, HoverMotion, pointer_inside};
 use agent_island_core::motion::Side;
 use agent_island_win::{
     ScreenRect, ctrl_pressed, cursor_position, set_click_through, window_origin, window_shown,
@@ -11,7 +11,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
 use crate::placement::Placed;
-use crate::position::pill_screen_rect;
+use crate::position::island_screen_rect;
 
 pub const POLL_NEAR: Duration = Duration::from_millis(30);
 pub const POLL_FAR: Duration = Duration::from_millis(200);
@@ -27,11 +27,11 @@ pub struct PointerReport {
 
 pub fn pointer_report(
     shown: bool,
-    over_pill: bool,
+    over_collapsed: bool,
     ctrl: bool,
     last: (bool, bool),
 ) -> Option<PointerReport> {
-    let inside = shown && over_pill;
+    let inside = shown && over_collapsed;
     if (inside, ctrl) == last {
         return None;
     }
@@ -105,16 +105,16 @@ impl HoverDriver {
             let Some(origin) = window_origin(placed.handle) else {
                 return;
             };
-            let pill = PillRect {
-                x: island.get_pill_x(),
-                y: island.get_pill_y(),
-                width: island.get_pill_width(),
-                height: island.get_pill_height(),
+            let collapsed = CollapsedRect {
+                x: island.get_island_x(),
+                y: island.get_island_y(),
+                width: island.get_island_width(),
+                height: island.get_island_height(),
             };
             let shown = window_shown(placed.handle);
-            let over_pill = pointer_inside(origin, pill, placed.scale, cursor);
+            let over_collapsed = pointer_inside(origin, collapsed, placed.scale, cursor);
             let ctrl = ctrl_pressed();
-            if let Some(report) = pointer_report(shown, over_pill, ctrl, reported.get()) {
+            if let Some(report) = pointer_report(shown, over_collapsed, ctrl, reported.get()) {
                 reported.set((report.inside, report.ctrl));
                 set_click_through(placed.handle, report.click_through);
                 poll_motion
@@ -124,9 +124,9 @@ impl HoverDriver {
                     poll_frames.restart();
                 }
             }
-            let window = pill_screen_rect(
+            let window = island_screen_rect(
                 origin,
-                PillRect {
+                CollapsedRect {
                     x: 0.0,
                     y: 0.0,
                     width: placed.frame.width,
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn pointer_report_reports_the_cursor_over_a_shown_pill() {
+    fn pointer_report_reports_the_cursor_over_a_shown_island() {
         assert_eq!(
             pointer_report(true, true, false, (false, false)),
             Some(report(true, false, false))
@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn pointer_report_opens_click_through_when_the_cursor_leaves_the_pill() {
+    fn pointer_report_opens_click_through_when_the_cursor_leaves_the_island() {
         assert_eq!(
             pointer_report(true, false, false, (true, false)),
             Some(report(false, false, true))
@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn pointer_report_reports_ctrl_pressed_over_the_pill() {
+    fn pointer_report_reports_ctrl_pressed_over_the_island() {
         assert_eq!(
             pointer_report(true, true, true, (true, false)),
             Some(report(true, true, false))

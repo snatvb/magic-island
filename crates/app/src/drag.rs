@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use agent_island_core::hover::PillRect;
+use agent_island_core::hover::CollapsedRect;
 use agent_island_core::settings::Settings;
 use agent_island_win::{
     Spot, ctrl_pressed, cursor_position, monitor_at, move_window, window_origin,
@@ -12,7 +12,7 @@ use slint::ComponentHandle;
 use crate::IslandWindow;
 use crate::config::save_position;
 use crate::placement::{Placed, SNAP_MARGIN, place_at};
-use crate::position::{dragged_origin, dropped, pill_screen_rect};
+use crate::position::{dragged_origin, dropped, island_screen_rect};
 
 const SNAP_THRESHOLD: f64 = 32.0;
 
@@ -86,25 +86,25 @@ pub fn wire_drag(
             return;
         };
         let scale = island.window().scale_factor() as f64;
-        let pill = pill_screen_rect(
+        let collapsed = island_screen_rect(
             origin,
-            PillRect {
-                x: island.get_pill_x(),
-                y: island.get_pill_y(),
-                width: island.get_pill_width(),
-                height: island.get_pill_height(),
+            CollapsedRect {
+                x: island.get_island_x(),
+                y: island.get_island_y(),
+                width: island.get_island_width(),
+                height: island.get_island_height(),
             },
             scale,
         );
-        let center_x = (pill.left + pill.right).div_euclid(2);
-        let center_y = (pill.top + pill.bottom).div_euclid(2);
+        let center_x = (collapsed.left + collapsed.right).div_euclid(2);
+        let center_y = (collapsed.top + collapsed.bottom).div_euclid(2);
         let Some(monitor) = monitor_at(center_x, center_y) else {
             return;
         };
         let margin = (SNAP_MARGIN * scale).round() as i32;
         let threshold = (SNAP_THRESHOLD * scale).round() as i32;
         let moved = moved_spot(start_spot, press_origin, origin);
-        let (spot, position) = dropped(pill, &monitor, margin, threshold, moved);
+        let (spot, position) = dropped(collapsed, &monitor, margin, threshold, moved);
         place_at(&island, &placed, spot, monitor.work_area, scale);
         settings.borrow_mut().position = position.clone();
         if let Some(path) = &save_to

@@ -76,7 +76,7 @@ fn keep_inside(origin: i32, extent: i32, work_start: i32, work_end: i32) -> i32 
 mod tests {
     use super::*;
 
-    const PILL: PhysicalSize = PhysicalSize {
+    const ISLAND: PhysicalSize = PhysicalSize {
         width: 220,
         height: 36,
     };
@@ -127,7 +127,7 @@ mod tests {
             right: 3840,
             bottom: 1600,
         };
-        assert_eq!(top_center_origin(monitor, PILL, 8), (1810, 8));
+        assert_eq!(top_center_origin(monitor, ISLAND, 8), (1810, 8));
     }
 
     #[test]
@@ -138,7 +138,7 @@ mod tests {
             right: 0,
             bottom: 1280,
         };
-        assert_eq!(top_center_origin(monitor, PILL, 8), (-1070, 208));
+        assert_eq!(top_center_origin(monitor, ISLAND, 8), (-1070, 208));
     }
 
     #[test]
@@ -154,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pill_anchor_grows_from_its_left_and_right_edges() {
+    fn an_island_anchor_grows_from_its_left_and_right_edges() {
         assert_eq!(
             anchored(
                 rect(100, 8, 246, 44),

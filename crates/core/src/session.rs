@@ -1597,7 +1597,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_without_a_preceding_record_has_no_duration_yet_feeds_the_pill() {
+    fn an_answer_without_a_preceding_record_has_no_duration_yet_feeds_the_island() {
         let mut session = new_session();
         apply_main(
             &mut session,
@@ -1657,7 +1657,7 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
+    fn the_island_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
         let mut session = Session::new(Provider::OpenCode, ID.to_string());
         let now = at(10, 1, 0);
         session.apply_opencode(&opencode_answer(
@@ -1740,12 +1740,12 @@ mod tests {
         assert_eq!(
             session.output_tokens_ended_between(at(9, 59, 0), at(10, 0, 0)),
             500,
-            "the sub-second answer has no row speed but feeds the pill"
+            "the sub-second answer has no row speed but feeds the island"
         );
     }
 
     #[test]
-    fn an_error_answer_without_output_tokens_is_neither_row_speed_nor_pill_output() {
+    fn an_error_answer_without_output_tokens_is_neither_row_speed_nor_island_output() {
         let mut session = new_session();
         apply_main(
             &mut session,
@@ -1784,7 +1784,7 @@ mod tests {
     }
 
     #[test]
-    fn short_answers_feed_the_pill_but_only_long_answers_move_the_row_speed() {
+    fn short_answers_feed_the_island_but_only_long_answers_move_the_row_speed() {
         let mut lines: Vec<ClaudeRecord> = vec![ClaudeRecord::Prompt { at: at(10, 0, 0) }];
         let mut clock = at(10, 0, 0);
         for step in 0..10u32 {
@@ -1811,7 +1811,7 @@ mod tests {
         assert_eq!(
             session.output_tokens_ended_between(clock - TimeDelta::minutes(1), clock),
             2_600,
-            "the pill sums every answer that ended inside its minute"
+            "the island sums every answer that ended inside its minute"
         );
     }
 

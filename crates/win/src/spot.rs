@@ -41,7 +41,7 @@ pub fn snap_spot(
 }
 
 pub fn nearest_snap(
-    pill: ScreenRect,
+    island: ScreenRect,
     work_area: ScreenRect,
     margin: i32,
     threshold: i32,
@@ -51,8 +51,8 @@ pub fn nearest_snap(
         .iter()
         .map(|&(horizontal, vertical)| {
             let snap = snap_spot(horizontal, vertical, work_area, margin);
-            let dx = i64::from(snap.x - aligned_x(pill, horizontal));
-            let dy = i64::from(snap.y - aligned_y(pill, vertical));
+            let dx = i64::from(snap.x - aligned_x(island, horizontal));
+            let dy = i64::from(snap.y - aligned_y(island, vertical));
             (dx * dx + dy * dy, snap)
         })
         .filter(|&(distance, _)| distance <= limit)
@@ -60,18 +60,18 @@ pub fn nearest_snap(
         .map(|(_, spot)| spot)
 }
 
-pub fn free_spot(pill: ScreenRect, work_area: ScreenRect) -> Spot {
+pub fn free_spot(island: ScreenRect, work_area: ScreenRect) -> Spot {
     let horizontal = horizontal_for(
-        aligned_x(pill, HorizontalAnchor::Center) - work_area.left,
+        aligned_x(island, HorizontalAnchor::Center) - work_area.left,
         work_area.width(),
     );
     let vertical = vertical_for(
-        (pill.top + pill.bottom).div_euclid(2) - work_area.top,
+        (island.top + island.bottom).div_euclid(2) - work_area.top,
         work_area.bottom - work_area.top,
     );
     Spot {
-        x: aligned_x(pill, horizontal),
-        y: aligned_y(pill, vertical),
+        x: aligned_x(island, horizontal),
+        y: aligned_y(island, vertical),
         horizontal,
         vertical,
     }
@@ -88,18 +88,18 @@ pub fn spot_from_point(x: i32, y: i32, work_area: ScreenRect) -> Spot {
     }
 }
 
-fn aligned_x(pill: ScreenRect, horizontal: HorizontalAnchor) -> i32 {
+fn aligned_x(island: ScreenRect, horizontal: HorizontalAnchor) -> i32 {
     match horizontal {
-        HorizontalAnchor::Left => pill.left,
-        HorizontalAnchor::Center => (pill.left + pill.right).div_euclid(2),
-        HorizontalAnchor::Right => pill.right,
+        HorizontalAnchor::Left => island.left,
+        HorizontalAnchor::Center => (island.left + island.right).div_euclid(2),
+        HorizontalAnchor::Right => island.right,
     }
 }
 
-fn aligned_y(pill: ScreenRect, vertical: VerticalAnchor) -> i32 {
+fn aligned_y(island: ScreenRect, vertical: VerticalAnchor) -> i32 {
     match vertical {
-        VerticalAnchor::Top => pill.top,
-        VerticalAnchor::Bottom => pill.bottom,
+        VerticalAnchor::Top => island.top,
+        VerticalAnchor::Bottom => island.bottom,
     }
 }
 
@@ -153,7 +153,7 @@ mod tests {
         }
     }
 
-    fn pill_at(left: i32, top: i32) -> ScreenRect {
+    fn island_at(left: i32, top: i32) -> ScreenRect {
         rect(left, top, left + 146, top + 36)
     }
 
@@ -166,8 +166,8 @@ mod tests {
         }
     }
 
-    fn snapped(pill: ScreenRect, work: ScreenRect) -> Option<Spot> {
-        nearest_snap(pill, work, MARGIN, THRESHOLD)
+    fn snapped(island: ScreenRect, work: ScreenRect) -> Option<Spot> {
+        nearest_snap(island, work, MARGIN, THRESHOLD)
     }
 
     #[test]
@@ -222,48 +222,51 @@ mod tests {
     #[test]
     fn snaps_to_the_nearest_top_center_point() {
         assert_eq!(
-            snapped(pill_at(887, 8), WORK),
+            snapped(island_at(887, 8), WORK),
             Some(spot(960, 8, Center, Top))
         );
     }
 
     #[test]
     fn snaps_at_exactly_the_threshold_distance() {
-        assert_eq!(snapped(pill_at(40, 8), WORK), Some(spot(8, 8, Left, Top)));
+        assert_eq!(snapped(island_at(40, 8), WORK), Some(spot(8, 8, Left, Top)));
     }
 
     #[test]
     fn does_not_snap_just_beyond_the_threshold_distance() {
-        assert_eq!(snapped(pill_at(41, 8), WORK), None);
+        assert_eq!(snapped(island_at(41, 8), WORK), None);
     }
 
     #[test]
     fn snaps_on_a_diagonal_within_the_threshold() {
-        assert_eq!(snapped(pill_at(30, 30), WORK), Some(spot(8, 8, Left, Top)));
+        assert_eq!(
+            snapped(island_at(30, 30), WORK),
+            Some(spot(8, 8, Left, Top))
+        );
     }
 
     #[test]
     fn does_not_snap_on_a_diagonal_beyond_the_threshold() {
-        assert_eq!(snapped(pill_at(31, 31), WORK), None);
+        assert_eq!(snapped(island_at(31, 31), WORK), None);
     }
 
     #[test]
     fn snaps_at_an_exact_vertical_threshold() {
         assert_eq!(
-            snapped(pill_at(887, 40), WORK),
+            snapped(island_at(887, 40), WORK),
             Some(spot(960, 8, Center, Top))
         );
     }
 
     #[test]
     fn does_not_snap_just_beyond_the_vertical_threshold() {
-        assert_eq!(snapped(pill_at(887, 41), WORK), None);
+        assert_eq!(snapped(island_at(887, 41), WORK), None);
     }
 
     #[test]
     fn snaps_to_the_top_right_point() {
         assert_eq!(
-            snapped(pill_at(1766, 8), WORK),
+            snapped(island_at(1766, 8), WORK),
             Some(spot(1912, 8, Right, Top))
         );
     }
@@ -271,7 +274,7 @@ mod tests {
     #[test]
     fn snaps_to_the_bottom_left_point() {
         assert_eq!(
-            snapped(pill_at(8, 996), WORK),
+            snapped(island_at(8, 996), WORK),
             Some(spot(8, 1032, Left, Bottom))
         );
     }
@@ -279,7 +282,7 @@ mod tests {
     #[test]
     fn snaps_to_the_bottom_center_point() {
         assert_eq!(
-            snapped(pill_at(887, 996), WORK),
+            snapped(island_at(887, 996), WORK),
             Some(spot(960, 1032, Center, Bottom))
         );
     }
@@ -287,7 +290,7 @@ mod tests {
     #[test]
     fn snaps_to_the_bottom_right_point() {
         assert_eq!(
-            snapped(pill_at(1766, 996), WORK),
+            snapped(island_at(1766, 996), WORK),
             Some(spot(1912, 1032, Right, Bottom))
         );
     }
@@ -322,14 +325,14 @@ mod tests {
     }
 
     #[test]
-    fn measures_a_pill_center_toward_negative_infinity() {
+    fn measures_an_island_center_toward_negative_infinity() {
         assert_eq!(snapped(rect(-1066, 8, -919, 44), SIDE_WORK), None);
     }
 
     #[test]
-    fn classifies_a_pill_in_the_left_third_as_left() {
+    fn classifies_an_island_in_the_left_third_as_left() {
         assert_eq!(
-            free_spot(pill_at(100, 300), WORK),
+            free_spot(island_at(100, 300), WORK),
             spot(100, 300, Left, Top)
         );
     }
@@ -337,7 +340,7 @@ mod tests {
     #[test]
     fn classifies_the_last_center_pixel_of_the_left_third_as_left() {
         assert_eq!(
-            free_spot(pill_at(566, 300), WORK),
+            free_spot(island_at(566, 300), WORK),
             spot(566, 300, Left, Top)
         );
     }
@@ -345,7 +348,7 @@ mod tests {
     #[test]
     fn classifies_the_first_center_pixel_of_the_middle_third_as_center() {
         assert_eq!(
-            free_spot(pill_at(567, 300), WORK),
+            free_spot(island_at(567, 300), WORK),
             spot(640, 300, Center, Top)
         );
     }
@@ -353,7 +356,7 @@ mod tests {
     #[test]
     fn classifies_the_last_center_pixel_of_the_middle_third_as_center() {
         assert_eq!(
-            free_spot(pill_at(1206, 300), WORK),
+            free_spot(island_at(1206, 300), WORK),
             spot(1279, 300, Center, Top)
         );
     }
@@ -361,7 +364,7 @@ mod tests {
     #[test]
     fn classifies_the_first_center_pixel_of_the_right_third_as_right() {
         assert_eq!(
-            free_spot(pill_at(1207, 300), WORK),
+            free_spot(island_at(1207, 300), WORK),
             spot(1353, 300, Right, Top)
         );
     }
@@ -369,7 +372,7 @@ mod tests {
     #[test]
     fn classifies_the_last_center_pixel_of_the_top_half_as_top() {
         assert_eq!(
-            free_spot(pill_at(100, 501), WORK),
+            free_spot(island_at(100, 501), WORK),
             spot(100, 501, Left, Top)
         );
     }
@@ -377,13 +380,13 @@ mod tests {
     #[test]
     fn classifies_the_first_center_pixel_of_the_bottom_half_as_bottom() {
         assert_eq!(
-            free_spot(pill_at(100, 502), WORK),
+            free_spot(island_at(100, 502), WORK),
             spot(100, 538, Left, Bottom)
         );
     }
 
     #[test]
-    fn classifies_a_pill_on_a_side_monitor_by_its_own_work_area() {
+    fn classifies_an_island_on_a_side_monitor_by_its_own_work_area() {
         assert_eq!(
             free_spot(rect(-1873, 300, -1727, 336), SIDE_WORK),
             spot(-1873, 300, Left, Top)
@@ -393,15 +396,15 @@ mod tests {
     #[test]
     fn measures_the_halves_from_the_work_area_top() {
         assert_eq!(
-            free_spot(pill_at(100, 541), rect(0, 40, 1920, 1080)),
+            free_spot(island_at(100, 541), rect(0, 40, 1920, 1080)),
             spot(100, 541, Left, Top)
         );
     }
 
     #[test]
-    fn puts_a_pill_below_the_work_area_middle_in_the_bottom_half() {
+    fn puts_an_island_below_the_work_area_middle_in_the_bottom_half() {
         assert_eq!(
-            free_spot(pill_at(100, 542), rect(0, 40, 1920, 1080)),
+            free_spot(island_at(100, 542), rect(0, 40, 1920, 1080)),
             spot(100, 578, Left, Bottom)
         );
     }
@@ -453,12 +456,12 @@ mod tests {
     fn a_free_spot_reads_back_from_its_own_point() {
         for left in (-100..=1900).step_by(37) {
             for top in (-20..=1040).step_by(23) {
-                let pill = pill_at(left, top);
-                let placed = free_spot(pill, WORK);
+                let island = island_at(left, top);
+                let placed = free_spot(island, WORK);
                 assert_eq!(
                     spot_from_point(placed.x, placed.y, WORK),
                     placed,
-                    "pill {pill:?}"
+                    "island {island:?}"
                 );
             }
         }

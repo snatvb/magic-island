@@ -97,32 +97,32 @@ pub struct LedgerConfig {
 
 #[derive(Clone, Debug)]
 pub struct SpeedWindowSwitches {
-    pill: Arc<AtomicU8>,
+    island: Arc<AtomicU8>,
     row: Arc<AtomicU8>,
 }
 
 impl SpeedWindowSwitches {
-    pub fn new(pill: SpeedWindow, row: SpeedWindow) -> SpeedWindowSwitches {
+    pub fn new(island: SpeedWindow, row: SpeedWindow) -> SpeedWindowSwitches {
         SpeedWindowSwitches {
-            pill: Arc::new(AtomicU8::new(pill.to_u8())),
+            island: Arc::new(AtomicU8::new(island.to_u8())),
             row: Arc::new(AtomicU8::new(row.to_u8())),
         }
     }
 
     pub fn from_settings(settings: &Settings) -> SpeedWindowSwitches {
-        SpeedWindowSwitches::new(settings.pill_speed_window, settings.row_speed_window)
+        SpeedWindowSwitches::new(settings.island_speed_window, settings.row_speed_window)
     }
 
-    pub fn pill(&self) -> SpeedWindow {
-        SpeedWindow::from_u8(self.pill.load(Ordering::Relaxed))
+    pub fn island(&self) -> SpeedWindow {
+        SpeedWindow::from_u8(self.island.load(Ordering::Relaxed))
     }
 
     pub fn row(&self) -> SpeedWindow {
         SpeedWindow::from_u8(self.row.load(Ordering::Relaxed))
     }
 
-    pub fn set_pill(&self, window: SpeedWindow) {
-        self.pill.store(window.to_u8(), Ordering::Relaxed);
+    pub fn set_island(&self, window: SpeedWindow) {
+        self.island.store(window.to_u8(), Ordering::Relaxed);
     }
 
     pub fn set_row(&self, window: SpeedWindow) {
@@ -131,7 +131,7 @@ impl SpeedWindowSwitches {
 
     pub fn windows(&self) -> SpeedWindows {
         SpeedWindows {
-            pill: self.pill(),
+            island: self.island(),
             row: self.row(),
         }
     }
@@ -139,7 +139,7 @@ impl SpeedWindowSwitches {
 
 impl From<SpeedWindows> for SpeedWindowSwitches {
     fn from(windows: SpeedWindows) -> SpeedWindowSwitches {
-        SpeedWindowSwitches::new(windows.pill, windows.row)
+        SpeedWindowSwitches::new(windows.island, windows.row)
     }
 }
 
@@ -748,8 +748,10 @@ const LEDGER_BACKFILL_RETRY: Duration = Duration::from_secs(3600);
 const BACKFILL_POLL: Duration = Duration::from_millis(100);
 const SPEED_REBUILD: Duration = Duration::from_secs(5);
 
-fn speed_rebuild_interval(pill_window: SpeedWindow) -> Duration {
-    SPEED_REBUILD.min(Duration::from_secs_f64(pill_window.seconds() as f64 / 2.0))
+fn speed_rebuild_interval(island_window: SpeedWindow) -> Duration {
+    SPEED_REBUILD.min(Duration::from_secs_f64(
+        island_window.seconds() as f64 / 2.0,
+    ))
 }
 
 fn collect_backfill_days<Tz: TimeZone>(
@@ -982,7 +984,7 @@ pub fn run_loop<Tz>(
             base
         };
         let timeout = if speed_shown {
-            timeout.min(speed_rebuild_interval(source.speed.pill()))
+            timeout.min(speed_rebuild_interval(source.speed.island()))
         } else {
             timeout
         };
@@ -2071,7 +2073,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_session_takes_the_pill_speed_out_within_five_seconds_of_its_minute() {
+    fn a_running_session_takes_the_island_speed_out_within_five_seconds_of_its_minute() {
         let root = TempRoot::new("loop-speed-fade");
         let content = format!(
             "{}\n{}",
@@ -2101,7 +2103,7 @@ mod tests {
         assert_eq!(faded.live_tokens_per_second, None);
         assert!(
             waited < Duration::from_secs(6),
-            "the speed sat on the pill {waited:?} after its minute ran out: while a live \
+            "the speed sat on the island {waited:?} after its minute ran out: while a live \
              speed is published the loop must wake at least every five seconds"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
@@ -2110,7 +2112,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fifteen_second_pill_window_takes_the_speed_out_within_twenty_seconds_of_the_output() {
+    fn a_fifteen_second_island_window_takes_the_speed_out_within_twenty_seconds_of_the_output() {
         let root = TempRoot::new("loop-speed-15s");
         let content = format!(
             "{}\n{}",
@@ -2149,7 +2151,7 @@ mod tests {
         );
         assert!(
             waited < Duration::from_secs(6),
-            "the speed sat on the pill {waited:?} after its 15 s window ran out: while a live \
+            "the speed sat on the island {waited:?} after its 15 s window ran out: while a live \
              speed is published the loop must wake at least every five seconds"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
@@ -2158,7 +2160,7 @@ mod tests {
     }
 
     #[test]
-    fn a_five_second_pill_window_takes_the_speed_out_within_eight_seconds_of_the_output() {
+    fn a_five_second_island_window_takes_the_speed_out_within_eight_seconds_of_the_output() {
         let root = TempRoot::new("loop-speed-5s");
         let content = format!(
             "{}\n{}",
@@ -2197,7 +2199,7 @@ mod tests {
         );
         assert!(
             waited < Duration::from_secs(4),
-            "the speed sat on the pill {waited:?} after its 5 s window ran out: while a live \
+            "the speed sat on the island {waited:?} after its 5 s window ran out: while a live \
              speed is published the loop must wake at least every half window"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
