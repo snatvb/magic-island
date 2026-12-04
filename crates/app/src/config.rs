@@ -1,7 +1,14 @@
+mod atomic;
+mod carry_over;
+mod paths;
+#[cfg(test)]
+mod test_support;
+
+pub(crate) use atomic::write_atomically;
+pub use carry_over::carry_over_old_data;
+pub use paths::*;
+
 use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::fs::{self, OpenOptions};
-use std::io;
 use std::path::{Path, PathBuf};
 
 use chrono::{Local, Utc};
@@ -16,99 +23,6 @@ use magic_island_core::store::SessionStore;
 
 use crate::cli::Options;
 use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
-
-pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    if let Some(path) = flag {
-        return Some(path.to_path_buf());
-    }
-    if let Some(config_dir) = non_empty(&env, "CLAUDE_CONFIG_DIR") {
-        return Some(config_dir.join("projects"));
-    }
-    let profile = non_empty(&env, "USERPROFILE")?;
-    Some(profile.join(".claude").join("projects"))
-}
-
-pub fn opencode_db(
-    flag: Option<&Path>,
-    logs_dir_flag: Option<&Path>,
-    env: impl Fn(&str) -> Option<OsString>,
-) -> Option<PathBuf> {
-    if let Some(path) = flag {
-        return Some(path.to_path_buf());
-    }
-    if logs_dir_flag.is_some() {
-        return None;
-    }
-    if let Some(data_home) = non_empty(&env, "XDG_DATA_HOME") {
-        return Some(data_home.join("opencode").join("opencode.db"));
-    }
-    let profile = non_empty(&env, "USERPROFILE")?;
-    Some(
-        profile
-            .join(".local")
-            .join("share")
-            .join("opencode")
-            .join("opencode.db"),
-    )
-}
-
-pub fn t3_db(
-    flag: Option<&Path>,
-    logs_dir_flag: Option<&Path>,
-    env: impl Fn(&str) -> Option<OsString>,
-) -> Option<PathBuf> {
-    if let Some(path) = flag {
-        return Some(path.to_path_buf());
-    }
-    if logs_dir_flag.is_some() {
-        return None;
-    }
-    let profile = non_empty(&env, "USERPROFILE")?;
-    Some(profile.join(".t3").join("userdata").join("statev2.sqlite"))
-}
-
-pub fn settings_path(
-    flag: Option<&Path>,
-    env: impl Fn(&str) -> Option<OsString>,
-) -> Option<PathBuf> {
-    if let Some(path) = flag {
-        return Some(path.to_path_buf());
-    }
-    let app_data = non_empty(&env, "APPDATA")?;
-    Some(app_data.join(DATA_FOLDER).join(SETTINGS_FILE))
-}
-
-pub fn settings_file(options: &Options) -> Option<PathBuf> {
-    settings_path(options.settings.as_deref(), environment)
-}
-
-pub fn ledger_path(
-    flag: Option<&Path>,
-    settings_flag: Option<&Path>,
-    logs_dir_flag: Option<&Path>,
-    env: impl Fn(&str) -> Option<OsString>,
-) -> Option<PathBuf> {
-    if let Some(path) = flag {
-        return Some(path.to_path_buf());
-    }
-    if let Some(settings) = settings_flag {
-        return Some(settings.parent()?.join(LEDGER_FILE));
-    }
-    if logs_dir_flag.is_some() {
-        return None;
-    }
-    let local_app_data = non_empty(&env, "LOCALAPPDATA")?;
-    Some(local_app_data.join(DATA_FOLDER).join(LEDGER_FILE))
-}
-
-pub fn ledger_file(options: &Options) -> Option<PathBuf> {
-    ledger_path(
-        options.ledger.as_deref(),
-        options.settings.as_deref(),
-        options.logs_dir.as_deref(),
-        environment,
-    )
-}
 
 #[derive(Debug)]
 pub struct LoadedSettings {
@@ -261,29 +175,6 @@ fn added_prices(changes: &BTreeMap<String, Option<ModelPrice>>) -> BTreeMap<Stri
         .collect()
 }
 
-pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    let temporary = temporary_sibling(path);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if let Err(error) = std::fs::write(&temporary, text) {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(error);
-    }
-    std::fs::rename(&temporary, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temporary);
-    })
-}
-
-fn temporary_sibling(path: &Path) -> PathBuf {
-    let mut name = path
-        .file_name()
-        .map(OsString::from)
-        .unwrap_or_else(|| OsString::from("settings.toml"));
-    name.push(".tmp");
-    path.with_file_name(name)
-}
-
 pub fn clock_from_options(options: &Options) -> Clock {
     match options.now {
         Some(at) => Box::new(move || at),
@@ -367,64 +258,6 @@ fn stored_ledger(path: &Path) -> Option<Ledger> {
         .and_then(|text| Ledger::from_json(&text).ok())
 }
 
-fn environment(name: &str) -> Option<OsString> {
-    std::env::var_os(name)
-}
-
-const DATA_FOLDER: &str = "magic-island";
-const OLD_DATA_FOLDER: &str = "agent-island";
-const SETTINGS_FILE: &str = "settings.toml";
-const LEDGER_FILE: &str = "days.json";
-
-pub fn carry_over_old_data(options: &Options) {
-    for (base, file) in data_bases_to_carry_over(options, environment) {
-        if let Err(error) = carry_over(&base.join(OLD_DATA_FOLDER), &base.join(DATA_FOLDER), file) {
-            eprintln!("carry over {file}: {error}");
-        }
-    }
-}
-
-fn data_bases_to_carry_over(
-    options: &Options,
-    env: impl Fn(&str) -> Option<OsString>,
-) -> Vec<(PathBuf, &'static str)> {
-    let mut bases = Vec::new();
-    if options.settings.is_some() {
-        return bases;
-    }
-    if let Some(app_data) = non_empty(&env, "APPDATA") {
-        bases.push((app_data, SETTINGS_FILE));
-    }
-    let default_ledger = options.ledger.is_none() && options.logs_dir.is_none();
-    if default_ledger && let Some(local_app_data) = non_empty(&env, "LOCALAPPDATA") {
-        bases.push((local_app_data, LEDGER_FILE));
-    }
-    bases
-}
-
-fn carry_over(old_dir: &Path, new_dir: &Path, file: &str) -> io::Result<bool> {
-    let source = old_dir.join(file);
-    if !source.is_file() {
-        return Ok(false);
-    }
-    fs::create_dir_all(new_dir)?;
-    let mut target = match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(new_dir.join(file))
-    {
-        Ok(target) => target,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            return Ok(false);
-        }
-        Err(error) => {
-            return Err(error);
-        }
-    };
-    io::copy(&mut fs::File::open(&source)?, &mut target)?;
-    Ok(true)
-}
-
 pub fn instance_name(settings_file: Option<&Path>) -> String {
     let text = match settings_file {
         Some(path) => std::path::absolute(path)
@@ -445,15 +278,6 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn non_empty(env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
-    let value = env(name)?;
-    if value.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(value))
-    }
-}
-
 fn fallback(path: &Path, error: &dyn std::error::Error) -> LoadedSettings {
     LoadedSettings {
         settings: Settings::default(),
@@ -466,210 +290,14 @@ fn fallback(path: &Path, error: &dyn std::error::Error) -> LoadedSettings {
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::{TempDir, path};
     use super::*;
-    use std::collections::HashMap;
     use std::fs;
 
     use magic_island_core::settings::{
         ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
         OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SpeedWindow,
     };
-
-    struct TempDir {
-        path: PathBuf,
-    }
-
-    impl TempDir {
-        fn new(name: &str) -> TempDir {
-            let path = std::env::temp_dir()
-                .join(format!("magic-island-config-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).unwrap();
-            TempDir { path }
-        }
-
-        fn write(&self, name: &str, text: &str) -> PathBuf {
-            let path = self.path.join(name);
-            fs::write(&path, text).unwrap();
-            path
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
-
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
-        let map: HashMap<String, OsString> = pairs
-            .iter()
-            .map(|(name, value)| (name.to_string(), OsString::from(value)))
-            .collect();
-        move |name| map.get(name).cloned()
-    }
-
-    fn path(text: &str) -> PathBuf {
-        PathBuf::from(text)
-    }
-
-    #[test]
-    fn logs_root_prefers_the_flag() {
-        let root = logs_root(
-            Some(Path::new("D:\\l")),
-            env(&[("CLAUDE_CONFIG_DIR", "D:\\c")]),
-        );
-        assert_eq!(root, Some(path("D:\\l")));
-    }
-
-    #[test]
-    fn logs_root_uses_claude_config_dir_then_projects() {
-        let root = logs_root(
-            None,
-            env(&[
-                ("CLAUDE_CONFIG_DIR", "D:\\c"),
-                ("USERPROFILE", "C:\\Users\\u"),
-            ]),
-        );
-        assert_eq!(root, Some(path("D:\\c\\projects")));
-    }
-
-    #[test]
-    fn empty_claude_config_dir_counts_as_unset() {
-        let root = logs_root(
-            None,
-            env(&[("CLAUDE_CONFIG_DIR", ""), ("USERPROFILE", "C:\\Users\\u")]),
-        );
-        assert_eq!(root, Some(path("C:\\Users\\u\\.claude\\projects")));
-    }
-
-    #[test]
-    fn logs_root_falls_back_to_userprofile() {
-        let root = logs_root(None, env(&[("USERPROFILE", "C:\\Users\\u")]));
-        assert_eq!(root, Some(path("C:\\Users\\u\\.claude\\projects")));
-    }
-
-    #[test]
-    fn logs_root_without_any_environment_is_none() {
-        assert_eq!(logs_root(None, env(&[])), None);
-    }
-
-    #[test]
-    fn opencode_db_prefers_the_flag() {
-        let db = opencode_db(
-            Some(Path::new("D:\\fixture.db")),
-            Some(Path::new("D:\\l")),
-            env(&[("USERPROFILE", "C:\\Users\\u")]),
-        );
-        assert_eq!(db, Some(path("D:\\fixture.db")));
-    }
-
-    #[test]
-    fn opencode_db_without_the_flag_is_none_when_logs_dir_is_given() {
-        let db = opencode_db(
-            None,
-            Some(Path::new("D:\\l")),
-            env(&[("USERPROFILE", "C:\\Users\\u")]),
-        );
-        assert_eq!(db, None);
-    }
-
-    #[test]
-    fn opencode_db_uses_xdg_data_home() {
-        let db = opencode_db(
-            None,
-            None,
-            env(&[
-                ("XDG_DATA_HOME", "D:\\xdg"),
-                ("USERPROFILE", "C:\\Users\\u"),
-            ]),
-        );
-        assert_eq!(db, Some(path("D:\\xdg\\opencode\\opencode.db")));
-    }
-
-    #[test]
-    fn empty_xdg_data_home_falls_to_userprofile() {
-        let db = opencode_db(
-            None,
-            None,
-            env(&[("XDG_DATA_HOME", ""), ("USERPROFILE", "C:\\Users\\u")]),
-        );
-        assert_eq!(
-            db,
-            Some(path("C:\\Users\\u\\.local\\share\\opencode\\opencode.db"))
-        );
-    }
-
-    #[test]
-    fn opencode_db_falls_back_to_userprofile() {
-        let db = opencode_db(None, None, env(&[("USERPROFILE", "C:\\Users\\u")]));
-        assert_eq!(
-            db,
-            Some(path("C:\\Users\\u\\.local\\share\\opencode\\opencode.db"))
-        );
-    }
-
-    #[test]
-    fn opencode_db_without_any_environment_is_none() {
-        assert_eq!(opencode_db(None, None, env(&[])), None);
-    }
-
-    #[test]
-    fn t3_db_prefers_the_flag() {
-        let db = t3_db(
-            Some(Path::new("D:\\t3.sqlite")),
-            Some(Path::new("D:\\l")),
-            env(&[("USERPROFILE", "C:\\Users\\u")]),
-        );
-        assert_eq!(db, Some(path("D:\\t3.sqlite")));
-    }
-
-    #[test]
-    fn t3_db_without_the_flag_is_none_when_logs_dir_is_given() {
-        let db = t3_db(
-            None,
-            Some(Path::new("D:\\l")),
-            env(&[("USERPROFILE", "C:\\Users\\u")]),
-        );
-        assert_eq!(db, None);
-    }
-
-    #[test]
-    fn t3_db_falls_back_to_userprofile() {
-        let db = t3_db(None, None, env(&[("USERPROFILE", "C:\\Users\\u")]));
-        assert_eq!(
-            db,
-            Some(path("C:\\Users\\u\\.t3\\userdata\\statev2.sqlite"))
-        );
-    }
-
-    #[test]
-    fn t3_db_without_any_environment_is_none() {
-        assert_eq!(t3_db(None, None, env(&[])), None);
-    }
-
-    #[test]
-    fn settings_path_prefers_the_flag() {
-        let settings = settings_path(Some(Path::new("D:\\s.toml")), env(&[("APPDATA", "X")]));
-        assert_eq!(settings, Some(path("D:\\s.toml")));
-    }
-
-    #[test]
-    fn settings_path_uses_appdata() {
-        let settings = settings_path(None, env(&[("APPDATA", "C:\\Users\\u\\AppData\\Roaming")]));
-        assert_eq!(
-            settings,
-            Some(path(
-                "C:\\Users\\u\\AppData\\Roaming\\magic-island\\settings.toml"
-            ))
-        );
-    }
-
-    #[test]
-    fn empty_or_missing_appdata_gives_no_settings_path() {
-        assert_eq!(settings_path(None, env(&[("APPDATA", "")])), None);
-        assert_eq!(settings_path(None, env(&[])), None);
-    }
 
     #[test]
     fn no_path_gives_default_settings_without_a_warning() {
@@ -1416,6 +1044,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn instance_name_is_the_same_for_every_spelling_of_one_file() {
         let plain = instance_name(Some(Path::new(r"D:\a\settings.toml")));
@@ -1454,60 +1083,6 @@ mod tests {
                 .all(|digit| digit.is_ascii_hexdigit() && !digit.is_ascii_uppercase()),
             "{digits}"
         );
-    }
-
-    #[test]
-    fn the_ledger_flag_wins_over_every_other_rule() {
-        let found = ledger_path(
-            Some(Path::new("D:\\custom\\days.json")),
-            Some(Path::new("D:\\cfg\\settings.toml")),
-            Some(Path::new("D:\\logs")),
-            env(&[("LOCALAPPDATA", "C:\\Users\\x\\AppData\\Local")]),
-        );
-        assert_eq!(found, Some(path("D:\\custom\\days.json")));
-    }
-
-    #[test]
-    fn the_ledger_sits_next_to_an_explicit_settings_file() {
-        let found = ledger_path(
-            None,
-            Some(Path::new("D:\\cfg\\settings.toml")),
-            None,
-            env(&[]),
-        );
-        assert_eq!(found, Some(path("D:\\cfg\\days.json")));
-    }
-
-    #[test]
-    fn a_logs_dir_run_keeps_the_ledger_in_memory_only() {
-        let found = ledger_path(
-            None,
-            None,
-            Some(Path::new("D:\\logs")),
-            env(&[("LOCALAPPDATA", "C:\\Users\\x\\AppData\\Local")]),
-        );
-        assert_eq!(found, None);
-    }
-
-    #[test]
-    fn a_default_run_puts_the_ledger_under_localappdata() {
-        let found = ledger_path(
-            None,
-            None,
-            None,
-            env(&[("LOCALAPPDATA", "C:\\Users\\x\\AppData\\Local")]),
-        );
-        assert_eq!(
-            found,
-            Some(path(
-                "C:\\Users\\x\\AppData\\Local\\magic-island\\days.json"
-            ))
-        );
-    }
-
-    #[test]
-    fn no_localappdata_means_no_ledger_file() {
-        assert_eq!(ledger_path(None, None, None, env(&[])), None);
     }
 
     #[test]
@@ -1598,116 +1173,5 @@ mod tests {
             },
         );
         ledger
-    }
-
-    #[test]
-    fn carry_over_copies_an_old_file_into_a_new_folder() {
-        let dir = TempDir::new("carry-copy");
-        let old = dir.path.join("agent-island");
-        let new = dir.path.join("magic-island");
-        fs::create_dir_all(&old).unwrap();
-        fs::write(old.join("settings.toml"), "position = 5").unwrap();
-        assert!(carry_over(&old, &new, "settings.toml").unwrap());
-        assert_eq!(
-            fs::read_to_string(new.join("settings.toml")).unwrap(),
-            "position = 5"
-        );
-        assert!(
-            old.join("settings.toml").is_file(),
-            "the old file must stay, it is copied, not moved"
-        );
-    }
-
-    #[test]
-    fn carry_over_happens_once() {
-        let dir = TempDir::new("carry-once");
-        let old = dir.path.join("agent-island");
-        let new = dir.path.join("magic-island");
-        fs::create_dir_all(&old).unwrap();
-        fs::write(old.join("days.json"), "first").unwrap();
-        assert!(carry_over(&old, &new, "days.json").unwrap());
-        fs::write(new.join("days.json"), "edited in the new folder").unwrap();
-        fs::write(old.join("days.json"), "second").unwrap();
-        assert!(!carry_over(&old, &new, "days.json").unwrap());
-        assert_eq!(
-            fs::read_to_string(new.join("days.json")).unwrap(),
-            "edited in the new folder"
-        );
-    }
-
-    #[test]
-    fn carry_over_never_overwrites_a_new_file() {
-        let dir = TempDir::new("carry-keep");
-        let old = dir.path.join("agent-island");
-        let new = dir.path.join("magic-island");
-        fs::create_dir_all(&old).unwrap();
-        fs::create_dir_all(&new).unwrap();
-        fs::write(old.join("settings.toml"), "old").unwrap();
-        fs::write(new.join("settings.toml"), "new").unwrap();
-        assert!(!carry_over(&old, &new, "settings.toml").unwrap());
-        assert_eq!(
-            fs::read_to_string(new.join("settings.toml")).unwrap(),
-            "new"
-        );
-    }
-
-    #[test]
-    fn carry_over_does_nothing_without_the_old_folder() {
-        let dir = TempDir::new("carry-absent");
-        let old = dir.path.join("agent-island");
-        let new = dir.path.join("magic-island");
-        assert!(!carry_over(&old, &new, "settings.toml").unwrap());
-        assert!(
-            !new.exists(),
-            "no new folder is made when there is nothing to carry over"
-        );
-    }
-
-    #[test]
-    fn default_run_carries_over_settings_and_ledger() {
-        let bases = data_bases_to_carry_over(
-            &Options::default(),
-            env(&[("APPDATA", "C:\\r"), ("LOCALAPPDATA", "C:\\l")]),
-        );
-        assert_eq!(
-            bases,
-            [
-                (PathBuf::from("C:\\r"), "settings.toml"),
-                (PathBuf::from("C:\\l"), "days.json")
-            ]
-        );
-    }
-
-    #[test]
-    fn a_settings_flag_carries_over_nothing() {
-        let options = Options {
-            settings: Some(PathBuf::from("D:\\s.toml")),
-            ..Options::default()
-        };
-        let bases = data_bases_to_carry_over(
-            &options,
-            env(&[("APPDATA", "C:\\r"), ("LOCALAPPDATA", "C:\\l")]),
-        );
-        assert!(bases.is_empty());
-    }
-
-    #[test]
-    fn a_ledger_or_logs_flag_carries_over_only_settings() {
-        for options in [
-            Options {
-                ledger: Some(PathBuf::from("D:\\days.json")),
-                ..Options::default()
-            },
-            Options {
-                logs_dir: Some(PathBuf::from("D:\\logs")),
-                ..Options::default()
-            },
-        ] {
-            let bases = data_bases_to_carry_over(
-                &options,
-                env(&[("APPDATA", "C:\\r"), ("LOCALAPPDATA", "C:\\l")]),
-            );
-            assert_eq!(bases, [(PathBuf::from("C:\\r"), "settings.toml")]);
-        }
     }
 }
