@@ -18,8 +18,14 @@ use crate::{AboutWindow, IslandTray, Theme};
 pub const AUTOSTART_NAME: &str = "magic-island";
 const OLD_AUTOSTART_NAME: &str = "agent-island";
 
+#[cfg(windows)]
 pub fn autostart_value(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
+}
+
+#[cfg(not(windows))]
+pub fn autostart_value(exe: &Path) -> String {
+    exe.display().to_string()
 }
 
 pub fn autostart_on(stored: Option<&str>, exe: &Path) -> bool {
@@ -275,6 +281,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn autostart_value_quotes_the_exe_path() {
         assert_eq!(autostart_value(&exe()), "\"J:\\x\\magic-island.exe\"");
     }
@@ -285,11 +292,13 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn a_stored_value_equal_to_ours_means_autostart_is_on() {
         assert!(autostart_on(Some("\"J:\\x\\magic-island.exe\""), &exe()));
     }
 
     #[test]
+    #[cfg(windows)]
     fn an_unquoted_stored_path_means_autostart_is_off() {
         assert!(!autostart_on(Some(r"J:\x\magic-island.exe"), &exe()));
     }
@@ -303,6 +312,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn a_stored_path_that_differs_only_in_case_means_autostart_is_on() {
         let other_case = PathBuf::from(r"j:\x\MAGIC-ISLAND.EXE");
         assert!(autostart_on(
