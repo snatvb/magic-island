@@ -43,6 +43,18 @@ cargo build --release -p magic-island
 
 The result is `target\release\magic-island.exe`.
 
+## macOS
+
+```
+scripts/bundle-mac.sh
+```
+
+Builds `target/release/bundle/Magic Island.app` (no Dock icon, macOS 12 or later). Needs `rsvg-convert` (from librsvg)
+for the icon, plus `iconutil` and `codesign` from the Xcode command line tools.
+
+The app is ad-hoc signed only. Notarization is not done: it needs an Apple Developer ID. The bundle identifier
+`com.magicisland.app` is a placeholder.
+
 Before sending a change:
 
 ```
