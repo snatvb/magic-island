@@ -1,4 +1,4 @@
-import { Theme, Spinner, SegmentedChoice, SectionHeader, AgentIcon } from "common.slint";
+import { Theme, Spinner, SegmentedChoice, SectionHeader, AgentIcon, RefreshIcon } from "common.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 
 export struct UsageEntry {
@@ -380,11 +380,13 @@ component LimitStripItem inherits Rectangle {
                 color: Theme.secondary;
                 font-size: 11px;
             }
-            Text {
-                text: "↻";
-                color: Theme.secondary;
-                font-size: 11px;
-                font-family: "Segoe UI Symbol";
+            VerticalLayout {
+                alignment: center;
+                RefreshIcon {
+                    width: 10px;
+                    height: 10px;
+                    ink: Theme.secondary;
+                }
             }
             Text {
                 text: " " + root.limit.resets;
@@ -533,13 +535,10 @@ export component UsageWindow inherits Window {
                 height: 32px;
                 border-radius: 16px;
                 background: refresh-touch.has-hover ? Theme.separator : Theme.fill;
-                Text {
-                    text: "↻";
-                    color: Theme.secondary;
-                    font-size: 13px;
-                    font-family: "Segoe UI Symbol";
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                RefreshIcon {
+                    width: 14px;
+                    height: 14px;
+                    ink: Theme.secondary;
                 }
                 refresh-touch := TouchArea {
                     width: 100%;

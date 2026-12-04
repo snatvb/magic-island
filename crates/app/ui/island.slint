@@ -1,5 +1,5 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
-import { Theme, Spinner, AgentIcon, SectionHeader, SegmentedChoice } from "common.slint";
+import { Theme, Spinner, AgentIcon, SectionHeader, SegmentedChoice, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 export { Theme } from "common.slint";
 export { OdometerGlyph, OdometerProbe } from "odometer.slint";
@@ -140,7 +140,7 @@ component Ring inherits Rectangle {
         width: 100%;
         height: 100%;
         fit: preserve;
-        stroke: root.mark <= root.left + root.cap-share ? Theme.ground : Theme.label;
+        stroke: root.mark <= root.left + root.cap-share && root.outer-ink == Theme.label ? Theme.ground : Theme.label;
         // The software renderer drops Path strokes thinner than two physical pixels.
         stroke-width: (2 / root.scale) * 1px;
         stroke-line-cap: butt;
@@ -157,7 +157,7 @@ component Ring inherits Rectangle {
         width: 100%;
         height: 100%;
         fit: preserve;
-        stroke: root.inner-mark <= root.inner-left + root.inner-cap-share ? Theme.ground : Theme.label;
+        stroke: root.inner-mark <= root.inner-left + root.inner-cap-share && root.inner-ink == Theme.label ? Theme.ground : Theme.label;
         stroke-width: (2 / root.scale) * 1px;
         MoveTo {
             x: root.centre + (root.inner-radius - root.stroke / 2) * Math.sin(root.inner-mark-angle);
@@ -356,8 +356,7 @@ component LimitBar inherits Rectangle {
     height: 16px;
     property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 ? Theme.purple : Theme.purple-light;
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
-    out property <length> marker-stub: 3px;
-    out property <bool> marker-over-text: marker.over-text;
+    property <length> marker-stub: 3px;
     HorizontalLayout {
         spacing: 8px;
         Rectangle {
@@ -793,12 +792,13 @@ export component IslandWindow inherits Window {
                         refresh-row := HorizontalLayout {
                             x: 0px;
                             height: 16px;
-                            Text {
-                                text: "↻";
-                                color: Theme.blue;
-                                font-size: 12px;
-                                font-family: "Segoe UI Symbol";
-                                vertical-alignment: center;
+                            VerticalLayout {
+                                alignment: center;
+                                RefreshIcon {
+                                    width: 11px;
+                                    height: 11px;
+                                    ink: Theme.blue;
+                                }
                             }
                             Text {
                                 text: " Refresh";

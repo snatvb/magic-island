@@ -2818,11 +2818,28 @@ mod tests {
     }
 
     #[test]
-    fn a_time_mark_inside_the_remaining_arc_cuts_a_dark_notch_into_it() {
+    fn a_time_mark_inside_a_white_remaining_arc_cuts_a_dark_notch_into_it() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
+        let mut five = ring(20.0);
+        five.time_left_percent = 25.0;
+        let view = collapsed_view(
+            &snapshot(
+                Collapsed::Idle { today_usd: 1.0 },
+                LimitRings {
+                    five_hour: None,
+                    week: None,
+                    fuller: Some(five),
+                },
+            ),
+            LimitRingMode::Fuller,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+            TimeMark::On,
+        );
         for scale in [1.0f32, 1.25, 1.5] {
-            let sample = ring_sample(&island, &ring_mark_view(25.0), scale, 1);
+            let sample = ring_sample(&island, &view, scale, 0);
             let band: Vec<RingPoint> = sample
                 .points()
                 .into_iter()
@@ -2841,10 +2858,6 @@ mod tests {
             assert!(
                 notch && arc_around,
                 "at an under pace the mark must cut the arc at 270 degrees (scale {scale}): notch {notch}, arc {arc_around}"
-            );
-            assert!(
-                white_ring_angles(&sample).is_empty(),
-                "a mark inside the arc must not be drawn white (scale {scale})"
             );
         }
     }
@@ -2871,7 +2884,7 @@ mod tests {
             TimeMark::On,
         );
         for scale in [1.0f32, 1.5] {
-            let sample = ring_sample(&island, &view, scale, 1);
+            let sample = ring_sample(&island, &view, scale, 0);
             let notch = sample
                 .points()
                 .iter()
@@ -2893,7 +2906,7 @@ mod tests {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         for scale in [1.0f32, 1.25, 1.5] {
-            for (time_left, angle) in [(75.0, 90.0), (60.0, 144.0)] {
+            for (time_left, angle) in [(75.0, 90.0), (60.0, 144.0), (25.0, 270.0)] {
                 let sample = ring_sample(&island, &ring_mark_view(time_left), scale, 1);
                 let angles = white_ring_angles(&sample);
                 assert!(
