@@ -89,6 +89,20 @@ pub fn disable_autostart(key: &str, name: &str) -> io::Result<()> {
     }
 }
 
+pub fn carry_over_autostart(
+    key: &str,
+    old_name: &str,
+    new_name: &str,
+    command: &str,
+) -> io::Result<bool> {
+    if autostart_command(key, old_name)?.is_none() {
+        return Ok(false);
+    }
+    enable_autostart(key, new_name, command)?;
+    disable_autostart(key, old_name)?;
+    Ok(true)
+}
+
 fn read_string(key: HKEY, name: &str) -> io::Result<Option<String>> {
     let name_buffer = wide(name);
     let mut value = vec![0u16; VALUE_CAPACITY];
@@ -145,7 +159,7 @@ mod tests {
     use super::*;
     use windows::Win32::System::Registry::RegDeleteTreeW;
 
-    const NAME: &str = "agent-island";
+    const NAME: &str = "magic-island";
 
     struct TestKey {
         tree: String,
@@ -154,7 +168,7 @@ mod tests {
     impl TestKey {
         fn new(test: &str) -> TestKey {
             TestKey {
-                tree: format!(r"Software\agent-island-test-{}-{test}", std::process::id()),
+                tree: format!(r"Software\magic-island-test-{}-{test}", std::process::id()),
             }
         }
 
@@ -188,14 +202,14 @@ mod tests {
     #[test]
     fn a_missing_value_in_an_existing_key_reads_no_command() {
         let key = TestKey::new("missing-value");
-        enable_autostart(&key.run(), NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        enable_autostart(&key.run(), NAME, "\"C:\\a\\magic-island.exe\"").unwrap();
         assert_eq!(autostart_command(&key.run(), "other").unwrap(), None);
     }
 
     #[test]
     fn a_written_command_round_trips_with_its_space() {
         let key = TestKey::new("round-trip");
-        let command = "\"C:\\a b\\agent-island.exe\"";
+        let command = "\"C:\\a b\\magic-island.exe\"";
         enable_autostart(&key.run(), NAME, command).unwrap();
         assert_eq!(
             autostart_command(&key.run(), NAME).unwrap(),
@@ -206,18 +220,18 @@ mod tests {
     #[test]
     fn the_second_write_replaces_the_first() {
         let key = TestKey::new("second-write");
-        enable_autostart(&key.run(), NAME, "\"C:\\first\\agent-island.exe\"").unwrap();
-        enable_autostart(&key.run(), NAME, "\"C:\\second\\agent-island.exe\"").unwrap();
+        enable_autostart(&key.run(), NAME, "\"C:\\first\\magic-island.exe\"").unwrap();
+        enable_autostart(&key.run(), NAME, "\"C:\\second\\magic-island.exe\"").unwrap();
         assert_eq!(
             autostart_command(&key.run(), NAME).unwrap(),
-            Some("\"C:\\second\\agent-island.exe\"".to_string())
+            Some("\"C:\\second\\magic-island.exe\"".to_string())
         );
     }
 
     #[test]
     fn a_deleted_command_reads_no_command() {
         let key = TestKey::new("delete-read");
-        enable_autostart(&key.run(), NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        enable_autostart(&key.run(), NAME, "\"C:\\a\\magic-island.exe\"").unwrap();
         disable_autostart(&key.run(), NAME).unwrap();
         assert_eq!(autostart_command(&key.run(), NAME).unwrap(), None);
     }
@@ -231,14 +245,49 @@ mod tests {
     #[test]
     fn deleting_a_missing_value_is_ok() {
         let key = TestKey::new("delete-missing-value");
-        enable_autostart(&key.run(), NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        enable_autostart(&key.run(), NAME, "\"C:\\a\\magic-island.exe\"").unwrap();
         disable_autostart(&key.run(), "other").unwrap();
+    }
+
+    const OLD_NAME: &str = "agent-island";
+
+    #[test]
+    fn an_old_value_moves_to_the_new_name_with_the_new_command() {
+        let key = TestKey::new("carry-over");
+        enable_autostart(&key.run(), OLD_NAME, "\"C:\\a\\agent-island.exe\"").unwrap();
+        let moved = carry_over_autostart(&key.run(), OLD_NAME, NAME, "\"C:\\a\\magic-island.exe\"")
+            .unwrap();
+        assert!(moved);
+        assert_eq!(
+            autostart_command(&key.run(), NAME).unwrap(),
+            Some("\"C:\\a\\magic-island.exe\"".to_string())
+        );
+        assert_eq!(autostart_command(&key.run(), OLD_NAME).unwrap(), None);
+    }
+
+    #[test]
+    fn no_old_value_leaves_autostart_off() {
+        let key = TestKey::new("carry-over-none");
+        enable_autostart(&key.run(), "other", "\"C:\\o.exe\"").unwrap();
+        let moved = carry_over_autostart(&key.run(), OLD_NAME, NAME, "\"C:\\a\\magic-island.exe\"")
+            .unwrap();
+        assert!(!moved);
+        assert_eq!(autostart_command(&key.run(), NAME).unwrap(), None);
+    }
+
+    #[test]
+    fn no_run_key_leaves_autostart_off() {
+        let key = TestKey::new("carry-over-no-key");
+        let moved = carry_over_autostart(&key.run(), OLD_NAME, NAME, "\"C:\\a\\magic-island.exe\"")
+            .unwrap();
+        assert!(!moved);
+        assert_eq!(autostart_command(&key.run(), NAME).unwrap(), None);
     }
 
     #[test]
     fn a_non_ascii_command_round_trips() {
         let key = TestKey::new("non-ascii");
-        let command = "C:\\Пользователи\\agent-island.exe";
+        let command = "C:\\Пользователи\\magic-island.exe";
         enable_autostart(&key.run(), NAME, command).unwrap();
         assert_eq!(
             autostart_command(&key.run(), NAME).unwrap(),

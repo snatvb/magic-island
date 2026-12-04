@@ -4,10 +4,10 @@ fn main() {
         println!("cargo:rerun-if-changed=ui/assets/app.ico");
         let mut resources = winresource::WindowsResource::new();
         resources.set_icon("ui/assets/app.ico");
-        resources.set("ProductName", "Agent Island");
-        resources.set("FileDescription", "Agent Island");
-        resources.set("OriginalFilename", "agent-island.exe");
-        resources.set("InternalName", "agent-island");
+        resources.set("ProductName", "Magic Island");
+        resources.set("FileDescription", "Magic Island");
+        resources.set("OriginalFilename", "magic-island.exe");
+        resources.set("InternalName", "magic-island");
         resources.compile().expect("Windows resources compile");
     }
 }

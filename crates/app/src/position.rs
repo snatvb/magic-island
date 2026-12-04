@@ -1,6 +1,6 @@
-use agent_island_core::hover::CollapsedRect;
-use agent_island_core::settings::{Anchor, Placement, Position};
-use agent_island_win::{
+use magic_island_core::hover::CollapsedRect;
+use magic_island_core::settings::{Anchor, Placement, Position};
+use magic_island_win::{
     HorizontalAnchor, Monitor, ScreenRect, Spot, VerticalAnchor, free_spot, nearest_snap,
     snap_spot, spot_from_point,
 };
@@ -160,8 +160,8 @@ fn primary_monitor(monitors: &[Monitor]) -> Option<&Monitor> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_core::motion::{LogicalSize, frame_size};
-    use agent_island_win::{PhysicalSize, anchored_rect};
+    use magic_island_core::motion::{LogicalSize, frame_size};
+    use magic_island_win::{PhysicalSize, anchored_rect};
 
     const MARGIN: i32 = 8;
     const THRESHOLD: i32 = 32;

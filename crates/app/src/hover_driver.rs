@@ -2,9 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use agent_island_core::hover::{CollapsedRect, HoverMotion, pointer_inside};
-use agent_island_core::motion::Side;
-use agent_island_win::{
+use magic_island_core::hover::{CollapsedRect, HoverMotion, pointer_inside};
+use magic_island_core::motion::Side;
+use magic_island_win::{
     ScreenRect, ctrl_pressed, cursor_position, set_click_through, window_origin, window_shown,
 };
 use slint::{ComponentHandle, Timer, TimerMode};

@@ -25,37 +25,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "agent-island"
-version = "0.1.0"
-dependencies = [
- "agent-island-core",
- "agent-island-win",
- "chrono",
- "notify",
- "rusqlite",
- "slint",
- "slint-build",
- "winresource",
-]
-
-[[package]]
-name = "agent-island-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "toml",
-]
-
-[[package]]
-name = "agent-island-win"
-version = "0.1.0"
-dependencies = [
- "windows",
-]
-
-[[package]]
 name = "ahash"
 version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2435,6 +2404,37 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
+]
+
+[[package]]
+name = "magic-island"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "magic-island-core",
+ "magic-island-win",
+ "notify",
+ "rusqlite",
+ "slint",
+ "slint-build",
+ "winresource",
+]
+
+[[package]]
+name = "magic-island-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "magic-island-win"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]

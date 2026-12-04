@@ -5,9 +5,9 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use agent_island_win::{
-    RUN_KEY, autostart_command, disable_autostart, double_click_time, enable_autostart,
-    set_window_shown,
+use magic_island_win::{
+    RUN_KEY, autostart_command, carry_over_autostart, disable_autostart, double_click_time,
+    enable_autostart, set_window_shown,
 };
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -15,7 +15,8 @@ use crate::NORMAL_WINDOW;
 use crate::placement::{Placed, paint_title_bar_once_created};
 use crate::{AboutWindow, IslandTray, Theme};
 
-pub const AUTOSTART_NAME: &str = "agent-island";
+pub const AUTOSTART_NAME: &str = "magic-island";
+const OLD_AUTOSTART_NAME: &str = "agent-island";
 
 pub fn autostart_value(exe: &Path) -> String {
     format!("\"{}\"", exe.display())
@@ -23,6 +24,20 @@ pub fn autostart_value(exe: &Path) -> String {
 
 pub fn autostart_on(stored: Option<&str>, exe: &Path) -> bool {
     stored.is_some_and(|stored| stored.to_lowercase() == autostart_value(exe).to_lowercase())
+}
+
+pub fn carry_over_old_autostart() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if let Err(error) = carry_over_autostart(
+        RUN_KEY,
+        OLD_AUTOSTART_NAME,
+        AUTOSTART_NAME,
+        &autostart_value(&exe),
+    ) {
+        eprintln!("autostart carry over: {error}");
+    }
 }
 
 pub fn read_autostart() -> bool {
@@ -256,12 +271,12 @@ mod tests {
     }
 
     fn exe() -> PathBuf {
-        PathBuf::from(r"J:\x\agent-island.exe")
+        PathBuf::from(r"J:\x\magic-island.exe")
     }
 
     #[test]
     fn autostart_value_quotes_the_exe_path() {
-        assert_eq!(autostart_value(&exe()), "\"J:\\x\\agent-island.exe\"");
+        assert_eq!(autostart_value(&exe()), "\"J:\\x\\magic-island.exe\"");
     }
 
     #[test]
@@ -271,27 +286,27 @@ mod tests {
 
     #[test]
     fn a_stored_value_equal_to_ours_means_autostart_is_on() {
-        assert!(autostart_on(Some("\"J:\\x\\agent-island.exe\""), &exe()));
+        assert!(autostart_on(Some("\"J:\\x\\magic-island.exe\""), &exe()));
     }
 
     #[test]
     fn an_unquoted_stored_path_means_autostart_is_off() {
-        assert!(!autostart_on(Some(r"J:\x\agent-island.exe"), &exe()));
+        assert!(!autostart_on(Some(r"J:\x\magic-island.exe"), &exe()));
     }
 
     #[test]
     fn a_stored_value_for_another_exe_means_autostart_is_off() {
         assert!(!autostart_on(
-            Some("\"D:\\other\\agent-island.exe\""),
+            Some("\"D:\\other\\magic-island.exe\""),
             &exe()
         ));
     }
 
     #[test]
     fn a_stored_path_that_differs_only_in_case_means_autostart_is_on() {
-        let other_case = PathBuf::from(r"j:\x\AGENT-ISLAND.EXE");
+        let other_case = PathBuf::from(r"j:\x\MAGIC-ISLAND.EXE");
         assert!(autostart_on(
-            Some("\"J:\\X\\agent-island.exe\""),
+            Some("\"J:\\X\\magic-island.exe\""),
             &other_case
         ));
     }

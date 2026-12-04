@@ -1,16 +1,18 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fs::{self, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
 
-use agent_island_core::island::week_start;
-use agent_island_core::ledger::Ledger;
-use agent_island_core::pricing::{ModelPrice, PriceTable};
-use agent_island_core::settings::{
+use chrono::{Local, Utc};
+use magic_island_core::island::week_start;
+use magic_island_core::ledger::Ledger;
+use magic_island_core::pricing::{ModelPrice, PriceTable};
+use magic_island_core::settings::{
     Choice, Position, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings, Stored,
     with_choice, with_position, with_price_changes, with_share_rings, with_show_speed,
 };
-use agent_island_core::store::SessionStore;
-use chrono::{Local, Utc};
+use magic_island_core::store::SessionStore;
 
 use crate::cli::Options;
 use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
@@ -73,7 +75,7 @@ pub fn settings_path(
         return Some(path.to_path_buf());
     }
     let app_data = non_empty(&env, "APPDATA")?;
-    Some(app_data.join("agent-island").join("settings.toml"))
+    Some(app_data.join(DATA_FOLDER).join(SETTINGS_FILE))
 }
 
 pub fn settings_file(options: &Options) -> Option<PathBuf> {
@@ -90,13 +92,13 @@ pub fn ledger_path(
         return Some(path.to_path_buf());
     }
     if let Some(settings) = settings_flag {
-        return Some(settings.parent()?.join("days.json"));
+        return Some(settings.parent()?.join(LEDGER_FILE));
     }
     if logs_dir_flag.is_some() {
         return None;
     }
     let local_app_data = non_empty(&env, "LOCALAPPDATA")?;
-    Some(local_app_data.join("agent-island").join("days.json"))
+    Some(local_app_data.join(DATA_FOLDER).join(LEDGER_FILE))
 }
 
 pub fn ledger_file(options: &Options) -> Option<PathBuf> {
@@ -300,7 +302,7 @@ pub fn source_from_options(
     let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
     let memory_since = week_start(
-        clock() - chrono::TimeDelta::seconds(agent_island_core::island::LEDGER_GRACE_SECONDS),
+        clock() - chrono::TimeDelta::seconds(magic_island_core::island::LEDGER_GRACE_SECONDS),
         &Local,
     );
     let mut source = DataSource::new(store, prices.clone(), clock, Local)
@@ -369,6 +371,60 @@ fn environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
+const DATA_FOLDER: &str = "magic-island";
+const OLD_DATA_FOLDER: &str = "agent-island";
+const SETTINGS_FILE: &str = "settings.toml";
+const LEDGER_FILE: &str = "days.json";
+
+pub fn carry_over_old_data(options: &Options) {
+    for (base, file) in data_bases_to_carry_over(options, environment) {
+        if let Err(error) = carry_over(&base.join(OLD_DATA_FOLDER), &base.join(DATA_FOLDER), file) {
+            eprintln!("carry over {file}: {error}");
+        }
+    }
+}
+
+fn data_bases_to_carry_over(
+    options: &Options,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(PathBuf, &'static str)> {
+    let mut bases = Vec::new();
+    if options.settings.is_some() {
+        return bases;
+    }
+    if let Some(app_data) = non_empty(&env, "APPDATA") {
+        bases.push((app_data, SETTINGS_FILE));
+    }
+    let default_ledger = options.ledger.is_none() && options.logs_dir.is_none();
+    if default_ledger && let Some(local_app_data) = non_empty(&env, "LOCALAPPDATA") {
+        bases.push((local_app_data, LEDGER_FILE));
+    }
+    bases
+}
+
+fn carry_over(old_dir: &Path, new_dir: &Path, file: &str) -> io::Result<bool> {
+    let source = old_dir.join(file);
+    if !source.is_file() {
+        return Ok(false);
+    }
+    fs::create_dir_all(new_dir)?;
+    let mut target = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(new_dir.join(file))
+    {
+        Ok(target) => target,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            return Ok(false);
+        }
+        Err(error) => {
+            return Err(error);
+        }
+    };
+    io::copy(&mut fs::File::open(&source)?, &mut target)?;
+    Ok(true)
+}
+
 pub fn instance_name(settings_file: Option<&Path>) -> String {
     let text = match settings_file {
         Some(path) => std::path::absolute(path)
@@ -377,7 +433,7 @@ pub fn instance_name(settings_file: Option<&Path>) -> String {
             .to_lowercase(),
         None => "default".to_string(),
     };
-    format!("Local\\agent-island-{:016x}", fnv1a(text.as_bytes()))
+    format!("Local\\magic-island-{:016x}", fnv1a(text.as_bytes()))
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -414,7 +470,7 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
 
-    use agent_island_core::settings::{
+    use magic_island_core::settings::{
         ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
         OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SpeedWindow,
     };
@@ -426,7 +482,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> TempDir {
             let path = std::env::temp_dir()
-                .join(format!("agent-island-config-{name}-{}", std::process::id()));
+                .join(format!("magic-island-config-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             TempDir { path }
@@ -604,7 +660,7 @@ mod tests {
         assert_eq!(
             settings,
             Some(path(
-                "C:\\Users\\u\\AppData\\Roaming\\agent-island\\settings.toml"
+                "C:\\Users\\u\\AppData\\Roaming\\magic-island\\settings.toml"
             ))
         );
     }
@@ -684,9 +740,9 @@ mod tests {
         assert_eq!(loaded.warning, None);
         assert_eq!(
             loaded.settings.position,
-            agent_island_core::settings::Position {
+            magic_island_core::settings::Position {
                 monitor: Some("\\\\.\\DISPLAY2".to_string()),
-                placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
+                placement: magic_island_core::settings::Placement::Free { x: 40, y: 20 },
             }
         );
     }
@@ -728,7 +784,7 @@ mod tests {
     fn moved_position() -> Position {
         Position {
             monitor: Some("\\\\.\\DISPLAY2".to_string()),
-            placement: agent_island_core::settings::Placement::Free { x: 40, y: 20 },
+            placement: magic_island_core::settings::Placement::Free { x: 40, y: 20 },
         }
     }
 
@@ -773,7 +829,7 @@ mod tests {
         assert_eq!(settings.position, moved_position());
         assert_eq!(
             settings.prices["my-model"],
-            agent_island_core::pricing::ModelPrice {
+            magic_island_core::pricing::ModelPrice {
                 input: 1.0,
                 output: 2.0,
                 cache_read: 0.1,
@@ -1164,8 +1220,8 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
     }
 
-    fn qwen_price() -> agent_island_core::pricing::ModelPrice {
-        agent_island_core::pricing::ModelPrice {
+    fn qwen_price() -> magic_island_core::pricing::ModelPrice {
+        magic_island_core::pricing::ModelPrice {
             input: 0.5,
             output: 2.0,
             cache_read: 0.05,
@@ -1175,11 +1231,11 @@ mod tests {
         }
     }
 
-    fn qwen_changes() -> BTreeMap<String, Option<agent_island_core::pricing::ModelPrice>> {
+    fn qwen_changes() -> BTreeMap<String, Option<magic_island_core::pricing::ModelPrice>> {
         BTreeMap::from([("qwen3.8-flash-next".to_string(), Some(qwen_price()))])
     }
 
-    fn qwen_prices() -> BTreeMap<String, agent_island_core::pricing::ModelPrice> {
+    fn qwen_prices() -> BTreeMap<String, magic_island_core::pricing::ModelPrice> {
         BTreeMap::from([("qwen3.8-flash-next".to_string(), qwen_price())])
     }
 
@@ -1347,7 +1403,7 @@ mod tests {
     fn instance_name_of_no_file_hashes_default() {
         assert_eq!(
             instance_name(None),
-            format!("Local\\agent-island-{:016x}", fnv1a(b"default"))
+            format!("Local\\magic-island-{:016x}", fnv1a(b"default"))
         );
     }
 
@@ -1388,7 +1444,7 @@ mod tests {
     fn instance_name_is_a_local_mutex_with_sixteen_hex_digits() {
         let name = instance_name(Some(Path::new("D:\\s.toml")));
         let digits = name
-            .strip_prefix("Local\\agent-island-")
+            .strip_prefix("Local\\magic-island-")
             .expect("the name is a local mutex");
         assert_eq!(digits.len(), 16, "{digits}");
         assert!(
@@ -1443,7 +1499,7 @@ mod tests {
         assert_eq!(
             found,
             Some(path(
-                "C:\\Users\\x\\AppData\\Local\\agent-island\\days.json"
+                "C:\\Users\\x\\AppData\\Local\\magic-island\\days.json"
             ))
         );
     }
@@ -1510,7 +1566,7 @@ mod tests {
         let saved = ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone()))
             .to_json()
             .replace(
-                &format!("\"version\":{}", agent_island_core::ledger::LEDGER_VERSION),
+                &format!("\"version\":{}", magic_island_core::ledger::LEDGER_VERSION),
                 "\"version\":0",
             );
         let old = dir.write("old.json", &saved);
@@ -1528,7 +1584,7 @@ mod tests {
     }
 
     fn ledger_with_one_day(mut ledger: Ledger) -> Ledger {
-        use agent_island_core::ledger::{LedgerDay, day_bounds};
+        use magic_island_core::ledger::{LedgerDay, day_bounds};
         let today = Utc::now().date_naive();
         let (start, end) = day_bounds(today, &Utc);
         ledger.insert(
@@ -1541,5 +1597,116 @@ mod tests {
             },
         );
         ledger
+    }
+
+    #[test]
+    fn carry_over_copies_an_old_file_into_a_new_folder() {
+        let dir = TempDir::new("carry-copy");
+        let old = dir.path.join("agent-island");
+        let new = dir.path.join("magic-island");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("settings.toml"), "position = 5").unwrap();
+        assert!(carry_over(&old, &new, "settings.toml").unwrap());
+        assert_eq!(
+            fs::read_to_string(new.join("settings.toml")).unwrap(),
+            "position = 5"
+        );
+        assert!(
+            old.join("settings.toml").is_file(),
+            "the old file must stay, it is copied, not moved"
+        );
+    }
+
+    #[test]
+    fn carry_over_happens_once() {
+        let dir = TempDir::new("carry-once");
+        let old = dir.path.join("agent-island");
+        let new = dir.path.join("magic-island");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("days.json"), "first").unwrap();
+        assert!(carry_over(&old, &new, "days.json").unwrap());
+        fs::write(new.join("days.json"), "edited in the new folder").unwrap();
+        fs::write(old.join("days.json"), "second").unwrap();
+        assert!(!carry_over(&old, &new, "days.json").unwrap());
+        assert_eq!(
+            fs::read_to_string(new.join("days.json")).unwrap(),
+            "edited in the new folder"
+        );
+    }
+
+    #[test]
+    fn carry_over_never_overwrites_a_new_file() {
+        let dir = TempDir::new("carry-keep");
+        let old = dir.path.join("agent-island");
+        let new = dir.path.join("magic-island");
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::write(old.join("settings.toml"), "old").unwrap();
+        fs::write(new.join("settings.toml"), "new").unwrap();
+        assert!(!carry_over(&old, &new, "settings.toml").unwrap());
+        assert_eq!(
+            fs::read_to_string(new.join("settings.toml")).unwrap(),
+            "new"
+        );
+    }
+
+    #[test]
+    fn carry_over_does_nothing_without_the_old_folder() {
+        let dir = TempDir::new("carry-absent");
+        let old = dir.path.join("agent-island");
+        let new = dir.path.join("magic-island");
+        assert!(!carry_over(&old, &new, "settings.toml").unwrap());
+        assert!(
+            !new.exists(),
+            "no new folder is made when there is nothing to carry over"
+        );
+    }
+
+    #[test]
+    fn default_run_carries_over_settings_and_ledger() {
+        let bases = data_bases_to_carry_over(
+            &Options::default(),
+            env(&[("APPDATA", "C:\\r"), ("LOCALAPPDATA", "C:\\l")]),
+        );
+        assert_eq!(
+            bases,
+            [
+                (PathBuf::from("C:\\r"), "settings.toml"),
+                (PathBuf::from("C:\\l"), "days.json")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_settings_flag_carries_over_nothing() {
+        let options = Options {
+            settings: Some(PathBuf::from("D:\\s.toml")),
+            ..Options::default()
+        };
+        let bases = data_bases_to_carry_over(
+            &options,
+            env(&[("APPDATA", "C:\\r"), ("LOCALAPPDATA", "C:\\l")]),
+        );
+        assert!(bases.is_empty());
+    }
+
+    #[test]
+    fn a_ledger_or_logs_flag_carries_over_only_settings() {
+        for options in [
+            Options {
+                ledger: Some(PathBuf::from("D:\\days.json")),
+                ..Options::default()
+            },
+            Options {
+                logs_dir: Some(PathBuf::from("D:\\logs")),
+                ..Options::default()
+            },
+        ] {
+            let bases = data_bases_to_carry_over(
+                &options,
+                env(&[("APPDATA", "C:\\r"), ("LOCALAPPDATA", "C:\\l")]),
+            );
+            assert_eq!(bases, [(PathBuf::from("C:\\r"), "settings.toml")]);
+        }
     }
 }

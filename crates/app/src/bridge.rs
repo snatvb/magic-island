@@ -4,18 +4,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use agent_island_core::island::{
+use chrono::{DateTime, TimeDelta, Utc};
+use magic_island_core::island::{
     Collapsed, IslandSnapshot, LimitRing, LimitRings, SessionRow, Share,
 };
-use agent_island_core::limits::LimitKind;
-use agent_island_core::money::format_usd;
-use agent_island_core::motion::Side;
-use agent_island_core::session::Provider;
-use agent_island_core::settings::{
+use magic_island_core::limits::LimitKind;
+use magic_island_core::money::format_usd;
+use magic_island_core::motion::Side;
+use magic_island_core::session::Provider;
+use magic_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
     SpeedWindow, TimeMark,
 };
-use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::data::SpeedWindowSwitches;
@@ -953,10 +953,10 @@ mod tests {
     use super::*;
     use crate::OdometerGlyph;
     use crate::presence_driver::{presence_frame, presence_target};
-    use agent_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
-    use agent_island_core::limits::{LimitKind, PaceVerdict};
-    use agent_island_core::settings::{Choice, LimitRingMode, OuterRing};
-    use agent_island_core::spring::SpringValue;
+    use magic_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
+    use magic_island_core::limits::{LimitKind, PaceVerdict};
+    use magic_island_core::settings::{Choice, LimitRingMode, OuterRing};
+    use magic_island_core::spring::SpringValue;
     use std::collections::BTreeSet;
     use std::f64::consts::PI;
     use std::time::{Duration, Instant};
@@ -1474,7 +1474,7 @@ mod tests {
         );
         snapshot.live_tokens_per_second = Some(speed);
         let mut row = session_row(
-            "agent-island",
+            "magic-island",
             "qwen3.8-flash-next",
             1.0,
             Some(utc("2026-11-25T06:19:00Z")),
@@ -3680,7 +3680,7 @@ mod tests {
     #[test]
     fn a_running_row_shows_name_model_dollars_and_the_turn_timer() {
         let running = session_row(
-            "agent-island",
+            "magic-island",
             "opus",
             29.994,
             Some(utc("2026-11-25T06:16:19Z")),
@@ -3689,8 +3689,8 @@ mod tests {
         assert_eq!(
             expanded(vec![running], 0, Vec::new()).rows,
             vec![RowView {
-                id: "agent-island".into(),
-                name: "agent-island".into(),
+                id: "magic-island".into(),
+                name: "magic-island".into(),
                 model: "opus".into(),
                 cost: "$29.99".into(),
                 speed: "".into(),
@@ -3891,7 +3891,7 @@ mod tests {
         let island = IslandWindow::new().expect("island on the software platform");
         island.set_expansion(1.0);
         let mut row = running_row(
-            "agent-island-a-project-name-long-enough-that-it-can-only-fit-by-its-elided-head",
+            "magic-island-a-project-name-long-enough-that-it-can-only-fit-by-its-elided-head",
         );
         row.model = "claude-opus-5-5".to_string();
         row.cost_usd = 1234.567;
@@ -4150,7 +4150,7 @@ mod tests {
 
     #[test]
     fn an_expanded_island_with_a_running_row_needs_a_tick() {
-        let snapshot = snapshot_with_rows(vec![running_row("agent-island")]);
+        let snapshot = snapshot_with_rows(vec![running_row("magic-island")]);
         assert!(needs_turn_tick(Side::Expanded, &snapshot));
     }
 
@@ -4174,7 +4174,7 @@ mod tests {
 
     #[test]
     fn a_collapsed_island_with_a_running_row_needs_no_tick() {
-        let snapshot = snapshot_with_rows(vec![running_row("agent-island")]);
+        let snapshot = snapshot_with_rows(vec![running_row("magic-island")]);
         assert!(!needs_turn_tick(Side::Collapsed, &snapshot));
     }
 

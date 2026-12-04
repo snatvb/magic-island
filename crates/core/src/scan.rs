@@ -97,7 +97,7 @@ mod tests {
     impl TempRoot {
         fn new(name: &str) -> TempRoot {
             let path = std::env::temp_dir()
-                .join(format!("agent-island-scan-{name}-{}", std::process::id()));
+                .join(format!("magic-island-scan-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             TempRoot { path }
@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn a_missing_root_is_an_error() {
         let missing =
-            std::env::temp_dir().join(format!("agent-island-scan-missing-{}", std::process::id()));
+            std::env::temp_dir().join(format!("magic-island-scan-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&missing);
         assert!(cold_scan_paths(&missing, at(0)).is_err());
     }

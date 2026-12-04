@@ -130,7 +130,7 @@ mod tests {
     impl TempFile {
         fn new(name: &str) -> TempFile {
             let path = std::env::temp_dir().join(format!(
-                "agent-island-tail-{}-{name}.log",
+                "magic-island-tail-{}-{name}.log",
                 std::process::id()
             ));
             let _ = fs::remove_file(&path);

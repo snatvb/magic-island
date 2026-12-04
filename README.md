@@ -1,4 +1,4 @@
-# Agent Island
+# Magic Island
 
 Пилюля в стиле Dynamic Island поверх всех окон вверху экрана Windows 11.
 Показывает активность Claude Code: запущенные сессии, потраченные деньги и остаток лимитов
@@ -42,8 +42,11 @@
 
 ## Настройки
 
-Файл: `%APPDATA%\agent-island\settings.toml`. Его можно править руками; окно настроек читает
-и пишет его. Изменения в окне сохраняются автоматически. Ключи файла:
+Файл: `%APPDATA%\magic-island\settings.toml`. Его можно править руками; окно настроек читает
+и пишет его. Изменения в окне сохраняются автоматически. При первом запуске после переименования
+`settings.toml` из `%APPDATA%\agent-island` и `days.json` из `%LOCALAPPDATA%\agent-island`
+копируются в новые папки `magic-island`, если там их ещё нет; автозапуск переносится на новое имя.
+Ключи файла:
 
 - `[position]` — монитор и расположение острова (`mode = "snapped"` с якорем либо
   `mode = "free"` с координатами);
@@ -78,10 +81,10 @@
 компилятор ресурсов `rc.exe`).
 
 ```
-cargo build --release -p agent-island
+cargo build --release -p magic-island
 ```
 
-Готовый файл: `target\release\agent-island.exe`. Шрифт Bahnschrift входит в состав Windows
+Готовый файл: `target\release\magic-island.exe`. Шрифт Bahnschrift входит в состав Windows
 и в exe не встраивается.
 
 ## Флаги командной строки
@@ -90,7 +93,7 @@ cargo build --release -p agent-island
 |---|---|
 | `--exit-after <секунды>` | Завершить работу через указанное число секунд. |
 | `--logs-dir <путь>` | Читать логи из этой папки вместо `%USERPROFILE%\.claude\projects`. |
-| `--settings <путь>` | Читать настройки из этого файла вместо `%APPDATA%\agent-island\settings.toml`. |
+| `--settings <путь>` | Читать настройки из этого файла вместо `%APPDATA%\magic-island\settings.toml`. |
 | `--now <RFC 3339>` | Считать текущим моментом указанную дату и время (для воспроизводимых прогонов). |
 | `--dump-snapshot` | Напечатать снимок данных в stdout и выйти, не открывая остров. |
 | `--no-limits` | Не запрашивать лимиты вообще. |
@@ -108,6 +111,6 @@ cargo test --workspace
 
 - `crates/core` — чистая логика: разбор логов, цены, сессии, ходы, настройки. Без UI и Win32.
 - `crates/win` — обёртки Win32: расположение окна, `WS_EX_NOACTIVATE`. Без Slint.
-- `crates/app` — Slint-интерфейс, трей, сборка `agent-island.exe`.
+- `crates/app` — Slint-интерфейс, трей, сборка `magic-island.exe`.
 
 Планы и решения лежат в `.claude/plans/` (на русском).

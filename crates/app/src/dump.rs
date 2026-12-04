@@ -3,12 +3,12 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use agent_island_core::island::{
+use magic_island_core::island::{
     Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow, Share,
 };
-use agent_island_core::limits::{LimitKind, PaceVerdict};
-use agent_island_core::money::format_usd;
-use agent_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
+use magic_island_core::limits::{LimitKind, PaceVerdict};
+use magic_island_core::money::format_usd;
+use magic_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
 
@@ -246,9 +246,9 @@ fn join_token_shares(shares: &[Share]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_core::island::{LimitRings, SessionRow};
-    use agent_island_core::session::Provider;
-    use agent_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
+    use magic_island_core::island::{LimitRings, SessionRow};
+    use magic_island_core::session::Provider;
+    use magic_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
     use std::collections::BTreeSet;
 
     fn dump(snapshot: &IslandSnapshot) -> String {

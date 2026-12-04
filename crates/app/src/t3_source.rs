@@ -3,8 +3,8 @@ use std::path::Path;
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::params;
 
-use agent_island_core::island::SessionLink;
-use agent_island_core::session::Provider;
+use magic_island_core::island::SessionLink;
+use magic_island_core::session::Provider;
 
 use crate::opencode_source::open_read_only;
 
@@ -144,7 +144,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> TempDir {
             let path = std::env::temp_dir().join(format!(
-                "agent-island-t3-source-{name}-{}",
+                "magic-island-t3-source-{name}-{}",
                 std::process::id()
             ));
             let _ = fs::remove_dir_all(&path);

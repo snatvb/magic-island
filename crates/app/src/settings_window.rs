@@ -7,12 +7,12 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use agent_island_core::island::IslandSnapshot;
-use agent_island_core::pricing::{
+use magic_island_core::island::IslandSnapshot;
+use magic_island_core::pricing::{
     DEFAULT_TIER_THRESHOLD, ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable,
     Tier, format_price, parse_price_input, parse_threshold,
 };
-use agent_island_core::settings::{
+use magic_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
     OUTER_RING, OuterRing, Position, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
     SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
@@ -1082,13 +1082,13 @@ impl SettingsPanel {
 mod tests {
     use super::*;
     use crate::data::SpeedWindowSwitches;
-    use agent_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
-    use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
-    use agent_island_core::pricing::TokenUsage;
-    use agent_island_core::settings::{
+    use chrono::{DateTime, Utc};
+    use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
+    use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
+    use magic_island_core::pricing::TokenUsage;
+    use magic_island_core::settings::{
         LimitRingMode, OuterRing, Placement, SpeedWindows, TimeMark,
     };
-    use chrono::{DateTime, Utc};
     use slint::platform::{PointerEventButton, WindowEvent};
     use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
     use std::path::Path;
@@ -1470,7 +1470,7 @@ mod tests {
     impl Scratch {
         fn new(name: &str) -> Scratch {
             let dir = std::env::temp_dir().join(format!(
-                "agent-island-k4-panel-{name}-{}",
+                "magic-island-k4-panel-{name}-{}",
                 std::process::id()
             ));
             let _ = std::fs::remove_dir_all(&dir);
@@ -2658,17 +2658,17 @@ mod tests {
         let mut snapshot = snapshot_with(&[]);
         snapshot.rings = LimitRings {
             five_hour: Some(LimitRing {
-                kind: agent_island_core::limits::LimitKind::FiveHour,
+                kind: magic_island_core::limits::LimitKind::FiveHour,
                 used_percent: 60.0,
                 time_left_percent: 100.0,
             }),
             week: Some(LimitRing {
-                kind: agent_island_core::limits::LimitKind::SevenDay,
+                kind: magic_island_core::limits::LimitKind::SevenDay,
                 used_percent: 20.0,
                 time_left_percent: 100.0,
             }),
             fuller: Some(LimitRing {
-                kind: agent_island_core::limits::LimitKind::FiveHour,
+                kind: magic_island_core::limits::LimitKind::FiveHour,
                 used_percent: 60.0,
                 time_left_percent: 100.0,
             }),
@@ -2726,13 +2726,13 @@ mod tests {
         let mut snapshot = snapshot_with(&[]);
         snapshot.rings = LimitRings {
             five_hour: Some(LimitRing {
-                kind: agent_island_core::limits::LimitKind::FiveHour,
+                kind: magic_island_core::limits::LimitKind::FiveHour,
                 used_percent: 60.0,
                 time_left_percent: 25.0,
             }),
             week: None,
             fuller: Some(LimitRing {
-                kind: agent_island_core::limits::LimitKind::FiveHour,
+                kind: magic_island_core::limits::LimitKind::FiveHour,
                 used_percent: 60.0,
                 time_left_percent: 25.0,
             }),
@@ -2804,7 +2804,7 @@ mod tests {
 
     #[test]
     fn an_island_speed_choice_redraws_the_open_island_at_once() {
-        use agent_island_core::session::Provider;
+        use magic_island_core::session::Provider;
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let scratch = Scratch::new("speed-mode-island-redraw");
@@ -2850,7 +2850,7 @@ mod tests {
 
     #[test]
     fn a_settings_click_keeps_the_held_island_speed() {
-        use agent_island_core::session::Provider;
+        use magic_island_core::session::Provider;
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let scratch = Scratch::new("held-speed-click");
@@ -3137,7 +3137,10 @@ mod tests {
             "My price switched on at $0 saved nothing: {}",
             std::fs::read_to_string(&path).unwrap()
         );
-        assert_eq!(on_disk["gateway/team-model"], price(0.0, 0.0, 0.0, 0.0, 0.0));
+        assert_eq!(
+            on_disk["gateway/team-model"],
+            price(0.0, 0.0, 0.0, 0.0, 0.0)
+        );
         assert_eq!(panel.status.borrow().0, "✓ Saved");
         assert_eq!(events.try_iter().count(), 1);
         panel.rebuild();
@@ -3795,7 +3798,7 @@ mod tests {
 
     #[test]
     fn the_outer_ring_choice_swaps_the_island_at_once() {
-        use agent_island_core::limits::LimitKind;
+        use magic_island_core::limits::LimitKind;
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let scratch = Scratch::new("k10-outer-redraw");
@@ -3874,8 +3877,8 @@ mod tests {
 
     #[test]
     fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
-        use agent_island_core::island::SessionRow;
-        use agent_island_core::session::Provider;
+        use magic_island_core::island::SessionRow;
+        use magic_island_core::session::Provider;
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
         let scratch = Scratch::new("k10-speed-redraw");
@@ -3888,9 +3891,9 @@ mod tests {
         };
         snapshot.live_tokens_per_second = Some(240.0);
         snapshot.rows = vec![SessionRow {
-            id: "agent-island".to_string(),
+            id: "magic-island".to_string(),
             provider: Provider::Claude,
-            name: "agent-island".to_string(),
+            name: "magic-island".to_string(),
             model: "qwen3.8-flash-next".to_string(),
             cost_usd: 2.0,
             tokens_per_second: Some(240.0),
@@ -3951,12 +3954,12 @@ mod tests {
         let path = scratch.file("session_filters = []\n");
         let mut snapshot = snapshot_with(&[]);
         snapshot.week_usd = 5.0;
-        snapshot.week_models = vec![agent_island_core::island::Share {
+        snapshot.week_models = vec![magic_island_core::island::Share {
             label: "opus".to_string(),
             usd: 5.0,
             tokens: 0,
         }];
-        snapshot.week_agents = vec![agent_island_core::island::Share {
+        snapshot.week_agents = vec![magic_island_core::island::Share {
             label: "Claude".to_string(),
             usd: 5.0,
             tokens: 0,
@@ -4003,12 +4006,12 @@ mod tests {
             let mut held = latest.lock().expect("the latest snapshot");
             let month = held.as_mut().expect("a snapshot to fill the month of");
             month.month_usd = Some(7.0);
-            month.month_models = vec![agent_island_core::island::Share {
+            month.month_models = vec![magic_island_core::island::Share {
                 label: "opus".to_string(),
                 usd: 7.0,
                 tokens: 0,
             }];
-            month.month_agents = vec![agent_island_core::island::Share {
+            month.month_agents = vec![magic_island_core::island::Share {
                 label: "Claude".to_string(),
                 usd: 7.0,
                 tokens: 0,

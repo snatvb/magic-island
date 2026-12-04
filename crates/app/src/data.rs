@@ -12,22 +12,22 @@ use std::time::{Duration, Instant, SystemTime};
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use notify::Watcher;
 
-use agent_island_core::island::{
+use magic_island_core::island::{
     IslandSnapshot, LEDGER_GRACE_SECONDS, LEDGER_MONTH_DAYS, LedgerSyncPlan, Memory, SessionLink,
     build_snapshot, fill_month, ledger_sync_plan, week_start,
 };
-use agent_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
-use agent_island_core::limits::LimitWindow;
-use agent_island_core::opencode::OpenCodeStore;
-use agent_island_core::pricing::{ModelPrice, PriceTable};
-use agent_island_core::scan::{cold_scan_paths, ingest_order};
-use agent_island_core::session::{Provider, Session};
-use agent_island_core::settings::{
+use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
+use magic_island_core::limits::LimitWindow;
+use magic_island_core::opencode::OpenCodeStore;
+use magic_island_core::pricing::{ModelPrice, PriceTable};
+use magic_island_core::scan::{cold_scan_paths, ingest_order};
+use magic_island_core::session::{Provider, Session};
+use magic_island_core::settings::{
     Choice, ISLAND_SPEED_DEFAULT, IslandSpeedMode, ROW_SPEED_DEFAULT, Settings, SpeedWindow,
     SpeedWindows,
 };
-use agent_island_core::store::SessionStore;
-use agent_island_core::usage::{UsagePeriod, UsageReport, usage_report};
+use magic_island_core::store::SessionStore;
+use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
 use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
 use crate::t3_source::read_links;
@@ -703,7 +703,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let tz = self.tz.clone();
         self.backfill_running = true;
         let join = std::thread::spawn(move || {
-            agent_island_win::run_in_background_mode();
+            magic_island_win::run_in_background_mode();
             let days =
                 collect_backfill_days(&root, &filters, db.as_deref(), &prices, &tz, since, &dates);
             let _ = sender.send(days);
@@ -1462,11 +1462,11 @@ where
 mod tests {
     use super::*;
     use crate::dump::render_snapshot;
-    use agent_island_core::island::{Collapsed, LimitRings};
-    use agent_island_core::limits::LimitKind;
-    use agent_island_core::session::Provider;
-    use agent_island_core::settings::{LimitRingMode, OuterRing};
     use chrono::Days;
+    use magic_island_core::island::{Collapsed, LimitRings};
+    use magic_island_core::limits::LimitKind;
+    use magic_island_core::session::Provider;
+    use magic_island_core::settings::{LimitRingMode, OuterRing};
     use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -1480,7 +1480,7 @@ mod tests {
     impl TempRoot {
         fn new(name: &str) -> TempRoot {
             let path = std::env::temp_dir()
-                .join(format!("agent-island-data-{name}-{}", std::process::id()));
+                .join(format!("magic-island-data-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             TempRoot { path }
@@ -1488,7 +1488,7 @@ mod tests {
 
         fn missing(name: &str) -> TempRoot {
             let path = std::env::temp_dir()
-                .join(format!("agent-island-data-{name}-{}", std::process::id()));
+                .join(format!("magic-island-data-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             TempRoot { path }
         }
@@ -5905,15 +5905,15 @@ mod tests {
 
     const OLD_MODEL: &str = "claude-opus-5-5";
 
-    fn old_rows(input: u64) -> Vec<agent_island_core::ledger::LedgerRow> {
-        let tokens = agent_island_core::pricing::TokenUsage {
+    fn old_rows(input: u64) -> Vec<magic_island_core::ledger::LedgerRow> {
+        let tokens = magic_island_core::pricing::TokenUsage {
             input,
             ..Default::default()
         };
-        vec![agent_island_core::ledger::LedgerRow {
+        vec![magic_island_core::ledger::LedgerRow {
             provider: Provider::Claude,
             model: OLD_MODEL.to_string(),
-            speed: agent_island_core::pricing::Speed::Standard,
+            speed: magic_island_core::pricing::Speed::Standard,
             long_context: false,
             tokens,
             unreported: tokens,
@@ -5937,7 +5937,7 @@ mod tests {
             );
         }
         let text = old.to_json().replace(
-            &format!("\"version\":{}", agent_island_core::ledger::LEDGER_VERSION),
+            &format!("\"version\":{}", magic_island_core::ledger::LEDGER_VERSION),
             "\"version\":0",
         );
         let path = ledger_file(root, "outdated");
@@ -7082,7 +7082,7 @@ mod tests {
             now: Some(utc("2026-12-02T12:00:00Z")),
             ..crate::cli::Options::default()
         };
-        let settings = agent_island_core::settings::Settings::default();
+        let settings = magic_island_core::settings::Settings::default();
         let mut source =
             crate::config::source_from_options(&options, &settings).expect("a source from options");
         source.cold_scan().expect("scan");

@@ -95,7 +95,7 @@ struct Fixture {
 impl Fixture {
     fn new(name: &str) -> Fixture {
         let root =
-            std::env::temp_dir().join(format!("agent-island-dump-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("magic-island-dump-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         Fixture { root }
@@ -141,7 +141,7 @@ impl Fixture {
         settings: &Path,
         extra: &[&str],
     ) -> (String, String, Option<i32>) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_agent-island"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_magic-island"));
         command
             .args(["--dump-snapshot", "--logs-dir"])
             .arg(logs_dir)
@@ -284,7 +284,7 @@ fn missing_logs_folder() {
 
 #[test]
 fn unknown_flag_fails() {
-    let output = Command::new(env!("CARGO_BIN_EXE_agent-island"))
+    let output = Command::new(env!("CARGO_BIN_EXE_magic-island"))
         .args(["--dump-snapshot", "--bogus"])
         .output()
         .expect("the binary runs");
@@ -402,7 +402,7 @@ fn fake_limits_bad_file_shows_no_limits() {
 
 #[test]
 fn no_limits_and_fake_limits_together_fail() {
-    let output = Command::new(env!("CARGO_BIN_EXE_agent-island"))
+    let output = Command::new(env!("CARGO_BIN_EXE_magic-island"))
         .args([
             "--dump-snapshot",
             "--no-limits",
@@ -630,17 +630,17 @@ fn the_dump_backfills_a_missing_day_and_shows_the_month() {
     assert!(stdout.contains("month $4.00\n"), "{stdout}");
 
     let written = fs::read_to_string(&ledger_path).expect("the dump persists the ledger");
-    let reloaded = agent_island_core::ledger::Ledger::from_json(&written).expect("it parses");
+    let reloaded = magic_island_core::ledger::Ledger::from_json(&written).expect("it parses");
     assert!(reloaded.contains_day(then, &chrono::Local));
 }
 
 fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::NaiveDate) -> String {
-    use agent_island_core::ledger::{Ledger, LedgerDay, day_bounds};
-    use agent_island_core::pricing::PriceTable;
+    use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds};
+    use magic_island_core::pricing::PriceTable;
 
     let prices = PriceTable::embedded();
     let mut ledger = Ledger::new(prices.tiers(), vec!["**/*.jsonl".to_string()]);
-    let week_start_day = agent_island_core::island::week_start(now, &chrono::Local)
+    let week_start_day = magic_island_core::island::week_start(now, &chrono::Local)
         .with_timezone(&chrono::Local)
         .date_naive();
     let mut date = now

@@ -362,7 +362,7 @@ mod tests {
     impl TempRoot {
         fn new(name: &str) -> TempRoot {
             let path = std::env::temp_dir()
-                .join(format!("agent-island-store-{name}-{}", std::process::id()));
+                .join(format!("magic-island-store-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             TempRoot { path }
@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn path_outside_root_is_not_a_log() {
         let root = TempRoot::new("classify-outside");
-        let outside = std::env::temp_dir().join("agent-island-store-somewhere-else/p1/s1.jsonl");
+        let outside = std::env::temp_dir().join("magic-island-store-somewhere-else/p1/s1.jsonl");
         assert_eq!(classify_path(&root.path, &outside, &[]), LogFile::NotALog);
     }
 

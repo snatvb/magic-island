@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::time::Instant;
 
-use agent_island_core::spring::SpringValue;
+use magic_island_core::spring::SpringValue;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
@@ -95,7 +95,7 @@ impl PresenceDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_core::motion::SETTLE;
+    use magic_island_core::motion::SETTLE;
     use std::time::Duration;
 
     #[test]

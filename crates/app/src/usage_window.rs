@@ -4,12 +4,12 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use agent_island_core::island::LimitBar;
-use agent_island_core::limits::LimitKind;
-use agent_island_core::money::round_to_cents;
-use agent_island_core::session::Provider;
-use agent_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use chrono::{DateTime, NaiveDateTime, Utc};
+use magic_island_core::island::LimitBar;
+use magic_island_core::limits::LimitKind;
+use magic_island_core::money::round_to_cents;
+use magic_island_core::session::Provider;
+use magic_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::NORMAL_WINDOW;
@@ -1028,10 +1028,10 @@ mod tests {
     use super::*;
     use crate::IslandWindow;
     use crate::bridge;
-    use agent_island_core::island::{Collapsed, IslandSnapshot, LimitRings};
-    use agent_island_core::limits::{LimitKind, PaceVerdict};
-    use agent_island_core::settings::{SharePeriod, ShareRings};
-    use agent_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
+    use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRings};
+    use magic_island_core::limits::{LimitKind, PaceVerdict};
+    use magic_island_core::settings::{SharePeriod, ShareRings};
+    use magic_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
 
     use slint::platform::WindowEvent;
     use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
@@ -1719,7 +1719,7 @@ mod tests {
         for dollars in [1000.005, 2.675, 5610.205, 0.005, -0.005, 999.995, 1.005] {
             assert_eq!(
                 usd(dollars).replace(',', ""),
-                agent_island_core::money::format_usd(dollars),
+                magic_island_core::money::format_usd(dollars),
                 "{dollars}"
             );
         }

@@ -2,9 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use agent_island_core::hover::CollapsedRect;
-use agent_island_core::settings::Settings;
-use agent_island_win::{
+use magic_island_core::hover::CollapsedRect;
+use magic_island_core::settings::Settings;
+use magic_island_win::{
     Spot, ctrl_pressed, cursor_position, monitor_at, move_window, window_origin,
 };
 use slint::ComponentHandle;
@@ -118,7 +118,7 @@ pub fn wire_drag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_win::{HorizontalAnchor, VerticalAnchor};
+    use magic_island_win::{HorizontalAnchor, VerticalAnchor};
 
     use HorizontalAnchor::{Center, Left};
     use VerticalAnchor::Top;

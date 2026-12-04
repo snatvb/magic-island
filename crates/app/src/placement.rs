@@ -1,9 +1,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use agent_island_core::motion::{LogicalSize, frame_size};
-use agent_island_core::settings::Position;
-use agent_island_win::{
+use magic_island_core::motion::{LogicalSize, frame_size};
+use magic_island_core::settings::Position;
+use magic_island_win::{
     HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, WindowHandle, anchored_rect,
     colorref, make_layered, make_non_activating, monitors, paint_title_bar, primary_work_area,
     set_click_through, set_window_rect, snap_spot,

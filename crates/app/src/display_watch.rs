@@ -2,8 +2,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use agent_island_core::settings::Settings;
-use agent_island_win::{
+use magic_island_core::settings::Settings;
+use magic_island_win::{
     Monitor, foreground_window_facts, is_fullscreen, monitor_bounds_at, monitors, set_window_shown,
     window_shown,
 };
@@ -78,7 +78,7 @@ pub fn watch_display(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_island_win::ScreenRect;
+    use magic_island_win::ScreenRect;
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
         ScreenRect {

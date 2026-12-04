@@ -519,7 +519,8 @@ mod tests {
 
     #[test]
     fn zero_reported_price_on_an_unknown_model_costs_nothing_and_is_unpriced() {
-        let store = store_with_answers([answer("s1", "m1", "gateway/unknown-x", usage(0, 500), 0.0)]);
+        let store =
+            store_with_answers([answer("s1", "m1", "gateway/unknown-x", usage(0, 500), 0.0)]);
         let session = session(&store, "s1");
         let prices = PriceTable::embedded();
         let cost = session.cost_total(&prices);

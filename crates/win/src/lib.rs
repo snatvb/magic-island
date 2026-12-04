@@ -9,7 +9,9 @@ mod spot;
 mod thread;
 mod window;
 
-pub use autostart::{RUN_KEY, autostart_command, disable_autostart, enable_autostart};
+pub use autostart::{
+    RUN_KEY, autostart_command, carry_over_autostart, disable_autostart, enable_autostart,
+};
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use geometry::{
     HorizontalAnchor, PhysicalSize, ScreenRect, VerticalAnchor, anchored_rect, top_center_origin,

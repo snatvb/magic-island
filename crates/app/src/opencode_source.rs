@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
 
-use agent_island_core::opencode::{
+use magic_island_core::opencode::{
     OpenCodeAnswer, OpenCodeSessionRow, SessionTotals, parse_answer, parse_session_model,
 };
 
@@ -444,9 +444,9 @@ mod tests {
         ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, change_stamp,
         is_opencode_change, open_read_only,
     };
-    use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, SessionTotals};
-    use agent_island_core::pricing::TokenUsage;
     use chrono::{DateTime, Utc};
+    use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, SessionTotals};
+    use magic_island_core::pricing::TokenUsage;
     use rusqlite::{Connection, params};
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -459,7 +459,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> TempDir {
             let path = std::env::temp_dir().join(format!(
-                "agent-island-oc-source-{name}-{}",
+                "magic-island-oc-source-{name}-{}",
                 std::process::id()
             ));
             let _ = fs::remove_dir_all(&path);
@@ -603,7 +603,9 @@ mod tests {
                 reasoning: 5,
                 cache_read: 7,
                 cache_write: 3,
-                model: Some(r#"{"id":"qwen3.8-flash-next","providerID":"gateway","variant":"max"}"#),
+                model: Some(
+                    r#"{"id":"qwen3.8-flash-next","providerID":"gateway","variant":"max"}"#,
+                ),
             },
         );
         insert_session(

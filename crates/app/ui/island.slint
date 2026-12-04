@@ -508,7 +508,7 @@ export component IslandWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    title: "Agent Island";
+    title: "Magic Island";
     in property <bool> loading: true;
     in property <bool> running;
     in property <string> speed;
@@ -972,7 +972,7 @@ export component IslandTray inherits SystemTrayIcon {
     callback open-about();
     callback quit();
     icon: @image-url("assets/tray.png");
-    tooltip: "Agent Island";
+    tooltip: "Magic Island";
     clicked => {
         root.icon-clicked();
     }
@@ -1029,7 +1029,7 @@ export component IslandTray inherits SystemTrayIcon {
 }
 
 export component AboutWindow inherits Window {
-    title: "About Agent Island";
+    title: "About Magic Island";
     icon: @image-url("assets/tray.png");
     default-font-family: "Bahnschrift";
     background: Theme.ground;
@@ -1044,7 +1044,7 @@ export component AboutWindow inherits Window {
         spacing: 8px;
         alignment: center;
         Text {
-            text: "Agent Island";
+            text: "Magic Island";
             color: Theme.label;
             horizontal-alignment: center;
             font-size: 16px;
@@ -1374,7 +1374,7 @@ component PriceRow inherits VerticalLayout {
 }
 
 export component SettingsWindow inherits Window {
-    title: "Agent Island — Settings";
+    title: "Magic Island — Settings";
     icon: @image-url("assets/tray.png");
     default-font-family: "Bahnschrift";
     background: Theme.ground;

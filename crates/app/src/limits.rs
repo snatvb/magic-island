@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 
-use agent_island_core::limits::{
+use magic_island_core::limits::{
     LimitWindow, LimitsCache, LimitsError, is_control_response, parse_claude_usage,
 };
-use agent_island_win::job::KillOnCloseJob;
+use magic_island_win::job::KillOnCloseJob;
 
 use crate::data::DataEvent;
 
@@ -290,7 +290,7 @@ mod tests {
     impl TempDir {
         fn new(name: &str) -> TempDir {
             let path = std::env::temp_dir()
-                .join(format!("agent-island-limits-{name}-{}", std::process::id()));
+                .join(format!("magic-island-limits-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             TempDir { path }

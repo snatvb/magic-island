@@ -42,7 +42,7 @@ mod tests {
     use super::claim_instance;
 
     fn test_name(case: &str) -> String {
-        format!("Local\\agent-island-test-{}-{case}", std::process::id())
+        format!("Local\\magic-island-test-{}-{case}", std::process::id())
     }
 
     #[test]
