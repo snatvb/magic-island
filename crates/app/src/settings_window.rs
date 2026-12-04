@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak as RcWeak};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -289,7 +289,6 @@ pub struct ShareRingsHandle {
     pub period: Arc<AtomicU8>,
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
-    pub show_speed: Arc<AtomicBool>,
     pub speed: SpeedWindowSwitches,
     pub clock: Clock,
 }
@@ -820,13 +819,14 @@ impl SettingsPanel {
     }
 
     fn set_show_speed(&self, show_speed: bool) {
-        self.rings.show_speed.store(show_speed, Ordering::Relaxed);
+        self.rings.speed.set_shown(show_speed);
         self.settings.borrow_mut().show_speed = show_speed;
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
             window.set_show_speed(i32::from(show_speed));
             self.repaint_speed_dimming(&window);
         }
+        self.wake_data_loop();
         self.redraw_collapsed();
         self.redraw_rings();
     }
@@ -846,6 +846,7 @@ impl SettingsPanel {
             window.set_island_speed_mode(mode.to_u8() as i32);
             self.repaint_speed_dimming(&window);
         }
+        self.wake_data_loop();
         self.redraw_collapsed();
     }
 
@@ -856,6 +857,7 @@ impl SettingsPanel {
         if let Some(window) = self.shown() {
             window.set_island_window(speed.to_u8() as i32);
         }
+        self.wake_data_loop();
     }
 
     fn set_row_speed_window(&self, speed: SpeedWindow) {
@@ -865,6 +867,11 @@ impl SettingsPanel {
         if let Some(window) = self.shown() {
             window.set_row_window(speed.to_u8() as i32);
         }
+        self.wake_data_loop();
+    }
+
+    fn wake_data_loop(&self) {
+        let _ = self.data_events.send(DataEvent::SpeedChanged);
     }
 
     fn save_show_speed_choice(&self) {
@@ -1389,7 +1396,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -1893,7 +1899,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -2269,6 +2274,34 @@ mod tests {
         assert_eq!(panel.status.borrow().0, "✓ Saved");
     }
 
+    fn assert_woken(events: &mpsc::Receiver<DataEvent>) {
+        let sent = events.try_iter().collect::<Vec<_>>();
+        assert!(
+            sent.contains(&DataEvent::SpeedChanged),
+            "a click on a speed control did not wake the data loop: {sent:?}"
+        );
+    }
+
+    #[test]
+    fn the_speed_controls_wake_the_data_loop() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-wake");
+        let path = scratch.file("session_filters = []\nshow_speed = true\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        window.invoke_show_speed_changed(0);
+        assert_woken(&events);
+        window.invoke_show_speed_changed(1);
+        assert_woken(&events);
+        window.invoke_island_speed_mode_changed(IslandSpeedMode::Combined.to_u8() as i32);
+        assert_woken(&events);
+        window.invoke_island_window_changed(SpeedWindow::S15.to_u8() as i32);
+        assert_woken(&events);
+        window.invoke_row_window_changed(SpeedWindow::S30.to_u8() as i32);
+        assert_woken(&events);
+    }
+
     #[test]
     fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
         crate::test_platform::install();
@@ -2354,7 +2387,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -2376,6 +2408,51 @@ mod tests {
         assert!(
             !island.get_ring_has_inner(),
             "a single ring still draws the inner track"
+        );
+    }
+
+    #[test]
+    fn an_island_speed_choice_redraws_the_open_island_at_once() {
+        use agent_island_core::session::Provider;
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("speed-mode-island-redraw");
+        let path = scratch.file("session_filters = []\n");
+        let mut snapshot = snapshot_with(&[]);
+        snapshot.collapsed = Collapsed::Running {
+            providers: vec![Provider::Claude],
+            total_usd: 2.0,
+            count: 1,
+        };
+        snapshot.live_tokens_per_second = Some(240.0);
+        snapshot.combined = Some(98.4);
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(Settings {
+                show_speed: true,
+                ..Settings::default()
+            })),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                speed: SpeedWindowSwitches::default(),
+                clock: fixed_clock(),
+            },
+        );
+        panel.set_island_speed_mode(IslandSpeedMode::Throughput);
+        assert_eq!(island.get_speed().to_string(), "240 t/s");
+        panel.set_island_speed_mode(IslandSpeedMode::Combined);
+        assert_eq!(
+            island.get_speed().to_string(),
+            "98 t/s",
+            "the open island kept the throughput number after the click chose Combined"
         );
     }
 
@@ -3258,7 +3335,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -3331,7 +3407,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -3340,7 +3415,7 @@ mod tests {
         panel.attach(&window);
         window.invoke_show_speed_changed(1);
         assert!(panel.settings.borrow().show_speed);
-        assert!(panel.rings.show_speed.load(Ordering::Relaxed));
+        assert!(panel.rings.speed.shown());
         assert_eq!(island.get_speed().to_string(), "240 t/s");
         assert_eq!(
             island.get_rows().row_data(0).unwrap().speed.to_string(),
@@ -3389,7 +3464,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -3492,7 +3566,6 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
-                show_speed: Arc::new(AtomicBool::new(false)),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },

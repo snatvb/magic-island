@@ -414,18 +414,18 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             .then_with(|| b.row.last_activity.cmp(&a.row.last_activity))
             .then_with(|| a.row.name.cmp(&b.row.name))
     });
+    let combined = candidates.iter().fold(None, |total, candidate| {
+        match candidate.row.tokens_per_second {
+            Some(speed) => Some(total.unwrap_or(0.0) + speed),
+            None => total,
+        }
+    });
     let hidden_rows = candidates.len().saturating_sub(MAX_ROWS);
     candidates.truncate(MAX_ROWS);
     let rows: Vec<SessionRow> = candidates
         .into_iter()
         .map(|candidate| candidate.row)
         .collect();
-    let combined = rows
-        .iter()
-        .fold(None, |total, row| match row.tokens_per_second {
-            Some(speed) => Some(total.unwrap_or(0.0) + speed),
-            None => total,
-        });
 
     let bars = [LimitKind::FiveHour, LimitKind::SevenDay]
         .into_iter()
@@ -1166,6 +1166,30 @@ mod tests {
             20.0
         ));
         assert!(within(snapshot.combined.unwrap_or_default(), 30.0));
+    }
+
+    #[test]
+    fn combined_counts_sessions_hidden_below_the_eight_rows() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let sessions: Vec<Session> = (0..10)
+            .map(|n| {
+                running_with_output(
+                    Provider::Claude,
+                    &format!("s{n}"),
+                    now - TimeDelta::seconds(70),
+                    now - TimeDelta::seconds(10),
+                    600,
+                )
+            })
+            .collect();
+        let snapshot = snapshot(&sessions, &[], "2026-12-02T12:00:00Z", 0);
+        assert_eq!(snapshot.rows.len(), MAX_ROWS);
+        assert_eq!(snapshot.hidden_rows, 2);
+        assert!(
+            within(snapshot.combined.unwrap_or_default(), 100.0),
+            "ten running sessions at 10 t/s each must add to 100: {:?}",
+            snapshot.combined
+        );
     }
 
     #[test]

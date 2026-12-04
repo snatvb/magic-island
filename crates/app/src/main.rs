@@ -205,7 +205,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             period: switches.period.clone(),
             limit_ring: switches.limit_ring.clone(),
             outer_ring: switches.outer_ring.clone(),
-            show_speed: switches.show_speed.clone(),
             speed: speed_switches,
             clock: config::clock_from_options(&options),
         },

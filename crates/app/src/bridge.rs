@@ -1,6 +1,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use agent_island_core::island::{
     Collapsed, IslandSnapshot, LimitRing, LimitRings, SessionRow, Share,
@@ -213,7 +213,6 @@ pub struct DisplaySwitches {
     pub period: Arc<AtomicU8>,
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
-    pub show_speed: Arc<AtomicBool>,
     pub speed: SpeedWindowSwitches,
 }
 
@@ -224,7 +223,6 @@ impl DisplaySwitches {
             period: Arc::new(AtomicU8::new(settings.share_period.to_u8())),
             limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.to_u8())),
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.to_u8())),
-            show_speed: Arc::new(AtomicBool::new(settings.show_speed)),
             speed,
         }
     }
@@ -232,25 +230,13 @@ impl DisplaySwitches {
     pub fn collapsed(&self, snapshot: &IslandSnapshot) -> CollapsedView {
         let mode = LimitRingMode::from_u8(self.limit_ring.load(Ordering::Relaxed));
         let outer = OuterRing::from_u8(self.outer_ring.load(Ordering::Relaxed));
-        collapsed_view(
-            snapshot,
-            mode,
-            outer,
-            self.show_speed.load(Ordering::Relaxed),
-            self.speed.mode(),
-        )
+        collapsed_view(snapshot, mode, outer, self.speed.shown(), self.speed.mode())
     }
 
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
         let rings = ShareRings::from_u8(self.rings.load(Ordering::Relaxed));
         let period = SharePeriod::from_u8(self.period.load(Ordering::Relaxed));
-        expanded_view(
-            snapshot,
-            now,
-            rings,
-            period,
-            self.show_speed.load(Ordering::Relaxed),
-        )
+        expanded_view(snapshot, now, rings, period, self.speed.shown())
     }
 
     pub fn views(
@@ -1204,13 +1190,14 @@ mod tests {
         outer: OuterRing,
         show_speed: bool,
     ) -> DisplaySwitches {
+        let speed = SpeedWindowSwitches::default();
+        speed.set_shown(show_speed);
         DisplaySwitches {
             rings: Arc::new(AtomicU8::new(rings.to_u8())),
             period: Arc::new(AtomicU8::new(period.to_u8())),
             limit_ring: Arc::new(AtomicU8::new(mode.to_u8())),
             outer_ring: Arc::new(AtomicU8::new(outer.to_u8())),
-            show_speed: Arc::new(AtomicBool::new(show_speed)),
-            speed: SpeedWindowSwitches::default(),
+            speed,
         }
     }
 
@@ -1402,7 +1389,7 @@ mod tests {
         assert_eq!(collapsed.speed, "");
         assert_eq!(expanded.rows[0].speed.to_string(), "");
         assert!(!expanded.shares_visible, "the off rings show nothing");
-        switches.show_speed.store(true, Ordering::Relaxed);
+        switches.speed.set_shown(true);
         switches
             .rings
             .store(ShareRings::Money.to_u8(), Ordering::Relaxed);
@@ -1506,7 +1493,7 @@ mod tests {
             switches.outer_ring.load(Ordering::Relaxed),
             OuterRing::Week.to_u8()
         );
-        assert!(switches.show_speed.load(Ordering::Relaxed));
+        assert!(switches.speed.shown());
     }
 
     fn limits_of(five: Option<f64>, week: Option<f64>) -> LimitRings {

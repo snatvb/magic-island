@@ -391,11 +391,10 @@ fn show_speed_flag(value: Option<&toml::Value>) -> bool {
     value.and_then(toml::Value::as_bool).unwrap_or(false)
 }
 
-fn speed_window_word(value: Option<&toml::Value>, fallback: SpeedWindow) -> SpeedWindow {
+fn speed_window_of(value: Option<&toml::Value>) -> Option<SpeedWindow> {
     value
         .and_then(toml::Value::as_str)
         .and_then(SpeedWindow::of_word)
-        .unwrap_or(fallback)
 }
 
 fn rings_and_period(
@@ -435,13 +434,11 @@ impl From<RawSettings> for Settings {
                 .and_then(toml::Value::as_str)
                 .and_then(IslandSpeedMode::of_word)
                 .unwrap_or_default(),
-            island_speed_window: speed_window_word(
-                raw.island_speed_window
-                    .as_ref()
-                    .or(raw.pill_speed_window.as_ref()),
-                ISLAND_SPEED_DEFAULT,
-            ),
-            row_speed_window: speed_window_word(raw.row_speed_window.as_ref(), ROW_SPEED_DEFAULT),
+            island_speed_window: speed_window_of(raw.island_speed_window.as_ref())
+                .or_else(|| speed_window_of(raw.pill_speed_window.as_ref()))
+                .unwrap_or(ISLAND_SPEED_DEFAULT),
+            row_speed_window: speed_window_of(raw.row_speed_window.as_ref())
+                .unwrap_or(ROW_SPEED_DEFAULT),
         }
     }
 }
@@ -1395,6 +1392,20 @@ monitor = "\\\\.\\DISPLAY1""#,
         )
         .expect("a file carrying both keys must load");
         assert_eq!(settings.island_speed_window, SpeedWindow::M2);
+    }
+
+    #[test]
+    fn a_broken_island_speed_window_falls_back_to_the_valid_old_pill_key() {
+        for broken in ["\"7s\"", "5"] {
+            let text = format!("pill_speed_window = \"15s\"\nisland_speed_window = {broken}\n");
+            let settings = Settings::from_toml(&text)
+                .unwrap_or_else(|error| panic!("{text} must load: {error}"));
+            assert_eq!(
+                settings.island_speed_window,
+                SpeedWindow::S15,
+                "a broken island_speed_window = {broken} must not bury the valid old key"
+            );
+        }
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -100,6 +100,7 @@ pub struct SpeedWindowSwitches {
     island: Arc<AtomicU8>,
     row: Arc<AtomicU8>,
     mode: Arc<AtomicU8>,
+    shown: Arc<AtomicBool>,
 }
 
 impl SpeedWindowSwitches {
@@ -108,6 +109,7 @@ impl SpeedWindowSwitches {
             island: Arc::new(AtomicU8::new(island.to_u8())),
             row: Arc::new(AtomicU8::new(row.to_u8())),
             mode: Arc::new(AtomicU8::new(IslandSpeedMode::default().to_u8())),
+            shown: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -116,6 +118,7 @@ impl SpeedWindowSwitches {
             island: Arc::new(AtomicU8::new(settings.island_speed_window.to_u8())),
             row: Arc::new(AtomicU8::new(settings.row_speed_window.to_u8())),
             mode: Arc::new(AtomicU8::new(settings.island_speed_mode.to_u8())),
+            shown: Arc::new(AtomicBool::new(settings.show_speed)),
         }
     }
 
@@ -141,6 +144,14 @@ impl SpeedWindowSwitches {
 
     pub fn set_row(&self, window: SpeedWindow) {
         self.row.store(window.to_u8(), Ordering::Relaxed);
+    }
+
+    pub fn shown(&self) -> bool {
+        self.shown.load(Ordering::Relaxed)
+    }
+
+    pub fn set_shown(&self, shown: bool) {
+        self.shown.store(shown, Ordering::Relaxed);
     }
 
     pub fn windows(&self) -> SpeedWindows {
@@ -833,6 +844,7 @@ pub enum DataEvent {
     OpenCodeChanged,
     Limits(Vec<LimitWindow>),
     Prices(BTreeMap<String, ModelPrice>),
+    SpeedChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -992,10 +1004,11 @@ pub fn run_loop<Tz>(
             timings.idle_rebuild
         };
         let mode = source.speed.mode();
-        let speed_shown = match mode {
-            IslandSpeedMode::Throughput => last.live_tokens_per_second.is_some(),
-            IslandSpeedMode::Combined => last.combined.is_some(),
-        };
+        let speed_shown = source.speed.shown()
+            && match mode {
+                IslandSpeedMode::Throughput => last.live_tokens_per_second.is_some(),
+                IslandSpeedMode::Combined => last.combined.is_some(),
+            };
         let timeout = if source.backfill_running {
             base.min(BACKFILL_POLL)
         } else {
@@ -2111,7 +2124,9 @@ mod tests {
         );
         root.write("p/live.jsonl", &content, None);
         let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:25Z"));
-        let mut source = root.source(clock);
+        let speed = SpeedWindowSwitches::default();
+        speed.set_shown(true);
+        let mut source = root.source(clock).with_speed_switches(speed);
         source.cold_scan().expect("the cold scan");
         let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
 
@@ -2150,9 +2165,9 @@ mod tests {
         );
         root.write("p/live.jsonl", &content, None);
         let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:25Z"));
-        let mut source = root
-            .source(clock)
-            .with_speed_switches(SpeedWindowSwitches::new(SpeedWindow::S15, SpeedWindow::M5));
+        let speed = SpeedWindowSwitches::new(SpeedWindow::S15, SpeedWindow::M5);
+        speed.set_shown(true);
+        let mut source = root.source(clock).with_speed_switches(speed);
         source.cold_scan().expect("the cold scan");
         let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
 
@@ -2198,9 +2213,9 @@ mod tests {
         );
         root.write("p/live.jsonl", &content, None);
         let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:22Z"));
-        let mut source = root
-            .source(clock)
-            .with_speed_switches(SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5));
+        let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5);
+        speed.set_shown(true);
+        let mut source = root.source(clock).with_speed_switches(speed);
         source.cold_scan().expect("the cold scan");
         let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
 
@@ -2224,6 +2239,184 @@ mod tests {
             "the speed sat on the island {waited:?} after its 5 s window ran out: while a live \
              speed is published the loop must wake at least every half window"
         );
+        expect_no_snapshot(&snapshots, Duration::from_secs(6));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_fifteen_second_row_window_takes_the_combined_speed_out_within_six_seconds() {
+        let root = TempRoot::new("loop-combined-15s");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:26Z"));
+        let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::S15);
+        speed.set_shown(true);
+        speed.set_mode(IslandSpeedMode::Combined);
+        let mut source = root.source(clock).with_speed_switches(speed);
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(first.live_tokens_per_second, None);
+        assert_eq!(
+            first.combined,
+            Some(60.0),
+            "the row window must keep the combined speed after the island window has faded"
+        );
+
+        seconds.store(utc("2026-12-04T12:00:36Z").timestamp(), Ordering::SeqCst);
+        let started = Instant::now();
+        let faded = next_snapshot(&snapshots, Duration::from_secs(12));
+        let waited = started.elapsed();
+        assert_eq!(
+            faded.combined, None,
+            "16 s after the answer a 15 s row window has nothing left to add"
+        );
+        assert!(
+            waited < Duration::from_secs(6),
+            "the combined speed sat on the island {waited:?} after its row window ran out: \
+             while a combined speed is published the loop must wake at the row-window pace"
+        );
+        expect_no_snapshot(&snapshots, Duration::from_secs(6));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_five_second_row_window_takes_the_combined_speed_out_within_four_seconds() {
+        let root = TempRoot::new("loop-combined-5s");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:22Z"));
+        let speed = SpeedWindowSwitches::new(SpeedWindow::M1, SpeedWindow::S5);
+        speed.set_shown(true);
+        speed.set_mode(IslandSpeedMode::Combined);
+        let mut source = root.source(clock).with_speed_switches(speed);
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(first.combined, Some(60.0));
+        assert_eq!(first.live_tokens_per_second, Some(20.0));
+
+        seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
+        let started = Instant::now();
+        let faded = next_snapshot(&snapshots, Duration::from_secs(12));
+        let waited = started.elapsed();
+        assert_eq!(
+            faded.combined, None,
+            "6 s after the answer a 5 s row window has nothing left to add"
+        );
+        assert_eq!(
+            faded.live_tokens_per_second,
+            Some(20.0),
+            "only the row window may take the combined speed out, not the island one"
+        );
+        assert!(
+            waited < Duration::from_secs(4),
+            "the combined speed sat on the island {waited:?} after its 5 s row window ran out: \
+             the loop must wake at half the row window, not half the island window"
+        );
+        expect_no_snapshot(&snapshots, Duration::from_secs(6));
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_speed_window_change_wakes_the_loop_before_the_idle_rebuild() {
+        let root = TempRoot::new("loop-speed-wake");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (_, clock) = movable_clock(utc("2026-12-04T12:00:40Z"));
+        let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5);
+        speed.set_shown(true);
+        let mut source = root.source(clock).with_speed_switches(speed.clone());
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(first.live_tokens_per_second, None);
+
+        speed.set_island(SpeedWindow::M1);
+        events.send(DataEvent::SpeedChanged).unwrap();
+        let started = Instant::now();
+        let lit = next_snapshot(&snapshots, Duration::from_secs(12));
+        let waited = started.elapsed();
+        assert!(
+            waited < Duration::from_secs(6),
+            "the panel change reached the island only after {waited:?}: a settings change \
+             must wake the loop instead of waiting for the idle rebuild"
+        );
+        assert_eq!(
+            lit.live_tokens_per_second,
+            Some(20.0),
+            "a 60 s window over the answer 20 s old must read 1 200 tokens as 20 t/s"
+        );
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_speed_switch_off_gives_the_loop_no_speed_wakeups() {
+        let root = TempRoot::new("loop-speed-off");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:22Z"));
+        let mut source = root
+            .source(clock)
+            .with_speed_switches(SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5));
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(first.live_tokens_per_second, Some(240.0));
+
+        seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);
         handle.join().expect("the loop thread ends");
@@ -6776,6 +6969,17 @@ mod tests {
         );
     }
 
+    fn backfill_stop_noted(source: &mut DataSource<Utc>) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline {
+            if source.note_backfill_stopped() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
     #[test]
     fn a_finished_backfill_thread_stops_the_polling_and_waits_an_hour() {
         let root = TempRoot::new("finished-backfill");
@@ -6793,8 +6997,10 @@ mod tests {
         });
         source.backfill_running = true;
         source.backfill_join = Some(std::thread::spawn(|| {}));
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(source.note_backfill_stopped());
+        assert!(
+            backfill_stop_noted(&mut source),
+            "a finished backfill thread was not noticed within one second"
+        );
         assert!(!source.backfill_running);
         assert!(
             source
