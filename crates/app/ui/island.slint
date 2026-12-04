@@ -477,6 +477,25 @@ export component IslandWindow inherits Window {
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: panel.preferred-height;
     in property <float> running-presence;
+    in property <float> speed-presence;
+    property <string> shown-speed;
+    property <[string]> speed-digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "k"];
+    property <length> speed-size: 12px;
+    property <int> speed-weight: 600;
+    property <length> speed-gap: 8px;
+    property <length> speed-number-width: Math.max(
+        speed-probe.preferred-width,
+        speed-word.preferred-width,
+    );
+    out property <length> speed-slot-width: (root.speed-number-width + root.speed-gap)
+        * max(root.speed-presence, 0);
+    out property <float> speed-slot-opacity: clamp(root.speed-presence, 0, 1);
+    out property <string> speed-shown-text: root.shown-speed == ""
+        ? ""
+        : "⚡ \{root.shown-speed}";
+    out property <length> amount-x: amount-text.absolute-position.x;
+    out property <length> ring-x: collapsed-ring.absolute-position.x;
+    callback speed-changed();
     default-font-family: "Bahnschrift";
     property <length> text-drop: 1px;
     property <length> panel-padding: 14px;
@@ -507,6 +526,12 @@ export component IslandWindow inherits Window {
     }
     changed running => {
         root.running-changed();
+    }
+    changed speed => {
+        if root.speed != "" {
+            root.shown-speed = root.speed;
+        }
+        root.speed-changed();
     }
     Rectangle {
         x: root.island-x;
@@ -549,10 +574,10 @@ export component IslandWindow inherits Window {
                     }
                 }
             }
-            if !root.loading : VerticalLayout {
+            amount-slot := VerticalLayout {
                 padding-top: root.text-drop * 2;
-                Text {
-                    text: root.amount;
+                amount-text := Text {
+                    text: root.loading ? "" : root.amount;
                     color: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
                     font-size: 15px;
                     font-weight: 700;
@@ -577,36 +602,45 @@ export component IslandWindow inherits Window {
                 }
             }
             if !root.loading : Rectangle {
-                width: speed-text.preferred-width * max(root.running-presence, 0);
-                opacity: clamp(root.running-presence, 0, 1);
+                width: root.speed-slot-width;
+                opacity: root.speed-slot-opacity;
                 clip: true;
-                speed-text := HorizontalLayout {
+                speed-slot := HorizontalLayout {
                     x: 0;
                     width: self.preferred-width;
-                    padding-left: root.speed == "" ? 0px : 8px;
+                    padding-left: root.speed-gap;
                     padding-top: root.text-drop * 2;
                     Text {
-                        text: root.speed == "" ? "" : "⚡ \{root.speed}";
+                        width: root.speed-number-width;
+                        text: root.speed-shown-text;
                         color: Theme.speed;
-                        font-size: 12px;
-                        font-weight: 600;
+                        font-size: root.speed-size;
+                        font-weight: root.speed-weight;
+                        horizontal-alignment: right;
                         vertical-alignment: center;
                     }
                 }
             }
-            if root.ring-visible : VerticalLayout {
-                padding-left: 8px;
-                alignment: center;
-                collapsed-ring := Ring {
-                    known: root.ring-known;
-                    left: root.ring-left;
-                    tone: root.ring-tone;
-                    has-inner: root.ring-has-inner;
-                    inner-known: root.ring-inner-known;
-                    inner-left: root.ring-inner-left;
-                    inner-tone: root.ring-inner-tone;
-                    refreshing: root.ring-refreshing;
-                    scale: root.ring-scale;
+            Rectangle {
+                width: root.ring-visible ? ring-slot.preferred-width : 0px;
+                visible: root.ring-visible;
+                clip: true;
+                ring-slot := VerticalLayout {
+                    x: 0;
+                    width: self.preferred-width;
+                    padding-left: 8px;
+                    alignment: center;
+                    collapsed-ring := Ring {
+                        known: root.ring-known;
+                        left: root.ring-left;
+                        tone: root.ring-tone;
+                        has-inner: root.ring-has-inner;
+                        inner-known: root.ring-inner-known;
+                        inner-left: root.ring-inner-left;
+                        inner-tone: root.ring-inner-tone;
+                        refreshing: root.ring-visible && root.ring-refreshing;
+                        scale: root.ring-scale;
+                    }
                 }
             }
         }
@@ -682,6 +716,25 @@ export component IslandWindow inherits Window {
             agent-slices: root.agent-slices;
             model-entries: root.model-legend;
             agent-entries: root.agent-legend;
+        }
+        speed-probe := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            visible: false;
+            alignment: start;
+            for digit in root.speed-digits : Text {
+                text: "⚡ \{digit}\{digit}\{digit}\{digit} t/s";
+                font-size: root.speed-size;
+                font-weight: root.speed-weight;
+            }
+        }
+        speed-word := Text {
+            x: 0px;
+            y: 0px;
+            visible: false;
+            text: root.speed-shown-text;
+            font-size: root.speed-size;
+            font-weight: root.speed-weight;
         }
         TouchArea {
             pointer-event(event) => {

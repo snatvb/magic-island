@@ -690,11 +690,14 @@ pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presence_driver::{presence_frame, presence_target};
     use agent_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
     use agent_island_core::limits::{LimitKind, PaceVerdict};
     use agent_island_core::settings::{Choice, LimitRingMode, OuterRing};
+    use agent_island_core::spring::SpringValue;
     use std::collections::BTreeSet;
     use std::f64::consts::PI;
+    use std::time::{Duration, Instant};
 
     fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         IslandSnapshot {
@@ -1319,9 +1322,8 @@ mod tests {
     fn an_off_speed_switch_leaves_the_running_island_as_narrow_as_an_island_without_speed() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
-        island.set_running_presence(1.0);
         let snapshot = live_snapshot_with_row(240.0);
-        show_collapsed(
+        show_settled(
             &island,
             &collapsed_view(
                 &snapshot,
@@ -1331,9 +1333,9 @@ mod tests {
                 IslandSpeedMode::Throughput,
             ),
         );
-        crate::test_platform::render_last_window(640, 200);
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
         let with_speed = island.get_island_width();
-        show_collapsed(
+        show_settled(
             &island,
             &collapsed_view(
                 &snapshot,
@@ -1343,7 +1345,7 @@ mod tests {
                 IslandSpeedMode::Throughput,
             ),
         );
-        crate::test_platform::render_last_window(640, 200);
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
         let off_width = island.get_island_width();
         assert!(
             with_speed > off_width,
@@ -1351,7 +1353,7 @@ mod tests {
         );
         let mut no_live = snapshot.clone();
         no_live.live_tokens_per_second = None;
-        show_collapsed(
+        show_settled(
             &island,
             &collapsed_view(
                 &no_live,
@@ -1361,7 +1363,7 @@ mod tests {
                 IslandSpeedMode::Throughput,
             ),
         );
-        crate::test_platform::render_last_window(640, 200);
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
         assert!(
             (island.get_island_width() - off_width).abs() < 0.01,
             "an off switch leaves {}px of padding: an island that never measured speed is \
@@ -1370,6 +1372,222 @@ mod tests {
             island.get_island_width()
         );
     }
+
+    #[test]
+    fn the_collapsed_island_is_the_same_width_whatever_the_speed_shows() {
+        let shown: Vec<(String, f32, f32)> = [
+            "7 t/s", "42 t/s", "999 t/s", "9999 t/s", "1.0k t/s", "10k t/s",
+        ]
+        .into_iter()
+        .map(|speed| {
+            let island = island_showing_speed(speed);
+            (
+                speed.to_string(),
+                island.get_island_width(),
+                island.get_speed_slot_width(),
+            )
+        })
+        .collect();
+        let first = &shown[0];
+        assert!(first.2 > 0.0, "a shown speed takes room");
+        for (speed, width, slot) in &shown {
+            assert!(
+                (width - first.1).abs() < 0.01,
+                "\"{speed}\" changed the island's width: {width} vs {}",
+                first.1
+            );
+            assert!(
+                (slot - first.2).abs() < 0.01,
+                "\"{speed}\" changed the speed slot: {slot} vs {}",
+                first.2
+            );
+        }
+    }
+
+    #[test]
+    fn the_amount_and_the_ring_stand_still_while_only_the_speed_changes() {
+        let narrow = island_showing_speed("7 t/s");
+        let amount_x = narrow.get_amount_x();
+        let ring_x = narrow.get_ring_x();
+        let wide = island_showing_speed("9999 t/s");
+        assert!(
+            amount_x > 0.0 && ring_x > amount_x,
+            "the island must draw the amount before the ring: {amount_x} vs {ring_x}"
+        );
+        assert!(
+            (amount_x - wide.get_amount_x()).abs() < 0.01,
+            "the amount slid while only the speed changed: {amount_x} vs {}",
+            wide.get_amount_x()
+        );
+        assert!(
+            (ring_x - wide.get_ring_x()).abs() < 0.01,
+            "the ring slid while only the speed changed: {ring_x} vs {}",
+            wide.get_ring_x()
+        );
+    }
+
+    #[test]
+    fn a_speed_that_goes_away_fades_its_slot_over_several_frames() {
+        let island = island_showing_speed("240 t/s");
+        let full = island.get_speed_slot_width();
+        island.set_speed("".into());
+        let mut widths = Vec::new();
+        let mut opacities = Vec::new();
+        let mut words = Vec::new();
+        for step in presence_steps(1.0, 0.0) {
+            island.set_speed_presence(step);
+            crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
+            widths.push(island.get_speed_slot_width());
+            opacities.push(island.get_speed_slot_opacity());
+            words.push(island.get_speed_shown_text().to_string());
+        }
+        assert_eq!(widths.first().copied(), Some(full));
+        assert_eq!(widths.last().copied(), Some(0.0), "the slot must end gone");
+        let inside = widths
+            .iter()
+            .filter(|width| **width > 0.01 && **width < full - 0.01)
+            .count();
+        assert!(
+            inside >= 3,
+            "the slot collapsed in too few frames: {widths:?} of {full}"
+        );
+        let fall = widths
+            .windows(2)
+            .map(|pair| pair[0] - pair[1])
+            .fold(0.0, f32::max);
+        assert!(
+            fall <= full * 0.6,
+            "one frame closed {fall} of the {full} the slot held: {widths:?}"
+        );
+        assert!(
+            opacities
+                .iter()
+                .any(|opacity| *opacity > 0.0 && *opacity < 1.0),
+            "the slot never faded: {opacities:?}"
+        );
+        assert!(
+            words.iter().all(|word| word == "⚡ 240 t/s"),
+            "the fading slot lost its last speed: {words:?}"
+        );
+    }
+
+    #[test]
+    fn a_speed_that_appears_grows_its_slot_over_several_frames() {
+        let settled = island_showing_speed("240 t/s");
+        let full = settled.get_island_width();
+        let island = island_showing_speed("");
+        let base = island.get_island_width();
+        island.set_speed("240 t/s".into());
+        let mut widths = Vec::new();
+        for step in presence_steps(0.0, 1.0) {
+            island.set_speed_presence(step);
+            crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
+            widths.push(island.get_island_width());
+        }
+        assert!(
+            (widths[0] - base).abs() < 0.01,
+            "the slot opened a room at once: {widths:?} from {base}"
+        );
+        assert!(
+            (widths[widths.len() - 1] - full).abs() < 0.01,
+            "the settled island is not the width the speed costs: {} vs {full}",
+            widths[widths.len() - 1]
+        );
+        let inside = widths
+            .iter()
+            .filter(|width| **width > base + 0.01 && **width < full - 0.01)
+            .count();
+        assert!(
+            inside >= 3,
+            "the slot appeared in too few frames: {widths:?} between {base} and {full}"
+        );
+    }
+
+    #[test]
+    fn the_end_of_work_narrows_the_island_without_a_jump() {
+        let island = island_showing_speed("240 t/s");
+        island.set_running(false);
+        island.set_speed("".into());
+        let mut widths = Vec::new();
+        let mut amounts = Vec::new();
+        let mut rings = Vec::new();
+        let mut words = Vec::new();
+        for step in presence_steps(1.0, 0.0) {
+            island.set_running_presence(step);
+            island.set_speed_presence(step);
+            crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
+            widths.push(island.get_island_width());
+            amounts.push(island.get_amount_x());
+            rings.push(island.get_ring_x());
+            words.push(island.get_speed_shown_text().to_string());
+        }
+        assert_no_jump("the island width", &widths);
+        assert_no_jump("the amount", &amounts);
+        assert_no_jump("the ring", &rings);
+        assert!(
+            words[..4].iter().all(|word| word == "⚡ 240 t/s"),
+            "the speed went blank before the island finished narrowing: {words:?}"
+        );
+    }
+
+    fn island_showing_speed(speed: &str) -> IslandWindow {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        show_settled(&island, &running_view_showing(speed));
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
+        island
+    }
+
+    fn running_view_showing(speed: &str) -> CollapsedView {
+        CollapsedView {
+            running: true,
+            amount: "$46.18".to_string(),
+            speed: speed.to_string(),
+            count: 2,
+            providers: vec![provider_key(Provider::Claude).to_string()],
+            ring_visible: true,
+            has_inner: false,
+            outer_ring: Some(ring_view(37.5)),
+            inner_ring: None,
+        }
+    }
+
+    fn show_settled(island: &IslandWindow, view: &CollapsedView) {
+        show_collapsed(island, view);
+        island.set_running_presence(presence_target(view.running));
+        island.set_speed_presence(presence_target(!view.speed.is_empty()));
+    }
+
+    fn presence_steps(from: f32, to: f32) -> Vec<f32> {
+        let start = Instant::now();
+        let mut motion = SpringValue::new(from);
+        motion.retarget(to, start);
+        let mut steps = Vec::new();
+        let mut elapsed = Duration::ZERO;
+        loop {
+            let (value, moves) = presence_frame(&mut motion, start + elapsed);
+            steps.push(value);
+            if moves {
+                elapsed += PRESENCE_SAMPLE;
+            } else {
+                return steps;
+            }
+        }
+    }
+
+    fn assert_no_jump(name: &str, series: &[f32]) {
+        let total = (series[series.len() - 1] - series[0]).abs();
+        let widest = series
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(
+            total < 0.01 || widest <= total * 0.4,
+            "{name} moved {widest} in one frame of a {total} change: {series:?}"
+        );
+    }
+
+    const PRESENCE_SAMPLE: Duration = Duration::from_millis(50);
 
     #[test]
     fn the_display_switches_answer_for_the_whole_view() {

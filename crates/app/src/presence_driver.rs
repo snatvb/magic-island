@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Instant;
 
 use agent_island_core::spring::SpringValue;
@@ -12,8 +12,8 @@ pub struct PresenceDriver {
     _frames: Rc<Timer>,
 }
 
-pub fn presence_target(running: bool) -> f32 {
-    if running { 1.0 } else { 0.0 }
+pub fn presence_target(shown: bool) -> f32 {
+    if shown { 1.0 } else { 0.0 }
 }
 
 pub fn presence_frame(motion: &mut SpringValue, now: Instant) -> (f32, bool) {
@@ -21,26 +21,42 @@ pub fn presence_frame(motion: &mut SpringValue, now: Instant) -> (f32, bool) {
     (value, !motion.is_settled())
 }
 
+fn chase(motion: &Rc<RefCell<SpringValue>>, frames: &Weak<Timer>, target: f32) {
+    motion.borrow_mut().retarget(target, Instant::now());
+    if let Some(frames) = frames.upgrade()
+        && !frames.running()
+    {
+        frames.restart();
+    }
+}
+
 impl PresenceDriver {
     pub fn start(island: &IslandWindow) -> Self {
-        let resting = presence_target(island.get_running());
-        let motion = Rc::new(RefCell::new(SpringValue::new(resting)));
-        island.set_running_presence(resting);
+        let running_rest = presence_target(island.get_running());
+        let speed_rest = presence_target(!island.get_speed().is_empty());
+        let motion = Rc::new(RefCell::new(SpringValue::new(running_rest)));
+        let speed_motion = Rc::new(RefCell::new(SpringValue::new(speed_rest)));
+        island.set_running_presence(running_rest);
+        island.set_speed_presence(speed_rest);
 
         let frames = Rc::new(Timer::default());
         let frame_weak = island.as_weak();
         let frame_motion = motion.clone();
+        let frame_speed = speed_motion.clone();
         let frame_timer = Rc::downgrade(&frames);
         frames.start(TimerMode::Repeated, FRAME_EVERY, move || {
             let Some(island) = frame_weak.upgrade() else {
                 return;
             };
-            let (value, keeps_running) = {
-                let mut motion = frame_motion.borrow_mut();
-                presence_frame(&mut motion, Instant::now())
-            };
+            let now = Instant::now();
+            let (value, running_moves) = presence_frame(&mut frame_motion.borrow_mut(), now);
+            let (speed_value, speed_moves) = presence_frame(&mut frame_speed.borrow_mut(), now);
             island.set_running_presence(value);
-            if !keeps_running && let Some(timer) = frame_timer.upgrade() {
+            island.set_speed_presence(speed_value);
+            if !running_moves
+                && !speed_moves
+                && let Some(timer) = frame_timer.upgrade()
+            {
                 timer.stop();
             }
         });
@@ -52,14 +68,24 @@ impl PresenceDriver {
             let Some(island) = change_weak.upgrade() else {
                 return;
             };
-            motion
-                .borrow_mut()
-                .retarget(presence_target(island.get_running()), Instant::now());
-            if let Some(frames) = change_frames.upgrade()
-                && !frames.running()
-            {
-                frames.restart();
-            }
+            chase(
+                &motion,
+                &change_frames,
+                presence_target(island.get_running()),
+            );
+        });
+
+        let speed_weak = island.as_weak();
+        let speed_frames = Rc::downgrade(&frames);
+        island.on_speed_changed(move || {
+            let Some(island) = speed_weak.upgrade() else {
+                return;
+            };
+            chase(
+                &speed_motion,
+                &speed_frames,
+                presence_target(!island.get_speed().is_empty()),
+            );
         });
 
         PresenceDriver { _frames: frames }
@@ -106,5 +132,25 @@ mod tests {
     fn a_frame_on_a_settled_spring_stops_at_once() {
         let mut motion = SpringValue::new(1.0);
         assert_eq!(presence_frame(&mut motion, Instant::now()), (1.0, false));
+    }
+
+    #[test]
+    fn an_island_showing_a_speed_starts_with_the_speed_fully_there() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_running(true);
+        island.set_speed("240 t/s".into());
+        PresenceDriver::start(&island);
+        assert_eq!(island.get_running_presence(), 1.0);
+        assert_eq!(island.get_speed_presence(), 1.0);
+    }
+
+    #[test]
+    fn an_island_without_a_speed_starts_with_the_speed_gone() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_running(true);
+        PresenceDriver::start(&island);
+        assert_eq!(island.get_speed_presence(), 0.0);
     }
 }
