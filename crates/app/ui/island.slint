@@ -1,5 +1,6 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
 import { Theme, Spinner, AgentIcon, SectionHeader, SegmentedChoice } from "common.slint";
+import { Odometer, OdometerGlyph } from "odometer.slint";
 export { Theme } from "common.slint";
 export { OdometerGlyph, OdometerProbe } from "odometer.slint";
 export { UsageWindow } from "usage.slint";
@@ -138,6 +139,8 @@ export struct RowView {
     running: bool,
     provider: string,
     sub: bool,
+    cost-glyphs: [OdometerGlyph],
+    speed-glyphs: [OdometerGlyph],
 }
 
 export struct BarView {
@@ -363,6 +366,9 @@ component LimitBar inherits Rectangle {
 component SessionRow inherits Rectangle {
     in property <RowView> session;
     in property <bool> speed-column;
+    in property <string> font-family;
+    in property <[OdometerGlyph]> cost-glyphs;
+    in property <[OdometerGlyph]> speed-glyphs;
     height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
         spacing: 8px;
@@ -417,22 +423,28 @@ component SessionRow inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        Text {
+        Rectangle {
             width: 64px;
-            text: root.session.cost;
-            color: root.session.sub ? Theme.secondary : Theme.label;
-            font-size: root.session.sub ? 12px : 13px;
-            font-weight: root.session.sub ? 400 : 600;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            cost-digits := Odometer {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                glyphs: root.cost-glyphs;
+                font-family: root.font-family;
+                font-size: root.session.sub ? 12px : 13px;
+                font-weight: root.session.sub ? 400 : 600;
+                ink: root.session.sub ? Theme.secondary : Theme.label;
+            }
         }
-        if root.speed-column : Text {
+        if root.speed-column : Rectangle {
             width: 52px;
-            text: root.session.speed;
-            color: Theme.secondary;
-            font-size: 12px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            speed-digits := Odometer {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                glyphs: root.speed-glyphs;
+                font-family: root.font-family;
+                font-size: 12px;
+                ink: Theme.secondary;
+            }
         }
     }
 }
@@ -444,8 +456,9 @@ export component IslandWindow inherits Window {
     title: "Agent Island";
     in property <bool> loading: true;
     in property <bool> running;
-    in property <string> amount;
     in property <string> speed;
+    in property <[OdometerGlyph]> amount-glyphs;
+    in property <[OdometerGlyph]> speed-glyphs;
     in property <int> count;
     in property <[string]> providers;
     in property <bool> ring-visible: true;
@@ -462,9 +475,9 @@ export component IslandWindow inherits Window {
     in property <bool> rows-speed-column;
     in property <int> hidden;
     in property <[BarView]> bars;
-    in property <string> today;
-    in property <string> week;
-    in property <string> month;
+    in property <[OdometerGlyph]> today-glyphs;
+    in property <[OdometerGlyph]> week-glyphs;
+    in property <[OdometerGlyph]> month-glyphs;
     in property <bool> shares-visible;
     in property <[ShareSlice]> model-slices;
     in property <[LegendEntry]> model-legend;
@@ -479,12 +492,12 @@ export component IslandWindow inherits Window {
     in property <float> running-presence;
     in property <float> speed-presence;
     property <string> shown-speed;
-    property <[string]> speed-digits: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "k"];
     property <length> speed-size: 12px;
     property <int> speed-weight: 600;
     property <length> speed-gap: 8px;
     property <length> speed-number-width: Math.max(
-        speed-probe.preferred-width,
+        speed-four.width,
+        speed-kilo.width,
         speed-word.preferred-width,
     );
     out property <length> speed-slot-width: (root.speed-number-width + root.speed-gap)
@@ -493,9 +506,13 @@ export component IslandWindow inherits Window {
     out property <string> speed-shown-text: root.shown-speed == ""
         ? ""
         : "⚡ \{root.shown-speed}";
-    out property <length> amount-x: amount-text.absolute-position.x;
+    out property <length> amount-x: amount-digits.absolute-position.x;
+    out property <length> amount-y: amount-digits.absolute-position.y;
+    out property <length> amount-digit-width: amount-digits.digit-width;
+    out property <length> amount-digit-height: amount-digits.digit-height;
     out property <length> ring-x: collapsed-ring.absolute-position.x;
     callback speed-changed();
+    callback snapshot-arrived();
     default-font-family: "Bahnschrift";
     property <length> text-drop: 1px;
     property <length> panel-padding: 14px;
@@ -576,12 +593,12 @@ export component IslandWindow inherits Window {
             }
             amount-slot := VerticalLayout {
                 padding-top: root.text-drop * 2;
-                amount-text := Text {
-                    text: root.loading ? "" : root.amount;
-                    color: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
+                amount-digits := Odometer {
+                    glyphs: root.amount-glyphs;
+                    font-family: root.default-font-family;
                     font-size: 15px;
                     font-weight: 700;
-                    vertical-alignment: center;
+                    ink: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
                 }
             }
             if !root.loading : Rectangle {
@@ -610,14 +627,17 @@ export component IslandWindow inherits Window {
                     width: self.preferred-width;
                     padding-left: root.speed-gap;
                     padding-top: root.text-drop * 2;
-                    Text {
+                    Rectangle {
                         width: root.speed-number-width;
-                        text: root.speed-shown-text;
-                        color: Theme.speed;
-                        font-size: root.speed-size;
-                        font-weight: root.speed-weight;
-                        horizontal-alignment: right;
-                        vertical-alignment: center;
+                        speed-digits := Odometer {
+                            x: parent.width - self.width;
+                            y: (parent.height - self.height) / 2;
+                            glyphs: root.speed-glyphs;
+                            font-family: root.default-font-family;
+                            font-size: root.speed-size;
+                            font-weight: root.speed-weight;
+                            ink: Theme.speed;
+                        }
                     }
                 }
             }
@@ -657,6 +677,9 @@ export component IslandWindow inherits Window {
                 for row in root.rows : SessionRow {
                     session: row;
                     speed-column: root.rows-speed-column;
+                    font-family: root.default-font-family;
+                    cost-glyphs: row.cost-glyphs;
+                    speed-glyphs: row.speed-glyphs;
                 }
                 if root.hidden > 0 : Text {
                     text: "+\{root.hidden} more";
@@ -684,23 +707,50 @@ export component IslandWindow inherits Window {
                     agent-entries: root.agent-legend;
                 }
                 footer := HorizontalLayout {
-                    spacing: 6px;
+                    spacing: 4px;
                     HorizontalLayout {
                         spacing: 6px;
                         Text { text: "Today"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
-                        Text { text: root.today; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            Odometer {
+                                glyphs: root.today-glyphs;
+                                font-family: root.default-font-family;
+                                font-size: 13px;
+                                font-weight: 600;
+                                ink: Theme.label;
+                            }
+                        }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     HorizontalLayout {
                         spacing: 6px;
                         Text { text: "Week"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
-                        Text { text: root.week; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            Odometer {
+                                glyphs: root.week-glyphs;
+                                font-family: root.default-font-family;
+                                font-size: 13px;
+                                font-weight: 600;
+                                ink: Theme.label;
+                            }
+                        }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     HorizontalLayout {
                         spacing: 6px;
                         Text { text: "30 days"; color: Theme.secondary; font-size: 12px; vertical-alignment: center; }
-                        Text { text: root.month; color: Theme.label; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                        VerticalLayout {
+                            alignment: center;
+                            Odometer {
+                                glyphs: root.month-glyphs;
+                                font-family: root.default-font-family;
+                                font-size: 13px;
+                                font-weight: 600;
+                                ink: Theme.label;
+                            }
+                        }
                     }
                 }
             }
@@ -717,16 +767,47 @@ export component IslandWindow inherits Window {
             model-entries: root.model-legend;
             agent-entries: root.agent-legend;
         }
-        speed-probe := VerticalLayout {
+        speed-four := Odometer {
             x: 0px;
             y: 0px;
             visible: false;
-            alignment: start;
-            for digit in root.speed-digits : Text {
-                text: "⚡ \{digit}\{digit}\{digit}\{digit} t/s";
-                font-size: root.speed-size;
-                font-weight: root.speed-weight;
-            }
+            font-family: root.default-font-family;
+            font-size: root.speed-size;
+            font-weight: root.speed-weight;
+            ink: Theme.speed;
+            glyphs: [
+                { digit: -1, text: "⚡" },
+                { digit: -1, text: " " },
+                { digit: 9, text: "" },
+                { digit: 9, text: "" },
+                { digit: 9, text: "" },
+                { digit: 9, text: "" },
+                { digit: -1, text: " " },
+                { digit: -1, text: "t" },
+                { digit: -1, text: "/" },
+                { digit: -1, text: "s" },
+            ];
+        }
+        speed-kilo := Odometer {
+            x: 0px;
+            y: 0px;
+            visible: false;
+            font-family: root.default-font-family;
+            font-size: root.speed-size;
+            font-weight: root.speed-weight;
+            ink: Theme.speed;
+            glyphs: [
+                { digit: -1, text: "⚡" },
+                { digit: -1, text: " " },
+                { digit: 9, text: "" },
+                { digit: -1, text: "." },
+                { digit: 9, text: "" },
+                { digit: -1, text: "k" },
+                { digit: -1, text: " " },
+                { digit: -1, text: "t" },
+                { digit: -1, text: "/" },
+                { digit: -1, text: "s" },
+            ];
         }
         speed-word := Text {
             x: 0px;

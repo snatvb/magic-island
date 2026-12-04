@@ -1,3 +1,4 @@
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -13,9 +14,10 @@ use agent_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
 };
 use chrono::{DateTime, TimeDelta, Utc};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::data::SpeedWindowSwitches;
+use crate::odometer::OdometerModel;
 use crate::{BarView, IslandWindow, LegendEntry, RowView, ShareSlice};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -178,32 +180,139 @@ pub fn demo_view(step: u32) -> CollapsedView {
     }
 }
 
-pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
-    island.set_loading(false);
-    island.set_running(view.running);
-    island.set_amount(view.amount.as_str().into());
-    island.set_speed(view.speed.as_str().into());
-    if view.running {
-        island.set_count(view.count);
-        let providers: Vec<SharedString> = view
-            .providers
-            .iter()
-            .map(|provider| SharedString::from(provider.as_str()))
-            .collect();
-        island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
+#[derive(Clone, PartialEq, Eq)]
+struct RowKey {
+    provider: SharedString,
+    name: SharedString,
+    sub: bool,
+}
+
+struct RowHeld {
+    key: RowKey,
+    cost: OdometerModel,
+    speed: OdometerModel,
+}
+
+#[derive(Default)]
+pub struct IslandOdometers {
+    amount: OdometerModel,
+    speed: OdometerModel,
+    today: OdometerModel,
+    week: OdometerModel,
+    month: OdometerModel,
+    rows: Rc<VecModel<RowView>>,
+    held: RefCell<Vec<RowHeld>>,
+    bound: Cell<bool>,
+}
+
+impl IslandOdometers {
+    pub fn show_collapsed(&self, island: &IslandWindow, view: &CollapsedView) {
+        self.bind(island);
+        island.set_loading(false);
+        island.set_running(view.running);
+        island.set_speed(view.speed.as_str().into());
+        if view.running {
+            island.set_count(view.count);
+            let providers: Vec<SharedString> = view
+                .providers
+                .iter()
+                .map(|provider| SharedString::from(provider.as_str()))
+                .collect();
+            island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
+        }
+        island.set_ring_visible(view.ring_visible);
+        island.set_ring_scale(island.window().scale_factor());
+        island.set_ring_has_inner(view.has_inner);
+        island.set_ring_known(view.outer_ring.is_some());
+        if let Some(ring) = view.outer_ring {
+            island.set_ring_left(ring.left_percent as f32);
+            island.set_ring_tone(tone_index(ring.tone));
+        }
+        island.set_ring_inner_known(view.inner_ring.is_some());
+        if let Some(ring) = view.inner_ring {
+            island.set_ring_inner_left(ring.left_percent as f32);
+            island.set_ring_inner_tone(tone_index(ring.tone));
+        }
+        self.amount.update(&view.amount);
+        if !view.speed.is_empty() {
+            self.speed.update(&format!("⚡ {}", view.speed));
+        }
     }
-    island.set_ring_visible(view.ring_visible);
-    island.set_ring_scale(island.window().scale_factor());
-    island.set_ring_has_inner(view.has_inner);
-    island.set_ring_known(view.outer_ring.is_some());
-    if let Some(ring) = view.outer_ring {
-        island.set_ring_left(ring.left_percent as f32);
-        island.set_ring_tone(tone_index(ring.tone));
+
+    pub fn show_expanded(&self, island: &IslandWindow, view: &ExpandedView) {
+        self.bind(island);
+        self.sync_rows(view);
+        island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
+        island.set_hidden(view.hidden);
+        island.set_bars(model_of(&view.bars, Clone::clone));
+        self.today.update(&view.today);
+        self.week.update(&view.week);
+        self.month.update(&view.month);
+        island.set_shares_visible(view.shares_visible);
+        island.set_model_slices(model_of(&view.model_slices, slint_slice));
+        island.set_model_legend(model_of(&view.model_legend, slint_legend));
+        island.set_agent_slices(model_of(&view.agent_slices, slint_slice));
+        island.set_agent_legend(model_of(&view.agent_legend, slint_legend));
     }
-    island.set_ring_inner_known(view.inner_ring.is_some());
-    if let Some(ring) = view.inner_ring {
-        island.set_ring_inner_left(ring.left_percent as f32);
-        island.set_ring_inner_tone(tone_index(ring.tone));
+
+    #[cfg(test)]
+    pub fn row_cost_identity(&self, index: usize) -> Option<usize> {
+        self.held.borrow().get(index).map(|row| row.cost.identity())
+    }
+
+    fn bind(&self, island: &IslandWindow) {
+        if self.bound.get() {
+            return;
+        }
+        island.set_amount_glyphs(self.amount.glyphs());
+        island.set_speed_glyphs(self.speed.glyphs());
+        island.set_today_glyphs(self.today.glyphs());
+        island.set_week_glyphs(self.week.glyphs());
+        island.set_month_glyphs(self.month.glyphs());
+        island.set_rows(ModelRc::from(self.rows.clone()));
+        self.bound.set(true);
+    }
+
+    fn sync_rows(&self, view: &ExpandedView) {
+        let mut pool = self.held.borrow_mut().drain(..).collect::<Vec<RowHeld>>();
+        let mut next = Vec::with_capacity(view.rows.len());
+        for row in &view.rows {
+            let key = RowKey {
+                provider: row.provider.clone(),
+                name: row.name.clone(),
+                sub: row.sub,
+            };
+            let reclaimed = pool.iter().position(|held| held.key == key);
+            let held = match reclaimed {
+                Some(at) => pool.remove(at),
+                None => RowHeld {
+                    key,
+                    cost: OdometerModel::default(),
+                    speed: OdometerModel::default(),
+                },
+            };
+            held.cost.update(row.cost.as_str());
+            held.speed.update(row.speed.as_str());
+            next.push(held);
+        }
+        for (index, (held, row)) in next.iter().zip(view.rows.iter()).enumerate() {
+            let wanted = RowView {
+                cost_glyphs: held.cost.glyphs(),
+                speed_glyphs: held.speed.glyphs(),
+                ..row.clone()
+            };
+            if let Some(shown) = self.rows.row_data(index) {
+                if shown != wanted {
+                    self.rows.set_row_data(index, wanted);
+                }
+            } else {
+                self.rows.push(wanted);
+            }
+        }
+        while self.rows.row_count() > next.len() {
+            self.rows.remove(self.rows.row_count() - 1);
+        }
+        *self.held.borrow_mut() = next;
     }
 }
 
@@ -567,6 +676,8 @@ fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, show_speed: bool) -
         running: sub || row.running_since.is_some(),
         provider: provider_key(row.provider).into(),
         sub,
+        cost_glyphs: ModelRc::default(),
+        speed_glyphs: ModelRc::default(),
     }
 }
 
@@ -668,21 +779,6 @@ fn model_of<T, U: Clone + 'static>(items: &[T], convert: impl Fn(&T) -> U) -> Mo
     )))
 }
 
-pub fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
-    island.set_rows(model_of(&view.rows, Clone::clone));
-    island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
-    island.set_hidden(view.hidden);
-    island.set_bars(model_of(&view.bars, Clone::clone));
-    island.set_today(view.today.as_str().into());
-    island.set_week(view.week.as_str().into());
-    island.set_month(view.month.as_str().into());
-    island.set_shares_visible(view.shares_visible);
-    island.set_model_slices(model_of(&view.model_slices, slint_slice));
-    island.set_model_legend(model_of(&view.model_legend, slint_legend));
-    island.set_agent_slices(model_of(&view.agent_slices, slint_slice));
-    island.set_agent_legend(model_of(&view.agent_legend, slint_legend));
-}
-
 pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
     side == Side::Expanded && snapshot.rows.iter().any(|row| row.running_since.is_some())
 }
@@ -698,6 +794,14 @@ mod tests {
     use std::collections::BTreeSet;
     use std::f64::consts::PI;
     use std::time::{Duration, Instant};
+
+    fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
+        IslandOdometers::default().show_collapsed(island, view);
+    }
+
+    fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
+        IslandOdometers::default().show_expanded(island, view);
+    }
 
     fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         IslandSnapshot {
@@ -1530,6 +1634,181 @@ mod tests {
         );
     }
 
+    const MID_ROLL: Duration = Duration::from_millis(140);
+    const SETTLE: Duration = Duration::from_millis(560);
+    const REST_ISLAND_WIDTH: f32 = 222.0;
+    const REST_SPEED_SLOT: f32 = 77.0;
+
+    fn settle_island() {
+        std::thread::sleep(SETTLE);
+        slint::platform::update_timers_and_animations();
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
+    }
+
+    fn amount_view(amount: &str) -> CollapsedView {
+        CollapsedView {
+            running: false,
+            amount: amount.to_string(),
+            speed: String::new(),
+            count: 0,
+            providers: Vec::new(),
+            ring_visible: false,
+            has_inner: false,
+            outer_ring: None,
+            inner_ring: None,
+        }
+    }
+
+    fn amount_cell(island: &IslandWindow, index: usize) -> Vec<u8> {
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let left = (island.get_amount_x() + index as f32 * island.get_amount_digit_width()).round()
+            as usize;
+        let right = (island.get_amount_x() + (index + 1) as f32 * island.get_amount_digit_width())
+            .ceil() as usize;
+        let top = island.get_amount_y().round() as usize;
+        let bottom = top + island.get_amount_digit_height().ceil() as usize;
+        let mut region = Vec::new();
+        for y in top..bottom {
+            for x in left..right {
+                let pixel = buffer[y * ISLAND_W as usize + x];
+                for byte in [pixel.r, pixel.g, pixel.b] {
+                    region.push(byte);
+                }
+            }
+        }
+        region
+    }
+
+    fn row_cost_band(island: &IslandWindow, index: usize) -> Vec<u8> {
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let content_right =
+            (island.get_island_x() + island.get_island_width() - 14.0).round() as usize;
+        let top = (island.get_island_y() + 14.0 + index as f32 * 28.0).round() as usize;
+        let mut band = Vec::new();
+        for y in top..top + 22 {
+            for x in content_right - 64..content_right {
+                let pixel = buffer[y * ISLAND_W as usize + x];
+                for byte in [pixel.r, pixel.g, pixel.b] {
+                    band.push(byte);
+                }
+            }
+        }
+        band
+    }
+
+    #[test]
+    fn the_collapsed_amount_rolls_its_changed_digit_and_holds_its_width() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let odometers = IslandOdometers::default();
+        odometers.show_collapsed(&island, &amount_view("9999"));
+        settle_island();
+        let right_before = amount_cell(&island, 3);
+        let left_before = amount_cell(&island, 0);
+        let width_before = island.get_island_width();
+        assert!(right_before.iter().any(|byte| *byte > 0));
+        odometers.show_collapsed(&island, &amount_view("9998"));
+        std::thread::sleep(MID_ROLL);
+        slint::platform::update_timers_and_animations();
+        let rolling = amount_cell(&island, 3);
+        let width_mid = island.get_island_width();
+        settle_island();
+        let landed = amount_cell(&island, 3);
+        let width_settled = island.get_island_width();
+        let unchanged_after = amount_cell(&island, 0);
+        let reference = IslandWindow::new().expect("reference island");
+        let reference_odometers = IslandOdometers::default();
+        reference_odometers.show_collapsed(&reference, &amount_view("9998"));
+        settle_island();
+        let target = amount_cell(&reference, 3);
+        assert_ne!(right_before, target, "8 and 9 must not render alike");
+        assert_ne!(rolling, right_before, "the changed digit never moved");
+        assert_ne!(
+            rolling, landed,
+            "the changed digit jumped straight to the target"
+        );
+        assert_eq!(landed, target, "the drum did not land on 8");
+        assert_eq!(
+            unchanged_after, left_before,
+            "an unchanged digit moved while its sibling rolled"
+        );
+        assert!(
+            (width_mid - width_before).abs() < 0.01 && (width_settled - width_before).abs() < 0.01,
+            "the island width jumped over the roll: {width_before}, {width_mid}, {width_settled}"
+        );
+    }
+
+    #[test]
+    fn a_row_keeps_its_odometer_across_snapshots_and_a_new_row_shows_without_rolling() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let odometers = IslandOdometers::default();
+        let first = expanded(vec![running_row("keep")], 0, Vec::new());
+        odometers.show_expanded(&island, &first);
+        settle_island();
+        let identity_before = odometers
+            .row_cost_identity(0)
+            .expect("the first snapshot shows a row");
+        let band_before = row_cost_band(&island, 0);
+        assert!(band_before.iter().any(|byte| *byte > 0));
+        let mut again = first.clone();
+        again.rows[0].cost = "$1.23".into();
+        again.rows.push(row_view(
+            &running_row("extra"),
+            false,
+            utc("2026-11-25T06:20:00Z"),
+            false,
+        ));
+        odometers.show_expanded(&island, &again);
+        std::thread::sleep(MID_ROLL);
+        slint::platform::update_timers_and_animations();
+        let band_rolling = row_cost_band(&island, 0);
+        let extra_rolling = row_cost_band(&island, 1);
+        settle_island();
+        let band_landed = row_cost_band(&island, 0);
+        let extra_landed = row_cost_band(&island, 1);
+        assert_eq!(
+            odometers.row_cost_identity(0),
+            Some(identity_before),
+            "the row got a new odometer between snapshots"
+        );
+        assert_ne!(band_rolling, band_before, "the row's cost never moved");
+        assert_ne!(
+            band_rolling, band_landed,
+            "the row's cost jumped to the target"
+        );
+        assert_eq!(
+            extra_rolling, extra_landed,
+            "a brand-new row rolled its numbers"
+        );
+        let reference = IslandWindow::new().expect("reference island");
+        reference.set_expansion(1.0);
+        let reference_odometers = IslandOdometers::default();
+        reference_odometers.show_expanded(&reference, &again);
+        settle_island();
+        assert_eq!(
+            row_cost_band(&reference, 0),
+            band_landed,
+            "the row's cost did not land on its new value"
+        );
+    }
+
+    #[test]
+    fn the_island_at_rest_keeps_the_reviewed_width_and_speed_slot() {
+        let island = island_showing_speed("240 t/s");
+        let width = island.get_island_width();
+        let slot = island.get_speed_slot_width();
+        assert!(
+            (slot - REST_SPEED_SLOT).abs() < 0.01,
+            "the speed slot left its reviewed {REST_SPEED_SLOT} px: {slot}"
+        );
+        assert!(
+            (width - REST_ISLAND_WIDTH).abs() < 0.01,
+            "the island's resting width moved off the reviewed {REST_ISLAND_WIDTH} px: {width}"
+        );
+    }
+
     fn island_showing_speed(speed: &str) -> IslandWindow {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
@@ -1781,12 +2060,12 @@ mod tests {
     }
 
     const REVIEWED_RING_HASHES: [u64; 6] = [
-        7411342596663507221,
-        12000700222181027561,
-        7992950518040074892,
-        13309106640970546261,
-        12867287108992145827,
-        1138559610620850500,
+        9581221551128512695,
+        12522216949780266969,
+        103765878657306444,
+        11067685004495260054,
+        296230036905863138,
+        15387453942751356160,
     ];
 
     #[test]
@@ -2418,6 +2697,7 @@ mod tests {
                 running: true,
                 provider: "claude".into(),
                 sub: false,
+                ..Default::default()
             }]
         );
     }
@@ -2442,6 +2722,7 @@ mod tests {
                 running: false,
                 provider: "claude".into(),
                 sub: false,
+                ..Default::default()
             }]
         );
     }
@@ -2498,6 +2779,7 @@ mod tests {
                     running: true,
                     provider: "claude".into(),
                     sub: false,
+                    ..Default::default()
                 },
                 RowView {
                     name: "qwen one".into(),
@@ -2508,6 +2790,7 @@ mod tests {
                     running: true,
                     provider: "opencode".into(),
                     sub: true,
+                    ..Default::default()
                 },
                 RowView {
                     name: "qwen two".into(),
@@ -2518,6 +2801,7 @@ mod tests {
                     running: true,
                     provider: "opencode".into(),
                     sub: true,
+                    ..Default::default()
                 },
             ]
         );
@@ -3438,7 +3722,6 @@ mod tests {
         let island = IslandWindow::new().expect("island on the software platform");
         island.set_loading(false);
         island.set_running(false);
-        island.set_amount(SharedString::default());
         island.set_ring_visible(true);
         island.set_ring_known(true);
         island.set_ring_left(25.0);
@@ -3472,7 +3755,7 @@ mod tests {
         let island = IslandWindow::new().expect("island on the software platform");
         island.set_expansion(1.0);
         let snapshot = month_snapshot(&[("opus", 12345.67)], &[("Claude", 12345.67)]);
-        let view = expanded_view(
+        let mut view = expanded_view(
             &snapshot,
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
@@ -3480,20 +3763,23 @@ mod tests {
             true,
         );
         assert_eq!(view.month, "$12345.67");
-        show_expanded(&island, &view);
-        assert_eq!(island.get_month().to_string(), "$12345.67");
-        let widest = SharedString::from("$12,345.67");
-        island.set_today(widest.clone());
-        island.set_week(widest.clone());
-        island.set_month(widest.clone());
+        let odometers = IslandOdometers::default();
+        odometers.show_expanded(&island, &view);
+        let widest = "$12,345.67".to_string();
+        view.today = widest.clone();
+        view.week = widest.clone();
+        view.month = widest.clone();
+        odometers.show_expanded(&island, &view);
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
         let three = island.get_footer_width();
-        island.set_month(SharedString::default());
+        view.month = String::new();
+        odometers.show_expanded(&island, &view);
+        crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
         let without_month = island.get_footer_width();
         assert!(
             three > without_month,
             "the 30 days column takes no room: {three}px with it, {without_month}px without it"
         );
-        island.set_month(widest);
         let room = island.get_footer_room();
         assert!(
             three <= room,

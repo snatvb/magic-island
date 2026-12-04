@@ -1,168 +1,176 @@
 #[cfg(test)]
-mod builder {
-    use std::cell::RefCell;
-    use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::Rc;
 
-    use slint::{Model, ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 
-    use crate::OdometerGlyph;
+use crate::OdometerGlyph;
 
-    pub trait GlyphRows {
-        fn count(&self) -> usize;
-        fn glyph_at(&self, index: usize) -> Option<OdometerGlyph>;
-        fn rewrite(&self, index: usize, glyph: OdometerGlyph);
-        fn push_front(&self, glyphs: &[OdometerGlyph]);
-        fn drop_front(&self, count: usize);
+pub trait GlyphRows {
+    fn count(&self) -> usize;
+    fn glyph_at(&self, index: usize) -> Option<OdometerGlyph>;
+    fn rewrite(&self, index: usize, glyph: OdometerGlyph);
+    fn push_front(&self, glyphs: &[OdometerGlyph]);
+    fn drop_front(&self, count: usize);
+}
+
+impl GlyphRows for VecModel<OdometerGlyph> {
+    fn count(&self) -> usize {
+        self.row_count()
     }
 
-    impl GlyphRows for VecModel<OdometerGlyph> {
-        fn count(&self) -> usize {
-            self.row_count()
-        }
+    fn glyph_at(&self, index: usize) -> Option<OdometerGlyph> {
+        self.row_data(index)
+    }
 
-        fn glyph_at(&self, index: usize) -> Option<OdometerGlyph> {
-            self.row_data(index)
-        }
+    fn rewrite(&self, index: usize, glyph: OdometerGlyph) {
+        self.set_row_data(index, glyph);
+    }
 
-        fn rewrite(&self, index: usize, glyph: OdometerGlyph) {
-            self.set_row_data(index, glyph);
-        }
-
-        fn push_front(&self, glyphs: &[OdometerGlyph]) {
-            for (offset, glyph) in glyphs.iter().enumerate() {
-                self.insert(offset, glyph.clone());
-            }
-        }
-
-        fn drop_front(&self, count: usize) {
-            for _ in 0..count {
-                self.remove(0);
-            }
+    fn push_front(&self, glyphs: &[OdometerGlyph]) {
+        for (offset, glyph) in glyphs.iter().enumerate() {
+            self.insert(offset, glyph.clone());
         }
     }
 
-    pub fn glyph(character: char) -> OdometerGlyph {
-        OdometerGlyph {
-            digit: character.to_digit(10).map_or(-1, |digit| digit as i32),
-            text: character.to_string().into(),
+    fn drop_front(&self, count: usize) {
+        for _ in 0..count {
+            self.remove(0);
         }
     }
+}
 
-    fn glyphs_of(text: &str) -> Vec<OdometerGlyph> {
-        text.chars().map(glyph).collect()
+fn glyph(character: char) -> OdometerGlyph {
+    OdometerGlyph {
+        digit: character.to_digit(10).map_or(-1, |digit| digit as i32),
+        text: character.to_string().into(),
     }
+}
 
-    pub fn sync_rows<R: GlyphRows + ?Sized>(rows: &R, text: &str) {
-        let next = glyphs_of(text);
-        let shown = rows.count();
-        let common = shown.min(next.len());
-        for offset in 1..=common {
-            let wanted = &next[next.len() - offset];
-            if rows.glyph_at(shown - offset).as_ref() != Some(wanted) {
-                rows.rewrite(shown - offset, wanted.clone());
-            }
-        }
-        if next.len() > shown {
-            rows.push_front(&next[..next.len() - shown]);
-        }
-        if shown > next.len() {
-            rows.drop_front(shown - next.len());
-        }
-    }
+fn glyphs_of(text: &str) -> Vec<OdometerGlyph> {
+    text.chars().map(glyph).collect()
+}
 
-    #[derive(Default)]
-    pub struct OdometerModel {
-        rows: Rc<VecModel<OdometerGlyph>>,
-    }
-
-    impl OdometerModel {
-        pub fn update(&self, text: &str) {
-            sync_rows(&*self.rows, text);
-        }
-
-        pub fn glyphs(&self) -> ModelRc<OdometerGlyph> {
-            ModelRc::from(self.rows.clone())
+fn sync_rows<R: GlyphRows + ?Sized>(rows: &R, text: &str) {
+    let next = glyphs_of(text);
+    let shown = rows.count();
+    let common = shown.min(next.len());
+    for offset in 1..=common {
+        let wanted = &next[next.len() - offset];
+        if rows.glyph_at(shown - offset).as_ref() != Some(wanted) {
+            rows.rewrite(shown - offset, wanted.clone());
         }
     }
+    if next.len() > shown {
+        rows.push_front(&next[..next.len() - shown]);
+    }
+    if shown > next.len() {
+        rows.drop_front(shown - next.len());
+    }
+}
 
-    impl From<&str> for OdometerModel {
-        fn from(text: &str) -> Self {
-            let model = Self::default();
-            model.update(text);
-            model
-        }
+#[derive(Default)]
+pub struct OdometerModel {
+    rows: Rc<VecModel<OdometerGlyph>>,
+}
+
+impl OdometerModel {
+    pub fn update(&self, text: &str) {
+        sync_rows(&*self.rows, text);
     }
 
-    #[derive(PartialEq, Eq, Debug)]
-    pub enum RowEvent {
-        Rewrote(usize),
-        PushedFront(usize),
-        DroppedFront(usize),
+    pub fn glyphs(&self) -> ModelRc<OdometerGlyph> {
+        ModelRc::from(self.rows.clone())
     }
 
-    #[derive(Default)]
-    pub struct Recorder {
-        rows: RefCell<Vec<OdometerGlyph>>,
-        events: RefCell<Vec<RowEvent>>,
+    #[cfg(test)]
+    pub fn identity(&self) -> usize {
+        Rc::as_ptr(&self.rows) as usize
+    }
+}
+
+#[cfg(test)]
+impl From<&str> for OdometerModel {
+    fn from(text: &str) -> Self {
+        let model = Self::default();
+        model.update(text);
+        model
+    }
+}
+
+#[cfg(test)]
+#[derive(PartialEq, Eq, Debug)]
+pub enum RowEvent {
+    Rewrote(usize),
+    PushedFront(usize),
+    DroppedFront(usize),
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub struct Recorder {
+    rows: RefCell<Vec<OdometerGlyph>>,
+    events: RefCell<Vec<RowEvent>>,
+}
+
+#[cfg(test)]
+impl GlyphRows for Recorder {
+    fn count(&self) -> usize {
+        self.rows.borrow().len()
     }
 
-    impl GlyphRows for Recorder {
-        fn count(&self) -> usize {
-            self.rows.borrow().len()
-        }
-
-        fn glyph_at(&self, index: usize) -> Option<OdometerGlyph> {
-            self.rows.borrow().get(index).cloned()
-        }
-
-        fn rewrite(&self, index: usize, glyph: OdometerGlyph) {
-            self.rows.borrow_mut()[index] = glyph;
-            self.events.borrow_mut().push(RowEvent::Rewrote(index));
-        }
-
-        fn push_front(&self, glyphs: &[OdometerGlyph]) {
-            for (offset, glyph) in glyphs.iter().enumerate() {
-                self.rows.borrow_mut().insert(offset, glyph.clone());
-            }
-            self.events
-                .borrow_mut()
-                .push(RowEvent::PushedFront(glyphs.len()));
-        }
-
-        fn drop_front(&self, count: usize) {
-            for _ in 0..count {
-                self.rows.borrow_mut().remove(0);
-            }
-            self.events.borrow_mut().push(RowEvent::DroppedFront(count));
-        }
+    fn glyph_at(&self, index: usize) -> Option<OdometerGlyph> {
+        self.rows.borrow().get(index).cloned()
     }
 
-    impl Recorder {
-        pub fn show(&self, text: &str) {
-            sync_rows(self, text);
-        }
+    fn rewrite(&self, index: usize, glyph: OdometerGlyph) {
+        self.rows.borrow_mut()[index] = glyph;
+        self.events.borrow_mut().push(RowEvent::Rewrote(index));
+    }
 
-        pub fn text(&self) -> String {
-            self.rows
-                .borrow()
-                .iter()
-                .map(|glyph| glyph.text.to_string())
-                .collect()
+    fn push_front(&self, glyphs: &[OdometerGlyph]) {
+        for (offset, glyph) in glyphs.iter().enumerate() {
+            self.rows.borrow_mut().insert(offset, glyph.clone());
         }
+        self.events
+            .borrow_mut()
+            .push(RowEvent::PushedFront(glyphs.len()));
+    }
 
-        pub fn digit(&self, index: usize) -> i32 {
-            self.rows.borrow()[index].digit
+    fn drop_front(&self, count: usize) {
+        for _ in 0..count {
+            self.rows.borrow_mut().remove(0);
         }
+        self.events.borrow_mut().push(RowEvent::DroppedFront(count));
+    }
+}
 
-        pub fn take_events(&self) -> Vec<RowEvent> {
-            self.events.borrow_mut().drain(..).collect()
-        }
+#[cfg(test)]
+impl Recorder {
+    pub fn show(&self, text: &str) {
+        sync_rows(self, text);
+    }
+
+    pub fn text(&self) -> String {
+        self.rows
+            .borrow()
+            .iter()
+            .map(|glyph| glyph.text.to_string())
+            .collect()
+    }
+
+    pub fn digit(&self, index: usize) -> i32 {
+        self.rows.borrow()[index].digit
+    }
+
+    pub fn take_events(&self) -> Vec<RowEvent> {
+        self.events.borrow_mut().drain(..).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::builder::{OdometerModel, Recorder, RowEvent, glyph};
+    use super::{OdometerModel, Recorder, RowEvent, glyph};
     use crate::OdometerProbe;
     use slint::Model;
     use std::time::Duration;

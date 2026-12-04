@@ -71,6 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = config::source_from_options(&options, &loaded.settings)?;
     let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
+    let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.position.clone(), placed.clone())?;
 
@@ -106,28 +107,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bridge::DisplaySwitches::from_settings(&settings.borrow(), speed_switches.clone());
 
     let demo_width = options.demo_width;
-    let clock_options = options.clone();
     let weak = island.as_weak();
     let latest_for_data = latest.clone();
-    let switches_for_data = switches.clone();
+    let pending_apply = Arc::new(AtomicBool::new(false));
+    let pending_for_data = pending_apply.clone();
     let usage_handle = usage_window::usage_handle();
     let usage_panel = usage_window::UsagePanel::new(usage_handle.clone());
     let usage_for_data = usage_handle.clone();
     let data_events = data::spawn_data_thread(
         source,
         move |snapshot| {
-            let clock = config::clock_from_options(&clock_options);
-            let (collapsed, expanded) = switches_for_data.views(&snapshot, clock());
             if let Ok(mut guard) = latest_for_data.lock() {
                 *guard = Some(snapshot.clone());
             }
+            pending_for_data.store(true, Ordering::Relaxed);
             let weak = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak.upgrade() {
-                    if !demo_width {
-                        bridge::show_collapsed(&window, &collapsed);
-                    }
-                    bridge::show_expanded(&window, &expanded);
+                    window.invoke_snapshot_arrived();
                 }
             });
         },
@@ -139,13 +136,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
+    let apply_island = island.as_weak();
+    let apply_odometers = odometers.clone();
+    let apply_latest = latest.clone();
+    let apply_switches = switches.clone();
+    let apply_clock = config::clock_from_options(&options);
+    let apply_pending = pending_apply.clone();
+    island.on_snapshot_arrived(move || {
+        if !apply_pending.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let Some(snapshot) = apply_latest.lock().ok().and_then(|guard| guard.clone()) else {
+            return;
+        };
+        let Some(island) = apply_island.upgrade() else {
+            return;
+        };
+        let (collapsed, expanded) = apply_switches.views(&snapshot, apply_clock());
+        if !demo_width {
+            apply_odometers.show_collapsed(&island, &collapsed);
+        }
+        apply_odometers.show_expanded(&island, &expanded);
+    });
+
     let demo_timer = Timer::default();
     if demo_width {
         let demo_island = island.as_weak();
+        let demo_odometers = odometers.clone();
         let demo_step = Cell::new(0u32);
         demo_timer.start(TimerMode::Repeated, DEMO_STEP_EVERY, move || {
             if let Some(island) = demo_island.upgrade() {
-                bridge::show_collapsed(&island, &bridge::demo_view(demo_step.get()));
+                demo_odometers.show_collapsed(&island, &bridge::demo_view(demo_step.get()));
                 demo_step.set(demo_step.get() + 1);
             }
         });
@@ -156,6 +177,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_latest = latest.clone();
     let tick_driver = driver.clone();
     let tick_switches = switches.clone();
+    let tick_odometers = odometers.clone();
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
         let Ok(guard) = tick_latest.lock() else {
@@ -168,7 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return;
         };
         if bridge::needs_turn_tick(tick_driver.side(), snapshot) {
-            bridge::show_expanded(&island, &tick_switches.expanded(snapshot, clock()));
+            tick_odometers.show_expanded(&island, &tick_switches.expanded(snapshot, clock()));
         }
     });
 
@@ -221,6 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             outer_ring: switches.outer_ring.clone(),
             speed: speed_switches,
             clock: config::clock_from_options(&options),
+            odometers: odometers.clone(),
         },
     );
     let settings_slot: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));

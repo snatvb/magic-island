@@ -287,6 +287,7 @@ pub struct ShareRingsHandle {
     pub outer_ring: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     pub clock: Clock,
+    pub odometers: Rc<bridge::IslandOdometers>,
 }
 
 pub struct SettingsPanel {
@@ -825,7 +826,7 @@ impl SettingsPanel {
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {
             let settings = self.settings.borrow();
-            bridge::show_expanded(
+            self.rings.odometers.show_expanded(
                 &island,
                 &bridge::expanded_view(
                     &snapshot,
@@ -932,7 +933,7 @@ impl SettingsPanel {
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {
             let settings = self.settings.borrow();
-            bridge::show_collapsed(
+            self.rings.odometers.show_collapsed(
                 &island,
                 &bridge::collapsed_view(
                     &snapshot,
@@ -1404,6 +1405,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         (panel, received)
@@ -1907,6 +1909,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         panel.rebuild();
@@ -2456,6 +2459,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         panel.set_limit_ring(LimitRingMode::Both);
@@ -2511,6 +2515,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         panel.set_island_speed_mode(IslandSpeedMode::Throughput);
@@ -3442,6 +3447,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         panel.set_limit_ring(LimitRingMode::Both);
@@ -3514,6 +3520,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         let window = SettingsWindow::new().expect("settings window on the software platform");
@@ -3571,6 +3578,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         panel.set_share_rings(ShareRings::Money);
@@ -3673,6 +3681,7 @@ mod tests {
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
             },
         );
         panel.rebuild();
