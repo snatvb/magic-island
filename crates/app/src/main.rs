@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             apply_odometers.show_collapsed(&island, &collapsed);
         }
         apply_odometers.show_expanded(&island, &expanded);
-        usage_window::push_limits(&apply_usage, &snapshot.bars, apply_clock());
+        usage_window::push_limits(&apply_usage, &snapshot.usage_window_bars(), apply_clock());
     });
 
     let demo_timer = Timer::default();

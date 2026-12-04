@@ -307,6 +307,7 @@ mod tests {
             rows,
             hidden_rows: 0,
             bars: Vec::new(),
+            model_bars: Vec::new(),
             rings: LimitRings::default(),
             today_usd: 0.0,
             week_usd: 0.0,

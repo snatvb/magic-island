@@ -20,6 +20,7 @@ export struct UsageAgent {
 export struct UsageType {
     label: string,
     amount: string,
+    start: float,
     fraction: float,
     colour: color,
 }
@@ -30,14 +31,15 @@ export struct ChartLayer {
     colour: color,
 }
 
+export struct ChartTick {
+    label: string,
+    share: float,
+}
+
 export struct UsageLimit {
     name: string,
-    caption: string,
-    left-line: string,
-    percent: string,
-    refill: string,
-    inside: string,
     resets: string,
+    left-line: string,
     remaining: float,
     time-left: float,
     kind: int,
@@ -123,36 +125,50 @@ component UsageAgentRow inherits Rectangle {
     }
 }
 
+export global ChartGeometry {
+    out property <length> line-width: 1.5px;
+    out property <float> view-width: 1000;
+    out property <float> view-height: 150;
+}
+
 component UsageChart inherits Rectangle {
     in property <[ChartLayer]> layers;
+    in property <[ChartTick]> ticks;
     in property <string> tooltip;
     in property <bool> hovered;
     in property <float> marker-share;
     callback hovered-at(float);
-    clip: true;
-    for layer in root.layers : Path {
+    for tick in root.ticks : Rectangle {
+        y: Math.round((ChartGeometry.line-width / 2 + (1 - tick.share) * (root.height - ChartGeometry.line-width)) / 1px - 0.5) * 1px;
         width: 100%;
-        height: 100%;
-        viewbox-width: 346;
-        viewbox-height: 150;
-        commands: layer.fill-commands;
-        fill: layer.colour;
+        height: 1px;
+        background: Theme.card;
     }
     for layer in root.layers : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 346;
-        viewbox-height: 150;
+        viewbox-width: ChartGeometry.view-width;
+        viewbox-height: ChartGeometry.view-height;
+        fit: fill;
+        commands: layer.fill-commands;
+        fill: layer.colour.with-alpha(0.22);
+        stroke: transparent;
+        stroke-width: ChartGeometry.line-width;
+    }
+    for layer in root.layers : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: ChartGeometry.view-width;
+        viewbox-height: ChartGeometry.view-height;
+        fit: fill;
         commands: layer.stroke-commands;
         stroke: layer.colour;
-        stroke-width: 1.5px;
+        stroke-width: ChartGeometry.line-width;
     }
-    Rectangle { width: 100%; height: 1px; background: Theme.separator; }
-    Rectangle { width: 100%; height: 1px; y: root.height / 2; background: Theme.separator; }
     Rectangle {
         width: 1px;
         height: 100%;
-        x: root.marker-share * root.width;
+        x: ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width);
         background: Theme.secondary;
         visible: root.hovered && touch.has-hover;
     }
@@ -185,6 +201,69 @@ component UsageChart inherits Rectangle {
     }
 }
 
+component ChartAxisLabels inherits Rectangle {
+    in property <[ChartTick]> ticks;
+    in property <length> plot-height;
+    for tick in root.ticks : Text {
+        y: ChartGeometry.line-width / 2 + (1 - tick.share) * (root.plot-height - ChartGeometry.line-width) - self.preferred-height / 2;
+        width: 100%;
+        text: tick.label;
+        color: Theme.tertiary;
+        font-size: 11px;
+        horizontal-alignment: right;
+    }
+}
+
+component TypeStrip inherits Rectangle {
+    in property <[UsageType]> types;
+    height: 10px;
+    border-radius: 5px;
+    clip: true;
+    background: Theme.fill;
+    for kind in root.types : Rectangle {
+        x: Math.round(kind.start * root.width / 1px) * 1px;
+        width: Math.round((kind.start + kind.fraction) * root.width / 1px) * 1px - self.x;
+        background: kind.colour;
+    }
+}
+
+component TypeLegend inherits Rectangle {
+    in property <[UsageType]> types;
+    property <length> row-height: 20px;
+    property <int> columns: max(1, min(root.types.length, Math.floor(root.width / 168px)));
+    property <length> column-width: root.width / root.columns;
+    height: Math.ceil(root.types.length / root.columns) * root.row-height;
+    for kind[index] in root.types : HorizontalLayout {
+        x: Math.mod(index, root.columns) * root.column-width;
+        y: Math.floor(index / root.columns) * root.row-height;
+        width: root.column-width;
+        height: root.row-height;
+        spacing: 6px;
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 2px;
+                background: kind.colour;
+            }
+        }
+        Text {
+            text: kind.label;
+            color: Theme.secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: kind.amount;
+            color: Theme.label;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
 component LimitStripItem inherits Rectangle {
     in property <UsageLimit> limit;
     property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 ? Theme.purple : Theme.purple-light;
@@ -194,11 +273,25 @@ component LimitStripItem inherits Rectangle {
         width: 100%;
         alignment: start;
         spacing: 3px;
-        Text {
-            text: root.limit.caption;
-            color: Theme.secondary;
-            font-size: 11px;
-            font-family: "Segoe UI Symbol";
+        HorizontalLayout {
+            Text {
+                text: root.limit.name + " · ";
+                color: Theme.secondary;
+                font-size: 11px;
+            }
+            Text {
+                text: "↻";
+                color: Theme.secondary;
+                font-size: 11px;
+                font-family: "Segoe UI Symbol";
+            }
+            Text {
+                text: " " + root.limit.resets;
+                color: Theme.secondary;
+                font-size: 11px;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
         }
         Rectangle {
             height: 6px;
@@ -231,107 +324,6 @@ component LimitStripItem inherits Rectangle {
     }
 }
 
-component LimitDetailRow inherits Rectangle {
-    in property <UsageLimit> limit;
-    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 ? Theme.purple : Theme.purple-light;
-    property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
-    height: detail.preferred-height;
-    detail := VerticalLayout {
-        width: 100%;
-        alignment: start;
-        spacing: 4px;
-        HorizontalLayout {
-            spacing: 8px;
-            Text {
-                text: root.limit.name;
-                color: Theme.label;
-                font-size: 13px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            Text {
-                text: root.limit.refill;
-                color: Theme.secondary;
-                font-size: 12px;
-                font-family: "Segoe UI Symbol";
-                vertical-alignment: center;
-            }
-        }
-        HorizontalLayout {
-            spacing: 6px;
-            Text {
-                text: root.limit.percent;
-                color: Theme.label;
-                font-size: 26px;
-                font-weight: 700;
-                horizontal-stretch: 0;
-            }
-            Text {
-                text: "left";
-                color: Theme.secondary;
-                font-size: 11px;
-                horizontal-stretch: 0;
-                vertical-alignment: bottom;
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        Rectangle {
-            height: 30px;
-            border-radius: 8px;
-            background: Theme.fill;
-            clip: true;
-            Rectangle {
-                x: 0px;
-                width: parent.width * root.filled;
-                background: root.ink;
-            }
-            Rectangle {
-                x: parent.width * root.filled;
-                width: parent.width * (1 - root.filled);
-                clip: true;
-                Image {
-                    width: 400px;
-                    height: parent.height;
-                    source: @image-url("assets/overrun.png");
-                    horizontal-tiling: repeat;
-                    vertical-tiling: repeat;
-                }
-            }
-            Rectangle {
-                x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
-                width: 4px;
-                height: 100%;
-                background: Theme.ground;
-                Rectangle {
-                    x: 1px;
-                    width: 2px;
-                    background: Theme.label;
-                }
-            }
-            Text {
-                x: 8px;
-                width: parent.width - 16px;
-                text: root.limit.inside;
-                color: Theme.label;
-                font-size: 12px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            Text {
-                x: parent.width - self.preferred-width - 8px;
-                width: self.preferred-width;
-                height: 100%;
-                text: root.limit.resets;
-                color: Theme.secondary;
-                font-size: 12px;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-        }
-    }
-}
-
 export component UsageWindow inherits Window {
     title: "Usage";
     icon: @image-url("assets/tray.png");
@@ -342,6 +334,7 @@ export component UsageWindow inherits Window {
     min-width: 560px;
     min-height: 420px;
 
+    property <length> margin: 20px;
     in-out property <int> period: 2;
     in-out property <int> tab;
     in-out property <int> breakdown-choice;
@@ -354,10 +347,10 @@ export component UsageWindow inherits Window {
     in property <[UsageAgent]> agents;
     in property <string> chart-title;
     in property <[ChartLayer]> layers;
-    in property <string> axis-top;
-    in property <string> axis-mid;
+    in property <[ChartTick]> ticks;
     in property <string> x-left;
     in property <string> x-middle;
+    in property <float> x-middle-share: 0.5;
     in property <string> x-right;
     in property <bool> hovered;
     in property <float> marker-share;
@@ -366,11 +359,20 @@ export component UsageWindow inherits Window {
     in property <[UsageType]> types;
     in property <[UsageEntry]> totals;
     in property <[UsageEntry]> breakdown;
+    in property <string> amount-header: "Cost";
+    in property <string> last-header: "Tokens";
     in property <[UsageLimit]> limits;
     out property <length> chart-x: for-chart.absolute-position.x;
     out property <length> chart-y: for-chart.absolute-position.y;
     out property <length> chart-width: for-chart.width;
     out property <length> chart-height: for-chart.height;
+    out property <length> content-right: content-col.absolute-position.x + content-col.width;
+    out property <length> scroll-right: scroll.absolute-position.x + scroll.width;
+    out property <length> period-switch-right: period-switch.absolute-position.x + period-switch.width;
+    out property <length> types-x: type-strip.absolute-position.x;
+    out property <length> types-y: type-strip.absolute-position.y;
+    out property <length> types-width: type-strip.width;
+    out property <length> legend-y: legend.absolute-position.y;
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);
@@ -380,9 +382,12 @@ export component UsageWindow inherits Window {
         Palette.color-scheme = ColorScheme.dark;
     }
     VerticalLayout {
-        padding: 20px;
+        padding-top: root.margin;
+        padding-bottom: root.margin;
+        padding-left: root.margin;
         spacing: 0;
         HorizontalLayout {
+            padding-right: root.margin;
             Text {
                 text: "Usage / All agents";
                 color: Theme.label;
@@ -391,7 +396,7 @@ export component UsageWindow inherits Window {
                 horizontal-stretch: 1;
                 vertical-alignment: center;
             }
-            SegmentedChoice {
+            period-switch := SegmentedChoice {
                 width: 170px;
                 options: ["24h", "7 d", "30 d"];
                 selected: root.period;
@@ -402,10 +407,11 @@ export component UsageWindow inherits Window {
         }
         Rectangle { height: 18px; }
         HorizontalLayout {
+            padding-right: root.margin;
             spacing: 12px;
             SegmentedChoice {
-                width: 260px;
-                options: ["Cost", "Tokens", "Limits"];
+                width: 180px;
+                options: ["Cost", "Tokens"];
                 selected: root.tab;
                 chosen(t) => {
                     root.tab-chosen(t);
@@ -424,6 +430,7 @@ export component UsageWindow inherits Window {
         Rectangle { height: 20px; }
         HorizontalLayout {
             height: 44px;
+            padding-right: root.margin;
             spacing: 12px;
             for item in root.limits : LimitStripItem {
                 limit: item;
@@ -443,28 +450,21 @@ export component UsageWindow inherits Window {
             content-height: content-col.preferred-height;
             content-width: scroll.visible-width;
             content-col := VerticalLayout {
-                width: scroll.visible-width;
+                x: 0px;
+                width: scroll.visible-width - root.margin;
                 alignment: start;
                 spacing: 14px;
-                if root.tab == 2 : VerticalLayout {
-                    width: scroll.visible-width;
-                    alignment: start;
-                    spacing: 16px;
-                    for item in root.limits : LimitDetailRow {
-                        limit: item;
-                    }
-                }
                 body := Rectangle {
-                    visible: root.tab != 2 && !root.loading;
+                    visible: !root.loading;
                     height: body.visible ? body-content.preferred-height : 0px;
                     body-content := VerticalLayout {
-                        width: scroll.visible-width;
+                        width: content-col.width;
                         alignment: start;
                         spacing: 14px;
                         HorizontalLayout {
                             spacing: 20px;
                             VerticalLayout {
-                                width: 240px;
+                                width: 220px;
                                 alignment: start;
                                 spacing: 6px;
                                 Text {
@@ -499,32 +499,20 @@ export component UsageWindow inherits Window {
                                     font-size: 12px;
                                     font-weight: 600;
                                 }
+                                Rectangle { height: 4px; }
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Rectangle {
-                                        width: 44px;
+                                    ChartAxisLabels {
+                                        width: 40px;
                                         height: 150px;
-                                        Text {
-                                            width: 100%;
-                                            y: -7px;
-                                            text: root.axis-top;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                            horizontal-alignment: right;
-                                        }
-                                        Text {
-                                            width: 100%;
-                                            y: 68px;
-                                            text: root.axis-mid;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                            horizontal-alignment: right;
-                                        }
+                                        plot-height: 150px;
+                                        ticks: root.ticks;
                                     }
                                     for-chart := UsageChart {
-                                        width: 346px;
+                                        horizontal-stretch: 1;
                                         height: 150px;
                                         layers: root.layers;
+                                        ticks: root.ticks;
                                         tooltip: root.tooltip;
                                         hovered: root.hovered;
                                         marker-share: root.marker-share;
@@ -535,28 +523,27 @@ export component UsageWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
-                                    Rectangle { width: 44px; }
-                                    HorizontalLayout {
-                                        spacing: 4px;
+                                    Rectangle { width: 40px; }
+                                    x-axis := Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 14px;
                                         Text {
+                                            x: 0px;
                                             text: root.x-left;
                                             color: Theme.tertiary;
                                             font-size: 11px;
                                         }
-                                        Rectangle { horizontal-stretch: 1; }
                                         Text {
+                                            x: clamp(root.x-middle-share * x-axis.width - self.preferred-width / 2, 0px, x-axis.width - self.preferred-width);
                                             text: root.x-middle;
                                             color: Theme.tertiary;
                                             font-size: 11px;
-                                            horizontal-alignment: center;
-                                            horizontal-stretch: 1;
                                         }
-                                        Rectangle { horizontal-stretch: 1; }
                                         Text {
+                                            x: x-axis.width - self.preferred-width;
                                             text: root.x-right;
                                             color: Theme.tertiary;
                                             font-size: 11px;
-                                            horizontal-alignment: right;
                                         }
                                     }
                                 }
@@ -583,37 +570,11 @@ export component UsageWindow inherits Window {
                         }
                         Rectangle { height: 1px; background: Theme.separator; }
                         SectionHeader { text: root.types-title; }
-                        HorizontalLayout {
-                            height: 10px;
-                            spacing: 1px;
-                            for kind in root.types : Rectangle {
-                                horizontal-stretch: kind.fraction * 1000;
-                                background: kind.colour;
-                            }
+                        type-strip := TypeStrip {
+                            types: root.types;
                         }
-                        Rectangle { height: 6px; }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            for kind in root.types : HorizontalLayout {
-                                spacing: 6px;
-                                Rectangle {
-                                    width: 7px;
-                                    height: 7px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 2px;
-                                    background: kind.colour;
-                                }
-                                Text {
-                                    text: kind.label;
-                                    color: Theme.secondary;
-                                    font-size: 11px;
-                                }
-                                Text {
-                                    text: kind.amount;
-                                    color: Theme.label;
-                                    font-size: 11px;
-                                }
-                            }
+                        legend := TypeLegend {
+                            types: root.types;
                         }
                         Rectangle { height: 1px; background: Theme.separator; }
                         HorizontalLayout {
@@ -645,7 +606,7 @@ export component UsageWindow inherits Window {
                             }
                             Text {
                                 width: 88px;
-                                text: "Cost";
+                                text: root.amount-header;
                                 color: Theme.tertiary;
                                 font-size: 11px;
                                 horizontal-alignment: right;
@@ -659,7 +620,7 @@ export component UsageWindow inherits Window {
                             }
                             Text {
                                 width: 72px;
-                                text: "Tokens";
+                                text: root.last-header;
                                 color: Theme.tertiary;
                                 font-size: 11px;
                                 horizontal-alignment: right;

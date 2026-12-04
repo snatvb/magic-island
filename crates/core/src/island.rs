@@ -72,6 +72,7 @@ pub struct IslandSnapshot {
     pub rows: Vec<SessionRow>,
     pub hidden_rows: usize,
     pub bars: Vec<LimitBar>,
+    pub model_bars: Vec<LimitBar>,
     pub rings: LimitRings,
     pub today_usd: f64,
     pub week_usd: f64,
@@ -440,17 +441,13 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             limits
                 .iter()
                 .find(|window| window.kind == kind)
-                .map(|window| {
-                    let computed = pace(window, now);
-                    LimitBar {
-                        kind,
-                        remaining_percent: computed.remaining_percent,
-                        time_left_percent: computed.time_left_percent,
-                        verdict: computed.verdict,
-                        resets_at: window.resets_at,
-                    }
-                })
+                .map(|window| limit_bar(window, now))
         })
+        .collect();
+    let model_bars = limits
+        .iter()
+        .filter(|window| matches!(window.kind, LimitKind::SevenDayModel(_)))
+        .map(|window| limit_bar(window, now))
         .collect();
 
     let ring_of = |kind: LimitKind| -> Option<LimitRing> {
@@ -480,6 +477,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         rows,
         hidden_rows,
         bars,
+        model_bars,
         rings,
         today_usd,
         week_usd,
@@ -493,6 +491,23 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         unpriced_models,
         models_seen,
         reported_models,
+    }
+}
+
+fn limit_bar(window: &LimitWindow, now: DateTime<Utc>) -> LimitBar {
+    let computed = pace(window, now);
+    LimitBar {
+        kind: window.kind.clone(),
+        remaining_percent: computed.remaining_percent,
+        time_left_percent: computed.time_left_percent,
+        verdict: computed.verdict,
+        resets_at: window.resets_at,
+    }
+}
+
+impl IslandSnapshot {
+    pub fn usage_window_bars(&self) -> Vec<LimitBar> {
+        self.bars.iter().chain(&self.model_bars).cloned().collect()
     }
 }
 
@@ -1830,6 +1845,35 @@ mod tests {
                 used_percent: 18.5,
             })
         );
+    }
+
+    #[test]
+    fn model_windows_reach_the_usage_window_but_not_the_island_bars() {
+        let limits = vec![
+            five_hour(23.0, "2026-11-30T14:30:00Z"),
+            seven_day(18.5, "2026-12-03T00:00:00Z"),
+            model_window("fable", 95.0),
+        ];
+        let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+        let island_kinds: Vec<LimitKind> =
+            snapshot.bars.iter().map(|bar| bar.kind.clone()).collect();
+        assert_eq!(island_kinds, [LimitKind::FiveHour, LimitKind::SevenDay]);
+        let usage_kinds: Vec<LimitKind> = snapshot
+            .usage_window_bars()
+            .into_iter()
+            .map(|bar| bar.kind)
+            .collect();
+        assert_eq!(
+            usage_kinds,
+            [
+                LimitKind::FiveHour,
+                LimitKind::SevenDay,
+                LimitKind::SevenDayModel("fable".to_string()),
+            ]
+        );
+        let fable = &snapshot.model_bars[0];
+        assert!((fable.remaining_percent - 5.0).abs() < 1e-9);
+        assert_eq!(fable.resets_at, utc("2026-12-06T12:00:00+00:00"));
     }
 
     #[test]

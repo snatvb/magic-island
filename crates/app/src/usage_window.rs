@@ -16,15 +16,16 @@ use crate::NORMAL_WINDOW;
 use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left, token_amount};
 use crate::data::DataEvent;
 use crate::placement::paint_title_bar_once_created;
-use crate::{ChartLayer, Theme, UsageAgent, UsageEntry, UsageLimit, UsageType, UsageWindow};
+use crate::{
+    ChartGeometry, ChartLayer, ChartTick, Theme, UsageAgent, UsageEntry, UsageLimit, UsageType,
+    UsageWindow,
+};
 
 pub const PERIODS: [UsagePeriod; 3] = [
     UsagePeriod::Hours24,
     UsagePeriod::Days7,
     UsagePeriod::Days30,
 ];
-pub const CHART_WIDTH: f64 = 346.0;
-pub const CHART_HEIGHT: f64 = 150.0;
 
 pub(crate) struct Palette {
     claude: slint::Color,
@@ -190,12 +191,8 @@ fn limit_rows(bars: &[LimitBar], now: DateTime<Utc>) -> Vec<UsageLimit> {
             let refill = format!("+{} % in {resets}", 100.0 - left);
             UsageLimit {
                 name: SharedString::from(name.as_str()),
-                caption: SharedString::from(format!("{name} · ↻ {resets}").as_str()),
-                left_line: SharedString::from(format!("{left} % left · {refill}").as_str()),
-                percent: SharedString::from(format!("{left} %").as_str()),
-                refill: SharedString::from(format!("↻ {refill}").as_str()),
-                inside: SharedString::from(format!("Claude {left} %").as_str()),
                 resets: SharedString::from(resets.as_str()),
+                left_line: SharedString::from(format!("{left} % left · {refill}").as_str()),
                 remaining: bar.remaining_percent as f32,
                 time_left: bar.time_left_percent as f32,
                 kind: bar_kind(&bar.kind),
@@ -255,6 +252,13 @@ fn render(window: &UsageWindow, report: &UsageReport) {
     ));
     window.set_period_caption(SharedString::from(period_caption(report.period)));
     window.set_chart_title(SharedString::from(chart_title(report.period, tokens)));
+    let (amount_header, last_header) = if tokens {
+        ("Tokens", "Cost")
+    } else {
+        ("Cost", "Tokens")
+    };
+    window.set_amount_header(SharedString::from(amount_header));
+    window.set_last_header(SharedString::from(last_header));
     window.set_types_title(SharedString::from(if tokens {
         "Tokens by type"
     } else {
@@ -262,13 +266,13 @@ fn render(window: &UsageWindow, report: &UsageReport) {
     }));
     let colours = palette(window);
     window.set_agents(model(agent_rows(report, tokens, &colours)));
-    window.set_layers(model(chart_layers(report, tokens, &colours)));
-    let axis = axis_max(report, tokens);
-    window.set_axis_top(SharedString::from(axis_amount(axis, tokens).as_str()));
-    window.set_axis_mid(SharedString::from(axis_amount(axis / 2.0, tokens).as_str()));
+    let view = chart_view(window);
+    window.set_layers(model(chart_layers(report, tokens, &colours, view)));
+    window.set_ticks(model(chart_ticks(&chart_axis(report, tokens), tokens)));
     let labels = x_labels(report);
     window.set_x_left(SharedString::from(labels.0.as_str()));
     window.set_x_middle(SharedString::from(labels.1.as_str()));
+    window.set_x_middle_share(point_share(report.points.len() / 2, report.points.len()));
     window.set_x_right(SharedString::from(labels.2.as_str()));
     window.set_totals(model(totals_rows(report)));
     window.set_types(model(type_rows(report, tokens, &colours)));
@@ -364,41 +368,80 @@ fn value(usage: &ProviderUsage, tokens: bool) -> f64 {
     }
 }
 
-fn point_values(point: &UsagePoint, tokens: bool) -> Option<[f64; 2]> {
+fn provider_value(point: &UsagePoint, provider: Provider, tokens: bool) -> Option<f64> {
     let providers = point.providers.as_ref()?;
-    let used = |provider: Provider| {
+    Some(
         providers
             .iter()
             .find(|usage| usage.provider == provider)
             .map(|usage| value(usage, tokens))
-            .unwrap_or_default()
-    };
-    let claude = used(Provider::Claude);
-    Some([claude, claude + used(Provider::OpenCode)])
+            .unwrap_or_default(),
+    )
 }
 
-pub(crate) fn axis_max(report: &UsageReport, tokens: bool) -> f64 {
-    let top = report
+fn charted_providers(report: &UsageReport) -> Vec<Provider> {
+    [Provider::Claude, Provider::OpenCode]
+        .into_iter()
+        .filter(|provider| {
+            report
+                .points
+                .iter()
+                .filter_map(|point| point.providers.as_ref())
+                .flatten()
+                .any(|usage| usage.provider == *provider)
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChartAxis {
+    top: f64,
+    step: f64,
+}
+
+pub(crate) fn chart_axis(report: &UsageReport, tokens: bool) -> ChartAxis {
+    let peak = report
         .points
         .iter()
-        .filter_map(|point| point_values(point, tokens))
-        .map(|stacked| stacked[1])
+        .filter_map(|point| point.providers.as_ref())
+        .flatten()
+        .map(|usage| value(usage, tokens))
         .fold(0.0f64, f64::max);
-    if top <= 0.0 {
-        return 1.0;
+    if peak <= 0.0 {
+        return ChartAxis {
+            top: 1.0,
+            step: 1.0,
+        };
     }
-    let scale = 10f64.powf(top.log10().floor());
-    let mantissa = top / scale;
-    let nice = if mantissa <= 1.0 {
-        1.0
-    } else if mantissa <= 2.0 {
-        2.0
-    } else if mantissa <= 5.0 {
-        5.0
-    } else {
-        10.0
-    };
+    let step = nice_step(peak / 3.0);
+    let intervals = (peak / step - 1e-9).ceil().max(1.0);
+    ChartAxis {
+        top: step * intervals,
+        step,
+    }
+}
+
+fn nice_step(raw: f64) -> f64 {
+    let scale = 10f64.powf(raw.log10().floor());
+    let mantissa = raw / scale;
+    let nice = [1.0, 2.0, 2.5, 5.0]
+        .into_iter()
+        .find(|nice| mantissa <= nice + 1e-9)
+        .unwrap_or(10.0);
     nice * scale
+}
+
+fn chart_ticks(axis: &ChartAxis, tokens: bool) -> Vec<ChartTick> {
+    let intervals = (axis.top / axis.step).round() as usize;
+    (0..=intervals)
+        .map(|index| {
+            let level = index as f64 * axis.step;
+            ChartTick {
+                label: SharedString::from(axis_amount(level, tokens).as_str()),
+                share: (level / axis.top) as f32,
+            }
+        })
+        .collect()
 }
 
 fn amount(value: f64, tokens: bool) -> String {
@@ -411,165 +454,149 @@ fn amount(value: f64, tokens: bool) -> String {
 
 fn axis_amount(value: f64, tokens: bool) -> String {
     if tokens {
-        token_amount(value.max(0.0).round() as u64)
-    } else if value >= 1.0 {
+        token_amount(value.max(0.0).round() as u64).replace(".0", "")
+    } else if value == 0.0 {
+        "$0".to_string()
+    } else if value >= 1.0 && value.fract() == 0.0 {
         format!("${value:.0}")
     } else {
         format_usd(value)
     }
 }
 
-fn point_x(index: usize, count: usize) -> f64 {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ChartView {
+    width: f64,
+    height: f64,
+}
+
+fn chart_view(window: &UsageWindow) -> ChartView {
+    let geometry = window.global::<ChartGeometry>();
+    ChartView {
+        width: f64::from(geometry.get_view_width()),
+        height: f64::from(geometry.get_view_height()),
+    }
+}
+
+fn point_x(index: usize, count: usize, view: ChartView) -> f64 {
     if count < 2 {
         return 0.0;
     }
-    index as f64 * CHART_WIDTH / (count - 1) as f64
+    index as f64 * view.width / (count - 1) as f64
 }
 
-fn stack_y(value: f64, axis: f64) -> f64 {
-    CHART_HEIGHT - value / axis * CHART_HEIGHT
+fn level_y(value: f64, axis: &ChartAxis, view: ChartView) -> f64 {
+    view.height - value / axis.top * view.height
 }
 
 pub(crate) fn chart_layers(
     report: &UsageReport,
     tokens: bool,
     palette: &Palette,
+    view: ChartView,
 ) -> Vec<ChartLayer> {
     let count = report.points.len();
     if count == 0 {
         return Vec::new();
     }
-    let axis = axis_max(report, tokens);
-    let stacked: Vec<Option<[f64; 2]>> = report
-        .points
-        .iter()
-        .map(|point| point_values(point, tokens))
-        .collect();
-    let mut layers = Vec::new();
-    for layer in 0..2 {
-        let mut fill = String::new();
-        let mut stroke = String::new();
-        let mut run: Vec<(f64, f64)> = Vec::new();
-        let mut bottom: Vec<(f64, f64)> = Vec::new();
-        let mut stroke_run: Vec<(f64, f64)> = Vec::new();
-        for (index, values) in stacked.iter().enumerate() {
-            match values {
-                Some(values) => {
-                    let x = point_x(index, count);
-                    let lower = if layer == 0 { 0.0 } else { values[0] };
-                    let top = stack_y(values[layer], axis);
-                    run.push((x, top));
-                    bottom.push((x, stack_y(lower, axis)));
-                    if stack_y(lower, axis) - top >= 1.0 {
-                        stroke_run.push((x, top));
-                    } else {
-                        close_stroke(&mut stroke, &stroke_run);
-                        stroke_run.clear();
-                    }
-                }
-                None => {
-                    close_run(&mut fill, &run, &bottom);
-                    close_stroke(&mut stroke, &stroke_run);
-                    run.clear();
-                    bottom.clear();
-                    stroke_run.clear();
-                }
+    let axis = chart_axis(report, tokens);
+    charted_providers(report)
+        .into_iter()
+        .map(|provider| {
+            let placed: Vec<Option<(f64, f64)>> = report
+                .points
+                .iter()
+                .enumerate()
+                .map(|(index, point)| {
+                    provider_value(point, provider, tokens)
+                        .map(|level| (point_x(index, count, view), level_y(level, &axis, view)))
+                })
+                .collect();
+            let mut fill = Vec::new();
+            let mut stroke = Vec::new();
+            for run in placed.split(Option::is_none).filter(|run| !run.is_empty()) {
+                let run: Vec<(f64, f64)> = run.iter().flatten().copied().collect();
+                let outline = outline(&run, view);
+                fill.push(format!(
+                    "{} L{:.1},{:.1} L{:.1},{:.1} Z",
+                    outline.commands, outline.right, view.height, outline.left, view.height
+                ));
+                stroke.push(outline.commands);
             }
-        }
-        close_run(&mut fill, &run, &bottom);
-        close_stroke(&mut stroke, &stroke_run);
-        fill.push_str(&dots(&stacked, layer, axis, count));
-        if fill.is_empty() {
-            continue;
-        }
-        layers.push(ChartLayer {
-            fill_commands: SharedString::from(fill.as_str()),
-            stroke_commands: SharedString::from(stroke.as_str()),
-            colour: if layer == 0 {
-                palette.claude
-            } else {
-                palette.opencode
-            },
-        });
-    }
-    layers
+            ChartLayer {
+                fill_commands: SharedString::from(fill.join(" ").as_str()),
+                stroke_commands: SharedString::from(stroke.join(" ").as_str()),
+                colour: provider_colour(palette, provider),
+            }
+        })
+        .collect()
 }
 
-fn dots(stacked: &[Option<[f64; 2]>], layer: usize, axis: f64, count: usize) -> String {
-    let top = |index: usize| {
-        stacked
-            .get(index)
-            .copied()
-            .flatten()
-            .map_or(0.0, |values| values[layer])
-    };
-    let mut out = String::new();
-    for (index, values) in stacked.iter().enumerate() {
-        let Some(height) = values
-            .map(|values| values[layer])
-            .filter(|height| *height > 0.0)
-        else {
-            continue;
+struct Outline {
+    commands: String,
+    left: f64,
+    right: f64,
+}
+
+const LONE_POINT_HALF_WIDTH: f64 = 8.0;
+
+fn outline(run: &[(f64, f64)], view: ChartView) -> Outline {
+    let (x, y) = run[0];
+    if run.len() == 1 {
+        let centre = x.clamp(LONE_POINT_HALF_WIDTH, view.width - LONE_POINT_HALF_WIDTH);
+        let left = centre - LONE_POINT_HALF_WIDTH;
+        let right = centre + LONE_POINT_HALF_WIDTH;
+        return Outline {
+            commands: format!("M{left:.1},{y:.1} L{right:.1},{y:.1}"),
+            left,
+            right,
         };
-        let alone_left = index == 0 || top(index - 1) <= 0.0;
-        let alone_right = index + 1 == count || top(index + 1) <= 0.0;
-        if !(alone_left && alone_right) {
+    }
+    let tangents = monotone_tangents(run);
+    let mut commands = format!("M{x:.1},{y:.1}");
+    for index in 0..run.len() - 1 {
+        let (x0, y0) = run[index];
+        let (x1, y1) = run[index + 1];
+        let third = (x1 - x0) / 3.0;
+        commands.push_str(&format!(
+            " C{:.1},{:.1} {:.1},{:.1} {x1:.1},{y1:.1}",
+            x0 + third,
+            y0 + tangents[index] * third,
+            x1 - third,
+            y1 - tangents[index + 1] * third
+        ));
+    }
+    Outline {
+        commands,
+        left: x,
+        right: run[run.len() - 1].0,
+    }
+}
+
+fn monotone_tangents(run: &[(f64, f64)]) -> Vec<f64> {
+    let last = run.len() - 1;
+    let secant =
+        |index: usize| (run[index + 1].1 - run[index].1) / (run[index + 1].0 - run[index].0);
+    let mut tangents = vec![0.0; run.len()];
+    if last == 1 {
+        tangents.fill(secant(0));
+        return tangents;
+    }
+    for index in 1..last {
+        let before = secant(index - 1);
+        let after = secant(index);
+        if before * after <= 0.0 {
             continue;
         }
-        let x = point_x(index, count);
-        let y = stack_y(height, axis);
-        out.push_str(&format!(
-            " M{:.1},{:.1} A2.5,2.5 0 1 0 {:.1},{:.1} A2.5,2.5 0 1 0 {:.1},{:.1} Z",
-            x - 2.5,
-            y,
-            x + 2.5,
-            y,
-            x - 2.5,
-            y
-        ));
+        let width_before = run[index].0 - run[index - 1].0;
+        let width_after = run[index + 1].0 - run[index].0;
+        let blended = (before * width_after + after * width_before) / (width_before + width_after);
+        tangents[index] =
+            2.0 * before.signum() * before.abs().min(after.abs()).min(0.5 * blended.abs());
     }
-    out
-}
-
-fn close_run(fill: &mut String, run: &[(f64, f64)], bottom: &[(f64, f64)]) {
-    if run.is_empty() {
-        return;
-    }
-    fill.push_str(&line(run));
-    fill.push_str(&chain(
-        run[run.len() - 1],
-        &bottom.iter().rev().copied().collect::<Vec<_>>(),
-    ));
-    fill.push_str(" Z");
-}
-
-fn close_stroke(stroke: &mut String, run: &[(f64, f64)]) {
-    if !run.is_empty() {
-        stroke.push_str(&line(run));
-    }
-}
-
-fn line(points: &[(f64, f64)]) -> String {
-    let Some(&(x, y)) = points.first() else {
-        return String::new();
-    };
-    let mut out = format!("M{x:.1},{y:.1}");
-    out.push_str(&chain((x, y), &points[1..]));
-    out
-}
-
-fn chain(from: (f64, f64), points: &[(f64, f64)]) -> String {
-    let mut out = String::new();
-    let mut current = from;
-    for &(x, y) in points {
-        let middle = (current.0 + x) / 2.0;
-        let from_y = current.1;
-        out.push_str(&format!(
-            " C{middle:.1},{from_y:.1} {middle:.1},{y:.1} {x:.1},{y:.1}"
-        ));
-        current = (x, y);
-    }
-    out
+    tangents[0] = (3.0 * secant(0) - tangents[1]) / 2.0;
+    tangents[last] = (3.0 * secant(last - 1) - tangents[last - 1]) / 2.0;
+    tangents
 }
 
 pub(crate) fn hover_index(share: f64, count: usize) -> i32 {
@@ -641,7 +668,12 @@ fn share_value(part: u64, total: u64) -> f64 {
     }
 }
 
+const SMALLEST_SHOWN_PERCENT: f64 = 0.05;
+
 fn percent(value: f64) -> String {
+    if value > 0.0 && value < SMALLEST_SHOWN_PERCENT {
+        return "<0.1 %".to_string();
+    }
     format!("{value:.1} %")
 }
 
@@ -713,11 +745,20 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
         ]
     };
     let total = parts.iter().map(|(_, part)| *part).sum::<f64>();
+    let share = |part: f64| if total > 0.0 { part / total } else { 0.0 };
+    let mut start = 0.0;
     parts
         .into_iter()
         .enumerate()
         .filter(|(_, (_, part))| *part > 0.0)
-        .map(|(index, (label, part))| UsageType {
+        .map(|(index, (label, part))| {
+            let begins = start;
+            start += share(part);
+            (index, label, part, begins)
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|(index, label, part, begins)| UsageType {
             label: SharedString::from(label),
             amount: SharedString::from(
                 if tokens {
@@ -727,11 +768,8 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
                 }
                 .as_str(),
             ),
-            fraction: if total > 0.0 {
-                (part / total) as f32
-            } else {
-                0.0
-            },
+            start: begins as f32,
+            fraction: share(part) as f32,
             colour: palette.types[index],
         })
         .collect()
@@ -912,9 +950,55 @@ mod tests {
         palette(&fresh_window())
     }
 
+    fn view() -> ChartView {
+        chart_view(&fresh_window())
+    }
+
+    fn tokens_for(usd: f64) -> u64 {
+        (usd * 50_000.0).round() as u64
+    }
+
+    fn daily(values: &[Option<(f64, f64)>]) -> UsageReport {
+        let points = values
+            .iter()
+            .enumerate()
+            .map(|(day, known)| {
+                let start = utc("2026-11-20T00:00:00Z") + chrono::Duration::days(day as i64);
+                UsagePoint {
+                    start,
+                    start_local: start.naive_utc(),
+                    providers: known.map(|(claude, opencode)| {
+                        let mut providers =
+                            vec![used(Provider::Claude, claude, tokens_for(claude))];
+                        if opencode > 0.0 {
+                            providers.push(used(
+                                Provider::OpenCode,
+                                opencode,
+                                tokens_for(opencode),
+                            ));
+                        }
+                        providers
+                    }),
+                }
+            })
+            .collect();
+        UsageReport { points, ..report() }
+    }
+
+    fn command_points(commands: &str) -> Vec<(f64, f64)> {
+        commands
+            .split(|c: char| c.is_ascii_alphabetic() || c.is_whitespace())
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| {
+                let (x, y) = pair.split_once(',').expect("an x,y pair");
+                (x.parse().expect("a number"), y.parse().expect("a number"))
+            })
+            .collect()
+    }
+
     #[test]
     fn the_area_closes_to_the_baseline_and_the_line_skips_the_closing() {
-        let layers = chart_layers(&report(), false, &colours());
+        let layers = chart_layers(&report(), false, &colours(), view());
         let claude = &layers[0];
         assert!(claude.fill_commands.as_str().starts_with('M'));
         assert!(claude.fill_commands.as_str().ends_with('Z'));
@@ -923,30 +1007,26 @@ mod tests {
             "{}",
             claude.fill_commands
         );
-        assert!(claude.stroke_commands.as_str().contains("M346.0,72.0"));
+        assert!(
+            claude.stroke_commands.as_str().contains("L1000.0,20.0"),
+            "{}",
+            claude.stroke_commands
+        );
         assert!(!claude.stroke_commands.as_str().contains('Z'));
         assert_eq!(layers.len(), 2);
     }
 
     #[test]
     fn an_unknown_point_splits_the_area_into_two_closed_segments() {
-        let layers = chart_layers(&report(), false, &colours());
+        let layers = chart_layers(&report(), false, &colours(), view());
         let moves = layers[0].fill_commands.as_str().matches('M').count();
         let closes = layers[0].fill_commands.as_str().matches('Z').count();
-        assert_eq!(
-            moves, 4,
-            "two runs and two end dots expected: {}",
-            layers[0].fill_commands
-        );
-        assert_eq!(
-            closes, 4,
-            "two runs and two end dots expected: {}",
-            layers[0].fill_commands
-        );
+        assert_eq!(moves, 2, "two runs expected: {}", layers[0].fill_commands);
+        assert_eq!(closes, 2, "two runs expected: {}", layers[0].fill_commands);
     }
 
     #[test]
-    fn a_point_alone_between_unknown_neighbours_is_drawn_as_a_dot() {
+    fn a_point_alone_between_unknown_neighbours_is_drawn_as_a_short_plateau() {
         let mut alone = report();
         alone.points = vec![
             UsagePoint {
@@ -965,17 +1045,104 @@ mod tests {
                 providers: None,
             },
         ];
-        let layers = chart_layers(&alone, false, &colours());
-        assert_eq!(layers.len(), 2, "the Claude layer vanishes with its point");
-        assert!(
-            layers[0].fill_commands.as_str().contains("A2.5,2.5"),
-            "no dot at the isolated point: {}",
-            layers[0].fill_commands
-        );
+        let layers = chart_layers(&alone, false, &colours(), view());
+        assert_eq!(layers.len(), 1, "only Claude has any point");
         assert_eq!(
-            layers[0].fill_commands.as_str().matches("A2.5,2.5").count(),
-            2
+            layers[0].stroke_commands.as_str(),
+            "M492.0,0.0 L508.0,0.0",
+            "the isolated point is not a visible plateau"
         );
+    }
+
+    #[test]
+    fn each_agent_line_starts_from_zero_instead_of_stacking() {
+        let report = daily(&[
+            Some((10.0, 0.0)),
+            Some((20.0, 0.0)),
+            Some((30.0, 0.0)),
+            Some((30.0, 5.0)),
+        ]);
+        let view = view();
+        let layers = chart_layers(&report, false, &colours(), view);
+        assert_eq!(layers.len(), 2);
+        let opencode = command_points(layers[1].stroke_commands.as_str());
+        assert_eq!(
+            opencode.first().copied(),
+            Some((0.0, view.height)),
+            "OpenCode does not start on the baseline: {}",
+            layers[1].stroke_commands
+        );
+        let peak = opencode.last().expect("the last OpenCode point");
+        assert_eq!(
+            *peak,
+            (1000.0, 125.0),
+            "OpenCode's last point is drawn on top of Claude: {}",
+            layers[1].stroke_commands
+        );
+    }
+
+    #[test]
+    fn the_curve_never_leaves_the_band_between_zero_and_the_peak() {
+        let report = daily(&[
+            Some((0.0, 0.0)),
+            Some((90.0, 0.0)),
+            Some((0.0, 0.0)),
+            Some((0.0, 0.0)),
+            Some((40.0, 0.0)),
+            Some((90.0, 0.0)),
+            Some((10.0, 0.0)),
+        ]);
+        let view = view();
+        let axis = chart_axis(&report, false);
+        let peak_y = level_y(90.0, &axis, view);
+        let layers = chart_layers(&report, false, &colours(), view);
+        for (x, y) in command_points(layers[0].fill_commands.as_str()) {
+            assert!(
+                (peak_y - 0.05..=view.height).contains(&y),
+                "a control point at ({x}, {y}) lets the curve leave {peak_y}..{}",
+                view.height
+            );
+        }
+    }
+
+    #[test]
+    fn the_area_is_the_line_closed_down_to_zero() {
+        let report = daily(&[Some((10.0, 0.0)), Some((40.0, 2.0)), Some((25.0, 0.0))]);
+        for layer in chart_layers(&report, false, &colours(), view()) {
+            let fill = layer.fill_commands.to_string();
+            let stroke = layer.stroke_commands.to_string();
+            assert!(
+                fill.starts_with(&stroke),
+                "the area does not follow the line: {fill} vs {stroke}"
+            );
+            assert!(fill.ends_with("L1000.0,150.0 L0.0,150.0 Z"), "{fill}");
+        }
+    }
+
+    #[test]
+    fn the_axis_has_three_or_four_round_grid_lines() {
+        let tokens = daily(&[Some((0.0, 0.0))]);
+        let ticks = |report: &UsageReport, tokens: bool| -> Vec<String> {
+            chart_ticks(&chart_axis(report, tokens), tokens)
+                .into_iter()
+                .map(|tick| tick.label.to_string())
+                .collect()
+        };
+        let mut billions = tokens.clone();
+        billions.points[0].providers = Some(vec![used(Provider::Claude, 1.0, 1_070_000_000)]);
+        assert_eq!(ticks(&billions, true), ["0", "500M", "1B", "1.5B"]);
+        let mut dollars = tokens.clone();
+        dollars.points[0].providers = Some(vec![used(Provider::Claude, 480.0, 1)]);
+        assert_eq!(ticks(&dollars, false), ["$0", "$200", "$400", "$600"]);
+        dollars.points[0].providers = Some(vec![used(Provider::Claude, 1000.0, 1)]);
+        assert_eq!(ticks(&dollars, false), ["$0", "$500", "$1000"]);
+        let shares: Vec<f32> = chart_ticks(&chart_axis(&billions, true), true)
+            .into_iter()
+            .map(|tick| tick.share)
+            .collect();
+        for (share, expected) in shares.iter().zip([0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]) {
+            assert!((share - expected).abs() < 1e-6, "{shares:?}");
+        }
     }
 
     #[test]
@@ -988,7 +1155,7 @@ mod tests {
             "the Theme drifted off the reviewed Claude colour"
         );
         let colours = palette(&window);
-        let layers = chart_layers(&report(), false, &colours);
+        let layers = chart_layers(&report(), false, &colours, chart_view(&window));
         assert_eq!(layers[0].colour, theme.get_claude(), "the Claude layer");
         assert_eq!(layers[1].colour, theme.get_blue(), "the OpenCode layer");
         let agents = agent_rows(&report(), false, &colours);
@@ -1025,7 +1192,7 @@ mod tests {
         let opus = window.get_breakdown().row_data(0).expect("the opus row");
         assert_eq!(opus.share.to_string(), "100.0 %");
         let qwen = window.get_breakdown().row_data(1).expect("the qwen row");
-        assert_eq!(qwen.share.to_string(), "0.0 %");
+        assert_eq!(qwen.share.to_string(), "<0.1 %");
         window.set_tab(1);
         render(&window, &report());
         let opus = window.get_breakdown().row_data(0).expect("the opus row");
@@ -1121,7 +1288,7 @@ mod tests {
         assert_eq!(first.secondary.to_string(), "100.0 % · 330M tokens");
         let second = window.get_agents().row_data(1).expect("the OpenCode row");
         assert_eq!(second.amount.to_string(), "$0.31");
-        assert_eq!(second.secondary.to_string(), "0.0 % · 12k tokens");
+        assert_eq!(second.secondary.to_string(), "<0.1 % · 12k tokens");
         let amounts: Vec<String> = (0..window.get_totals().row_count())
             .map(|row| {
                 window
@@ -1410,9 +1577,19 @@ mod tests {
     #[test]
     fn axis_labels_show_whole_dollars_and_compact_tokens() {
         let window = shown(report());
-        assert_eq!(window.get_axis_top().to_string(), "$10000");
-        assert_eq!(window.get_axis_mid().to_string(), "$5000");
+        let labels: Vec<String> = (0..window.get_ticks().row_count())
+            .map(|row| {
+                window
+                    .get_ticks()
+                    .row_data(row)
+                    .expect("a tick")
+                    .label
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(labels, ["$0", "$2000", "$4000", "$6000"]);
         assert_eq!(axis_amount(0.25, false), "$0.25");
+        assert_eq!(axis_amount(1_000_000_000.0, true), "1B");
         assert_eq!(axis_amount(300_000_000.0, true), "300M");
     }
 
@@ -1610,7 +1787,7 @@ mod tests {
         assert_eq!(limits.row_count(), 3);
         let five = limits.row_data(0).expect("the 5 h item");
         assert_eq!(five.name, "5 h");
-        assert_eq!(five.caption, "5 h · ↻ 26m");
+        assert_eq!(five.resets, "26m");
         assert_eq!(five.left_line, "89 % left · +11 % in 26m");
         assert_eq!(five.remaining, 89.0);
         assert_eq!(five.time_left, 25.0);
@@ -1618,10 +1795,8 @@ mod tests {
         assert_eq!(limits.row_data(1).expect("the week item").name, "Week");
         let model = limits.row_data(2).expect("the model week item");
         assert_eq!(model.name, "Week · Fable");
-        assert_eq!(model.percent, "42 %");
-        assert_eq!(model.refill, "↻ +58 % in 1d 23h");
-        assert_eq!(model.inside, "Claude 42 %");
         assert_eq!(model.resets, "1d 23h");
+        assert_eq!(model.left_line, "42 % left · +58 % in 1d 23h");
     }
 
     #[test]
@@ -1672,55 +1847,346 @@ mod tests {
         assert!(content, "the report content does not start below the strip");
     }
 
-    #[test]
-    fn the_limits_tab_draws_a_bar_per_limit_with_the_time_left_marker() {
-        let (window, _) = window_with_limits(&limit_bars());
-        window.set_tab(2);
+    fn month_report() -> UsageReport {
+        let values: Vec<Option<(f64, f64)>> = (0..30)
+            .map(|day| {
+                let wave = 90.0 * (day as f64 * 0.7).sin().abs();
+                let spike = if day == 12 { 260.0 } else { 0.0 };
+                let opencode = if day >= 25 {
+                    (day - 24) as f64 * 3.0
+                } else {
+                    0.0
+                };
+                Some((120.0 + wave + spike, opencode))
+            })
+            .collect();
+        let mut report = daily(&values);
+        report.period = UsagePeriod::Days30;
+        report.complete = true;
+        report.cost_by_type = CostByType {
+            input: 7.37,
+            output: 1040.88,
+            cache_write: 1834.71,
+            cache_read: 2770.93,
+            agent_reported: 0.0,
+        };
+        report
+    }
+
+    fn window_at(
+        report: &UsageReport,
+        width: usize,
+        height: usize,
+    ) -> (UsageWindow, Vec<slint::Rgb8Pixel>) {
+        let window = fresh_window();
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        push_limits(&handle, &limit_bars(), clock());
         window.set_loading(false);
-        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
-        let coloured = |x: usize, y: usize| {
-            let pixel = &buffer[y * 712 + x];
-            let top = pixel.r.max(pixel.g).max(pixel.b);
-            let bottom = pixel.r.min(pixel.g).min(pixel.b);
-            top > 90 && top.saturating_sub(bottom) > 40
-        };
-        let white = |x: usize, y: usize| {
-            let pixel = &buffer[y * 712 + x];
-            pixel.r > 235 && pixel.g > 235 && pixel.b > 235
-        };
-        let rows: Vec<usize> = (184..620)
-            .filter(|&y| (20..712).any(|x| coloured(x, y)))
-            .collect();
-        let mut bands: Vec<(usize, usize)> = Vec::new();
-        for row in rows {
-            match bands.last_mut() {
-                Some(band) if row <= band.1 + 1 => band.1 = row,
-                _ => bands.push((row, row)),
-            }
-        }
-        let bars: Vec<(usize, usize)> = bands
-            .into_iter()
-            .filter(|band| band.1 - band.0 >= 20)
-            .map(|band| (band.0, band.1))
-            .collect();
-        assert_eq!(
-            bars.len(),
-            3,
-            "the Limits tab draws {} full bars, not three",
-            bars.len()
-        );
-        for (band, time_left) in bars.iter().zip([25.0f64, 60.0, 40.0]) {
-            let expected = 20 + (672.0 * time_left / 100.0).round() as usize;
-            let marker = (expected.saturating_sub(4)..expected + 5).any(|x| {
-                ((band.0 + 5)..=(band.1 - 5))
-                    .filter(|&y| white(x, y))
-                    .count()
-                    >= 12
+        window.set_requested_period(period_index(report.period));
+        render(&window, report);
+        let buffer =
+            crate::test_platform::render_last_window_to_buffer(width as u32, height as u32);
+        (window, buffer)
+    }
+
+    fn brightness(pixel: &slint::Rgb8Pixel) -> u8 {
+        pixel.r.max(pixel.g).max(pixel.b)
+    }
+
+    #[test]
+    fn the_chart_grows_with_the_window_and_is_drawn_to_its_right_edge() {
+        let mut widths = Vec::new();
+        for width in [712usize, 1060] {
+            let (window, buffer) = window_at(&month_report(), width, 700);
+            let chart_x = window.get_chart_x().round() as usize;
+            let chart_y = window.get_chart_y().round() as usize;
+            let chart_width = window.get_chart_width().round() as usize;
+            let right = chart_x + chart_width - 2;
+            let drawn = (chart_y + 2..chart_y + 148).any(|y| {
+                let pixel = &buffer[y * width + right];
+                pixel.r > 120 && pixel.r > pixel.b
             });
             assert!(
-                marker,
-                "no white time-left marker near x={expected} in the bar at y={}..{}",
-                band.0, band.1
+                drawn,
+                "the Claude line does not reach x={right} at width {width}"
+            );
+            widths.push(chart_width);
+        }
+        assert!(
+            widths[1] >= widths[0] + 300,
+            "the chart is {} px wide at 712 and {} px at 1060",
+            widths[0],
+            widths[1]
+        );
+    }
+
+    #[test]
+    fn opencode_lies_on_the_baseline_where_it_spent_nothing() {
+        let (window, buffer) = window_at(&month_report(), 712, 700);
+        let chart_x = window.get_chart_x().round() as usize;
+        let chart_y = window.get_chart_y().round() as usize;
+        let chart_width = window.get_chart_width().round() as usize;
+        let blue =
+            |pixel: &slint::Rgb8Pixel| pixel.b > 150 && pixel.b as i16 - pixel.r as i16 > 100;
+        let columns = (chart_x + 10..chart_x + chart_width / 2)
+            .filter(|&x| (chart_y + 140..chart_y + 150).any(|y| blue(&buffer[y * 712 + x])))
+            .count();
+        assert!(
+            columns >= chart_width / 2 - 20,
+            "the OpenCode line is on the baseline in only {columns} columns of the left half"
+        );
+    }
+
+    #[test]
+    fn the_type_strip_is_one_bar_without_gaps_and_with_round_ends() {
+        let (window, buffer) = window_at(&month_report(), 712, 700);
+        let x0 = window.get_types_x().round() as usize;
+        let y0 = window.get_types_y().round() as usize;
+        let width = window.get_types_width().round() as usize;
+        let middle = y0 + 5;
+        let dark: Vec<usize> = (x0 + 6..x0 + width - 6)
+            .filter(|&x| brightness(&buffer[middle * 712 + x]) <= 60)
+            .collect();
+        assert!(dark.is_empty(), "the bar has dark gaps at x={dark:?}");
+        assert!(
+            brightness(&buffer[y0 * 712 + x0]) <= 40,
+            "the left end of the bar is square"
+        );
+        assert!(
+            brightness(&buffer[y0 * 712 + x0 + width - 1]) <= 40,
+            "the right end of the bar is square"
+        );
+    }
+
+    #[test]
+    fn each_legend_amount_sits_next_to_its_label() {
+        let (window, buffer) = window_at(&month_report(), 712, 700);
+        let x0 = window.get_types_x().round() as usize;
+        let y0 = window.get_legend_y().round() as usize;
+        let lit: Vec<usize> = (x0..x0 + 160)
+            .filter(|&x| (y0..y0 + 20).any(|y| brightness(&buffer[y * 712 + x]) > 60))
+            .collect();
+        let mut groups: Vec<(usize, usize)> = Vec::new();
+        for x in lit {
+            match groups.last_mut() {
+                Some(group) if x <= group.1 + 4 => group.1 = x,
+                _ => groups.push((x, x)),
+            }
+        }
+        assert!(
+            groups.len() >= 3,
+            "the first legend item shows no swatch, label and amount: {groups:?}"
+        );
+        let gap = groups[2].0 - groups[1].1;
+        assert!(
+            gap <= 12,
+            "the amount starts {gap} px after its label: {groups:?}"
+        );
+    }
+
+    #[test]
+    fn nothing_is_drawn_under_the_scroll_bar_at_any_width() {
+        let fluent_scroll_bar = 14.0;
+        for width in [560usize, 712, 1060] {
+            let (window, buffer) = window_at(&month_report(), width, 700);
+            let bar_left = window.get_scroll_right() - fluent_scroll_bar;
+            for (part, right) in [
+                ("the content", window.get_content_right()),
+                ("the period switch", window.get_period_switch_right()),
+            ] {
+                assert!(
+                    right <= bar_left,
+                    "{part} ends at {right} under the scroll bar from {bar_left} at width {width}"
+                );
+            }
+            let strip_under_bar = (110..180).any(|y| {
+                (bar_left.floor() as usize..width).any(|x| brightness(&buffer[y * width + x]) > 30)
+            });
+            assert!(
+                !strip_under_bar,
+                "the limits strip reaches under the scroll bar at width {width}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_tab_switch_offers_only_cost_and_tokens() {
+        let (_, buffer) = window_at(&month_report(), 712, 700);
+        let lit: Vec<(usize, usize)> = (70..102)
+            .flat_map(|y| (205..320).map(move |x| (x, y)))
+            .filter(|(x, y)| brightness(&buffer[y * 712 + x]) > 60)
+            .collect();
+        assert!(
+            lit.is_empty(),
+            "something is drawn right of the Cost · Tokens switch: {:?}",
+            &lit[..lit.len().min(5)]
+        );
+    }
+
+    #[test]
+    fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
+        let mut snapshot = plain_snapshot();
+        let mut bars = limit_bars();
+        snapshot.model_bars = bars.split_off(2);
+        snapshot.bars = bars;
+        let window = fresh_window();
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        push_limits(&handle, &snapshot.usage_window_bars(), clock());
+        assert_eq!(
+            window
+                .get_limits()
+                .row_data(2)
+                .expect("the model week")
+                .name,
+            "Week · Fable"
+        );
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(560, 700);
+        let five_hour_bar = (110..180)
+            .find(|&y| {
+                let pixel = &buffer[y * 560 + 24];
+                pixel.r > 200 && pixel.g > 100 && pixel.b < 90
+            })
+            .expect("no 5 h bar in the strip");
+        let row = five_hour_bar + 2;
+        let mut bars: Vec<(usize, usize)> = Vec::new();
+        for x in 0..560 {
+            if brightness(&buffer[row * 560 + x]) <= 30 {
+                continue;
+            }
+            match bars.last_mut() {
+                Some(bar) if x <= bar.1 + 3 => bar.1 = x,
+                _ => bars.push((x, x)),
+            }
+        }
+        assert_eq!(bars.len(), 3, "the strip row shows {bars:?}");
+        let switch_right = window.get_period_switch_right().round() as usize;
+        assert!(
+            bars[2].1 < switch_right,
+            "the third bar ends at {} past the header edge {switch_right}",
+            bars[2].1
+        );
+    }
+
+    #[test]
+    fn a_lone_point_is_drawn_in_its_own_agents_colour_whole_at_the_edge() {
+        let mut values: Vec<Option<(f64, f64)>> = vec![None; 29];
+        values.push(Some((40.0, 0.0)));
+        let lone = daily(&values);
+        let layers = chart_layers(&lone, false, &colours(), view());
+        assert_eq!(
+            layers.len(),
+            1,
+            "a Claude-only point grows an OpenCode layer"
+        );
+        assert_eq!(
+            layers[0].stroke_commands.as_str(),
+            "M984.0,0.0 L1000.0,0.0",
+            "the lone point at the right edge is cut in half"
+        );
+        let (window, buffer) = window_at(&lone, 712, 700);
+        let chart_x = window.get_chart_x().round() as usize;
+        let chart_y = window.get_chart_y().round() as usize;
+        let chart_width = window.get_chart_width().round() as usize;
+        let orange = |pixel: &slint::Rgb8Pixel| pixel.r > 150 && pixel.r > pixel.b + 60;
+        let blue = |pixel: &slint::Rgb8Pixel| pixel.b > 150 && pixel.b > pixel.r + 60;
+        let right = chart_x + chart_width;
+        let near_top: Vec<&slint::Rgb8Pixel> = (chart_y..chart_y + 4)
+            .flat_map(|y| (right - 10..right).map(move |x| (x, y)))
+            .map(|(x, y)| &buffer[y * 712 + x])
+            .collect();
+        let orange_columns = (right - 10..right)
+            .filter(|&x| (chart_y..chart_y + 4).any(|y| orange(&buffer[y * 712 + x])))
+            .count();
+        assert!(
+            orange_columns >= 5,
+            "the lone Claude point is only {orange_columns} px wide in orange"
+        );
+        assert!(
+            !near_top.iter().any(|pixel| blue(pixel)),
+            "the lone Claude point carries a blue OpenCode mark"
+        );
+    }
+
+    #[test]
+    fn a_tiny_share_reads_as_under_a_tenth_not_zero() {
+        assert_eq!(percent(0.0055), "<0.1 %");
+        assert_eq!(percent(0.0), "0.0 %");
+        assert_eq!(percent(0.06), "0.1 %");
+        assert_eq!(percent(99.995), "100.0 %");
+    }
+
+    #[test]
+    fn the_breakdown_headers_follow_the_tab() {
+        let window = shown(report());
+        assert_eq!(window.get_amount_header(), "Cost");
+        assert_eq!(window.get_last_header(), "Tokens");
+        window.set_tab(1);
+        render(&window, &report());
+        assert_eq!(window.get_amount_header(), "Tokens");
+        assert_eq!(window.get_last_header(), "Cost");
+        let opus = window.get_breakdown().row_data(0).expect("the opus row");
+        assert_eq!(
+            opus.amount, "330M",
+            "the column under 'Tokens' holds tokens"
+        );
+        assert_eq!(
+            opus.tokens, "$5610.20",
+            "the column under 'Cost' holds money"
+        );
+    }
+
+    #[test]
+    fn the_spent_part_of_a_healthy_limit_is_a_plain_dim_track() {
+        let (_, buffer) = window_at(&month_report(), 712, 700);
+        let five_hour_bar = (110..180)
+            .find(|&y| {
+                let pixel = &buffer[y * 712 + 24];
+                pixel.r > 200 && pixel.g > 100 && pixel.b < 90
+            })
+            .expect("no 5 h bar in the strip");
+        let row = five_hour_bar + 2;
+        let spent: Vec<&slint::Rgb8Pixel> = (210..224).map(|x| &buffer[row * 712 + x]).collect();
+        assert!(
+            spent
+                .iter()
+                .all(|pixel| (pixel.r, pixel.g, pixel.b) == (0x2c, 0x2c, 0x2e)),
+            "the spent part of the 5 h bar is not the plain track: {spent:?}"
+        );
+    }
+
+    #[test]
+    fn the_tokens_chart_scales_each_line_to_its_own_daily_tokens() {
+        let mut report = month_report();
+        for (day, point) in report.points.iter_mut().enumerate() {
+            let mut providers = vec![used(Provider::Claude, 200.0, 11_000_000)];
+            if day >= 27 {
+                providers.push(used(Provider::OpenCode, 0.1, 4_000));
+            }
+            point.providers = Some(providers);
+        }
+        let axis = chart_axis(&report, true);
+        assert!(
+            axis.top >= 11_000_000.0,
+            "the tokens axis tops at {} below the largest day",
+            axis.top
+        );
+        let view = view();
+        let layers = chart_layers(&report, true, &colours(), view);
+        assert_eq!(layers.len(), 2);
+        let claude_y = level_y(11_000_000.0, &axis, view);
+        for (x, y) in command_points(layers[0].stroke_commands.as_str()) {
+            assert!(
+                (y - claude_y).abs() <= 0.05,
+                "Claude's flat 11M line is at ({x}, {y}) instead of y={claude_y}"
+            );
+        }
+        for (x, y) in command_points(layers[1].stroke_commands.as_str()) {
+            assert!(
+                y >= view.height - 0.1,
+                "OpenCode's 4k a day is drawn at ({x}, {y}) instead of near zero"
             );
         }
     }
@@ -1733,6 +2199,7 @@ mod tests {
             rows: Vec::new(),
             hidden_rows: 0,
             bars: Vec::new(),
+            model_bars: Vec::new(),
             rings: LimitRings::default(),
             today_usd: 12.5,
             week_usd: 120.0,
