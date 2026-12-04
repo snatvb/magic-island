@@ -319,7 +319,7 @@ mod tests {
 
     impl DenyRead {
         fn new(path: &Path) -> DenyRead {
-            icacls(path, &["/deny", "*S-1-1-0:(OI)(CI)(RX)"]);
+            set_readable(path, false);
             DenyRead {
                 path: path.to_path_buf(),
             }
@@ -328,10 +328,27 @@ mod tests {
 
     impl Drop for DenyRead {
         fn drop(&mut self) {
-            icacls(&self.path, &["/remove:d", "*S-1-1-0"]);
+            set_readable(&self.path, true);
         }
     }
 
+    #[cfg(unix)]
+    fn set_readable(path: &Path, readable: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if readable { 0o755 } else { 0o000 };
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod runs");
+    }
+
+    #[cfg(windows)]
+    fn set_readable(path: &Path, readable: bool) {
+        if readable {
+            icacls(path, &["/remove:d", "*S-1-1-0"]);
+        } else {
+            icacls(path, &["/deny", "*S-1-1-0:(OI)(CI)(RX)"]);
+        }
+    }
+
+    #[cfg(windows)]
     fn icacls(path: &Path, args: &[&str]) {
         let mut command = std::process::Command::new("icacls");
         command.arg(path);
@@ -349,10 +366,8 @@ mod tests {
     fn an_unreadable_subfolder_is_skipped_and_the_scan_goes_on() {
         let root = TempRoot::new("locked-subfolder");
         written(&root, &[("p/a.jsonl", 0)]);
-        let locked = root.path.join("locked");
-        fs::create_dir_all(&locked).unwrap();
-        fs::write(locked.join("b.jsonl"), "{}\n").unwrap();
-        let _denied = DenyRead::new(&locked);
+        root.write("locked/b.jsonl", at(0));
+        let _denied = DenyRead::new(&root.path.join("locked"));
         assert_eq!(root.relative(&root.scan(at(0)).unwrap()), ["p/a.jsonl"]);
     }
 }
