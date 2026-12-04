@@ -232,7 +232,7 @@ fn thread_candidate(
         .count();
     let sub_sessions = members
         .iter()
-        .map(|member| member.running_background_sub_sessions(now))
+        .map(|member| member.running_sub_sessions(now).len())
         .sum::<usize>();
     let subagents = members
         .iter()
@@ -284,6 +284,12 @@ fn running_children(
                 .into_iter()
                 .map(|subagent| subagent_row(member, subagent, prices, now, row_window)),
         );
+        children.extend(
+            member
+                .running_sub_sessions(now)
+                .into_iter()
+                .map(|sub_session| sub_session_row(member, sub_session, prices)),
+        );
     }
     children.sort_by(|a, b| {
         a.running_since
@@ -313,6 +319,26 @@ fn subagent_row(
             .tokens_per_second(),
         running_since: Some(subagent.running_since),
         last_activity: subagent.last_activity,
+        children: Vec::new(),
+    }
+}
+
+fn sub_session_row(
+    member: &Session,
+    sub_session: SubagentRunning<'_>,
+    prices: &PriceTable,
+) -> SessionRow {
+    SessionRow {
+        id: format!("{}/{}", member.id(), sub_session.agent),
+        provider: member.provider(),
+        name: sub_session.name,
+        model: sub_session
+            .model
+            .map_or_else(String::new, |model| short_model(prices, model)),
+        cost_usd: member.sub_session_cost(sub_session.agent),
+        tokens_per_second: None,
+        running_since: Some(sub_session.running_since),
+        last_activity: sub_session.last_activity,
         children: Vec::new(),
     }
 }
@@ -2178,6 +2204,51 @@ mod tests {
             count, 2,
             "with the main turn closed only the two busy sub-sessions work"
         );
+    }
+
+    #[test]
+    fn busy_opencode_sub_sessions_show_as_child_rows_matching_the_count() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let main = |closing: bool| {
+            let mut session = Session::new(Provider::OpenCode, "ses_main".to_string());
+            push(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::minutes(2),
+                    },
+                    answer_at(now - TimeDelta::seconds(10), "msg_1", closing, 1_200),
+                ],
+            );
+            session.apply_side_turn("ses_c1", TurnEvent::Open(now - TimeDelta::seconds(40)));
+            session.apply_side_turn("ses_c2", TurnEvent::Open(now - TimeDelta::seconds(30)));
+            session.set_child_title("ses_c1", "explore the parser");
+            session.set_child_totals(
+                "ses_c1",
+                Some(SessionTotals {
+                    model: Some("gateway/qwen3.8-flash-next".to_string()),
+                    reported_cost: 0.25,
+                }),
+            );
+            session
+        };
+        let working = snapshot(&[main(false)], &[], "2026-12-02T12:00:00Z", 0);
+        let (_, _, count) = running_collapse(&working);
+        let children = &working.rows[0].children;
+        assert_eq!(children.len() + 1, count, "{children:?}");
+        assert_eq!(children[0].id, "ses_main/ses_c1");
+        assert_eq!(children[0].name, "explore the parser");
+        assert_eq!(children[0].model, "qwen3.8-flash-next");
+        assert!(within(children[0].cost_usd, 0.25));
+        assert_eq!(children[1].name, "sub-session");
+        assert_eq!(
+            children[1].running_since,
+            Some(now - TimeDelta::seconds(30))
+        );
+
+        let resting = snapshot(&[main(true)], &[], "2026-12-02T12:00:00Z", 0);
+        let (_, _, count) = running_collapse(&resting);
+        assert_eq!(resting.rows[0].children.len(), count);
     }
 
     #[test]

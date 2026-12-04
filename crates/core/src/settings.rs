@@ -812,6 +812,13 @@ monitor = "\\\\.\\DISPLAY1""#,
     }
 
     #[test]
+    fn a_long_context_tier_without_a_threshold_is_error() {
+        let text = "[prices.\"m\"]\ninput = 1.0\n\n[prices.\"m\".long_context]\ninput = 3.0\n";
+        let error = Settings::from_toml(text).expect_err("a tier needs its threshold");
+        assert!(error.to_string().contains("above_prompt_tokens"), "{error}");
+    }
+
+    #[test]
     fn unknown_placement_mode_is_error() {
         assert!(Settings::from_toml("[position.placement]\nmode = \"orbit\"").is_err());
     }

@@ -97,8 +97,21 @@ fn rates_text(price: &ModelPrice) -> String {
     )
 }
 
+fn tier_note(tier: Option<&Tier>) -> String {
+    tier.map_or_else(String::new, |tier| {
+        format!(
+            " · long context above {}",
+            crate::usage_window::token_count(tier.above_prompt_tokens)
+        )
+    })
+}
+
 fn own_price_text(price: &ModelPrice) -> String {
-    format!("My price: {}", rates_text(price))
+    format!(
+        "My price: {}{}",
+        rates_text(price),
+        tier_note(price.long_context.as_deref())
+    )
 }
 
 fn builtin_text(table: &PriceTable, model: &str, lookup: &PriceLookup) -> String {
@@ -106,7 +119,7 @@ fn builtin_text(table: &PriceTable, model: &str, lookup: &PriceLookup) -> String
         PriceLookup::Free => "Free".to_string(),
         PriceLookup::Unknown => "Not in the built-in table, counted as $0".to_string(),
         PriceLookup::Priced { price, source } => {
-            let rates = rates_text(price);
+            let rates = rates_text(price) + &tier_note(table.builtin_tier(model).as_ref());
             match source {
                 PriceSource::Family => {
                     let family = table.family_of(model).unwrap_or_default();
@@ -354,7 +367,6 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
         removable: row.removable,
         tier_visible: row.custom,
         long_context: row.long_context,
-        tier_editable: row.custom,
         tier_threshold: row.tier_threshold.as_str().into(),
         tier_fields: texts(&row.tier_fields),
     }
@@ -1823,6 +1835,34 @@ mod tests {
     }
 
     #[test]
+    fn the_price_line_says_when_a_second_tier_applies() {
+        let rows = rows_for(&["claude-haiku-5-5", "claude-opus-5"]);
+        let line = |model: &str| {
+            rows.iter()
+                .find(|row| row.model == model)
+                .expect("the row")
+                .builtin
+                .clone()
+        };
+        assert_eq!(
+            line("claude-haiku-5-5"),
+            "Built-in: $0.1 input · $0.5 output · long context above 100k"
+        );
+        assert!(!line("claude-opus-5").contains("long context"));
+        let tiered = ModelPrice {
+            long_context: Some(Box::new(Tier {
+                above_prompt_tokens: 150_000,
+                price: price(0.4, 2.4, 0.04, 0.6, 1.2),
+            })),
+            ..price(0.1, 0.4, 0.01, 0.125, 0.2)
+        };
+        assert_eq!(
+            own_price_text(&tiered),
+            "My price: $0.1 input · $0.4 output · long context above 150k"
+        );
+    }
+
+    #[test]
     fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
         let rows = rows_for(&["claude-haiku-5-5", "claude-opus-5"]);
         let haiku = rows
@@ -1871,7 +1911,7 @@ mod tests {
         assert_eq!(rows[0].tier_threshold, "150000");
         assert_eq!(rows[0].tier_fields, ["0.4", "2.4", "0.04", "0.6", "1.2"]);
         let view = row_view(&rows[0], "");
-        assert!(view.tier_editable);
+        assert!(view.tier_visible);
     }
 
     #[test]
@@ -1893,7 +1933,6 @@ mod tests {
         let view = row_view(&rows[0], "");
         assert!(view.tier_visible);
         assert!(!view.long_context);
-        assert!(view.tier_editable);
     }
 
     #[test]

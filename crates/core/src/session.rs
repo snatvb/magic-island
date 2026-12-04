@@ -10,6 +10,7 @@ use crate::turn::{TurnEvent, TurnState};
 const DEDUP_WINDOW: usize = 16;
 const SYNTHETIC_MODEL: &str = "<synthetic>";
 const ID_NAME_PREFIX: usize = 8;
+const SUB_SESSION_NAME: &str = "sub-session";
 const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "refusal"];
 const NO_OFFSET: i32 = i32::MIN;
 const MIN_ANSWER_MS: i64 = 1_000;
@@ -247,6 +248,7 @@ pub struct Session {
     opencode: BTreeMap<String, StoredMessage>,
     totals: Option<SessionTotals>,
     children: BTreeMap<String, SessionTotals>,
+    child_titles: BTreeMap<String, String>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
     hidden: bool,
@@ -267,6 +269,7 @@ impl Session {
             opencode: BTreeMap::new(),
             totals: None,
             children: BTreeMap::new(),
+            child_titles: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
             hidden: false,
@@ -363,14 +366,31 @@ impl Session {
             .collect()
     }
 
-    pub fn running_background_sub_sessions(&self, now: DateTime<Utc>) -> usize {
+    pub fn running_sub_sessions(&self, now: DateTime<Utc>) -> Vec<SubagentRunning<'_>> {
         self.side_turns
             .iter()
-            .filter(|(id, turn)| {
-                turn.running_since(now).is_some()
-                    && !self.streams.contains_key(&Some((**id).clone()))
+            .filter(|(id, _)| !self.streams.contains_key(&Some((*id).clone())))
+            .filter_map(|(id, turn)| {
+                let totals = self.children.get(id);
+                Some(SubagentRunning {
+                    agent: id,
+                    name: self
+                        .child_titles
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| SUB_SESSION_NAME.to_string()),
+                    model: totals.and_then(|totals| totals.model.as_deref()),
+                    running_since: turn.running_since(now)?,
+                    last_activity: turn.last_activity(),
+                })
             })
-            .count()
+            .collect()
+    }
+
+    pub fn sub_session_cost(&self, child: &str) -> f64 {
+        self.children
+            .get(child)
+            .map_or(0.0, |totals| totals.reported_cost)
     }
 
     pub fn set_subagent_meta(&mut self, agent: &str, meta: SubagentMeta) -> bool {
@@ -794,6 +814,11 @@ impl Session {
         self.title = Some(title.to_string());
     }
 
+    pub(crate) fn set_child_title(&mut self, child: &str, title: &str) {
+        self.child_titles
+            .insert(child.to_string(), title.to_string());
+    }
+
     pub(crate) fn set_cwd(&mut self, cwd: &str) {
         self.cwd = Some(cwd.to_string());
     }
@@ -833,6 +858,9 @@ impl Session {
             self.opencode.insert(message_id.clone(), moved);
         }
         self.side_turns.insert(child.id.clone(), child.turn);
+        if let Some(title) = child.title.as_deref() {
+            self.set_child_title(&child.id, title);
+        }
     }
 }
 

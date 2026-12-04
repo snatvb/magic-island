@@ -147,6 +147,9 @@ impl OpenCodeStore {
             }
             let session = self.entry(&parent);
             session.set_child_totals(&row.id, totals);
+            if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
+                session.set_child_title(&row.id, title);
+            }
             if let Some(busy) = row.busy {
                 if restarts {
                     session.restart_side_turn(&row.id, busy);
@@ -358,6 +361,34 @@ mod tests {
             .sessions()
             .find(|session| session.id() == id)
             .expect("session present")
+    }
+
+    #[test]
+    fn a_busy_child_keeps_its_title_whether_it_arrives_before_or_after_its_parent() {
+        let now = stamp("2025-12-02T10:06:40.000Z");
+        let busy = Some(now - chrono::TimeDelta::seconds(5));
+        let parent = row("ses_p", None, None, Some("main"), busy, None);
+        let early = row("ses_a", None, None, Some("early child"), busy, None);
+        let early_linked = row(
+            "ses_a",
+            Some("ses_p"),
+            None,
+            Some("early child"),
+            busy,
+            None,
+        );
+        let late = row("ses_b", Some("ses_p"), None, Some("late child"), busy, None);
+        let mut store = OpenCodeStore::default();
+        store.apply_session(early);
+        store.apply_session(parent);
+        store.apply_session(early_linked);
+        store.apply_session(late);
+        let names: Vec<String> = session(&store, "ses_p")
+            .running_sub_sessions(now)
+            .into_iter()
+            .map(|sub_session| sub_session.name)
+            .collect();
+        assert_eq!(names, ["early child", "late child"]);
     }
 
     #[test]

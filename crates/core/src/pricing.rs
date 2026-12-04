@@ -17,7 +17,6 @@ pub struct ModelPrice {
 }
 
 #[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
 pub struct Tier {
     pub above_prompt_tokens: u64,
     #[serde(flatten)]
@@ -208,20 +207,6 @@ fn multiplier_one() -> f64 {
     1.0
 }
 
-impl Entry {
-    fn price_for(&self, usage: &TokenUsage) -> ModelPrice {
-        self.base.price_for(usage)
-    }
-
-    fn tier_applies(&self, usage: &TokenUsage) -> bool {
-        self.base.tier_applies(usage)
-    }
-
-    fn priced(&self, long_context: bool) -> ModelPrice {
-        self.base.tier_price(long_context)
-    }
-}
-
 #[derive(Clone)]
 pub struct PriceTable {
     models: BTreeMap<String, Entry>,
@@ -266,7 +251,7 @@ impl PriceTable {
         match self.resolve_table(model_id) {
             Resolved::Free => PriceLookup::Free,
             Resolved::Table { entry, source } => PriceLookup::Priced {
-                price: entry.price_for(&TokenUsage::default()),
+                price: entry.base.price_for(&TokenUsage::default()),
                 source,
             },
             _ => PriceLookup::Unknown,
@@ -281,7 +266,7 @@ impl PriceTable {
             },
             Resolved::Free => PriceLookup::Free,
             Resolved::Table { entry, source } => PriceLookup::Priced {
-                price: entry.price_for(usage),
+                price: entry.base.price_for(usage),
                 source,
             },
             Resolved::Miss => PriceLookup::Unknown,
@@ -310,7 +295,7 @@ impl PriceTable {
                 } else {
                     1.0
                 };
-                Some(entry.priced(long_context).subtotal(usage) * fast)
+                Some(entry.base.tier_price(long_context).subtotal(usage) * fast)
             }
             _ => None,
         }
@@ -361,7 +346,7 @@ impl PriceTable {
             return price.tier_applies(usage);
         }
         match self.resolve_table(model_id) {
-            Resolved::Table { entry, .. } => entry.tier_applies(usage),
+            Resolved::Table { entry, .. } => entry.base.tier_applies(usage),
             _ => false,
         }
     }
@@ -408,6 +393,9 @@ impl PriceTable {
     fn override_for(&self, model_id: &str) -> Option<&ModelPrice> {
         if let Some(price) = self.overrides.get(model_id) {
             return Some(price);
+        }
+        if !matches!(self.resolve_table(model_id), Resolved::Miss) {
+            return None;
         }
         let suffix = format!("/{model_id}");
         let mut routed = self
@@ -718,6 +706,37 @@ mod tests {
             0.5
         );
         assert_eq!(million_input_cost(&table, "flash-next"), None);
+    }
+
+    #[test]
+    fn a_routed_override_never_reprices_a_model_the_builtin_table_knows() {
+        let table = routed(&[
+            ("gateway/claude-opus-5-5", 0.1),
+            ("gateway/claude-haiku-5-5", 0.1),
+        ]);
+        assert_eq!(million_input_cost(&table, "claude-opus-5-5"), Some(4.0));
+        assert_eq!(
+            table.cost_usd(
+                "claude-opus-5-5",
+                &usage(1_000_000, 0, 0, 0, 0),
+                Speed::Fast
+            ),
+            Some(8.0)
+        );
+        let (_price, source) = priced(table.lookup("claude-opus-5-5", &TokenUsage::default()));
+        assert_eq!(source, PriceSource::Exact);
+        assert!(within(
+            table.cost_usd(
+                "claude-haiku-5-5",
+                &usage(150_000, 0, 0, 0, 0),
+                Speed::Standard
+            ),
+            0.075
+        ));
+        assert_eq!(
+            million_input_cost(&table, "gateway/claude-opus-5-5"),
+            Some(0.1)
+        );
     }
 
     #[test]

@@ -1070,7 +1070,6 @@ export struct PriceRowView {
     removable: bool,
     tier-visible: bool,
     long-context: bool,
-    tier-editable: bool,
     tier-threshold: string,
     tier-fields: [string],
 }
@@ -1078,7 +1077,6 @@ export struct PriceRowView {
 component IosInput inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
-    in property <bool> editable: true;
     callback edited(string);
     callback accepted(string);
     height: 32px;
@@ -1087,7 +1085,6 @@ component IosInput inherits Rectangle {
     background: input.has-focus ? Theme.separator : Theme.fill;
     forward-focus: input;
     TouchArea {
-        enabled: root.editable;
         clicked => {
             input.focus();
         }
@@ -1098,7 +1095,6 @@ component IosInput inherits Rectangle {
         font-size: 14px;
         color: Theme.label;
         vertical-alignment: center;
-        enabled: root.editable;
         edited => {
             root.edited(self.text);
         }
@@ -1126,18 +1122,15 @@ component IosInput inherits Rectangle {
 
 component IosSwitch inherits Rectangle {
     in property <bool> checked;
-    in property <bool> editable: true;
     callback toggled(bool);
     width: 51px;
     height: 31px;
     border-radius: 15.5px;
     background: root.checked ? Theme.green : Theme.fill;
     TouchArea {
-        mouse-cursor: root.editable ? MouseCursor.pointer : MouseCursor.default;
+        mouse-cursor: MouseCursor.pointer;
         clicked => {
-            if root.editable {
-                root.toggled(!root.checked);
-            }
+            root.toggled(!root.checked);
         }
     }
     Rectangle {
@@ -1155,7 +1148,6 @@ component IosSwitch inherits Rectangle {
 component PriceColumn inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
-    in property <bool> editable: true;
     callback edited(string);
     spacing: 4px;
     alignment: start;
@@ -1169,7 +1161,6 @@ component PriceColumn inherits VerticalLayout {
     }
     IosInput {
         value: root.value;
-        editable: root.editable;
         edited(text) => {
             root.edited(text);
         }
@@ -1205,6 +1196,7 @@ component PriceRow inherits VerticalLayout {
                 text: root.view.builtin;
                 color: root.view.unpriced ? Theme.orange : Theme.secondary;
                 font-size: 13px;
+                wrap: word-wrap;
             }
         }
         Text {
@@ -1266,21 +1258,21 @@ component PriceRow inherits VerticalLayout {
                 }
             }
             PriceColumn {
-                label: "Cache read";
+                label: "Read";
                 value: root.view.fields[2];
                 edited(text) => {
                     root.field-edited(root.index, 2, text);
                 }
             }
             PriceColumn {
-                label: "Cache write 5m";
+                label: "Write 5m";
                 value: root.view.fields[3];
                 edited(text) => {
                     root.field-edited(root.index, 3, text);
                 }
             }
             PriceColumn {
-                label: "Cache write 1h";
+                label: "Write 1h";
                 value: root.view.fields[4];
                 edited(text) => {
                     root.field-edited(root.index, 4, text);
@@ -1303,7 +1295,6 @@ component PriceRow inherits VerticalLayout {
                 alignment: center;
                 IosSwitch {
                     checked: root.view.long-context;
-                    editable: root.view.tier-editable;
                     toggled(on) => {
                         root.tier-toggled(root.index, on);
                     }
@@ -1313,18 +1304,33 @@ component PriceRow inherits VerticalLayout {
         if root.view.long-context : HorizontalLayout {
             padding-top: 10px;
             spacing: 8px;
-            PriceColumn {
-                label: "Above prompt tokens";
+            Text {
+                text: "Above";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            IosInput {
+                width: 112px;
                 value: root.view.tier-threshold;
-                editable: root.view.tier-editable;
                 edited(text) => {
                     root.tier-field-edited(root.index, 0, text);
                 }
             }
+            Text {
+                horizontal-stretch: 1;
+                text: "prompt tokens";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        if root.view.long-context : HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
             PriceColumn {
                 label: "Input";
                 value: root.view.tier-fields[0];
-                editable: root.view.tier-editable;
                 edited(text) => {
                     root.tier-field-edited(root.index, 1, text);
                 }
@@ -1332,31 +1338,27 @@ component PriceRow inherits VerticalLayout {
             PriceColumn {
                 label: "Output";
                 value: root.view.tier-fields[1];
-                editable: root.view.tier-editable;
                 edited(text) => {
                     root.tier-field-edited(root.index, 2, text);
                 }
             }
             PriceColumn {
-                label: "Cache read";
+                label: "Read";
                 value: root.view.tier-fields[2];
-                editable: root.view.tier-editable;
                 edited(text) => {
                     root.tier-field-edited(root.index, 3, text);
                 }
             }
             PriceColumn {
-                label: "Cache write 5m";
+                label: "Write 5m";
                 value: root.view.tier-fields[3];
-                editable: root.view.tier-editable;
                 edited(text) => {
                     root.tier-field-edited(root.index, 4, text);
                 }
             }
             PriceColumn {
-                label: "Cache write 1h";
+                label: "Write 1h";
                 value: root.view.tier-fields[4];
-                editable: root.view.tier-editable;
                 edited(text) => {
                     root.tier-field-edited(root.index, 5, text);
                 }

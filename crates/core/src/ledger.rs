@@ -139,6 +139,14 @@ impl Ledger {
         self.version == LEDGER_VERSION && self.tiers == *tiers && self.filters == *filters
     }
 
+    pub fn emptied_for(&self, tiers: BTreeMap<String, u64>) -> Ledger {
+        Ledger::new(tiers, self.filters.clone())
+    }
+
+    pub fn absorb(&mut self, newer: Ledger) {
+        self.days.extend(newer.days);
+    }
+
     pub fn insert(&mut self, date: NaiveDate, day: LedgerDay) {
         self.days.insert(date, day);
     }

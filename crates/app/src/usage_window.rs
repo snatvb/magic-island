@@ -76,7 +76,7 @@ impl UsagePanel {
         if let Some(sender) = self.sender.borrow().as_ref() {
             let _ = sender.send(DataEvent::OpenCodeChanged);
         }
-        if let Some(window) = self.window() {
+        if let Some(window) = self.window().filter(|window| window.window().is_visible()) {
             self.request(&window);
         }
     }
@@ -173,6 +173,7 @@ impl UsagePanel {
         window.set_requested_period(window.get_period());
         window.set_loading(true);
         window.set_hovered(false);
+        window.set_scroll_y(0.0);
         if let Some(sender) = self.sender.borrow().as_ref() {
             let _ = sender.send(DataEvent::UsageRequested(
                 PERIODS[window.get_period().clamp(0, 2) as usize],
@@ -259,7 +260,6 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     shared.report = Some(report.clone());
     window.set_loading(false);
     window.set_hovered(false);
-    window.set_scroll_y(0.0);
     render(&window, &report);
 }
 
@@ -283,12 +283,12 @@ pub(crate) fn new_usage_window() -> Result<UsageWindow, slint::PlatformError> {
 fn render(window: &UsageWindow, report: &UsageReport) {
     let tokens = window.get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
-    let total = if tokens {
+    let amount = if tokens {
         token_count(report.processed_tokens)
     } else {
-        let money = usd(report.usd);
-        format!("{prefix}{money}")
+        usd(report.usd)
     };
+    let total = format!("{prefix}{amount}");
     window.set_total(SharedString::from(total.as_str()));
     window.set_note(SharedString::from(usage_note(report)));
     window.set_recounting(report.recounting);
@@ -506,7 +506,7 @@ fn amount(value: f64, tokens: bool) -> String {
 
 const TOKEN_UNITS: [(u64, char); 3] = [(1_000, 'k'), (1_000_000, 'M'), (1_000_000_000, 'B')];
 
-fn token_count(tokens: u64) -> String {
+pub(crate) fn token_count(tokens: u64) -> String {
     if tokens < 1_000 {
         return tokens.to_string();
     }
@@ -1146,6 +1146,14 @@ mod tests {
         new_usage_window().expect("usage window on the software platform")
     }
 
+    fn open_window() -> UsageWindow {
+        let window = fresh_window();
+        window
+            .show()
+            .expect("the window shows on the software platform");
+        window
+    }
+
     fn shown(report: UsageReport) -> UsageWindow {
         let window = fresh_window();
         window.set_requested_period(period_index(report.period));
@@ -1417,7 +1425,7 @@ mod tests {
 
     #[test]
     fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
-        let window = fresh_window();
+        let window = open_window();
         window.set_period(period_index(UsagePeriod::Days30));
         let handle = usage_handle();
         handle.lock().unwrap().window = Some(window.as_weak());
@@ -1850,6 +1858,14 @@ mod tests {
         let window = shown(report());
         window.set_tab(1);
         render(&window, &report());
+        assert_eq!(window.get_total().to_string(), "≥330M");
+        render(
+            &window,
+            &UsageReport {
+                complete: true,
+                ..report()
+            },
+        );
         assert_eq!(window.get_total().to_string(), "330M");
         assert_eq!(
             window.get_chart_title().to_string(),
@@ -2117,6 +2133,42 @@ mod tests {
         let after = crate::test_platform::render_last_window_to_buffer(712, 620);
         assert_ne!(before, after, "scrolling does not move the content");
         assert!(window.get_scroll_y() > 0.0, "the viewport does not scroll");
+    }
+
+    #[test]
+    fn a_redelivered_report_keeps_the_scroll_and_a_requested_one_goes_to_the_top() {
+        let mut report = report();
+        report.period = UsagePeriod::Days30;
+        report.breakdown = (0..30)
+            .map(|day| {
+                let start = utc("2026-11-29T00:00:00Z") - chrono::Duration::days(day);
+                TimeShare {
+                    start_local: start.naive_utc(),
+                    start,
+                    usd: day as f64,
+                    processed_tokens: 1_000,
+                }
+            })
+            .collect();
+        let window = open_window();
+        window.set_breakdown_choice(1);
+        window.set_period(period_index(report.period));
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        let panel = UsagePanel::new(handle.clone());
+        panel.refresh();
+        deliver(&handle, report.clone());
+        crate::test_platform::render_last_window(712, 620);
+        window.set_scroll_y(160.0);
+        crate::test_platform::render_last_window(712, 620);
+        let scrolled = window.get_scroll_y();
+        assert!(scrolled > 0.0, "the fixture must scroll");
+
+        deliver(&handle, report);
+        assert_eq!(window.get_scroll_y(), scrolled);
+
+        panel.refresh();
+        assert_eq!(window.get_scroll_y(), 0.0);
     }
 
     #[test]
@@ -2741,7 +2793,7 @@ mod tests {
     const CHART_HEIGHT: f32 = 150.0;
 
     fn attached(report: &UsageReport, tab: i32) -> (UsageWindow, Rc<UsagePanel>) {
-        let window = fresh_window();
+        let window = open_window();
         let handle = usage_handle();
         handle.lock().unwrap().window = Some(window.as_weak());
         let panel = UsagePanel::new(handle.clone());
@@ -3155,7 +3207,7 @@ mod tests {
 
     #[test]
     fn refresh_wakes_the_limits_once_and_requests_data_and_the_open_period() {
-        let window = fresh_window();
+        let window = open_window();
         window.set_period(0);
         let handle = usage_handle();
         handle.lock().unwrap().window = Some(window.as_weak());
@@ -3207,8 +3259,30 @@ mod tests {
     }
 
     #[test]
+    fn refresh_after_the_window_was_closed_requests_no_usage() {
+        crate::test_platform::install();
+        let panel = UsagePanel::new(usage_handle());
+        let (events, seen) = mpsc::channel();
+        panel.attach_sender(events);
+        let slot: RefCell<Option<UsageWindow>> = RefCell::new(None);
+        panel.open(&slot);
+        slot.borrow()
+            .as_ref()
+            .expect("the window opened")
+            .hide()
+            .expect("the window hides");
+        while seen.try_recv().is_ok() {}
+        panel.refresh();
+        assert_eq!(seen.try_recv(), Ok(DataEvent::OpenCodeChanged));
+        assert!(
+            seen.try_recv().is_err(),
+            "a closed window must not request usage"
+        );
+    }
+
+    #[test]
     fn refresh_without_a_running_limits_thread_only_skips_the_wake() {
-        let window = fresh_window();
+        let window = open_window();
         let handle = usage_handle();
         handle.lock().unwrap().window = Some(window.as_weak());
         let panel = UsagePanel::new(handle);
