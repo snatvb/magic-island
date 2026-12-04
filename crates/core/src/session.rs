@@ -124,6 +124,25 @@ impl StoredMessage {
         (offset != NO_OFFSET).then(|| self.at * 1_000 + i64::from(offset))
     }
 
+    fn window_output(&self, from: i64, to: i64) -> f64 {
+        match (self.started_ms(), self.ended_ms()) {
+            (Some(started), Some(ended)) if ended > started => {
+                let share = overlap_ms(started, ended, from, to) as f64 / (ended - started) as f64;
+                self.usage.output as f64 * share
+            }
+            _ => {
+                if self
+                    .ended_ms()
+                    .is_some_and(|ended| ended >= from && ended <= to)
+                {
+                    self.usage.output as f64
+                } else {
+                    0.0
+                }
+            }
+        }
+    }
+
     fn reported_cost(&self) -> Option<f64> {
         match self.cost {
             Cost::Reported(usd) => Some(f64::from(usd)),
@@ -137,6 +156,10 @@ fn offset_from(base_ms: i64, at_ms: Option<i64>) -> i32 {
         return NO_OFFSET;
     };
     (at_ms - base_ms).clamp(i64::from(i32::MIN) + 1, i64::from(i32::MAX)) as i32
+}
+
+fn overlap_ms(started: i64, ended: i64, from: i64, to: i64) -> i64 {
+    (ended.min(to) - started.max(from)).max(0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -304,7 +327,7 @@ impl Session {
             let (Some(started), Some(ended)) = (message.started_ms(), message.ended_ms()) else {
                 continue;
             };
-            if ended < from || ended > to {
+            if overlap_ms(started, ended, from, to) == 0 {
                 continue;
             }
             let duration = ended - started;
@@ -317,15 +340,14 @@ impl Session {
         speed
     }
 
-    pub fn output_tokens_ended_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> u64 {
+    pub fn overlap_weighted_output_tokens_between(
+        &self,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> f64 {
         let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
         self.stored_messages()
-            .filter(|message| {
-                message
-                    .ended_ms()
-                    .is_some_and(|ended| ended >= from && ended <= to)
-            })
-            .map(|message| message.usage.output)
+            .map(|message| message.window_output(from, to))
             .sum()
     }
 
@@ -1591,8 +1613,8 @@ mod tests {
             700_000.0 / 19_000.0
         ));
         assert_eq!(
-            session.output_tokens_ended_between(at(9, 59, 16), at(10, 0, 16)),
-            450
+            session.overlap_weighted_output_tokens_between(at(9, 59, 16), at(10, 0, 16)),
+            450.0
         );
     }
 
@@ -1617,8 +1639,8 @@ mod tests {
             None
         );
         assert_eq!(
-            session.output_tokens_ended_between(at(9, 59, 10), at(10, 0, 10)),
-            250
+            session.overlap_weighted_output_tokens_between(at(9, 59, 10), at(10, 0, 10)),
+            250.0
         );
     }
 
@@ -1633,8 +1655,8 @@ mod tests {
             None
         );
         assert_eq!(
-            session.output_tokens_ended_between(at(9, 59, 0), at(10, 0, 10)),
-            0,
+            session.overlap_weighted_output_tokens_between(at(9, 59, 0), at(10, 0, 10)),
+            0.0,
             "an answer without completed is not an ended one"
         );
         session.apply_opencode(&opencode_answer(
@@ -1651,8 +1673,8 @@ mod tests {
             100.0
         ));
         assert_eq!(
-            session.output_tokens_ended_between(at(9, 59, 10), at(10, 0, 10)),
-            1_000
+            session.overlap_weighted_output_tokens_between(at(9, 59, 10), at(10, 0, 10)),
+            1_000.0
         );
     }
 
@@ -1673,8 +1695,9 @@ mod tests {
             600,
         ));
         assert_eq!(
-            session.output_tokens_ended_between(now - chrono::TimeDelta::seconds(60), now),
-            60
+            session
+                .overlap_weighted_output_tokens_between(now - chrono::TimeDelta::seconds(60), now),
+            60.0
         );
     }
 
@@ -1730,7 +1753,7 @@ mod tests {
                 ),
             ],
         );
-        let speed = session.answer_speed_between(at(9, 55, 0), at(10, 0, 0));
+        let speed = session.answer_speed_between(at(9, 54, 59), at(10, 0, 0));
         assert_eq!(
             speed.output_tokens, 1_000,
             "only the ten-second answer counts"
@@ -1738,8 +1761,8 @@ mod tests {
         assert_eq!(speed.answer_ms, 10_000);
         assert!(within(speed.tokens_per_second().unwrap_or_default(), 100.0));
         assert_eq!(
-            session.output_tokens_ended_between(at(9, 59, 0), at(10, 0, 0)),
-            500,
+            session.overlap_weighted_output_tokens_between(at(9, 59, 0), at(10, 0, 0)),
+            500.0,
             "the sub-second answer has no row speed but feeds the island"
         );
     }
@@ -1778,8 +1801,8 @@ mod tests {
         );
         assert!(within(speed.tokens_per_second().unwrap_or_default(), 100.0));
         assert_eq!(
-            session.output_tokens_ended_between(at(10, 1, 20), at(10, 2, 20)),
-            1_000
+            session.overlap_weighted_output_tokens_between(at(10, 1, 20), at(10, 2, 20)),
+            1_000.0
         );
     }
 
@@ -1808,10 +1831,14 @@ mod tests {
         assert_eq!(speed.output_tokens, 2_400);
         assert_eq!(speed.answer_ms, 30_000, "only the two long answers count");
         assert!(within(speed.tokens_per_second().unwrap_or_default(), 80.0));
-        assert_eq!(
-            session.output_tokens_ended_between(clock - TimeDelta::minutes(1), clock),
-            2_600,
-            "the island sums every answer that ended inside its minute"
+        assert!(
+            within(
+                session
+                    .overlap_weighted_output_tokens_between(clock - TimeDelta::minutes(1), clock),
+                2_560.0 + 40.0 * 2_400.0 / 3_400.0
+            ),
+            "the island counts the full answers that ended inside its minute and the 2.4 s of \
+             the earlier answer that ran into it"
         );
     }
 
@@ -1869,6 +1896,91 @@ mod tests {
         assert_eq!(
             speed.answer_ms, 35_000,
             "5 s + 20 s + 10 s: the subagent records never shift a main answer's start"
+        );
+    }
+
+    #[test]
+    fn the_row_window_counts_answers_overlapping_it_not_only_those_ending_in_it() {
+        let started_before_window = {
+            let mut session = new_session();
+            apply_main(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt { at: at(9, 59, 40) },
+                    assistant(
+                        at(10, 0, 2),
+                        "overlap",
+                        Some("req_1"),
+                        OPUS,
+                        Some("end_turn"),
+                        usage(0, 500),
+                    ),
+                ],
+            );
+            session
+        };
+        let ended_after_window = {
+            let mut session = new_session();
+            apply_main(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt { at: at(9, 59, 40) },
+                    assistant(
+                        at(10, 0, 10),
+                        "late",
+                        Some("req_1"),
+                        OPUS,
+                        Some("end_turn"),
+                        usage(0, 500),
+                    ),
+                ],
+            );
+            session
+        };
+        let touched_the_start_edge = {
+            let mut session = new_session();
+            apply_main(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt { at: at(9, 59, 35) },
+                    assistant(
+                        at(10, 0, 0),
+                        "edge",
+                        Some("req_1"),
+                        OPUS,
+                        Some("end_turn"),
+                        usage(0, 500),
+                    ),
+                ],
+            );
+            session
+        };
+        assert!(
+            within(
+                started_before_window
+                    .answer_speed_between(at(10, 0, 0), at(10, 0, 5))
+                    .tokens_per_second()
+                    .unwrap_or_default(),
+                500_000.0 / 22_000.0
+            ),
+            "an answer started 20 s ago and ended 3 s ago still gives a session speed"
+        );
+        assert!(
+            within(
+                ended_after_window
+                    .answer_speed_between(at(10, 0, 0), at(10, 0, 5))
+                    .tokens_per_second()
+                    .unwrap_or_default(),
+                500_000.0 / 30_000.0
+            ),
+            "an answer whose span reaches into the window counts even if it ended after it"
+        );
+        assert_eq!(
+            touched_the_start_edge
+                .answer_speed_between(at(10, 0, 0), at(10, 0, 5))
+                .tokens_per_second(),
+            None,
+            "an answer ending exactly at the window start has no share inside it"
         );
     }
 

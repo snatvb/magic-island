@@ -2173,8 +2173,8 @@ mod tests {
         let first = next_snapshot(&snapshots, Duration::from_secs(2));
         assert_eq!(
             first.live_tokens_per_second,
-            Some(80.0),
-            "a 15 s window must divide the 1 200 output tokens by 15"
+            Some(40.0),
+            "a 15 s window holds 10 of the answer's 20 s: 600 of its 1 200 tokens over 15 s"
         );
 
         seconds.store(utc("2026-12-04T12:00:40Z").timestamp(), Ordering::SeqCst);
@@ -2221,8 +2221,8 @@ mod tests {
         let first = next_snapshot(&snapshots, Duration::from_secs(2));
         assert_eq!(
             first.live_tokens_per_second,
-            Some(240.0),
-            "a 5 s window must divide the 1 200 output tokens by 5"
+            Some(36.0),
+            "a 5 s window holds 3 of the answer's 20 s: 180 of its 1 200 tokens over 5 s"
         );
 
         seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
@@ -2324,7 +2324,7 @@ mod tests {
 
         let first = next_snapshot(&snapshots, Duration::from_secs(2));
         assert_eq!(first.combined, Some(60.0));
-        assert_eq!(first.live_tokens_per_second, Some(240.0));
+        assert_eq!(first.live_tokens_per_second, Some(36.0));
 
         seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
         let started = Instant::now();
@@ -2422,7 +2422,7 @@ mod tests {
         let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
 
         let first = next_snapshot(&snapshots, Duration::from_secs(2));
-        assert_eq!(first.live_tokens_per_second, Some(240.0));
+        assert_eq!(first.live_tokens_per_second, Some(36.0));
 
         seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
         expect_no_snapshot(&snapshots, Duration::from_secs(6));

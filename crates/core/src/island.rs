@@ -412,11 +412,11 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             let window = window_delta(windows.island);
             sessions
                 .iter()
-                .map(|session| session.output_tokens_ended_between(now - window, now))
-                .sum::<u64>()
+                .map(|session| session.overlap_weighted_output_tokens_between(now - window, now))
+                .sum::<f64>()
         })
-        .filter(|tokens| *tokens > 0)
-        .map(|tokens| tokens as f64 / windows.island.seconds() as f64);
+        .filter(|tokens| *tokens > 0.0)
+        .map(|tokens| tokens / windows.island.seconds() as f64);
 
     candidates.sort_by(|a, b| {
         b.running
@@ -902,7 +902,7 @@ mod tests {
     }
 
     #[test]
-    fn the_island_speed_divides_the_last_minutes_output_by_its_window() {
+    fn the_island_speed_divides_the_output_inside_its_window_by_its_window() {
         let now = utc("2026-12-02T12:00:00Z");
         let first = running_with_output(
             Provider::Claude,
@@ -919,10 +919,15 @@ mod tests {
             600,
         );
         let snapshot = snapshot(&[first, second], &[], "2026-12-02T12:00:00Z", 0);
-        assert!(within(
-            snapshot.live_tokens_per_second.unwrap_or_default(),
-            30.0
-        ));
+        assert!(
+            within(
+                snapshot.live_tokens_per_second.unwrap_or_default(),
+                1_000.0 / 60.0
+            ),
+            "of the 1 200-token answer only its last 30 s and of the 600-token one only its \
+             last 40 s lie inside the minute: {:?}",
+            snapshot.live_tokens_per_second
+        );
     }
 
     #[test]
@@ -968,14 +973,14 @@ mod tests {
                 running_with_output(
                     Provider::Claude,
                     "older",
-                    now - TimeDelta::seconds(90),
+                    now - TimeDelta::seconds(80),
                     now - TimeDelta::seconds(20),
                     300,
                 ),
                 running_with_output(
                     Provider::OpenCode,
                     "recent",
-                    now - TimeDelta::seconds(90),
+                    now - TimeDelta::seconds(20),
                     now - TimeDelta::seconds(5),
                     150,
                 ),
@@ -994,9 +999,10 @@ mod tests {
         assert!(
             within(
                 minute.live_tokens_per_second.unwrap_or_default(),
-                450.0 / 60.0
+                350.0 / 60.0
             ),
-            "a 60 s window must count the answer that ended 20 s ago and divide by 60"
+            "a 60 s window must keep the 40 s of the answer that ended 20 s ago which lie \
+             inside it, the whole answer that ended 5 s ago, and divide by 60"
         );
         let quarter = snapshot_with_windows(
             &sessions(),
@@ -1011,9 +1017,10 @@ mod tests {
         assert!(
             within(
                 quarter.live_tokens_per_second.unwrap_or_default(),
-                150.0 / 15.0
+                100.0 / 15.0
             ),
-            "a 15 s window must drop the answer that ended 20 s ago and divide by 15"
+            "a 15 s window must keep only the last 10 s of the answer that ended 5 s ago \
+             (the one that ended 20 s ago is gone) and divide by 15"
         );
     }
 
@@ -1025,9 +1032,9 @@ mod tests {
             running_with_output(
                 Provider::Claude,
                 "fresh",
-                now - TimeDelta::seconds(90),
+                now - TimeDelta::seconds(10),
                 now - TimeDelta::seconds(3),
-                300,
+                350,
             ),
             running_with_output(
                 Provider::OpenCode,
@@ -1048,9 +1055,99 @@ mod tests {
             },
         );
         assert!(
-            within(five.live_tokens_per_second.unwrap_or_default(), 300.0 / 5.0),
-            "a 5 s window must count the answer that ended 3 s ago, drop the one that ended \
-             7 s ago and divide by 5"
+            within(five.live_tokens_per_second.unwrap_or_default(), 20.0),
+            "a 5 s window must count the 2 s of the 7 s answer that ended 3 s ago which lie \
+             inside it, drop the answer that ended 7 s ago and divide by 5"
+        );
+    }
+
+    #[test]
+    fn the_island_speed_spreads_an_answer_over_its_own_span() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let writer = running_with_output(
+            Provider::Claude,
+            "long",
+            now - TimeDelta::seconds(62),
+            now - TimeDelta::seconds(2),
+            9_000,
+        );
+        let five = snapshot_with_windows(
+            &[writer],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                island: SpeedWindow::S5,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(five.live_tokens_per_second.unwrap_or_default(), 90.0),
+            "9 000 tokens written over 60 s and ending 2 s ago must show the 3 s of its span \
+             inside the 5 s window, not 9 000 divided by 5: {:?}",
+            five.live_tokens_per_second
+        );
+    }
+
+    #[test]
+    fn an_answer_covering_the_whole_window_shows_its_own_rate() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let writer = running_with_output(
+            Provider::Claude,
+            "open",
+            now - TimeDelta::seconds(60),
+            now,
+            9_000,
+        );
+        let five = snapshot_with_windows(
+            &[writer],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                island: SpeedWindow::S5,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(five.live_tokens_per_second.unwrap_or_default(), 150.0),
+            "9 000 tokens spread over 60 s read as their own 150 t/s, not 9 000 divided by 5: \
+             {:?}",
+            five.live_tokens_per_second
+        );
+    }
+
+    #[test]
+    fn the_island_throughput_sums_parallel_writers_at_their_own_rates() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let fast = running_with_output(
+            Provider::Claude,
+            "fast",
+            now - TimeDelta::seconds(30),
+            now,
+            3_000,
+        );
+        let slower = running_with_output(
+            Provider::OpenCode,
+            "slow",
+            now - TimeDelta::seconds(30),
+            now,
+            4_200,
+        );
+        let five = snapshot_with_windows(
+            &[fast, slower],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                island: SpeedWindow::S5,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(five.live_tokens_per_second.unwrap_or_default(), 240.0),
+            "a window inside both answers must read 100 + 140 = 240 t/s: {:?}",
+            five.live_tokens_per_second
         );
     }
 
@@ -1160,7 +1257,7 @@ mod tests {
     }
 
     #[test]
-    fn combined_adds_the_speed_of_each_running_row_and_leaves_the_throughput_as_it_was() {
+    fn combined_adds_the_speed_of_each_running_row_and_the_throughput_stays_separate() {
         let now = utc("2026-12-02T12:00:00Z");
         let first = running_with_output(
             Provider::Claude,
@@ -1177,10 +1274,11 @@ mod tests {
             600,
         );
         let snapshot = snapshot(&[first, second], &[], "2026-12-02T12:00:00Z", 0);
-        assert!(within(
-            snapshot.live_tokens_per_second.unwrap_or_default(),
-            30.0
-        ));
+        assert!(
+            within(snapshot.live_tokens_per_second.unwrap_or_default(), 11.25),
+            "the minute holds 30 s of the first answer and 15 s of the second: {:?}",
+            snapshot.live_tokens_per_second
+        );
         assert!(within(snapshot.combined.unwrap_or_default(), 25.0));
     }
 
@@ -1311,8 +1409,8 @@ mod tests {
             running_with_output(
                 Provider::Claude,
                 "slow",
-                now - TimeDelta::minutes(4),
-                now - TimeDelta::minutes(2),
+                now - TimeDelta::seconds(239),
+                now - TimeDelta::seconds(119),
                 2_400,
             )
         };
@@ -1328,11 +1426,11 @@ mod tests {
         );
         assert!(
             within(faded.rows[0].tokens_per_second.unwrap_or_default(), 20.0),
-            "the 5 m row window must still show the answer that ended 2 minutes ago"
+            "the 5 m row window must still show the answer that ended just under 2 minutes ago"
         );
         assert_eq!(
             faded.combined, None,
-            "the 60 s island window must have forgotten the answer that ended 2 minutes ago"
+            "the 60 s island window must have forgotten the answer that ended 119 s ago"
         );
         let counted = snapshot_with_windows(
             &[answered()],
@@ -1346,7 +1444,7 @@ mod tests {
         );
         assert!(
             within(counted.combined.unwrap_or_default(), 20.0),
-            "the 2 m island window must still count the answer that ended 2 minutes ago: {:?}",
+            "the 2 m island window must still count the answer overlapping its first second: {:?}",
             counted.combined
         );
     }
