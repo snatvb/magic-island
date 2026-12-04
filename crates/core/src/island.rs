@@ -98,6 +98,7 @@ pub struct SessionLink {
 struct Candidate {
     row: SessionRow,
     running: bool,
+    running_agents: usize,
     running_providers: BTreeSet<Provider>,
 }
 
@@ -224,6 +225,9 @@ fn thread_candidate(
         .fold(AnswerSpeed::default(), |total, member| {
             total.joined(&member.answer_speed_between(now - window_delta(row_window), now))
         });
+    let children = running_children(root, members, prices, now, row_window);
+    let root_agent = usize::from(root.own_running_since(now).is_some());
+    let running_agents = (root_agent + children.len()).max(usize::from(running_since.is_some()));
     Candidate {
         row: SessionRow {
             id: root.id().to_string(),
@@ -239,9 +243,10 @@ fn thread_candidate(
                 .iter()
                 .filter_map(|member| member.last_activity())
                 .max(),
-            children: running_children(root, members, prices, now, row_window),
+            children,
         },
         running: running_since.is_some(),
+        running_agents,
         running_providers,
     }
 }
@@ -451,10 +456,11 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         }
     }
 
-    let running_count = candidates
+    let running_count: usize = candidates
         .iter()
         .filter(|candidate| candidate.running)
-        .count();
+        .map(|candidate| candidate.running_agents)
+        .sum();
     let collapsed = if running_count > 0 {
         Collapsed::Running {
             providers: candidates
@@ -1514,7 +1520,7 @@ mod tests {
         );
         assert!(
             within(faded.combined.unwrap_or_default(), 20.0),
-            "the 60 s island window holds no answer, so the running agent counts with its speed              since it started: {:?}",
+            "the 60 s island window holds no answer, so the running agent counts with its speed since it started: {:?}",
             faded.combined
         );
         let counted = snapshot_with_windows(
@@ -1928,6 +1934,36 @@ mod tests {
             within(snapshot.combined.unwrap_or_default(), 30.0),
             "both agents still run, so their own 20 and 10 t/s since they started must add up: {:?}",
             snapshot.combined
+        );
+    }
+
+    #[test]
+    fn the_running_count_adds_the_main_session_and_its_running_subagents() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = running_with_output(
+            Provider::Claude,
+            "parent",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(10),
+            1_200,
+        );
+        for agent in ["agent-a1", "agent-a2"] {
+            push_subagent(
+                &mut parent,
+                agent,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::seconds(50),
+                    },
+                    answer_at(now - TimeDelta::seconds(20), agent, false, 300),
+                ],
+            );
+        }
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        let (_, _, count) = running_collapse(&snapshot);
+        assert_eq!(
+            count, 3,
+            "one main session and two running subagents are three agents"
         );
     }
 
@@ -2578,7 +2614,7 @@ mod tests {
     }
 
     #[test]
-    fn children_add_no_rows_and_the_running_count_stays_one() {
+    fn children_add_no_rows_and_each_running_child_counts_as_an_agent() {
         let parent = titled(
             finished("parent", OPUS, utc("2026-12-02T11:40:00Z"), 2),
             "thread",
@@ -2607,11 +2643,14 @@ mod tests {
         let (providers, total, count) = running_collapse(&snapshot);
         assert_eq!(providers, vec![Provider::OpenCode]);
         assert!(within(total, 4.0), "{total}");
-        assert_eq!(count, 1);
+        assert_eq!(
+            count, 2,
+            "the idle parent is not working; its two running children are"
+        );
     }
 
     #[test]
-    fn a_running_thread_counts_once_and_marks_every_running_provider() {
+    fn a_running_thread_counts_its_parent_and_its_child_and_marks_every_running_provider() {
         let parent = running("parent", OPUS, utc("2026-12-02T11:55:00Z"), 2);
         let child = opencode_running("ses_child", utc("2026-12-02T11:58:00Z"), 3);
         let snapshot = linked(&[child, parent], &child_of_parent(), "2026-12-02T12:00:00Z");
@@ -2624,7 +2663,7 @@ mod tests {
         let (providers, total_usd, count) = running_collapse(&snapshot);
         assert_eq!(providers, vec![Provider::Claude, Provider::OpenCode]);
         assert!(within(total_usd, 5.0), "{total_usd}");
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
     }
 
     #[test]
@@ -2926,7 +2965,7 @@ mod tests {
         assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
         assert_eq!(snapshot.rows[0].name, "parent");
         let (_, total, count) = running_collapse(&snapshot);
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
         assert!(within(total, 5.0));
     }
 

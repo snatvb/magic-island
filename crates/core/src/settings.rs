@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use crate::pricing::ModelPrice;
 
-pub const DEFAULT_SESSION_FILTERS: [&str; 2] = ["-t3code-claude-title-", "--t3-scratch-"];
+pub const DEFAULT_SESSION_FILTERS: [&str; 1] = ["-t3code-claude-title-"];
+const RETIRED_SESSION_FILTERS: [&str; 2] = ["-t3code-claude-title-", "--t3-scratch-"];
 
 pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
@@ -379,7 +380,7 @@ impl From<RawSettings> for Settings {
         Settings {
             position: raw.position,
             prices: raw.prices,
-            session_filters: raw.session_filters,
+            session_filters: current_filters(raw.session_filters),
             share_rings,
             share_period,
             limit_ring: LimitRingMode::read(raw.limit_ring.as_ref()).unwrap_or_default(),
@@ -394,6 +395,14 @@ impl From<RawSettings> for Settings {
             row_speed_window: SpeedWindow::read(raw.row_speed_window.as_ref())
                 .unwrap_or(ROW_SPEED_DEFAULT),
         }
+    }
+}
+
+fn current_filters(stored: Vec<String>) -> Vec<String> {
+    if stored == RETIRED_SESSION_FILTERS {
+        default_session_filters()
+    } else {
+        stored
     }
 }
 
@@ -686,10 +695,17 @@ cache_write_1h = 0.0
             }
         );
         assert!(settings.prices.is_empty());
-        assert_eq!(
-            settings.session_filters,
-            vec!["-t3code-claude-title-", "--t3-scratch-"]
-        );
+        assert_eq!(settings.session_filters, vec!["-t3code-claude-title-"]);
+    }
+
+    #[test]
+    fn the_retired_default_filters_lose_the_scratch_folder_and_a_custom_list_stays() {
+        let retired =
+            Settings::from_toml(r#"session_filters = ["-t3code-claude-title-", "--t3-scratch-"]"#)
+                .unwrap();
+        assert_eq!(retired.session_filters, vec!["-t3code-claude-title-"]);
+        let custom = Settings::from_toml(r#"session_filters = ["--t3-scratch-", "mine"]"#).unwrap();
+        assert_eq!(custom.session_filters, vec!["--t3-scratch-", "mine"]);
     }
 
     #[test]

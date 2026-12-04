@@ -117,7 +117,7 @@ impl Fixture {
         self.write("J--proj-demo/bbbb2222.jsonl", BETA);
         self.write("J--proj-demo/cccc3333.jsonl", GAMMA);
         self.write("J--proj-demo/dddd4444.jsonl", DELTA);
-        self.write("C--x--t3-scratch-y/ffff6666.jsonl", SCRATCH);
+        self.write("C--x-t3code-claude-title-y/ffff6666.jsonl", SCRATCH);
         let eps = self.write("J--proj-demo/eeee5555.jsonl", EPS);
         self.set_mtime(&eps, "2026-11-19T12:00:00Z");
     }
