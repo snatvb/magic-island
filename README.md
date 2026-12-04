@@ -113,4 +113,6 @@ cargo test --workspace
 - `crates/win` — обёртки Win32: расположение окна, `WS_EX_NOACTIVATE`. Без Slint.
 - `crates/app` — Slint-интерфейс, трей, сборка `magic-island.exe`.
 
-Планы и решения лежат в `.claude/plans/` (на русском).
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE).

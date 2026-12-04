@@ -2,6 +2,7 @@
 name = "magic-island"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 magic-island-core.workspace = true
