@@ -6,19 +6,18 @@ use std::sync::{Arc, Mutex};
 
 use agent_island_core::island::LimitBar;
 use agent_island_core::limits::LimitKind;
-use agent_island_core::money::format_usd;
 use agent_island_core::session::Provider;
 use agent_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::NORMAL_WINDOW;
-use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left, token_amount};
+use crate::bridge::{LOW_LEFT, bar_kind, format_reset, provider_key, shown_left, token_amount};
 use crate::data::DataEvent;
 use crate::placement::paint_title_bar_once_created;
 use crate::{
-    ChartGeometry, ChartLayer, ChartTick, Theme, UsageAgent, UsageEntry, UsageLimit, UsageType,
-    UsageWindow,
+    ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry, UsageLimit,
+    UsageType, UsageWindow,
 };
 
 pub const PERIODS: [UsagePeriod; 3] = [
@@ -130,6 +129,13 @@ impl UsagePanel {
             };
             for_hover.hover(&window, f64::from(x));
         });
+        let for_hover_end = Rc::clone(self);
+        window.on_hover_ended(move || {
+            if let Some(window) = for_hover_end.window() {
+                window.set_hovered(false);
+                repaint_whole(&window);
+            }
+        });
     }
 
     fn window(&self) -> Option<UsageWindow> {
@@ -166,11 +172,14 @@ impl UsagePanel {
         };
         let count = report.points.len();
         let index = hover_index(share, count);
-        window.set_hovered(index >= 0);
+        let tip = chart_tip(report, index, window.get_tab() == 1);
+        window.set_hovered(tip.is_some());
         window.set_marker_share(point_share(index.max(0) as usize, count));
-        window.set_tooltip(SharedString::from(
-            tooltip(report, index, window.get_tab() == 1).as_str(),
-        ));
+        let tip = tip.unwrap_or_default();
+        window.set_tip_title(SharedString::from(tip.title.as_str()));
+        window.set_tip_rows(model(tip.rows));
+        window.set_tip_total(SharedString::from(tip.total.as_str()));
+        repaint_whole(window);
     }
 }
 
@@ -233,13 +242,18 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     render(&window, &report);
 }
 
+fn repaint_whole(window: &UsageWindow) {
+    window.set_repaint_generation(window.get_repaint_generation().wrapping_add(1));
+}
+
 fn render(window: &UsageWindow, report: &UsageReport) {
+    repaint_whole(window);
     let tokens = window.get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
     let total = if tokens {
         token_amount(report.work_tokens)
     } else {
-        let money = format_usd(report.usd);
+        let money = usd(report.usd);
         format!("{prefix}{money}")
     };
     window.set_total(SharedString::from(total.as_str()));
@@ -448,7 +462,7 @@ fn amount(value: f64, tokens: bool) -> String {
     if tokens {
         token_amount(value.max(0.0).round() as u64)
     } else {
-        format_usd(value)
+        usd(value)
     }
 }
 
@@ -458,9 +472,9 @@ fn axis_amount(value: f64, tokens: bool) -> String {
     } else if value == 0.0 {
         "$0".to_string()
     } else if value >= 1.0 && value.fract() == 0.0 {
-        format!("${value:.0}")
+        format!("${}", thousands(value as u64))
     } else {
-        format_usd(value)
+        usd(value)
     }
 }
 
@@ -616,25 +630,46 @@ fn point_share(index: usize, count: usize) -> f32 {
     (index as f64 / (count - 1) as f64) as f32
 }
 
-pub(crate) fn tooltip(report: &UsageReport, index: i32, tokens: bool) -> String {
-    if index < 0 {
-        return String::new();
-    }
-    let Some(point) = report.points.get(index as usize) else {
-        return String::new();
+#[derive(Default)]
+pub(crate) struct ChartTip {
+    title: String,
+    rows: Vec<ChartTipRow>,
+    total: String,
+}
+
+const UNKNOWN_AMOUNT: &str = "—";
+
+pub(crate) fn chart_tip(report: &UsageReport, index: i32, tokens: bool) -> Option<ChartTip> {
+    let point = report.points.get(usize::try_from(index).ok()?)?;
+    let values: Vec<(Provider, Option<f64>)> = report
+        .providers
+        .iter()
+        .map(|share| {
+            (
+                share.provider,
+                provider_value(point, share.provider, tokens),
+            )
+        })
+        .collect();
+    let shown = |value: Option<f64>| {
+        value.map_or_else(|| UNKNOWN_AMOUNT.to_string(), |value| amount(value, tokens))
     };
-    let Some(providers) = point.providers.as_ref() else {
-        return String::new();
-    };
-    let mut out = stamp(point.start_local, report.period);
-    for usage in providers {
-        out.push_str(&format!(
-            " · {} {}",
-            provider_name(usage.provider),
-            amount(value(usage, tokens), tokens)
-        ));
-    }
-    out
+    let total = point
+        .providers
+        .is_some()
+        .then(|| values.iter().filter_map(|(_, value)| *value).sum());
+    Some(ChartTip {
+        title: stamp(point.start_local, report.period),
+        rows: values
+            .iter()
+            .map(|(provider, value)| ChartTipRow {
+                provider: SharedString::from(provider_key(*provider)),
+                name: SharedString::from(provider_name(*provider)),
+                amount: SharedString::from(shown(*value).as_str()),
+            })
+            .collect(),
+        total: shown(total),
+    })
 }
 
 fn stamp(start: NaiveDateTime, period: UsagePeriod) -> String {
@@ -682,7 +717,7 @@ fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usag
         .providers
         .iter()
         .map(|share| {
-            let money = format_usd(share.usd);
+            let money = usd(share.usd);
             let count = token_amount(share.work_tokens);
             let usage_percent = percent(if tokens {
                 share_value(share.work_tokens, report.work_tokens)
@@ -715,7 +750,7 @@ fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
         ("Uncached input", token_amount(totals.input)),
         ("Cache write", token_amount(totals.cache_write)),
         ("Output", token_amount(totals.output)),
-        ("Cache savings", savings_amount(report.cache_savings_usd)),
+        ("Cache savings", usd(report.cache_savings_usd)),
     ]
     .map(|(label, amount)| {
         entry(
@@ -731,7 +766,7 @@ fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
     .collect()
 }
 
-fn savings_amount(dollars: f64) -> String {
+fn usd(dollars: f64) -> String {
     let cents = (dollars * 100.0).round() as i64;
     let sign = if cents < 0 { "-" } else { "" };
     format!(
@@ -790,7 +825,7 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
                 if tokens {
                     token_amount(part.round() as u64)
                 } else {
-                    format_usd(part)
+                    usd(part)
                 }
                 .as_str(),
             ),
@@ -812,7 +847,7 @@ fn breakdown_rows(
             .models
             .iter()
             .map(|share| {
-                let money = format_usd(share.usd);
+                let money = usd(share.usd);
                 let count = token_amount(share.work_tokens);
                 let share_text = percent(if tokens {
                     share_value(share.work_tokens, report.work_tokens)
@@ -834,7 +869,7 @@ fn breakdown_rows(
         .breakdown
         .iter()
         .map(|day| {
-            let money = format_usd(day.usd);
+            let money = usd(day.usd);
             let count = token_amount(day.work_tokens);
             entry(
                 &stamp(day.start_local, report.period),
@@ -1162,7 +1197,7 @@ mod tests {
         dollars.points[0].providers = Some(vec![used(Provider::Claude, 480.0, 1)]);
         assert_eq!(ticks(&dollars, false), ["$0", "$200", "$400", "$600"]);
         dollars.points[0].providers = Some(vec![used(Provider::Claude, 1000.0, 1)]);
-        assert_eq!(ticks(&dollars, false), ["$0", "$500", "$1000"]);
+        assert_eq!(ticks(&dollars, false), ["$0", "$500", "$1,000"]);
         let shares: Vec<f32> = chart_ticks(&chart_axis(&billions, true), true)
             .into_iter()
             .map(|tick| tick.share)
@@ -1245,11 +1280,12 @@ mod tests {
         let window = shown(report.clone());
         assert_eq!(window.get_x_left().to_string(), "Dec 4");
         assert_eq!(window.get_x_right().to_string(), "Dec 4");
+        let tip = chart_tip(&report, 0, false).expect("a card for the point");
         assert_eq!(
-            tooltip(&report, 0, false),
-            "Dec 4 · Claude $1.00",
-            "the tooltip must name the local day, not the UTC one"
+            tip.title, "Dec 4",
+            "the card must name the local day, not the UTC one"
         );
+        assert_eq!(tip.rows[0].amount, "$1.00");
     }
 
     #[test]
@@ -1288,30 +1324,81 @@ mod tests {
         assert_eq!(hover_index(0.4, 0), -1);
     }
 
+    fn card_rows(tip: &ChartTip) -> Vec<(String, String, String)> {
+        tip.rows
+            .iter()
+            .map(|row| {
+                (
+                    row.provider.to_string(),
+                    row.name.to_string(),
+                    row.amount.to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn row(provider: &str, name: &str, amount: &str) -> (String, String, String) {
+        (provider.to_string(), name.to_string(), amount.to_string())
+    }
+
     #[test]
-    fn the_tooltip_names_the_day_and_each_agent_amount() {
+    fn the_card_lists_each_agent_of_the_point_and_their_total() {
+        let money = chart_tip(&report(), 2, false).expect("a card for Nov 29");
+        assert_eq!(money.title, "Nov 29");
         assert_eq!(
-            tooltip(&report(), 2, false),
-            "Nov 29 · Claude $5200.00 · OpenCode $0.31"
+            card_rows(&money),
+            [
+                row("claude", "Claude", "$5,200.00"),
+                row("opencode", "OpenCode", "$0.31")
+            ]
         );
+        assert_eq!(money.total, "$5,200.31");
+        let tokens = chart_tip(&report(), 2, true).expect("a card for Nov 29");
         assert_eq!(
-            tooltip(&report(), 2, true),
-            "Nov 29 · Claude 300M · OpenCode 12k"
+            card_rows(&tokens),
+            [
+                row("claude", "Claude", "300M"),
+                row("opencode", "OpenCode", "12k")
+            ]
         );
-        assert_eq!(tooltip(&report(), 1, false), "");
-        assert_eq!(tooltip(&report(), -1, false), "");
+        assert_eq!(tokens.total, "300M");
+        let claude_only = chart_tip(&report(), 0, false).expect("a card for Nov 27");
+        assert_eq!(
+            card_rows(&claude_only),
+            [
+                row("claude", "Claude", "$410.20"),
+                row("opencode", "OpenCode", "$0.00")
+            ],
+            "an agent that spent nothing on a known day reads as zero, in the legend's order"
+        );
+        assert!(chart_tip(&report(), -1, false).is_none());
+        assert!(chart_tip(&report(), 3, false).is_none());
+    }
+
+    #[test]
+    fn an_unknown_point_shows_a_dash_for_every_agent_and_the_total() {
+        let tip = chart_tip(&report(), 1, false).expect("a card for Nov 28");
+        assert_eq!(tip.title, "Nov 28");
+        assert_eq!(
+            card_rows(&tip),
+            [
+                row("claude", "Claude", "—"),
+                row("opencode", "OpenCode", "—")
+            ]
+        );
+        assert_eq!(tip.total, "—");
     }
 
     #[test]
     fn the_total_agents_and_totals_come_from_the_report() {
         let window = shown(report());
-        assert_eq!(window.get_total().to_string(), "≥$5610.51");
+        assert_eq!(window.get_total().to_string(), "≥$5,610.51");
         assert_eq!(window.get_period_caption().to_string(), "Last 7 days");
         assert_eq!(window.get_chart_title().to_string(), "Daily cost");
         assert_eq!(window.get_agents().row_count(), 2);
         let first = window.get_agents().row_data(0).expect("the Claude row");
         assert_eq!(first.name.to_string(), "Claude");
-        assert_eq!(first.amount.to_string(), "$5610.20");
+        assert_eq!(first.amount.to_string(), "$5,610.20");
         assert_eq!(first.secondary.to_string(), "100.0 % · 330M tokens");
         let second = window.get_agents().row_data(1).expect("the OpenCode row");
         assert_eq!(second.amount.to_string(), "$0.31");
@@ -1372,13 +1459,40 @@ mod tests {
     }
 
     #[test]
-    fn savings_amount_groups_thousands_and_keeps_cents() {
-        assert_eq!(savings_amount(52_971.36), "$52,971.36");
-        assert_eq!(savings_amount(0.0), "$0.00");
-        assert_eq!(savings_amount(1.5), "$1.50");
-        assert_eq!(savings_amount(999.0), "$999.00");
-        assert_eq!(savings_amount(999.999), "$1,000.00");
-        assert_eq!(savings_amount(-52_971.36), "-$52,971.36");
+    fn usd_groups_thousands_and_keeps_cents() {
+        assert_eq!(usd(52_971.36), "$52,971.36");
+        assert_eq!(usd(0.0), "$0.00");
+        assert_eq!(usd(-0.004), "$0.00");
+        assert_eq!(usd(1.5), "$1.50");
+        assert_eq!(usd(999.0), "$999.00");
+        assert_eq!(usd(999.999), "$1,000.00");
+        assert_eq!(usd(1_234_567.8), "$1,234,567.80");
+        assert_eq!(usd(-52_971.36), "-$52,971.36");
+    }
+
+    #[test]
+    fn every_dollar_amount_in_the_window_groups_thousands() {
+        let window = shown(report());
+        let tick = window.get_ticks().row_data(1).expect("the $2,000 tick");
+        let opus = window.get_breakdown().row_data(0).expect("the opus row");
+        let claude = window.get_agents().row_data(0).expect("the Claude row");
+        assert_eq!(
+            [
+                window.get_total().to_string(),
+                claude.amount.to_string(),
+                tick.label.to_string(),
+                opus.amount.to_string(),
+            ],
+            ["≥$5,610.51", "$5,610.20", "$2,000", "$5,610.20"].map(String::from)
+        );
+        render(&window, &month_report());
+        let output = window.get_types().row_data(3).expect("the output type");
+        assert_eq!(output.label, "Output");
+        assert_eq!(output.amount, "$1,040.88");
+        window.set_breakdown_choice(1);
+        render(&window, &report());
+        let day = window.get_breakdown().row_data(0).expect("the newest day");
+        assert_eq!(day.amount, "$5,200.31");
     }
 
     #[test]
@@ -1499,7 +1613,7 @@ mod tests {
                 .expect("a row")
                 .secondary
                 .to_string(),
-            "100.0 % · $5610.20"
+            "100.0 % · $5,610.20"
         );
     }
 
@@ -1518,7 +1632,7 @@ mod tests {
             .collect();
         assert_eq!(labels, ["opus", "qwen"].map(String::from));
         let first = window.get_breakdown().row_data(0).expect("the first model");
-        assert_eq!(first.amount.to_string(), "$5610.20");
+        assert_eq!(first.amount.to_string(), "$5,610.20");
         assert_eq!(first.tokens.to_string(), "330M");
         window.set_breakdown_choice(1);
         render(&window, &report());
@@ -1540,7 +1654,7 @@ mod tests {
                 .expect("the newest day")
                 .amount
                 .to_string(),
-            "$5200.31"
+            "$5,200.31"
         );
     }
 
@@ -1759,7 +1873,7 @@ mod tests {
                     .to_string()
             })
             .collect();
-        assert_eq!(labels, ["$0", "$2000", "$4000", "$6000"]);
+        assert_eq!(labels, ["$0", "$2,000", "$4,000", "$6,000"]);
         assert_eq!(axis_amount(0.25, false), "$0.25");
         assert_eq!(axis_amount(1_000_000_000.0, true), "1B");
         assert_eq!(axis_amount(300_000_000.0, true), "300M");
@@ -2305,7 +2419,7 @@ mod tests {
             "the column under 'Tokens' holds tokens"
         );
         assert_eq!(
-            opus.tokens, "$5610.20",
+            opus.tokens, "$5,610.20",
             "the column under 'Cost' holds money"
         );
     }
@@ -2360,6 +2474,160 @@ mod tests {
                 y >= view.height - 0.1,
                 "OpenCode's 4k a day is drawn at ({x}, {y}) instead of near zero"
             );
+        }
+    }
+
+    const SCREEN_WIDTH: u32 = 712;
+    const SCREEN_HEIGHT: u32 = 620;
+    const CHART_HEIGHT: f32 = 150.0;
+
+    fn attached(report: &UsageReport, tab: i32) -> (UsageWindow, Rc<UsagePanel>) {
+        let window = fresh_window();
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        let panel = UsagePanel::new(handle.clone());
+        panel.attach(&window);
+        window.set_tab(tab);
+        window.set_period(period_index(report.period));
+        window.set_requested_period(period_index(report.period));
+        deliver(&handle, report.clone());
+        (window, panel)
+    }
+
+    fn pointer_to(window: &UsageWindow, (x, y): (f32, f32)) {
+        let position = slint::LogicalPosition::new(x, y);
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    }
+
+    fn over_point(window: &UsageWindow, index: usize, count: usize) -> (f32, f32) {
+        let share = index as f32 / (count - 1) as f32;
+        let width = window.get_chart_width();
+        (
+            window.get_chart_x() + (share * width).clamp(2.0, width - 2.0),
+            window.get_chart_y() + CHART_HEIGHT / 2.0,
+        )
+    }
+
+    fn ridge_report() -> UsageReport {
+        let values: Vec<Option<(f64, f64)>> = (0..30)
+            .map(|day| Some((560.0 + 40.0 * (day as f64 * 0.5).sin(), 20.0)))
+            .collect();
+        let mut report = daily(&values);
+        report.period = UsagePeriod::Days30;
+        report
+    }
+
+    fn full_render(report: &UsageReport, hovered: Option<usize>) -> Vec<slint::Rgb8Pixel> {
+        let (window, _panel) = attached(report, 1);
+        crate::test_platform::render_last_window(SCREEN_WIDTH, SCREEN_HEIGHT);
+        if let Some(index) = hovered {
+            pointer_to(&window, over_point(&window, index, report.points.len()));
+        }
+        crate::test_platform::render_last_window_to_buffer(SCREEN_WIDTH, SCREEN_HEIGHT)
+    }
+
+    fn assert_same_pixels(partial: &[slint::Rgb8Pixel], full: &[slint::Rgb8Pixel], when: &str) {
+        let width = SCREEN_WIDTH as usize;
+        let differing: Vec<(usize, usize)> = (0..partial.len())
+            .filter(|&at| partial[at] != full[at])
+            .map(|at| (at % width, at / width))
+            .collect();
+        let Some(&(x, y)) = differing.first() else {
+            return;
+        };
+        let right = differing.iter().map(|pixel| pixel.0).max().unwrap_or(x);
+        let bottom = differing.iter().map(|pixel| pixel.1).max().unwrap_or(y);
+        panic!(
+            "{when}: {} pixels differ from a full render, first at ({x}, {y}) {:?} vs {:?}, up to ({right}, {bottom})",
+            differing.len(),
+            partial[y * width + x],
+            full[y * width + x]
+        );
+    }
+
+    #[test]
+    fn a_partly_repainted_chart_matches_a_full_render() {
+        let report = ridge_report();
+        let count = report.points.len();
+        crate::test_platform::install();
+        crate::test_platform::reuse_the_buffer_of_the_next_window();
+        let (window, _panel) = attached(&report, 1);
+        let screen = crate::test_platform::last_window().expect("the reused-buffer window");
+        let mut pixels = vec![slint::Rgb8Pixel::default(); (SCREEN_WIDTH * SCREEN_HEIGHT) as usize];
+        let redraw = |pixels: &mut Vec<slint::Rgb8Pixel>| {
+            crate::test_platform::redraw_into(&screen, pixels, SCREEN_WIDTH, SCREEN_HEIGHT);
+        };
+        redraw(&mut pixels);
+        for index in [3, 4, 9, 10, 20, 21, 12] {
+            pointer_to(&window, over_point(&window, index, count));
+            redraw(&mut pixels);
+        }
+        assert_same_pixels(&pixels, &full_render(&report, Some(12)), "while hovered");
+        window
+            .window()
+            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+        redraw(&mut pixels);
+        assert_same_pixels(
+            &pixels,
+            &full_render(&report, None),
+            "after the pointer left",
+        );
+        window.invoke_tab_chosen(0);
+        redraw(&mut pixels);
+        window.invoke_tab_chosen(1);
+        redraw(&mut pixels);
+        assert_same_pixels(&pixels, &full_render(&report, None), "after a tab switch");
+    }
+
+    #[test]
+    fn hovering_without_a_press_shows_the_card() {
+        let report = report();
+        let (window, _panel) = attached(&report, 0);
+        crate::test_platform::render_last_window(SCREEN_WIDTH, SCREEN_HEIGHT);
+        pointer_to(&window, over_point(&window, 2, report.points.len()));
+        assert!(window.get_hovered(), "a plain hover shows no card");
+        assert_eq!(window.get_tip_title(), "Nov 29");
+        assert_eq!(window.get_tip_rows().row_count(), 2);
+        assert_eq!(window.get_tip_total(), "$5,200.31");
+    }
+
+    #[test]
+    fn the_card_stays_inside_the_chart_at_both_edges() {
+        let report = month_report();
+        let last = report.points.len() - 1;
+        for width in [560u32, 712, 1060] {
+            let (window, _panel) = attached(&report, 1);
+            crate::test_platform::render_last_window(width, 700);
+            let chart_width = window.get_chart_width();
+            for index in [0, last] {
+                pointer_to(&window, over_point(&window, index, report.points.len()));
+                assert!(
+                    window.get_hovered(),
+                    "no card at point {index}, width {width}"
+                );
+                let left = window.get_card_x();
+                let right = left + window.get_card_width();
+                let top = window.get_card_y();
+                let bottom = top + window.get_card_height();
+                let at = format!(
+                    "point {index}, window {width}: card {left}..{right} x {top}..{bottom} in {chart_width} x {CHART_HEIGHT}"
+                );
+                assert!(left >= 0.0 && right <= chart_width, "{at}");
+                assert!(top >= 0.0 && bottom <= CHART_HEIGHT, "{at}");
+                if index == 0 {
+                    assert!(
+                        left >= 8.0,
+                        "the card covers the line at the left edge: {at}"
+                    );
+                } else {
+                    assert!(
+                        right <= chart_width - 8.0,
+                        "the card covers the line at the right edge: {at}"
+                    );
+                }
+            }
         }
     }
 

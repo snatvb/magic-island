@@ -1,4 +1,4 @@
-import { Theme, Spinner, SegmentedChoice, SectionHeader } from "common.slint";
+import { Theme, Spinner, SegmentedChoice, SectionHeader, AgentIcon } from "common.slint";
 import { Palette, ScrollView } from "std-widgets.slint";
 
 export struct UsageEntry {
@@ -29,6 +29,12 @@ export struct ChartLayer {
     fill-commands: string,
     stroke-commands: string,
     colour: color,
+}
+
+export struct ChartTipRow {
+    provider: string,
+    name: string,
+    amount: string,
 }
 
 export struct ChartTick {
@@ -157,13 +163,87 @@ export global ChartGeometry {
     out property <float> view-height: 150;
 }
 
+component ChartCard inherits Rectangle {
+    in property <string> title;
+    in property <[ChartTipRow]> rows;
+    in property <string> total;
+    width: max(160px, card-rows.preferred-width);
+    height: card-rows.preferred-height;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.usage-separator;
+    background: Theme.card;
+    card-rows := VerticalLayout {
+        padding: 10px;
+        spacing: 5px;
+        Text {
+            text: root.title;
+            color: Theme.secondary;
+            font-size: 12px;
+        }
+        for row in root.rows : HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                AgentIcon {
+                    provider: row.provider;
+                    width: 12px;
+                    height: 12px;
+                }
+            }
+            Text {
+                text: row.name;
+                color: Theme.label;
+                font-size: 12px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: row.amount;
+                color: Theme.label;
+                font-size: 12px;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.usage-separator;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: "Total";
+                color: Theme.secondary;
+                font-size: 12px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.total;
+                color: Theme.label;
+                font-size: 12px;
+                font-weight: 600;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}
+
 component UsageChart inherits Rectangle {
     in property <[ChartLayer]> layers;
     in property <[ChartTick]> ticks;
-    in property <string> tooltip;
+    in property <string> tip-title;
+    in property <[ChartTipRow]> tip-rows;
+    in property <string> tip-total;
     in property <bool> hovered;
     in property <float> marker-share;
+    out property <length> card-x: card.x;
+    out property <length> card-y: card.y;
+    out property <length> card-width: card.width;
+    out property <length> card-height: card.height;
+    property <length> line-x: Math.round((ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width)) / 1px) * 1px;
+    property <length> card-gap: 8px;
     callback hovered-at(float);
+    callback hover-ended();
     for tick in root.ticks : Rectangle {
         y: Math.round((ChartGeometry.line-width / 2 + (1 - tick.share) * (root.height - ChartGeometry.line-width)) / 1px - 0.5) * 1px;
         width: 100%;
@@ -192,36 +272,31 @@ component UsageChart inherits Rectangle {
         stroke-width: ChartGeometry.line-width;
     }
     Rectangle {
+        x: root.line-x;
         width: 1px;
         height: 100%;
-        x: ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width);
         background: Theme.secondary;
-        visible: root.hovered && touch.has-hover;
+        visible: root.hovered;
     }
-    tip := Rectangle {
-        visible: root.hovered && touch.has-hover;
-        y: 4px;
-        x: clamp(4px, root.marker-share * root.width - self.width / 2, root.width - self.width - 4px);
-        width: tip-text.preferred-width + 16px;
-        height: tip-text.preferred-height + 10px;
-        border-radius: 6px;
-        border-width: 1px;
-        border-color: Theme.separator;
-        background: Theme.card;
-        tip-text := Text {
-            x: 8px;
-            y: 5px;
-            text: root.tooltip;
-            color: Theme.label;
-            font-size: 12px;
-        }
+    card := ChartCard {
+        visible: root.hovered;
+        title: root.tip-title;
+        rows: root.tip-rows;
+        total: root.tip-total;
+        x: clamp(root.line-x + root.card-gap + self.width <= root.width ? root.line-x + root.card-gap : root.line-x - root.card-gap - self.width, 0px, max(0px, root.width - self.width));
+        y: max(0px, Math.round((root.height - self.height) / 2 / 1px) * 1px);
     }
     touch := TouchArea {
         width: 100%;
         height: 100%;
-        moved => {
-            if root.width > 0px {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move && root.width > 0px {
                 root.hovered-at(self.mouse-x / root.width);
+            }
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                root.hover-ended();
             }
         }
     }
@@ -380,7 +455,9 @@ export component UsageWindow inherits Window {
     in property <string> x-right;
     in property <bool> hovered;
     in property <float> marker-share;
-    in property <string> tooltip;
+    in property <string> tip-title;
+    in property <[ChartTipRow]> tip-rows;
+    in property <string> tip-total;
     in property <string> types-title;
     in property <[UsageType]> types;
     in property <[UsageEntry]> totals;
@@ -391,7 +468,10 @@ export component UsageWindow inherits Window {
     out property <length> chart-x: for-chart.absolute-position.x;
     out property <length> chart-y: for-chart.absolute-position.y;
     out property <length> chart-width: for-chart.width;
-    out property <length> chart-height: for-chart.height;
+    out property <length> card-x: for-chart.card-x;
+    out property <length> card-y: for-chart.card-y;
+    out property <length> card-width: for-chart.card-width;
+    out property <length> card-height: for-chart.card-height;
     out property <length> content-right: content-col.absolute-position.x + content-col.width;
     out property <length> scroll-right: scroll.absolute-position.x + scroll.width;
     out property <length> period-switch-right: period-switch.absolute-position.x + period-switch.width;
@@ -407,9 +487,15 @@ export component UsageWindow inherits Window {
     callback tab-chosen(int);
     callback breakdown-chosen(int);
     callback hovered-at(float);
+    callback hover-ended();
+    in property <int> repaint-generation;
 
     init => {
         Palette.color-scheme = ColorScheme.dark;
+    }
+    // Slint 1.19 blends a translucent path once per overlapping dirty box, so a chart change repaints the window as one box.
+    Rectangle {
+        background: Math.mod(root.repaint-generation, 2) == 0 ? Theme.ground : root.background;
     }
     VerticalLayout {
         padding-top: root.margin;
@@ -543,11 +629,16 @@ export component UsageWindow inherits Window {
                                         height: 150px;
                                         layers: root.layers;
                                         ticks: root.ticks;
-                                        tooltip: root.tooltip;
+                                        tip-title: root.tip-title;
+                                        tip-rows: root.tip-rows;
+                                        tip-total: root.tip-total;
                                         hovered: root.hovered;
                                         marker-share: root.marker-share;
                                         hovered-at(x) => {
                                             root.hovered-at(x);
+                                        }
+                                        hover-ended => {
+                                            root.hover-ended();
                                         }
                                     }
                                 }
@@ -579,12 +670,12 @@ export component UsageWindow inherits Window {
                                 }
                             }
                         }
-                        Rectangle { height: 1px; background: Theme.separator; }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
                         SectionHeader { text: "Totals"; }
                         totals-row := TotalsRow {
                             rows: root.totals;
                         }
-                        Rectangle { height: 1px; background: Theme.separator; }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
                         SectionHeader { text: root.types-title; }
                         type-strip := TypeStrip {
                             types: root.types;
@@ -592,7 +683,7 @@ export component UsageWindow inherits Window {
                         legend := TypeLegend {
                             types: root.types;
                         }
-                        Rectangle { height: 1px; background: Theme.separator; }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
                         HorizontalLayout {
                             Text {
                                 text: "Breakdown";
