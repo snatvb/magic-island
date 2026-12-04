@@ -35,3 +35,20 @@ pub fn overlay_attributes(attributes: WindowAttributes) -> WindowAttributes {
 pub fn overlay_attributes(attributes: WindowAttributes) -> WindowAttributes {
     attributes
 }
+
+#[cfg(windows)]
+pub fn with_event_loop(selector: slint::BackendSelector) -> slint::BackendSelector {
+    selector
+}
+
+#[cfg(target_os = "macos")]
+pub fn with_event_loop(selector: slint::BackendSelector) -> slint::BackendSelector {
+    use slint::winit_030::EventLoopBuilder;
+    use slint::winit_030::winit::event_loop::EventLoop;
+    use slint::winit_030::winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+    let mut builder: EventLoopBuilder = EventLoop::with_user_event();
+    builder
+        .with_activation_policy(ActivationPolicy::Accessory)
+        .with_activate_ignoring_other_apps(false);
+    selector.with_winit_event_loop_builder(builder)
+}

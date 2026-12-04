@@ -347,7 +347,7 @@ fn find_claude_from_environment() -> Option<limits::UsageCommand> {
 }
 
 fn select_backend() -> Result<(), slint::PlatformError> {
-    slint::BackendSelector::new()
+    platform::with_event_loop(slint::BackendSelector::new())
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|attributes| {
