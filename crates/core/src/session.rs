@@ -353,6 +353,16 @@ impl Session {
             .collect()
     }
 
+    pub fn running_background_sub_sessions(&self, now: DateTime<Utc>) -> usize {
+        self.side_turns
+            .iter()
+            .filter(|(id, turn)| {
+                turn.running_since(now).is_some()
+                    && !self.streams.contains_key(&Some((**id).clone()))
+            })
+            .count()
+    }
+
     pub fn set_subagent_meta(&mut self, agent: &str, meta: SubagentMeta) -> bool {
         if self
             .subagent_meta

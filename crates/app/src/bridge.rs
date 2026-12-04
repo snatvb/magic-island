@@ -2901,6 +2901,102 @@ mod tests {
         }
     }
 
+    fn mark_peak_diff(used: f64, time_left: f64, tone: i32, has_inner: bool, scale: f32) -> i32 {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let view = |mark: TimeMark| {
+            let mut five = ring(used);
+            five.time_left_percent = time_left;
+            let rings = if has_inner {
+                let mut week = week_ring(used);
+                week.time_left_percent = time_left;
+                LimitRings {
+                    five_hour: Some(five.clone()),
+                    week: Some(week),
+                    fuller: Some(five),
+                }
+            } else {
+                LimitRings {
+                    five_hour: None,
+                    week: None,
+                    fuller: Some(five),
+                }
+            };
+            collapsed_view(
+                &snapshot(Collapsed::Idle { today_usd: 1.0 }, rings),
+                if has_inner {
+                    LimitRingMode::Both
+                } else {
+                    LimitRingMode::Fuller
+                },
+                OuterRing::FiveHour,
+                false,
+                IslandSpeedMode::Throughput,
+                mark,
+            )
+        };
+        let marked = ring_sample(&island, &view(TimeMark::On), scale, tone);
+        let bare = ring_sample(&island, &view(TimeMark::Off), scale, tone);
+        let angle = (100.0 - time_left) as f32 / 100.0 * 360.0;
+        let (low, high) = if has_inner { (4.0, 6.0) } else { (6.5, 8.5) };
+        marked
+            .points()
+            .iter()
+            .filter(|point| {
+                point.radius >= low
+                    && point.radius < high
+                    && angle_distance(point.angle, angle) <= 6.0
+            })
+            .map(|point| {
+                let a = marked.at(point);
+                let b = bare.at(point);
+                (i32::from(a.r) - i32::from(b.r))
+                    .abs()
+                    .max((i32::from(a.g) - i32::from(b.g)).abs())
+                    .max((i32::from(a.b) - i32::from(b.b)).abs())
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn the_time_mark_stays_visible_wherever_it_sits_on_the_track() {
+        for scale in [1.0f32, 1.25, 1.5] {
+            for tone in [0, 1, 2] {
+                for has_inner in [false, true] {
+                    for &(used, time_left) in &[
+                        (80.0, 10.0),
+                        (80.0, 20.0),
+                        (80.0, 21.0),
+                        (80.0, 22.0),
+                        (80.0, 23.0),
+                        (80.0, 24.0),
+                        (80.0, 25.0),
+                        (80.0, 30.0),
+                        (60.0, 40.0),
+                        (60.0, 45.0),
+                        (60.0, 97.0),
+                        (60.0, 98.0),
+                        (60.0, 99.0),
+                        (100.0, 1.0),
+                        (100.0, 3.0),
+                        (100.0, 5.0),
+                        (0.0, 50.0),
+                    ] {
+                        let peak = mark_peak_diff(used, time_left, tone, has_inner, scale);
+                        assert!(
+                            peak >= 100,
+                            "the mark over used {used} time left {time_left} at tone {tone} \
+                             on the {} ring at scale {scale} differs from what is under it \
+                             by only {peak} levels",
+                            if has_inner { "inner" } else { "outer" },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_time_mark_draws_a_white_tick_only_at_the_time_left_angle() {
         crate::test_platform::install();
@@ -3926,6 +4022,10 @@ mod tests {
         assert!(
             bar_marker_middle_is_dark(50.0),
             "away from the text the marker runs the full height of the bar"
+        );
+        assert!(
+            !bar_marker_middle_is_dark(9.0),
+            "the marker at 9 % crosses the 'Claude 5h' label on the left: only stubs may show"
         );
     }
 

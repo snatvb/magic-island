@@ -226,8 +226,20 @@ fn thread_candidate(
             total.joined(&member.answer_speed_between(now - window_delta(row_window), now))
         });
     let children = running_children(root, members, prices, now, row_window);
-    let root_agent = usize::from(root.own_running_since(now).is_some());
-    let running_agents = (root_agent + children.len()).max(usize::from(running_since.is_some()));
+    let own_turns = members
+        .iter()
+        .filter(|member| member.turn().running_since(now).is_some())
+        .count();
+    let sub_sessions = members
+        .iter()
+        .map(|member| member.running_background_sub_sessions(now))
+        .sum::<usize>();
+    let subagents = members
+        .iter()
+        .map(|member| member.running_subagents(now).len())
+        .sum::<usize>();
+    let running_agents =
+        (own_turns + sub_sessions + subagents).max(usize::from(running_since.is_some()));
     Candidate {
         row: SessionRow {
             id: root.id().to_string(),
@@ -338,12 +350,15 @@ fn member_speeds(
     member: &Session,
     now: DateTime<Utc>,
     window: SpeedWindow,
+    row_window: SpeedWindow,
 ) -> impl Iterator<Item = f64> + '_ {
     let from = now - window_delta(window);
+    let row_from = now - window_delta(row_window);
     let own = member.own_running_since(now).and_then(|since| {
         window_or_run_speed(
             member.own_answer_speed(from, now),
             member.own_answer_speed(since, now),
+            member.own_answer_speed(row_from, now).answer_ms > 0,
         )
     });
     let subagents = member
@@ -353,15 +368,23 @@ fn member_speeds(
             window_or_run_speed(
                 member.subagent_answer_speed(subagent.agent, from, now),
                 member.subagent_answer_speed(subagent.agent, subagent.running_since, now),
+                member
+                    .subagent_answer_speed(subagent.agent, row_from, now)
+                    .answer_ms
+                    > 0,
             )
         });
     own.into_iter().chain(subagents)
 }
 
-fn window_or_run_speed(window: AnswerSpeed, run: AnswerSpeed) -> Option<f64> {
+fn window_or_run_speed(
+    window: AnswerSpeed,
+    run: AnswerSpeed,
+    answered_in_row: bool,
+) -> Option<f64> {
     window
         .tokens_per_second()
-        .or_else(|| run.tokens_per_second())
+        .or_else(|| answered_in_row.then_some(run.tokens_per_second())?)
 }
 
 fn window_delta(window: SpeedWindow) -> TimeDelta {
@@ -448,7 +471,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
                 .is_some_and(|at| at >= day_start && at < day_end);
         if is_today {
             for &member in thread {
-                for speed in member_speeds(member, now, windows.island) {
+                for speed in member_speeds(member, now, windows.island, windows.row) {
                     combined = Some(combined.unwrap_or(0.0) + speed);
                 }
             }
@@ -792,6 +815,7 @@ mod tests {
     use crate::opencode::{OpenCodeAnswer, SessionTotals};
     use crate::pricing::{ModelPrice, Speed, TokenUsage};
     use crate::session::{Stream, SubagentMeta};
+    use crate::turn::TurnEvent;
     use chrono::FixedOffset;
 
     const OPUS: &str = "claude-opus-5-5";
@@ -1927,13 +1951,163 @@ mod tests {
         );
         let windows = SpeedWindows {
             island: SpeedWindow::S5,
-            row: SpeedWindow::S5,
+            row: SpeedWindow::M5,
         };
         let snapshot = snapshot_with_windows(&[parent], &[], "2026-12-02T12:00:00Z", 0, windows);
         assert!(
             within(snapshot.combined.unwrap_or_default(), 30.0),
-            "both agents still run, so their own 20 and 10 t/s since they started must add up: {:?}",
+            "both agents still run and answered inside the 5 m row window, so their own 20 \
+             and 10 t/s since they started must add up: {:?}",
             snapshot.combined
+        );
+    }
+
+    #[test]
+    fn combined_drops_the_run_speed_of_an_agent_idle_past_the_row_window() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let waiter = |idle: TimeDelta| {
+            running_with_output(
+                Provider::Claude,
+                "waiter",
+                now - idle - TimeDelta::seconds(60),
+                now - idle,
+                3_000,
+            )
+        };
+        let windows = SpeedWindows {
+            island: SpeedWindow::M1,
+            row: SpeedWindow::M5,
+        };
+        let waiting = snapshot_with_windows(
+            &[waiter(TimeDelta::seconds(90))],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            windows,
+        );
+        assert!(
+            within(waiting.combined.unwrap_or_default(), 50.0),
+            "an agent waiting on a tool keeps its 3 000 tokens over 60 s as 50 t/s while it \
+             is inside the row window: {:?}",
+            waiting.combined
+        );
+        let idle = snapshot_with_windows(
+            &[waiter(TimeDelta::minutes(9))],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            windows,
+        );
+        assert_eq!(idle.rows[0].tokens_per_second, None);
+        assert_eq!(
+            idle.combined, None,
+            "nine minutes without an answer is past the row window, the row shows no speed \
+             and Combined must not show one either: {:?}",
+            idle.combined
+        );
+    }
+
+    #[test]
+    fn a_child_with_a_closed_turn_counts_only_its_running_subagent() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let child_with_subagent = || {
+            let mut child = finished("child", OPUS, now - TimeDelta::minutes(5), 1);
+            running_subagent(
+                &mut child,
+                "agent-bg",
+                now - TimeDelta::seconds(60),
+                now - TimeDelta::seconds(30),
+                600,
+            );
+            child
+        };
+        let parent = titled(
+            finished("parent", OPUS, now - TimeDelta::minutes(15), 2),
+            "thread",
+        );
+        let links = [link(
+            (Provider::Claude, "child"),
+            (Provider::Claude, "parent"),
+        )];
+        let thread = linked(
+            &[parent, child_with_subagent()],
+            &links,
+            "2026-12-02T12:00:00Z",
+        );
+        assert_eq!(thread.rows.len(), 1);
+        assert_eq!(thread.rows[0].children.len(), 2);
+        let (_, _, count) = running_collapse(&thread);
+        assert_eq!(
+            count, 1,
+            "the child's own turn is closed, only its background subagent works"
+        );
+        assert!(
+            within(thread.combined.unwrap_or_default(), 20.0),
+            "Combined counts the one working agent: {:?}",
+            thread.combined
+        );
+        let alone = snapshot(&[child_with_subagent()], &[], "2026-12-02T12:00:00Z", 0);
+        let (_, _, count) = running_collapse(&alone);
+        assert_eq!(
+            count, 1,
+            "the same session as a root must count the same one agent"
+        );
+    }
+
+    #[test]
+    fn a_thread_counts_its_busy_opencode_sub_sessions_beside_the_main_turn() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let main = |closing: bool| {
+            let mut session = Session::new(Provider::OpenCode, "ses_main".to_string());
+            push(
+                &mut session,
+                [
+                    ClaudeRecord::Prompt {
+                        at: now - TimeDelta::minutes(2),
+                    },
+                    answer_at(now - TimeDelta::seconds(10), "msg_1", closing, 1_200),
+                ],
+            );
+            session.apply_side_turn("ses_c1", TurnEvent::Open(now - TimeDelta::seconds(40)));
+            session.apply_side_turn("ses_c2", TurnEvent::Open(now - TimeDelta::seconds(30)));
+            session
+        };
+        let working = snapshot(&[main(false)], &[], "2026-12-02T12:00:00Z", 0);
+        let (_, _, count) = running_collapse(&working);
+        assert_eq!(
+            count, 3,
+            "the main turn plus its two busy sub-sessions are three agents"
+        );
+        let resting = snapshot(&[main(true)], &[], "2026-12-02T12:00:00Z", 0);
+        let (_, _, count) = running_collapse(&resting);
+        assert_eq!(
+            count, 2,
+            "with the main turn closed only the two busy sub-sessions work"
+        );
+    }
+
+    #[test]
+    fn a_thread_whose_only_worker_is_a_subagent_marked_finished_still_counts_one() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = finished("parent", OPUS, now - TimeDelta::minutes(10), 2);
+        running_subagent(
+            &mut parent,
+            "agent-a1",
+            now - TimeDelta::seconds(60),
+            now - TimeDelta::seconds(30),
+            600,
+        );
+        parent.set_subagent_meta("agent-a1", sub_meta(Some("worker"), None, true));
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(
+            snapshot.rows[0].children.is_empty(),
+            "{:?}",
+            snapshot.rows[0]
+        );
+        let (_, _, count) = running_collapse(&snapshot);
+        assert_eq!(
+            count, 1,
+            "the thread still shows as running, so at least one agent works in it"
         );
     }
 
