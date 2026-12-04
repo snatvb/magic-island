@@ -61,8 +61,7 @@ component Ring inherits Rectangle {
     if root.known && root.left > 0 && !root.refreshing : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: root.size;
-        viewbox-height: root.size;
+        fit: preserve;
         stroke: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : Theme.label;
         stroke-width: root.stroke * 1px;
         stroke-line-cap: round;
@@ -83,8 +82,7 @@ component Ring inherits Rectangle {
     if root.has-inner && root.inner-known && root.inner-left > 0 : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: root.size;
-        viewbox-height: root.size;
+        fit: preserve;
         stroke: root.inner-tone == 2 ? Theme.red : root.inner-tone == 1 ? Theme.yellow : Theme.secondary;
         stroke-width: root.stroke * 1px;
         stroke-line-cap: round;
@@ -104,8 +102,7 @@ component Ring inherits Rectangle {
     if root.refreshing : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: root.size;
-        viewbox-height: root.size;
+        fit: preserve;
         stroke: Theme.spinner;
         stroke-width: root.stroke * 1px;
         MoveTo {

@@ -20,6 +20,7 @@ pub struct CollapsedView {
     pub speed: String,
     pub count: i32,
     pub providers: Vec<String>,
+    pub ring_visible: bool,
     pub has_inner: bool,
     pub outer_ring: Option<RingView>,
     pub inner_ring: Option<RingView>,
@@ -133,6 +134,7 @@ pub fn collapsed_view(
         speed,
         count,
         providers,
+        ring_visible: mode != LimitRingMode::Off,
         has_inner,
         outer_ring,
         inner_ring,
@@ -158,6 +160,7 @@ pub fn demo_view(step: u32) -> CollapsedView {
         } else {
             Vec::new()
         },
+        ring_visible: true,
         has_inner: true,
         outer_ring: Some(ring_view(used_percent)),
         inner_ring: Some(ring_view(45.0)),
@@ -178,7 +181,7 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
             .collect();
         island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
     }
-    island.set_ring_visible(view.outer_ring.is_some() || view.inner_ring.is_some());
+    island.set_ring_visible(view.ring_visible);
     island.set_ring_has_inner(view.has_inner);
     island.set_ring_known(view.outer_ring.is_some());
     if let Some(ring) = view.outer_ring {
@@ -698,6 +701,7 @@ mod tests {
                 speed: String::new(),
                 count: 2,
                 providers: vec!["claude".to_string()],
+                ring_visible: true,
                 has_inner: false,
                 outer_ring: Some(RingView {
                     left_percent: 37.5,
@@ -719,6 +723,7 @@ mod tests {
                 speed: String::new(),
                 count: 0,
                 providers: Vec::new(),
+                ring_visible: true,
                 has_inner: true,
                 outer_ring: None,
                 inner_ring: None,
@@ -2586,5 +2591,36 @@ mod tests {
             (big_area - big_expected).abs() < 0.02 * big_expected + 0.5,
             "dominant slice area {big_area} != {big_expected}"
         );
+    }
+    #[test]
+    fn unknown_limits_keep_the_ring_slot_in_every_mode_but_off() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let unknown = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+        show_collapsed(
+            &island,
+            &collapsed_view(&unknown, LimitRingMode::Off, OuterRing::FiveHour),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        let off = island.get_pill_width();
+        for mode in [
+            LimitRingMode::Both,
+            LimitRingMode::FiveHour,
+            LimitRingMode::Week,
+            LimitRingMode::Fuller,
+        ] {
+            let view = collapsed_view(&unknown, mode, OuterRing::FiveHour);
+            assert!(
+                view.ring_visible,
+                "{mode:?} hides the ring while limits are unknown"
+            );
+            show_collapsed(&island, &view);
+            crate::test_platform::render_last_window(640, 200);
+            assert!(
+                island.get_pill_width() > off,
+                "{mode:?} pill is as narrow as Off while limits are unknown"
+            );
+            assert!(!island.get_ring_known());
+        }
     }
 }
