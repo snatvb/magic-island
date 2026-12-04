@@ -454,16 +454,7 @@ impl Session {
                 state
                     .messages
                     .iter()
-                    .map(|message| {
-                        prices
-                            .cost_with_report(
-                                &self.model_ids[message.model as usize],
-                                &message.usage,
-                                message.speed,
-                                message.reported_cost(),
-                            )
-                            .unwrap_or_default()
-                    })
+                    .map(|message| self.message_cost(prices, message))
                     .sum()
             })
     }
@@ -719,6 +710,17 @@ impl Session {
             .sum()
     }
 
+    fn message_cost(&self, prices: &PriceTable, message: &StoredMessage) -> f64 {
+        prices
+            .cost_with_report(
+                &self.model_ids[message.model as usize],
+                &message.usage,
+                message.speed,
+                message.reported_cost(),
+            )
+            .unwrap_or_default()
+    }
+
     fn costs_by_model(
         &self,
         prices: &PriceTable,
@@ -727,14 +729,7 @@ impl Session {
         let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
         for message in self.stored_messages().filter(|message| within(message.at)) {
             let model = self.model_ids[message.model as usize].as_str();
-            let cost = prices
-                .cost_with_report(
-                    model,
-                    &message.usage,
-                    message.speed,
-                    message.reported_cost(),
-                )
-                .unwrap_or_default();
+            let cost = self.message_cost(prices, message);
             *totals.entry(model).or_default() += cost;
         }
         totals.into_iter().collect()
@@ -1260,6 +1255,37 @@ mod tests {
             [ClaudeRecord::Prompt { at: at(10, 5, 0) }],
         );
         assert_eq!(session.turn().running_since(at(10, 6, 0)), None);
+    }
+
+    #[test]
+    fn a_side_turn_of_a_registered_subagent_is_not_the_sessions_own_turn() {
+        let mut session = new_session();
+        apply_subagent(
+            &mut session,
+            "agent-1",
+            [ClaudeRecord::Prompt { at: at(10, 0, 0) }],
+        );
+        assert_eq!(
+            session.running_since(at(10, 0, 5)),
+            Some(at(10, 0, 0)),
+            "the session stopped looking running while its subagent's turn was open"
+        );
+        assert_eq!(
+            session.own_running_since(at(10, 0, 5)),
+            None,
+            "the subagent's own side turn counted as the session's own running turn"
+        );
+    }
+
+    #[test]
+    fn a_side_turn_without_a_stream_counts_as_the_sessions_own_turn() {
+        let mut session = new_session();
+        session.apply_side_turn("t3-member", TurnEvent::Open(at(10, 0, 0)));
+        assert_eq!(
+            session.own_running_since(at(10, 0, 5)),
+            Some(at(10, 0, 0)),
+            "a thread member without its own stream did not keep the session running"
+        );
     }
 
     #[test]

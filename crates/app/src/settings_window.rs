@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak as RcWeak};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -22,7 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 use crate::NORMAL_WINDOW;
 use crate::bridge;
 use crate::config;
-use crate::data::{Clock, DataEvent, SpeedWindowSwitches};
+use crate::data::{Clock, DataEvent};
 use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
 use crate::{IslandWindow, PriceRowView, SettingsWindow, Theme};
 
@@ -281,12 +281,7 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
 }
 
 pub struct ShareRingsHandle {
-    pub mode: Arc<AtomicU8>,
-    pub period: Arc<AtomicU8>,
-    pub limit_ring: Arc<AtomicU8>,
-    pub outer_ring: Arc<AtomicU8>,
-    pub time_mark: Arc<AtomicU8>,
-    pub speed: SpeedWindowSwitches,
+    pub switches: bridge::DisplaySwitches,
     pub clock: Clock,
     pub odometers: Rc<bridge::IslandOdometers>,
 }
@@ -781,7 +776,10 @@ impl SettingsPanel {
     }
 
     fn set_share_rings(&self, rings: ShareRings) {
-        self.rings.mode.store(rings.index(), Ordering::Relaxed);
+        self.rings
+            .switches
+            .rings
+            .store(rings.index(), Ordering::Relaxed);
         self.settings.borrow_mut().share_rings = rings;
         self.save_share_choices();
         if let Some(window) = self.shown() {
@@ -792,7 +790,10 @@ impl SettingsPanel {
     }
 
     fn set_share_period(&self, period: SharePeriod) {
-        self.rings.period.store(period.index(), Ordering::Relaxed);
+        self.rings
+            .switches
+            .period
+            .store(period.index(), Ordering::Relaxed);
         self.settings.borrow_mut().share_period = period;
         self.save_share_choices();
         if let Some(window) = self.shown() {
@@ -834,23 +835,19 @@ impl SettingsPanel {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {
-            let settings = self.settings.borrow();
-            self.rings.odometers.show_expanded(
-                &island,
-                &bridge::expanded_view(
-                    &snapshot,
-                    (self.rings.clock)(),
-                    settings.share_rings,
-                    settings.share_period,
-                    settings.show_speed,
-                ),
-            );
+            let now = (self.rings.clock)();
+            self.rings
+                .odometers
+                .show_expanded(&island, &self.rings.switches.expanded(&snapshot, now));
         }
     }
 
     fn set_limit_ring(&self, mode: LimitRingMode) {
         self.choose(&LIMIT_RING, mode, |rings, mode| {
-            rings.limit_ring.store(mode.index(), Ordering::Relaxed);
+            rings
+                .switches
+                .limit_ring
+                .store(mode.index(), Ordering::Relaxed);
         });
         if let Some(window) = self.shown() {
             window.set_limit_ring(i32::from(mode.index()));
@@ -861,7 +858,10 @@ impl SettingsPanel {
 
     fn set_outer_ring(&self, outer: OuterRing) {
         self.choose(&OUTER_RING, outer, |rings, outer| {
-            rings.outer_ring.store(outer.index(), Ordering::Relaxed);
+            rings
+                .switches
+                .outer_ring
+                .store(outer.index(), Ordering::Relaxed);
         });
         if let Some(window) = self.shown() {
             window.set_outer_ring(i32::from(outer.index()));
@@ -871,7 +871,10 @@ impl SettingsPanel {
 
     fn set_time_mark(&self, mark: TimeMark) {
         self.choose(&TIME_MARK, mark, |rings, mark| {
-            rings.time_mark.store(mark.index(), Ordering::Relaxed);
+            rings
+                .switches
+                .time_mark
+                .store(mark.index(), Ordering::Relaxed);
         });
         if let Some(window) = self.shown() {
             window.set_time_mark(i32::from(mark.index()));
@@ -880,7 +883,7 @@ impl SettingsPanel {
     }
 
     fn set_show_speed(&self, show_speed: bool) {
-        self.rings.speed.set_shown(show_speed);
+        self.rings.switches.speed.set_shown(show_speed);
         self.settings.borrow_mut().show_speed = show_speed;
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
@@ -901,7 +904,7 @@ impl SettingsPanel {
 
     fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
         self.choose(&ISLAND_SPEED_MODE, mode, |rings, mode| {
-            rings.speed.set_mode(mode);
+            rings.switches.speed.set_mode(mode);
         });
         if let Some(window) = self.shown() {
             window.set_island_speed_mode(i32::from(mode.index()));
@@ -913,7 +916,7 @@ impl SettingsPanel {
 
     fn set_island_speed_window(&self, speed: SpeedWindow) {
         self.choose(&ISLAND_SPEED_WINDOW, speed, |rings, speed| {
-            rings.speed.set_island(speed);
+            rings.switches.speed.set_island(speed);
         });
         if let Some(window) = self.shown() {
             window.set_island_window(i32::from(speed.index()));
@@ -923,7 +926,7 @@ impl SettingsPanel {
 
     fn set_row_speed_window(&self, speed: SpeedWindow) {
         self.choose(&ROW_SPEED_WINDOW, speed, |rings, speed| {
-            rings.speed.set_row(speed);
+            rings.switches.speed.set_row(speed);
         });
         if let Some(window) = self.shown() {
             window.set_row_window(i32::from(speed.index()));
@@ -951,18 +954,9 @@ impl SettingsPanel {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {
-            let settings = self.settings.borrow();
-            self.rings.odometers.show_collapsed(
-                &island,
-                &bridge::collapsed_view(
-                    &snapshot,
-                    settings.limit_ring,
-                    settings.outer_ring,
-                    settings.show_speed,
-                    settings.island_speed_mode,
-                    settings.time_mark,
-                ),
-            );
+            self.rings
+                .odometers
+                .show_collapsed(&island, &self.rings.switches.collapsed(&snapshot));
         }
     }
 }
@@ -970,6 +964,7 @@ impl SettingsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::SpeedWindowSwitches;
     use agent_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
     use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
     use agent_island_core::pricing::TokenUsage;
@@ -1422,12 +1417,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot_with(models)))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -1927,12 +1927,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -2005,7 +2010,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         panel.set_share_rings(ShareRings::Tokens);
         assert_eq!(
-            panel.rings.mode.load(Ordering::Relaxed),
+            panel.rings.switches.rings.load(Ordering::Relaxed),
             ShareRings::Tokens.index()
         );
         assert_eq!(panel.settings.borrow().share_rings, ShareRings::Tokens);
@@ -2029,7 +2034,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         panel.set_share_period(SharePeriod::Month);
         assert_eq!(
-            panel.rings.period.load(Ordering::Relaxed),
+            panel.rings.switches.period.load(Ordering::Relaxed),
             SharePeriod::Month.index()
         );
         assert_eq!(panel.settings.borrow().share_period, SharePeriod::Month);
@@ -2048,7 +2053,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         panel.set_share_rings(ShareRings::Off);
         assert_eq!(
-            panel.rings.mode.load(Ordering::Relaxed),
+            panel.rings.switches.rings.load(Ordering::Relaxed),
             ShareRings::Off.index()
         );
         assert_eq!(panel.settings.borrow().share_rings, ShareRings::Off);
@@ -2081,7 +2086,7 @@ mod tests {
             window.invoke_limit_ring_changed(index);
             assert_eq!(panel.settings.borrow().limit_ring, mode, "segment {index}");
             assert_eq!(
-                LimitRingMode::from_index(panel.rings.limit_ring.load(Ordering::Relaxed)),
+                LimitRingMode::from_index(panel.rings.switches.limit_ring.load(Ordering::Relaxed)),
                 mode,
                 "segment {index}"
             );
@@ -2119,7 +2124,7 @@ mod tests {
         window.invoke_outer_ring_changed(0);
         assert_eq!(panel.settings.borrow().outer_ring, OuterRing::FiveHour);
         assert_eq!(
-            OuterRing::from_index(panel.rings.outer_ring.load(Ordering::Relaxed)),
+            OuterRing::from_index(panel.rings.switches.outer_ring.load(Ordering::Relaxed)),
             OuterRing::FiveHour
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2188,10 +2193,10 @@ mod tests {
         );
         window.invoke_island_window_changed(SpeedWindow::M5.index() as i32);
         assert_eq!(panel.settings.borrow().island_speed_window, SpeedWindow::M5);
-        assert_eq!(panel.rings.speed.island(), SpeedWindow::M5);
+        assert_eq!(panel.rings.switches.speed.island(), SpeedWindow::M5);
         window.invoke_row_window_changed(SpeedWindow::S30.index() as i32);
         assert_eq!(panel.settings.borrow().row_speed_window, SpeedWindow::S30);
-        assert_eq!(panel.rings.speed.row(), SpeedWindow::S30);
+        assert_eq!(panel.rings.switches.speed.row(), SpeedWindow::S30);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("island_speed_window = \"5m\""), "{text}");
         assert!(text.contains("row_speed_window = \"30s\""), "{text}");
@@ -2274,7 +2279,7 @@ mod tests {
             SpeedWindow::M1,
             "an unknown island index did not fall back to 60 s"
         );
-        assert_eq!(panel.rings.speed.island(), SpeedWindow::M1);
+        assert_eq!(panel.rings.switches.speed.island(), SpeedWindow::M1);
         assert_eq!(window.get_island_window(), SpeedWindow::M1.index() as i32);
         window.invoke_row_window_changed(SpeedWindow::ALL.len() as i32);
         assert_eq!(
@@ -2282,7 +2287,7 @@ mod tests {
             SpeedWindow::M5,
             "an unknown row index did not fall back to 5 m"
         );
-        assert_eq!(panel.rings.speed.row(), SpeedWindow::M5);
+        assert_eq!(panel.rings.switches.speed.row(), SpeedWindow::M5);
         assert_eq!(window.get_row_window(), SpeedWindow::M5.index() as i32);
         window.invoke_island_window_changed(-1);
         assert_eq!(
@@ -2304,7 +2309,7 @@ mod tests {
             "a negative rings index chose the first segment instead of the default"
         );
         assert_eq!(
-            ShareRings::from_index(panel.rings.mode.load(Ordering::Relaxed)),
+            ShareRings::from_index(panel.rings.switches.rings.load(Ordering::Relaxed)),
             ShareRings::Money
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2348,7 +2353,10 @@ mod tests {
             panel.settings.borrow().island_speed_mode,
             IslandSpeedMode::Throughput
         );
-        assert_eq!(panel.rings.speed.mode(), IslandSpeedMode::Throughput);
+        assert_eq!(
+            panel.rings.switches.speed.mode(),
+            IslandSpeedMode::Throughput
+        );
         assert!(
             !window.get_island_window_dimmed(),
             "the island window stayed dim after the mode went back to Throughput"
@@ -2481,12 +2489,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -2540,12 +2553,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -2576,7 +2594,7 @@ mod tests {
         window.invoke_time_mark_changed(TimeMark::On.index() as i32);
         assert_eq!(panel.settings.borrow().time_mark, TimeMark::On);
         assert_eq!(
-            panel.rings.time_mark.load(Ordering::Relaxed),
+            panel.rings.switches.time_mark.load(Ordering::Relaxed),
             TimeMark::On.index()
         );
         let saved = std::fs::read_to_string(&path).unwrap();
@@ -2607,23 +2625,22 @@ mod tests {
         snapshot.live_tokens_per_second = Some(240.0);
         snapshot.combined = Some(98.4);
         let (events, _received) = mpsc::channel();
+        let chosen = Settings {
+            show_speed: true,
+            ..Settings::default()
+        };
         let panel = SettingsPanel::new(
             island.as_weak(),
             Rc::new(Cell::new(None)),
-            Rc::new(RefCell::new(Settings {
-                show_speed: true,
-                ..Settings::default()
-            })),
+            Rc::new(RefCell::new(chosen.clone())),
             Some(path),
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &chosen,
+                    SpeedWindowSwitches::from_settings(&chosen),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -2635,6 +2652,69 @@ mod tests {
             island.get_speed().to_string(),
             "98 t/s",
             "the open island kept the throughput number after the click chose Combined"
+        );
+    }
+
+    #[test]
+    fn a_settings_click_keeps_the_held_island_speed() {
+        use agent_island_core::session::Provider;
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("held-speed-click");
+        let path = scratch.file("session_filters = []\n");
+        let mut measured = snapshot_with(&[]);
+        measured.collapsed = Collapsed::Running {
+            providers: vec![Provider::Claude],
+            total_usd: 2.0,
+            count: 1,
+        };
+        measured.live_tokens_per_second = Some(240.0);
+        let (events, _received) = mpsc::channel();
+        let latest = Arc::new(Mutex::new(Some(measured.clone())));
+        let chosen = Settings {
+            show_speed: true,
+            island_speed_mode: IslandSpeedMode::Throughput,
+            ..Settings::default()
+        };
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(chosen.clone())),
+            Some(path),
+            events,
+            latest.clone(),
+            ShareRingsHandle {
+                switches: bridge::DisplaySwitches::from_settings(
+                    &chosen,
+                    SpeedWindowSwitches::from_settings(&chosen),
+                ),
+                clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
+            },
+        );
+        let data_loop = panel.rings.switches.clone();
+        panel
+            .rings
+            .odometers
+            .show_collapsed(&island, &data_loop.collapsed(&measured));
+        assert_eq!(island.get_speed().to_string(), "240 t/s");
+        let mut gap = measured.clone();
+        gap.live_tokens_per_second = None;
+        assert_eq!(
+            data_loop.collapsed(&gap).speed,
+            "240 t/s",
+            "the data loop itself lost the number while the running session went quiet"
+        );
+        panel
+            .rings
+            .odometers
+            .show_collapsed(&island, &data_loop.collapsed(&gap));
+        *latest.lock().expect("the latest snapshot") = Some(gap.clone());
+        panel.set_limit_ring(LimitRingMode::Off);
+        assert_eq!(
+            island.get_speed().to_string(),
+            "240 t/s",
+            "clicking a ring setting blanked the number the island still holds"
         );
     }
 
@@ -3110,7 +3190,7 @@ mod tests {
         panel.attach(&window);
         assert_eq!(window.get_share_rings(), ShareRings::Money.index() as i32);
         window.invoke_share_rings_changed(0);
-        assert_eq!(panel.rings.mode.load(Ordering::Relaxed), 0);
+        assert_eq!(panel.rings.switches.rings.load(Ordering::Relaxed), 0);
         assert_eq!(
             Settings::from_toml(&std::fs::read_to_string(&path).unwrap())
                 .unwrap()
@@ -3145,7 +3225,7 @@ mod tests {
             window.invoke_share_rings_changed(index);
             assert_eq!(panel.settings.borrow().share_rings, mode, "segment {index}");
             assert_eq!(
-                ShareRings::from_index(panel.rings.mode.load(Ordering::Relaxed)),
+                ShareRings::from_index(panel.rings.switches.rings.load(Ordering::Relaxed)),
                 mode,
                 "segment {index}"
             );
@@ -3412,7 +3492,7 @@ mod tests {
             let y = 40.0 + step as f32 * 2.0;
             click(window, x, y);
             keep_island_window_live(window, panel);
-            if panel.rings.speed.island() == SpeedWindow::M5 {
+            if panel.rings.switches.speed.island() == SpeedWindow::M5 {
                 return Some(y);
             }
         }
@@ -3437,7 +3517,7 @@ mod tests {
             let y = 40.0 + step as f32 * 2.0;
             click(window, x, y);
             keep_island_window_live(window, panel);
-            if panel.rings.speed.island() == SpeedWindow::M5 {
+            if panel.rings.switches.speed.island() == SpeedWindow::M5 {
                 return Some(y);
             }
         }
@@ -3554,12 +3634,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -3629,12 +3714,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -3643,7 +3733,7 @@ mod tests {
         panel.attach(&window);
         window.invoke_show_speed_changed(1);
         assert!(panel.settings.borrow().show_speed);
-        assert!(panel.rings.speed.shown());
+        assert!(panel.rings.switches.speed.shown());
         assert_eq!(island.get_speed().to_string(), "240 t/s");
         assert_eq!(
             island.get_rows().row_data(0).unwrap().speed.to_string(),
@@ -3688,12 +3778,17 @@ mod tests {
             events,
             latest.clone(),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },
@@ -3792,12 +3887,17 @@ mod tests {
             events,
             Arc::new(Mutex::new(None)),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
-                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-                speed: SpeedWindowSwitches::default(),
+                switches: bridge::DisplaySwitches::from_settings(
+                    &Settings {
+                        share_rings: ShareRings::Money,
+                        share_period: SharePeriod::Week,
+                        limit_ring: LimitRingMode::Both,
+                        outer_ring: OuterRing::FiveHour,
+                        time_mark: TimeMark::On,
+                        ..Settings::default()
+                    },
+                    SpeedWindowSwitches::default(),
+                ),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
             },

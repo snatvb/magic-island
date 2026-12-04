@@ -103,8 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _presence_driver = presence_driver::PresenceDriver::start(&island);
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
-    let switches =
-        bridge::DisplaySwitches::from_settings(&settings.borrow(), speed_switches.clone());
+    let switches = bridge::DisplaySwitches::from_settings(&settings.borrow(), speed_switches);
 
     let demo_width = options.demo_width;
     let weak = island.as_weak();
@@ -239,12 +238,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data_events.clone(),
         latest.clone(),
         settings_window::ShareRingsHandle {
-            mode: switches.rings.clone(),
-            period: switches.period.clone(),
-            limit_ring: switches.limit_ring.clone(),
-            outer_ring: switches.outer_ring.clone(),
-            time_mark: switches.time_mark.clone(),
-            speed: speed_switches,
+            switches: switches.clone(),
             clock: config::clock_from_options(&options),
             odometers: odometers.clone(),
         },
