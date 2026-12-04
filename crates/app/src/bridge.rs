@@ -46,7 +46,7 @@ pub struct RingView {
     pub tone: RingTone,
 }
 
-const LOW_LEFT: f64 = 10.0;
+pub(crate) const LOW_LEFT: f64 = 10.0;
 const WARNING_LEFT: f64 = 30.0;
 
 pub const UNKNOWN_TOTAL: &str = "—";
@@ -3457,10 +3457,16 @@ mod tests {
 
     #[test]
     fn the_real_share_row_splits_the_panel_the_way_the_probe_measures_it() {
-        let _island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+        let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
         let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let details_row_height = 16.0;
+        let above_details = (island.get_island_y() + island.get_expanded_height()
+            - 2.0 * details_row_height) as usize;
         let mut xs: Vec<usize> = Vec::new();
         for (index, pixel) in buffer.iter().enumerate() {
+            if index / 640 >= above_details {
+                continue;
+            }
             let brightest = pixel
                 .r
                 .max(pixel.g)

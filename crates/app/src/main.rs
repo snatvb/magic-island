@@ -142,6 +142,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let apply_switches = switches.clone();
     let apply_clock = config::clock_from_options(&options);
     let apply_pending = pending_apply.clone();
+    let apply_usage = usage_handle.clone();
     island.on_snapshot_arrived(move || {
         if !apply_pending.swap(false, Ordering::Relaxed) {
             return;
@@ -157,6 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             apply_odometers.show_collapsed(&island, &collapsed);
         }
         apply_odometers.show_expanded(&island, &expanded);
+        usage_window::push_limits(&apply_usage, &snapshot.bars, apply_clock());
     });
 
     let demo_timer = Timer::default();
@@ -257,6 +259,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let slot = Rc::clone(&usage_slot);
         Rc::new(move || panel.open(&slot))
     };
+    let open_for_details = Rc::clone(&open_usage) as Rc<dyn Fn()>;
+    island.on_open_details(move || {
+        open_for_details();
+    });
     tray::wire_tray(
         &island_tray,
         placed.clone(),

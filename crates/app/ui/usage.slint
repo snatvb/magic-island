@@ -30,6 +30,20 @@ export struct ChartLayer {
     colour: color,
 }
 
+export struct UsageLimit {
+    name: string,
+    caption: string,
+    left-line: string,
+    percent: string,
+    refill: string,
+    inside: string,
+    resets: string,
+    remaining: float,
+    time-left: float,
+    kind: int,
+    low: bool,
+}
+
 component Cell inherits Rectangle {
     in property <string> value;
     Text {
@@ -169,6 +183,153 @@ component UsageChart inherits Rectangle {
     }
 }
 
+component LimitStripItem inherits Rectangle {
+    in property <UsageLimit> limit;
+    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 ? Theme.purple : Theme.purple-light;
+    property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
+    height: strip-rows.preferred-height;
+    strip-rows := VerticalLayout {
+        width: 100%;
+        alignment: start;
+        spacing: 3px;
+        Text {
+            text: root.limit.caption;
+            color: Theme.secondary;
+            font-size: 11px;
+            font-family: "Segoe UI Symbol";
+        }
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.fill;
+            clip: true;
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.filled;
+                background: root.ink;
+            }
+            Rectangle {
+                x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
+                width: 4px;
+                height: 100%;
+                background: Theme.ground;
+                Rectangle {
+                    x: 1px;
+                    width: 2px;
+                    background: Theme.label;
+                }
+            }
+        }
+        Text {
+            text: root.limit.left-line;
+            color: Theme.secondary;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+}
+
+component LimitDetailRow inherits Rectangle {
+    in property <UsageLimit> limit;
+    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 ? Theme.purple : Theme.purple-light;
+    property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
+    height: detail.preferred-height;
+    detail := VerticalLayout {
+        width: 100%;
+        alignment: start;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.limit.name;
+                color: Theme.label;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.limit.refill;
+                color: Theme.secondary;
+                font-size: 12px;
+                font-family: "Segoe UI Symbol";
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.limit.percent;
+                color: Theme.label;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-stretch: 0;
+            }
+            Text {
+                text: "left";
+                color: Theme.secondary;
+                font-size: 11px;
+                horizontal-stretch: 0;
+                vertical-alignment: bottom;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Rectangle {
+            height: 30px;
+            border-radius: 8px;
+            background: Theme.fill;
+            clip: true;
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.filled;
+                background: root.ink;
+            }
+            Rectangle {
+                x: parent.width * root.filled;
+                width: parent.width * (1 - root.filled);
+                clip: true;
+                Image {
+                    width: 400px;
+                    height: parent.height;
+                    source: @image-url("assets/overrun.png");
+                    horizontal-tiling: repeat;
+                    vertical-tiling: repeat;
+                }
+            }
+            Rectangle {
+                x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
+                width: 4px;
+                height: 100%;
+                background: Theme.ground;
+                Rectangle {
+                    x: 1px;
+                    width: 2px;
+                    background: Theme.label;
+                }
+            }
+            Text {
+                x: 8px;
+                width: parent.width - 16px;
+                text: root.limit.inside;
+                color: Theme.label;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                x: parent.width - self.preferred-width - 8px;
+                width: self.preferred-width;
+                height: 100%;
+                text: root.limit.resets;
+                color: Theme.secondary;
+                font-size: 12px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
 export component UsageWindow inherits Window {
     title: "Usage";
     icon: @image-url("assets/tray.png");
@@ -203,6 +364,7 @@ export component UsageWindow inherits Window {
     in property <[UsageType]> types;
     in property <[UsageEntry]> totals;
     in property <[UsageEntry]> breakdown;
+    in property <[UsageLimit]> limits;
     out property <length> chart-x: for-chart.absolute-position.x;
     out property <length> chart-y: for-chart.absolute-position.y;
     out property <length> chart-width: for-chart.width;
@@ -258,6 +420,21 @@ export component UsageWindow inherits Window {
             }
         }
         Rectangle { height: 20px; }
+        HorizontalLayout {
+            height: 44px;
+            spacing: 12px;
+            for item in root.limits : LimitStripItem {
+                limit: item;
+                horizontal-stretch: 1;
+            }
+            if root.limits.length == 0 : Text {
+                text: "Limits not known yet";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle { height: 16px; }
         scroll := ScrollView {
             content-y: -root.scroll-y;
             content-height: content-col.preferred-height;
@@ -266,10 +443,13 @@ export component UsageWindow inherits Window {
                 width: scroll.visible-width;
                 alignment: start;
                 spacing: 14px;
-                if root.tab == 2 : Text {
-                    text: "Limits — coming next";
-                    color: Theme.secondary;
-                    font-size: 14px;
+                if root.tab == 2 : VerticalLayout {
+                    width: scroll.visible-width;
+                    alignment: start;
+                    spacing: 16px;
+                    for item in root.limits : LimitDetailRow {
+                        limit: item;
+                    }
                 }
                 body := Rectangle {
                     visible: root.tab != 2 && !root.loading;
