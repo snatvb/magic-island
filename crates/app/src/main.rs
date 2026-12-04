@@ -11,6 +11,7 @@ mod drag;
 mod dump;
 mod hover_driver;
 mod limits;
+mod odometer;
 mod opencode_source;
 mod placement;
 mod position;
@@ -20,6 +21,7 @@ mod t3_source;
 #[cfg(test)]
 mod test_platform;
 mod tray;
+mod usage_window;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
