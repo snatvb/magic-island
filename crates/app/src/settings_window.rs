@@ -13,8 +13,9 @@ use agent_island_core::pricing::{
     parse_price_input,
 };
 use agent_island_core::settings::{
-    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
-    SpeedWindow, labels,
+    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
+    OUTER_RING, OuterRing, Position, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
+    SharePeriod, ShareRings, SpeedWindow, Stored, labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -400,7 +401,7 @@ impl SettingsPanel {
         });
         self.bind_choice(
             window,
-            self.settings.borrow().share_rings,
+            &SHARE_RINGS,
             SettingsWindow::set_share_rings,
             SettingsWindow::set_share_rings_options,
             |window, callback| window.on_share_rings_changed(callback),
@@ -409,7 +410,7 @@ impl SettingsPanel {
         window.set_share_period_dimmed(self.settings.borrow().share_rings == ShareRings::Off);
         self.bind_choice(
             window,
-            self.settings.borrow().share_period,
+            &SHARE_PERIOD,
             SettingsWindow::set_share_period,
             SettingsWindow::set_share_period_options,
             |window, callback| window.on_share_period_changed(callback),
@@ -417,7 +418,7 @@ impl SettingsPanel {
         );
         self.bind_choice(
             window,
-            self.settings.borrow().limit_ring,
+            &LIMIT_RING,
             SettingsWindow::set_limit_ring,
             SettingsWindow::set_limit_ring_options,
             |window, callback| window.on_limit_ring_changed(callback),
@@ -426,7 +427,7 @@ impl SettingsPanel {
         window.set_outer_ring_dimmed(self.settings.borrow().limit_ring != LimitRingMode::Both);
         self.bind_choice(
             window,
-            self.settings.borrow().outer_ring,
+            &OUTER_RING,
             SettingsWindow::set_outer_ring,
             SettingsWindow::set_outer_ring_options,
             |window, callback| window.on_outer_ring_changed(callback),
@@ -439,7 +440,7 @@ impl SettingsPanel {
         });
         self.bind_choice(
             window,
-            self.settings.borrow().island_speed_mode,
+            &ISLAND_SPEED_MODE,
             SettingsWindow::set_island_speed_mode,
             SettingsWindow::set_island_speed_mode_options,
             |window, callback| window.on_island_speed_mode_changed(callback),
@@ -448,7 +449,7 @@ impl SettingsPanel {
         self.repaint_speed_dimming(window);
         self.bind_choice(
             window,
-            self.settings.borrow().island_speed_window,
+            &ISLAND_SPEED_WINDOW,
             SettingsWindow::set_island_window,
             SettingsWindow::set_island_window_options,
             |window, callback| window.on_island_window_changed(callback),
@@ -456,7 +457,7 @@ impl SettingsPanel {
         );
         self.bind_choice(
             window,
-            self.settings.borrow().row_speed_window,
+            &ROW_SPEED_WINDOW,
             SettingsWindow::set_row_window,
             SettingsWindow::set_row_window_options,
             |window, callback| window.on_row_window_changed(callback),
@@ -467,7 +468,7 @@ impl SettingsPanel {
     fn bind_choice<C: Choice>(
         self: &Rc<Self>,
         window: &SettingsWindow,
-        value: C,
+        stored: &'static Stored<C>,
         set_selected: fn(&SettingsWindow, i32),
         set_options: fn(&SettingsWindow, ModelRc<SharedString>),
         register: impl FnOnce(&SettingsWindow, Box<dyn FnMut(i32)>),
@@ -482,12 +483,18 @@ impl SettingsPanel {
                     .collect::<Vec<SharedString>>(),
             ))),
         );
-        set_selected(window, i32::from(value.index()));
+        set_selected(
+            window,
+            i32::from((stored.field)(&mut self.settings.borrow_mut()).index()),
+        );
         let for_choice = Rc::clone(self);
         register(
             window,
             Box::new(move |index| {
-                on_choice(&for_choice, C::from_index(index.max(0) as u8));
+                let chosen = u8::try_from(index).map_or(stored.default, |known| {
+                    C::from_index_or(known, stored.default)
+                });
+                on_choice(&for_choice, chosen);
             }),
         );
     }
@@ -800,18 +807,18 @@ impl SettingsPanel {
         }
     }
 
-    fn save_choice<C: Choice>(
+    fn choose<C: Choice>(
         &self,
+        stored: &'static Stored<C>,
         value: C,
-        key: &str,
-        retired: &[&str],
-        not_saved: &str,
-        fresh: impl FnOnce(&mut Settings, C),
+        remember: fn(&ShareRingsHandle, C),
     ) {
+        remember(&self.rings, value);
+        *(stored.field)(&mut self.settings.borrow_mut()) = value;
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_choice(path, key, retired, not_saved, value, fresh));
+            .map(|path| config::save_choice(path, stored, value));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -837,17 +844,9 @@ impl SettingsPanel {
     }
 
     fn set_limit_ring(&self, mode: LimitRingMode) {
-        self.rings.limit_ring.store(mode.index(), Ordering::Relaxed);
-        self.settings.borrow_mut().limit_ring = mode;
-        self.save_choice(
-            mode,
-            "limit_ring",
-            &[],
-            "the limit ring was not saved",
-            |settings, mode| {
-                settings.limit_ring = mode;
-            },
-        );
+        self.choose(&LIMIT_RING, mode, |rings, mode| {
+            rings.limit_ring.store(mode.index(), Ordering::Relaxed);
+        });
         if let Some(window) = self.shown() {
             window.set_limit_ring(i32::from(mode.index()));
             window.set_outer_ring_dimmed(mode != LimitRingMode::Both);
@@ -856,19 +855,9 @@ impl SettingsPanel {
     }
 
     fn set_outer_ring(&self, outer: OuterRing) {
-        self.rings
-            .outer_ring
-            .store(outer.index(), Ordering::Relaxed);
-        self.settings.borrow_mut().outer_ring = outer;
-        self.save_choice(
-            outer,
-            "outer_ring",
-            &[],
-            "the outer ring was not saved",
-            |settings, outer| {
-                settings.outer_ring = outer;
-            },
-        );
+        self.choose(&OUTER_RING, outer, |rings, outer| {
+            rings.outer_ring.store(outer.index(), Ordering::Relaxed);
+        });
         if let Some(window) = self.shown() {
             window.set_outer_ring(i32::from(outer.index()));
         }
@@ -896,17 +885,9 @@ impl SettingsPanel {
     }
 
     fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
-        self.rings.speed.set_mode(mode);
-        self.settings.borrow_mut().island_speed_mode = mode;
-        self.save_choice(
-            mode,
-            "island_speed_mode",
-            &[],
-            "the island speed mode was not saved",
-            |settings, mode| {
-                settings.island_speed_mode = mode;
-            },
-        );
+        self.choose(&ISLAND_SPEED_MODE, mode, |rings, mode| {
+            rings.speed.set_mode(mode);
+        });
         if let Some(window) = self.shown() {
             window.set_island_speed_mode(i32::from(mode.index()));
             self.repaint_speed_dimming(&window);
@@ -916,17 +897,9 @@ impl SettingsPanel {
     }
 
     fn set_island_speed_window(&self, speed: SpeedWindow) {
-        self.rings.speed.set_island(speed);
-        self.settings.borrow_mut().island_speed_window = speed;
-        self.save_choice(
-            speed,
-            "island_speed_window",
-            &["pill_speed_window"],
-            "the island speed window was not saved",
-            |settings, speed| {
-                settings.island_speed_window = speed;
-            },
-        );
+        self.choose(&ISLAND_SPEED_WINDOW, speed, |rings, speed| {
+            rings.speed.set_island(speed);
+        });
         if let Some(window) = self.shown() {
             window.set_island_window(i32::from(speed.index()));
         }
@@ -934,17 +907,9 @@ impl SettingsPanel {
     }
 
     fn set_row_speed_window(&self, speed: SpeedWindow) {
-        self.rings.speed.set_row(speed);
-        self.settings.borrow_mut().row_speed_window = speed;
-        self.save_choice(
-            speed,
-            "row_speed_window",
-            &[],
-            "the row speed window was not saved",
-            |settings, speed| {
-                settings.row_speed_window = speed;
-            },
-        );
+        self.choose(&ROW_SPEED_WINDOW, speed, |rings, speed| {
+            rings.speed.set_row(speed);
+        });
         if let Some(window) = self.shown() {
             window.set_row_window(i32::from(speed.index()));
         }
@@ -2270,6 +2235,66 @@ mod tests {
     }
 
     #[test]
+    fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("speed-windows-unknown-index");
+        let path = scratch.file("show_speed = true\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        window.invoke_island_window_changed(SpeedWindow::S5.index() as i32);
+        window.invoke_row_window_changed(SpeedWindow::S5.index() as i32);
+        window.invoke_island_window_changed(SpeedWindow::ALL.len() as i32);
+        assert_eq!(
+            panel.settings.borrow().island_speed_window,
+            SpeedWindow::M1,
+            "an unknown island index did not fall back to 60 s"
+        );
+        assert_eq!(panel.rings.speed.island(), SpeedWindow::M1);
+        assert_eq!(window.get_island_window(), SpeedWindow::M1.index() as i32);
+        window.invoke_row_window_changed(SpeedWindow::ALL.len() as i32);
+        assert_eq!(
+            panel.settings.borrow().row_speed_window,
+            SpeedWindow::M5,
+            "an unknown row index did not fall back to 5 m"
+        );
+        assert_eq!(panel.rings.speed.row(), SpeedWindow::M5);
+        assert_eq!(window.get_row_window(), SpeedWindow::M5.index() as i32);
+        window.invoke_island_window_changed(-1);
+        assert_eq!(
+            panel.settings.borrow().island_speed_window,
+            SpeedWindow::M1,
+            "a negative island index chose the first segment instead of the default"
+        );
+        window.invoke_row_window_changed(-1);
+        assert_eq!(
+            panel.settings.borrow().row_speed_window,
+            SpeedWindow::M5,
+            "a negative row index chose the first segment instead of the default"
+        );
+        window.invoke_share_rings_changed(ShareRings::Tokens.index() as i32);
+        window.invoke_share_rings_changed(-1);
+        assert_eq!(
+            panel.settings.borrow().share_rings,
+            ShareRings::Money,
+            "a negative rings index chose the first segment instead of the default"
+        );
+        assert_eq!(
+            ShareRings::from_index(panel.rings.mode.load(Ordering::Relaxed)),
+            ShareRings::Money
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("island_speed_window = \"60s\""),
+            "the fallback did not save: {text}"
+        );
+        assert!(
+            text.contains("row_speed_window = \"5m\""),
+            "the fallback did not save: {text}"
+        );
+    }
+
+    #[test]
     fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
         crate::test_platform::install();
         let scratch = Scratch::new("speed-mode-save");
@@ -3116,7 +3141,7 @@ mod tests {
         segment_x(
             window.get_period_control_x(),
             window.get_period_control_width(),
-            3.0,
+            SharePeriod::ALL.len() as f32,
             index,
         )
     }
@@ -3125,7 +3150,7 @@ mod tests {
         segment_x(
             window.get_outer_control_x(),
             window.get_outer_control_width(),
-            2.0,
+            OuterRing::ALL.len() as f32,
             index,
         )
     }
@@ -3134,7 +3159,7 @@ mod tests {
         segment_x(
             window.get_speed_mode_control_x(),
             window.get_speed_mode_control_width(),
-            2.0,
+            IslandSpeedMode::ALL.len() as f32,
             index,
         )
     }
@@ -3143,7 +3168,7 @@ mod tests {
         segment_x(
             window.get_island_window_control_x(),
             window.get_island_window_control_width(),
-            6.0,
+            SpeedWindow::ALL.len() as f32,
             index,
         )
     }

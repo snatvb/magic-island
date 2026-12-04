@@ -21,7 +21,10 @@ use agent_island_core::opencode::OpenCodeStore;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::scan::{cold_scan_paths, ingest_order};
 use agent_island_core::session::{Provider, Session};
-use agent_island_core::settings::{Choice, IslandSpeedMode, Settings, SpeedWindow, SpeedWindows};
+use agent_island_core::settings::{
+    Choice, ISLAND_SPEED_DEFAULT, IslandSpeedMode, ROW_SPEED_DEFAULT, Settings, SpeedWindow,
+    SpeedWindows,
+};
 use agent_island_core::store::SessionStore;
 
 use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
@@ -123,11 +126,11 @@ impl SpeedWindowSwitches {
     }
 
     pub fn island(&self) -> SpeedWindow {
-        SpeedWindow::from_index(self.island.load(Ordering::Relaxed))
+        SpeedWindow::from_index_or(self.island.load(Ordering::Relaxed), ISLAND_SPEED_DEFAULT)
     }
 
     pub fn row(&self) -> SpeedWindow {
-        SpeedWindow::from_index(self.row.load(Ordering::Relaxed))
+        SpeedWindow::from_index_or(self.row.load(Ordering::Relaxed), ROW_SPEED_DEFAULT)
     }
 
     pub fn mode(&self) -> IslandSpeedMode {

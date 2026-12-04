@@ -6,8 +6,8 @@ use agent_island_core::island::week_start;
 use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
-    Choice, Position, Settings, SharePeriod, ShareRings, with_choice, with_position,
-    with_price_changes, with_share_rings, with_show_speed,
+    Choice, Position, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings, Stored,
+    with_choice, with_position, with_price_changes, with_share_rings, with_show_speed,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
@@ -189,34 +189,25 @@ pub fn save_share_rings(
 ) -> std::io::Result<()> {
     save_field(
         path,
-        "the share rings were not saved",
+        SHARE_RINGS.not_saved,
         |text| with_share_rings(text, rings, period),
         || {
-            Settings {
-                share_rings: rings,
-                share_period: period,
-                ..Settings::default()
-            }
-            .to_toml()
+            let mut settings = Settings::default();
+            *(SHARE_RINGS.field)(&mut settings) = rings;
+            *(SHARE_PERIOD.field)(&mut settings) = period;
+            settings.to_toml()
         },
     )
 }
 
-pub fn save_choice<C: Choice>(
-    path: &Path,
-    key: &str,
-    retired: &[&str],
-    not_saved: &str,
-    value: C,
-    fresh: impl FnOnce(&mut Settings, C),
-) -> std::io::Result<()> {
+pub fn save_choice<C: Choice>(path: &Path, stored: &Stored<C>, value: C) -> std::io::Result<()> {
     save_field(
         path,
-        not_saved,
-        |text| with_choice(text, key, retired, value),
+        stored.not_saved,
+        |text| with_choice(text, stored, value),
         || {
             let mut settings = Settings::default();
-            fresh(&mut settings, value);
+            *(stored.field)(&mut settings) = value;
             settings.to_toml()
         },
     )
@@ -401,72 +392,10 @@ mod tests {
     use std::collections::HashMap;
     use std::fs;
 
-    use agent_island_core::settings::{IslandSpeedMode, LimitRingMode, OuterRing, SpeedWindow};
-
-    fn save_limit_ring(path: &Path, mode: LimitRingMode) -> std::io::Result<()> {
-        save_choice(
-            path,
-            "limit_ring",
-            &[],
-            "the limit ring was not saved",
-            mode,
-            |settings, mode| {
-                settings.limit_ring = mode;
-            },
-        )
-    }
-
-    fn save_outer_ring(path: &Path, outer: OuterRing) -> std::io::Result<()> {
-        save_choice(
-            path,
-            "outer_ring",
-            &[],
-            "the outer ring was not saved",
-            outer,
-            |settings, outer| {
-                settings.outer_ring = outer;
-            },
-        )
-    }
-
-    fn save_island_speed_mode(path: &Path, mode: IslandSpeedMode) -> std::io::Result<()> {
-        save_choice(
-            path,
-            "island_speed_mode",
-            &[],
-            "the island speed mode was not saved",
-            mode,
-            |settings, mode| {
-                settings.island_speed_mode = mode;
-            },
-        )
-    }
-
-    fn save_island_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
-        save_choice(
-            path,
-            "island_speed_window",
-            &["pill_speed_window"],
-            "the island speed window was not saved",
-            window,
-            |settings, window| {
-                settings.island_speed_window = window;
-            },
-        )
-    }
-
-    fn save_row_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
-        save_choice(
-            path,
-            "row_speed_window",
-            &[],
-            "the row speed window was not saved",
-            window,
-            |settings, window| {
-                settings.row_speed_window = window;
-            },
-        )
-    }
+    use agent_island_core::settings::{
+        ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
+        OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SpeedWindow,
+    };
 
     struct TempDir {
         path: PathBuf,
@@ -968,7 +897,7 @@ mod tests {
     fn save_island_speed_mode_creates_a_file_with_the_choice_when_it_is_missing() {
         let dir = TempDir::new("save-speed-mode-new");
         let file = dir.path.join("settings.toml");
-        save_island_speed_mode(&file, IslandSpeedMode::Combined).unwrap();
+        save_choice(&file, &ISLAND_SPEED_MODE, IslandSpeedMode::Combined).unwrap();
         assert_eq!(
             read_back(&file).island_speed_mode,
             IslandSpeedMode::Combined
@@ -982,7 +911,7 @@ mod tests {
             "settings.toml",
             "start_hidden = true\nshow_speed = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
         );
-        save_island_speed_mode(&file, IslandSpeedMode::Combined).unwrap();
+        save_choice(&file, &ISLAND_SPEED_MODE, IslandSpeedMode::Combined).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("start_hidden = true"), "{text}");
         assert!(text.contains("island_speed_mode = \"combined\""), "{text}");
@@ -1015,7 +944,7 @@ mod tests {
     fn save_limit_ring_creates_a_file_with_the_choice_when_it_is_missing() {
         let dir = TempDir::new("save-ring-new");
         let file = dir.path.join("settings.toml");
-        save_limit_ring(&file, LimitRingMode::Week).unwrap();
+        save_choice(&file, &LIMIT_RING, LimitRingMode::Week).unwrap();
         assert_eq!(read_back(&file).limit_ring, LimitRingMode::Week);
     }
 
@@ -1027,7 +956,7 @@ mod tests {
             "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
         );
         let before = fs::read_to_string(&file).unwrap();
-        save_limit_ring(&file, LimitRingMode::Fuller).unwrap();
+        save_choice(&file, &LIMIT_RING, LimitRingMode::Fuller).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("limit_ring = \"fuller\""), "{text}");
         assert!(!text.contains("outer_ring"), "{text}");
@@ -1052,7 +981,7 @@ mod tests {
     fn save_outer_ring_writes_the_week_choice_and_leaves_the_limit_ring_key_absent() {
         let dir = TempDir::new("save-outer-week");
         let file = dir.write("settings.toml", "session_filters = []\n");
-        save_outer_ring(&file, OuterRing::Week).unwrap();
+        save_choice(&file, &OUTER_RING, OuterRing::Week).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("outer_ring = \"week\""), "{text}");
         assert!(!text.contains("limit_ring"), "{text}");
@@ -1066,7 +995,7 @@ mod tests {
             "settings.toml",
             "session_filters = []\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
         );
-        save_island_speed_window(&file, SpeedWindow::S15).unwrap();
+        save_choice(&file, &ISLAND_SPEED_WINDOW, SpeedWindow::S15).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("island_speed_window = \"15s\""), "{text}");
         assert!(
@@ -1091,7 +1020,7 @@ mod tests {
             "settings.toml",
             "session_filters = [\"-x-\"]\nstart_hidden = true\npill_speed_window = \"30s\"\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
         );
-        save_island_speed_window(&file, SpeedWindow::S15).unwrap();
+        save_choice(&file, &ISLAND_SPEED_WINDOW, SpeedWindow::S15).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("island_speed_window = \"15s\""), "{text}");
         assert!(!text.contains("pill_speed_window"), "{text}");
@@ -1112,7 +1041,7 @@ mod tests {
     fn save_row_speed_window_creates_a_file_with_the_choice_and_the_default_island() {
         let dir = TempDir::new("save-row-window");
         let file = dir.path.join("settings.toml");
-        save_row_speed_window(&file, SpeedWindow::M2).unwrap();
+        save_choice(&file, &ROW_SPEED_WINDOW, SpeedWindow::M2).unwrap();
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.contains("row_speed_window = \"2m\""), "{text}");
         assert!(text.contains("island_speed_window = \"60s\""), "{text}");
@@ -1129,7 +1058,7 @@ mod tests {
         let dir = TempDir::new("save-ring-half-typed");
         let half_typed = "session_filters = []\n[prices.other\n".to_string();
         let file = dir.write("settings.toml", &half_typed);
-        let error = save_limit_ring(&file, LimitRingMode::Both).unwrap_err();
+        let error = save_choice(&file, &LIMIT_RING, LimitRingMode::Both).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         assert!(
             error.to_string().contains("the limit ring was not saved"),

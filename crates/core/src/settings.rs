@@ -4,7 +4,7 @@ use crate::pricing::ModelPrice;
 
 pub const DEFAULT_SESSION_FILTERS: [&str; 2] = ["-t3code-claude-title-", "--t3-scratch-"];
 
-pub trait Choice: Copy + PartialEq + Default + 'static {
+pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
     const LABELS: &'static [&'static str];
 
@@ -17,11 +17,18 @@ pub trait Choice: Copy + PartialEq + Default + 'static {
             .unwrap_or_default() as u8
     }
 
-    fn from_index(index: u8) -> Self {
+    fn from_index_or(index: u8, fallback: Self) -> Self {
         Self::ALL
             .get(usize::from(index))
             .copied()
-            .unwrap_or_default()
+            .unwrap_or(fallback)
+    }
+
+    fn from_index(index: u8) -> Self
+    where
+        Self: Default,
+    {
+        Self::from_index_or(index, Self::default())
     }
 
     fn of_word(word: &str) -> Option<Self> {
@@ -216,12 +223,6 @@ pub enum SpeedWindow {
 
 pub const ISLAND_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M1;
 pub const ROW_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M5;
-
-impl Default for SpeedWindow {
-    fn default() -> SpeedWindow {
-        ROW_SPEED_DEFAULT
-    }
-}
 
 impl Choice for SpeedWindow {
     const ALL: &'static [Self] = &[
@@ -418,6 +419,70 @@ impl Settings {
     }
 }
 
+pub struct Stored<C> {
+    pub key: &'static str,
+    pub retired: &'static [&'static str],
+    pub not_saved: &'static str,
+    pub field: fn(&mut Settings) -> &mut C,
+    pub default: C,
+}
+
+pub const SHARE_RINGS: Stored<ShareRings> = Stored {
+    key: "share_rings",
+    retired: &[],
+    not_saved: "the share rings were not saved",
+    field: |settings| &mut settings.share_rings,
+    default: ShareRings::Money,
+};
+
+pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
+    key: "share_period",
+    retired: &[],
+    not_saved: "the share period was not saved",
+    field: |settings| &mut settings.share_period,
+    default: SharePeriod::Week,
+};
+
+pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
+    key: "limit_ring",
+    retired: &[],
+    not_saved: "the limit ring was not saved",
+    field: |settings| &mut settings.limit_ring,
+    default: LimitRingMode::Both,
+};
+
+pub const OUTER_RING: Stored<OuterRing> = Stored {
+    key: "outer_ring",
+    retired: &[],
+    not_saved: "the outer ring was not saved",
+    field: |settings| &mut settings.outer_ring,
+    default: OuterRing::FiveHour,
+};
+
+pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
+    key: "island_speed_mode",
+    retired: &[],
+    not_saved: "the island speed mode was not saved",
+    field: |settings| &mut settings.island_speed_mode,
+    default: IslandSpeedMode::Throughput,
+};
+
+pub const ISLAND_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
+    key: "island_speed_window",
+    retired: &["pill_speed_window"],
+    not_saved: "the island speed window was not saved",
+    field: |settings| &mut settings.island_speed_window,
+    default: ISLAND_SPEED_DEFAULT,
+};
+
+pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
+    key: "row_speed_window",
+    retired: &[],
+    not_saved: "the row speed window was not saved",
+    field: |settings| &mut settings.row_speed_window,
+    default: ROW_SPEED_DEFAULT,
+};
+
 pub fn with_position(text: &str, position: &Position) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
@@ -432,11 +497,11 @@ pub fn with_share_rings(text: &str, rings: ShareRings, period: SharePeriod) -> O
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert(
-        "share_rings".to_string(),
+        SHARE_RINGS.key.to_string(),
         toml::Value::String(rings.word().to_string()),
     );
     table.insert(
-        "share_period".to_string(),
+        SHARE_PERIOD.key.to_string(),
         toml::Value::String(period.word().to_string()),
     );
     toml::to_string(&table).ok()
@@ -449,14 +514,14 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
-pub fn with_choice<C: Choice>(text: &str, key: &str, retired: &[&str], value: C) -> Option<String> {
+pub fn with_choice<C: Choice>(text: &str, stored: &Stored<C>, value: C) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert(
-        key.to_string(),
+        stored.key.to_string(),
         toml::Value::String(value.word().to_string()),
     );
-    for old in retired {
+    for old in stored.retired {
         table.remove(*old);
     }
     toml::to_string(&table).ok()
@@ -1151,6 +1216,17 @@ monitor = "\\\\.\\DISPLAY1""#,
     }
 
     #[test]
+    fn every_stored_default_is_the_default_of_its_choice() {
+        assert_eq!(SHARE_RINGS.default, ShareRings::default());
+        assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
+        assert_eq!(LIMIT_RING.default, LimitRingMode::default());
+        assert_eq!(OUTER_RING.default, OuterRing::default());
+        assert_eq!(ISLAND_SPEED_MODE.default, IslandSpeedMode::default());
+        assert_eq!(ISLAND_SPEED_WINDOW.default, ISLAND_SPEED_DEFAULT);
+        assert_eq!(ROW_SPEED_WINDOW.default, ROW_SPEED_DEFAULT);
+    }
+
+    #[test]
     fn every_limit_ring_mode_round_trips_as_a_lowercase_word() {
         for (word, mode) in [
             ("both", LimitRingMode::Both),
@@ -1271,7 +1347,11 @@ monitor = "\\\\.\\DISPLAY1""#,
             (5, "5m", SpeedWindow::M5),
         ] {
             assert_eq!(window.index(), index, "{word}");
-            assert_eq!(SpeedWindow::from_index(index), window, "{word}");
+            assert_eq!(
+                SpeedWindow::from_index_or(index, ISLAND_SPEED_DEFAULT),
+                window,
+                "{word}"
+            );
             assert_eq!(SpeedWindow::of_word(word), Some(window), "{word}");
             let text = format!("island_speed_window = \"{word}\"\n");
             let settings = Settings::from_toml(&text)
@@ -1281,14 +1361,42 @@ monitor = "\\\\.\\DISPLAY1""#,
     }
 
     #[test]
-    fn an_unknown_speed_window_index_reads_the_five_minute_window() {
+    fn an_unknown_speed_window_index_falls_back_to_the_default_of_its_own_window() {
         for index in [6, 9, u8::MAX] {
             assert_eq!(
-                SpeedWindow::from_index(index),
+                SpeedWindow::from_index_or(index, ISLAND_SPEED_DEFAULT),
+                SpeedWindow::M1,
+                "island index {index}"
+            );
+            assert_eq!(
+                SpeedWindow::from_index_or(index, ROW_SPEED_DEFAULT),
                 SpeedWindow::M5,
-                "index {index}"
+                "row index {index}"
             );
         }
+    }
+
+    #[test]
+    fn with_choice_refuses_a_valid_toml_that_is_not_settings() {
+        assert_eq!(
+            with_choice("position = 5\n", &LIMIT_RING, LimitRingMode::Week),
+            None
+        );
+    }
+
+    #[test]
+    fn a_capitalised_choice_word_reads_the_default_of_its_key() {
+        let settings = Settings::from_toml(
+            "share_rings = \"TOKENS\"\nshare_period = \"MONTH\"\nlimit_ring = \"Week\"\nouter_ring = \"Week\"\nisland_speed_mode = \"Combined\"\nisland_speed_window = \"5M\"\nrow_speed_window = \"2M\"\n",
+        )
+        .expect("a capitalised word must not break the file");
+        assert_eq!(settings.share_rings, ShareRings::Money);
+        assert_eq!(settings.share_period, SharePeriod::Week);
+        assert_eq!(settings.limit_ring, LimitRingMode::Both);
+        assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+        assert_eq!(settings.island_speed_mode, IslandSpeedMode::Throughput);
+        assert_eq!(settings.island_speed_window, SpeedWindow::M1);
+        assert_eq!(settings.row_speed_window, SpeedWindow::M5);
     }
 
     #[test]
@@ -1304,19 +1412,14 @@ monitor = "\\\\.\\DISPLAY1""#,
 
     #[test]
     fn saving_a_speed_window_keeps_the_prices_the_position_and_the_other_window() {
-        let saved = with_choice(
-            &sample().to_toml(),
-            "island_speed_window",
-            &["pill_speed_window"],
-            SpeedWindow::S15,
-        )
-        .expect("an island window must be savable over the sample file");
+        let saved = with_choice(&sample().to_toml(), &ISLAND_SPEED_WINDOW, SpeedWindow::S15)
+            .expect("an island window must be savable over the sample file");
         let settings = Settings::from_toml(&saved).unwrap();
         assert_eq!(settings.island_speed_window, SpeedWindow::S15);
         assert_eq!(settings.row_speed_window, SpeedWindow::M5);
         assert_eq!(settings.prices, sample().prices);
         assert_eq!(settings.position, sample().position);
-        let saved = with_choice(&saved, "row_speed_window", &[], SpeedWindow::M2)
+        let saved = with_choice(&saved, &ROW_SPEED_WINDOW, SpeedWindow::M2)
             .expect("a row window must be savable");
         let settings = Settings::from_toml(&saved).unwrap();
         assert_eq!(settings.island_speed_window, SpeedWindow::S15);
@@ -1364,13 +1467,8 @@ monitor = "\\\\.\\DISPLAY1""#,
             "pill_speed_window = \"30s\"",
         );
         assert!(old.contains("pill_speed_window"), "{old}");
-        let saved = with_choice(
-            &old,
-            "island_speed_window",
-            &["pill_speed_window"],
-            SpeedWindow::S15,
-        )
-        .expect("a valid file has a rewrite");
+        let saved = with_choice(&old, &ISLAND_SPEED_WINDOW, SpeedWindow::S15)
+            .expect("a valid file has a rewrite");
         assert!(saved.contains("island_speed_window = \"15s\""), "{saved}");
         assert!(!saved.contains("pill_speed_window"), "{saved}");
         assert_eq!(saved.matches("island_speed_window").count(), 1, "{saved}");
@@ -1441,8 +1539,7 @@ monitor = "\\\\.\\DISPLAY1""#,
     fn saving_the_island_speed_mode_writes_one_key_and_keeps_the_other_choices() {
         let saved = with_choice(
             &sample().to_toml(),
-            "island_speed_mode",
-            &[],
+            &ISLAND_SPEED_MODE,
             IslandSpeedMode::Combined,
         )
         .expect("a speed mode must be savable over the sample file");
@@ -1499,11 +1596,10 @@ monitor = "\\\\.\\DISPLAY1""#,
         let rings =
             with_share_rings(base, ShareRings::Money, SharePeriod::Month).expect("rings save");
         assert!(rings.contains("show_speed = true"), "{rings}");
-        let ring = with_choice(base, "limit_ring", &[], LimitRingMode::Week)
-            .expect("the limit ring saves");
+        let ring =
+            with_choice(base, &LIMIT_RING, LimitRingMode::Week).expect("the limit ring saves");
         assert!(ring.contains("show_speed = true"), "{ring}");
-        let outer =
-            with_choice(base, "outer_ring", &[], OuterRing::Week).expect("the outer ring saves");
+        let outer = with_choice(base, &OUTER_RING, OuterRing::Week).expect("the outer ring saves");
         assert!(outer.contains("show_speed = true"), "{outer}");
         for text in [moved, rings, ring, outer] {
             let back = Settings::from_toml(&text).expect("the file stays readable");
