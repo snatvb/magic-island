@@ -1,10 +1,6 @@
 target/
 CLAUDE.local.md
-.claude/settings.local.json
 *.log
-.claude/worktrees/
 CLAUDE.md
 AGENTS.md
-.claude/agents/
-.claude/skills/
-.claude/tools/
+.claude/
