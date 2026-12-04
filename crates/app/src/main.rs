@@ -10,6 +10,7 @@ mod display_watch;
 mod drag;
 mod dump;
 mod hover_driver;
+mod island_size;
 mod limits;
 mod odometer;
 mod opencode_source;
@@ -77,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let island = IslandWindow::new()?;
     let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
-    placement::place_once_created(&island, loaded.settings.position.clone(), placed.clone())?;
+    placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;
 
     let save_to = config::save_target(config::settings_file(&options), &loaded);
     let settings = Rc::new(RefCell::new(loaded.settings.clone()));

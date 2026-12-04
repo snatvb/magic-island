@@ -19,6 +19,8 @@ export component IslandSettingsCard inherits Rectangle {
     in property <int> row-window;
     in property <[string]> row-window-options;
     in property <bool> row-window-dimmed;
+    in property <int> island-size;
+    in property <[string]> island-size-options;
     out property <length> outer-control-x: for-outer.absolute-position.x;
     out property <length> outer-control-width: for-outer.width;
     out property <length> speed-mode-control-x: for-speed-mode.absolute-position.x;
@@ -32,6 +34,7 @@ export component IslandSettingsCard inherits Rectangle {
     callback island-speed-mode-changed(int);
     callback island-window-changed(int);
     callback row-window-changed(int);
+    callback island-size-changed(int);
     background: Theme.card;
     border-radius: 10px;
     clip: true;
@@ -221,6 +224,32 @@ export component IslandSettingsCard inherits Rectangle {
                 dimmed: root.row-window-dimmed;
                 chosen(index) => {
                     root.row-window-changed(index);
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Island size";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            SegmentedChoice {
+                width: 420px;
+                selected: root.island-size;
+                options: root.island-size-options;
+                chosen(index) => {
+                    root.island-size-changed(index);
                 }
             }
         }

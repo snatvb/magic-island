@@ -5,8 +5,8 @@ use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot
 use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::pricing::TokenUsage;
 use magic_island_core::settings::{
-    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Placement, SharePeriod, ShareRings,
-    SpeedWindow, SpeedWindows, TimeMark,
+    Choice, IslandSize, IslandSpeedMode, LimitRingMode, OuterRing, Placement, SharePeriod,
+    ShareRings, SpeedWindow, SpeedWindows, TimeMark,
 };
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
@@ -17,6 +17,7 @@ mod autosave;
 mod choice_redraw;
 mod hand_edits;
 mod island_redraw;
+mod island_size;
 mod opencode_add;
 mod prices;
 mod removal;

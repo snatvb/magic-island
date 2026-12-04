@@ -2,9 +2,9 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use magic_island_core::settings::{
-    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
-    OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod,
-    ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
+    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
+    LimitRingMode, OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
+    SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
 };
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -12,6 +12,9 @@ use super::{SettingsPanel, ShareRingsHandle};
 use crate::SettingsWindow;
 use crate::config;
 use crate::data::DataEvent;
+use crate::island_size;
+use crate::placement::replace_from_settings;
+use crate::platform::ISLAND_SIZES;
 
 pub(super) fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
     let off = !settings.show_speed;
@@ -92,6 +95,7 @@ impl SettingsPanel {
             |window, callback| window.on_row_window_changed(callback),
             SettingsPanel::set_row_speed_window,
         );
+        self.bind_island_size(window);
     }
 
     fn bind_choice<C: Choice>(
@@ -103,15 +107,7 @@ impl SettingsPanel {
         register: impl FnOnce(&SettingsWindow, Box<dyn FnMut(i32)>),
         on_choice: fn(&SettingsPanel, C),
     ) {
-        set_options(
-            window,
-            ModelRc::from(Rc::new(VecModel::from(
-                labels::<C>()
-                    .into_iter()
-                    .map(SharedString::from)
-                    .collect::<Vec<SharedString>>(),
-            ))),
-        );
+        set_options(window, options_model(labels::<C>()));
         set_selected(
             window,
             i32::from((stored.field)(&mut self.settings.borrow_mut()).index()),
@@ -126,6 +122,53 @@ impl SettingsPanel {
                 on_choice(&for_choice, chosen);
             }),
         );
+    }
+
+    fn bind_island_size(self: &Rc<Self>, window: &SettingsWindow) {
+        window.set_island_size_options(options_model(island_size_labels()));
+        if let Some(index) =
+            offered_index(island_size::resolved(self.settings.borrow().island_size))
+        {
+            window.set_island_size(index);
+        }
+        let for_size = Rc::clone(self);
+        window.on_island_size_changed(move |index| {
+            if let Some(size) = island_size_at(index) {
+                for_size.set_island_size(size);
+            }
+        });
+    }
+
+    fn set_island_size(&self, size: IslandSize) {
+        self.settings.borrow_mut().island_size = Some(size);
+        self.save_island_size_choice(size);
+        self.apply_island_size();
+        if let (Some(window), Some(index)) = (self.shown(), offered_index(size)) {
+            window.set_island_size(index);
+        }
+        self.redraw_collapsed();
+    }
+
+    fn apply_island_size(&self) {
+        let Some(island) = self.island.upgrade() else {
+            return;
+        };
+        let settings = self.settings.borrow();
+        let Some(scale) = island_size::apply(&island, &settings) else {
+            return;
+        };
+        replace_from_settings(&island, &self.placed, &settings.position, scale);
+    }
+
+    fn save_island_size_choice(&self, size: IslandSize) {
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_island_size(path, size));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
     }
 
     pub(super) fn set_share_rings(&self, rings: ShareRings) {
@@ -312,4 +355,30 @@ impl SettingsPanel {
                 .show_collapsed(&island, &self.rings.switches.collapsed(&snapshot));
         }
     }
+}
+
+fn options_model(labels: Vec<String>) -> ModelRc<SharedString> {
+    ModelRc::from(Rc::new(VecModel::from(
+        labels
+            .into_iter()
+            .map(SharedString::from)
+            .collect::<Vec<SharedString>>(),
+    )))
+}
+
+fn island_size_labels() -> Vec<String> {
+    ISLAND_SIZES
+        .iter()
+        .map(|size| size.label().to_string())
+        .collect()
+}
+
+fn offered_index(size: IslandSize) -> Option<i32> {
+    let index = ISLAND_SIZES.iter().position(|offered| *offered == size)?;
+    i32::try_from(index).ok()
+}
+
+fn island_size_at(index: i32) -> Option<IslandSize> {
+    let position = usize::try_from(index).ok()?;
+    ISLAND_SIZES.get(position).copied()
 }

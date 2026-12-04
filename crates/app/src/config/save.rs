@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
-    Choice, Position, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings, Stored,
-    with_choice, with_position, with_price_changes, with_share_rings, with_show_speed,
+    Choice, IslandSize, Position, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings,
+    Stored, with_choice, with_island_size, with_position, with_price_changes, with_share_rings,
+    with_show_speed,
 };
 
 use super::{LoadedSettings, write_atomically};
@@ -77,6 +78,21 @@ pub fn save_choice<C: Choice>(path: &Path, stored: &Stored<C>, value: C) -> std:
             let mut settings = Settings::default();
             *(stored.field)(&mut settings) = value;
             settings.to_toml()
+        },
+    )
+}
+
+pub fn save_island_size(path: &Path, size: IslandSize) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the island size was not saved",
+        |text| with_island_size(text, size),
+        || {
+            Settings {
+                island_size: Some(size),
+                ..Settings::default()
+            }
+            .to_toml()
         },
     )
 }

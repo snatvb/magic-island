@@ -80,6 +80,12 @@ pub struct Settings {
     pub island_speed_window: SpeedWindow,
     #[serde(default, serialize_with = "serialize_choice")]
     pub row_speed_window: SpeedWindow,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_choice"
+    )]
+    pub island_size: Option<IslandSize>,
 }
 
 #[derive(serde::Deserialize)]
@@ -110,6 +116,8 @@ struct RawSettings {
     pill_speed_window: Option<toml::Value>,
     #[serde(default)]
     row_speed_window: Option<toml::Value>,
+    #[serde(default)]
+    island_size: Option<toml::Value>,
 }
 
 fn show_speed_flag(value: Option<&toml::Value>) -> bool {
@@ -152,6 +160,7 @@ impl From<RawSettings> for Settings {
                 .unwrap_or(ISLAND_SPEED_DEFAULT),
             row_speed_window: SpeedWindow::read(raw.row_speed_window.as_ref())
                 .unwrap_or(ROW_SPEED_DEFAULT),
+            island_size: IslandSize::read(raw.island_size.as_ref()),
         }
     }
 }
@@ -186,6 +195,7 @@ impl Default for Settings {
             island_speed_mode: IslandSpeedMode::default(),
             island_speed_window: ISLAND_SPEED_DEFAULT,
             row_speed_window: ROW_SPEED_DEFAULT,
+            island_size: None,
         }
     }
 }

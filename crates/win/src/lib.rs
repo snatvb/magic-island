@@ -1,5 +1,7 @@
 #![cfg(windows)]
 
+use magic_island_core::settings::IslandSize;
+
 mod autostart;
 mod fullscreen;
 mod input;
@@ -22,4 +24,12 @@ pub use window::{
     set_window_shown, window_origin, window_shown,
 };
 
+pub const ISLAND_SIZES: &[IslandSize] = &[
+    IslandSize::P50,
+    IslandSize::P75,
+    IslandSize::P100,
+    IslandSize::P125,
+    IslandSize::P150,
+];
+pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::P100;
 pub const HOME_VAR: &str = "USERPROFILE";

@@ -104,13 +104,18 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
 }
 
 pub fn with_choice<C: Choice>(text: &str, stored: &Stored<C>, value: C) -> Option<String> {
+    with_word(text, stored.key, stored.retired, value.word())
+}
+
+pub fn with_island_size(text: &str, size: IslandSize) -> Option<String> {
+    with_word(text, "island_size", &[], size.word())
+}
+
+fn with_word(text: &str, key: &str, retired: &[&str], word: &str) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
-    table.insert(
-        stored.key.to_string(),
-        toml::Value::String(value.word().to_string()),
-    );
-    for old in stored.retired {
+    table.insert(key.to_string(), toml::Value::String(word.to_string()));
+    for old in retired {
         table.remove(*old);
     }
     toml::to_string(&table).ok()

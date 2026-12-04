@@ -10,6 +10,7 @@ use magic_island_core::settings::Settings;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
+use crate::island_size;
 use crate::placement::{Placed, replace_from_settings};
 
 pub const CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -48,7 +49,9 @@ pub fn watch_display(
         let Some(island) = weak.upgrade() else {
             return;
         };
-        let scale = f64::from(island.window().scale_factor());
+        let Some(scale) = island_size::apply(&island, &settings.borrow()) else {
+            return;
+        };
         let current = monitors();
         if needs_replace(seen.as_deref(), &current, scale, on_screen.scale) {
             replace_from_settings(&island, &placed, &settings.borrow().position, scale);

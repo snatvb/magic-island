@@ -245,3 +245,59 @@ impl Default for SpeedWindows {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IslandSize {
+    MenuBar,
+    P50,
+    P75,
+    P100,
+    P125,
+    P150,
+}
+
+impl IslandSize {
+    pub fn fixed_factor(self) -> Option<f64> {
+        match self {
+            IslandSize::MenuBar => None,
+            IslandSize::P50 => Some(0.5),
+            IslandSize::P75 => Some(0.75),
+            IslandSize::P100 => Some(1.0),
+            IslandSize::P125 => Some(1.25),
+            IslandSize::P150 => Some(1.5),
+        }
+    }
+}
+
+impl Choice for IslandSize {
+    const ALL: &'static [Self] = &[
+        IslandSize::MenuBar,
+        IslandSize::P50,
+        IslandSize::P75,
+        IslandSize::P100,
+        IslandSize::P125,
+        IslandSize::P150,
+    ];
+    const LABELS: &'static [&'static str] = &["Menu bar", "50%", "75%", "100%", "125%", "150%"];
+
+    fn word(self) -> &'static str {
+        match self {
+            IslandSize::MenuBar => "menu-bar",
+            IslandSize::P50 => "50%",
+            IslandSize::P75 => "75%",
+            IslandSize::P100 => "100%",
+            IslandSize::P125 => "125%",
+            IslandSize::P150 => "150%",
+        }
+    }
+}
+
+pub(super) fn serialize_optional_choice<C: Choice, S: serde::Serializer>(
+    value: &Option<C>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match value {
+        Some(value) => serialize_choice(value, serializer),
+        None => serializer.serialize_none(),
+    }
+}

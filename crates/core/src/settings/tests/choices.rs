@@ -97,6 +97,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     choice_shape::<TimeMark>("time_mark");
     choice_shape::<IslandSpeedMode>("island_speed_mode");
     choice_shape::<SpeedWindow>("speed_window");
+    choice_shape::<IslandSize>("island_size");
     assert_eq!(
         labels::<ShareRings>(),
         ["Off", "$", "Tokens"].map(str::to_string)

@@ -40,6 +40,8 @@ export component SettingsWindow inherits Window {
     in property <int> row-window: 5;
     in property <[string]> row-window-options;
     in property <bool> row-window-dimmed: true;
+    in property <int> island-size;
+    in property <[string]> island-size-options;
     out property <length> period-control-x: for-period.absolute-position.x;
     out property <length> period-control-width: for-period.width;
     out property <length> outer-control-x: island-card.outer-control-x;
@@ -67,6 +69,7 @@ export component SettingsWindow inherits Window {
     callback island-speed-mode-changed(int);
     callback island-window-changed(int);
     callback row-window-changed(int);
+    callback island-size-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -131,6 +134,11 @@ export component SettingsWindow inherits Window {
                 row-window-dimmed: root.row-window-dimmed;
                 row-window-changed(index) => {
                     root.row-window-changed(index);
+                }
+                island-size: root.island-size;
+                island-size-options: root.island-size-options;
+                island-size-changed(index) => {
+                    root.island-size-changed(index);
                 }
             }
             Rectangle { height: 24px; }

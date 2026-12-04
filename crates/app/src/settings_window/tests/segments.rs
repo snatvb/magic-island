@@ -155,7 +155,7 @@ fn island_window_segment_x(window: &SettingsWindow, index: f32) -> f32 {
 
 fn period_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = period_segment_x(window, 2.0);
-    for step in 0..320 {
+    for step in 0..400 {
         let y = 80.0 + step as f32 * 2.0;
         click(window, x, y);
         if panel.settings.borrow().share_rings != ShareRings::Money {
@@ -220,14 +220,14 @@ fn a_click_on_the_dimmed_period_control_changes_nothing() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
-    crate::test_platform::render_last_window(720, 700);
+    crate::test_platform::render_last_window(720, 800);
     let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
     click(&window, period_segment_x(&window, 0.0), y);
     let live = panel.settings.borrow().share_period;
     window.invoke_share_rings_changed(ShareRings::Off.index() as i32);
     window.invoke_share_period_changed(SharePeriod::Month.index() as i32);
     let before_off = std::fs::read_to_string(&path).unwrap();
-    crate::test_platform::render_last_window(720, 700);
+    crate::test_platform::render_last_window(720, 800);
     click(&window, period_segment_x(&window, 0.0), y);
     let dimmed = panel.settings.borrow().share_period;
     let after_off = std::fs::read_to_string(&path).unwrap();

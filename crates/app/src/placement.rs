@@ -5,11 +5,12 @@ use magic_island_core::motion::{LogicalSize, frame_size};
 use magic_island_core::screen::{
     HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, anchored_rect, snap_spot,
 };
-use magic_island_core::settings::Position;
+use magic_island_core::settings::{Position, Settings};
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 
 use crate::IslandWindow;
+use crate::island_size;
 use crate::platform::{
     WindowHandle, colorref, make_layered, make_non_activating, monitors, paint_title_bar,
     primary_work_area, set_click_through, set_window_rect, window_handle,
@@ -29,7 +30,7 @@ pub struct Placed {
 
 pub fn place_once_created(
     island: &IslandWindow,
-    position: Position,
+    settings: Settings,
     placed: Rc<Cell<Option<Placed>>>,
 ) -> Result<(), slint::EventLoopError> {
     let island = island.as_weak();
@@ -46,9 +47,11 @@ pub fn place_once_created(
         make_non_activating(handle);
         make_layered(handle);
         set_click_through(handle, true);
-        let scale = winit_window.scale_factor();
+        let Some(scale) = island_size::apply(&island, &settings) else {
+            return;
+        };
         let frame = frame_of(&island, None);
-        let resolved = resolve_position(&position, scale);
+        let resolved = resolve_position(&settings.position, scale);
         island.set_h_align(horizontal_align(resolved.spot.horizontal));
         island.set_v_align(vertical_align(resolved.spot.vertical));
         place_frame(handle, scale, frame, resolved);
