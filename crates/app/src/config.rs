@@ -6,10 +6,8 @@ use agent_island_core::island::week_start;
 use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
-    IslandSpeedMode, LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
-    SpeedWindow, with_island_speed_mode, with_island_speed_window, with_limit_ring,
-    with_outer_ring, with_position, with_price_changes, with_row_speed_window, with_share_rings,
-    with_show_speed,
+    Choice, Position, Settings, SharePeriod, ShareRings, with_choice, with_position,
+    with_price_changes, with_share_rings, with_show_speed,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
@@ -204,17 +202,22 @@ pub fn save_share_rings(
     )
 }
 
-pub fn save_limit_ring(path: &Path, mode: LimitRingMode) -> std::io::Result<()> {
+pub fn save_choice<C: Choice>(
+    path: &Path,
+    key: &str,
+    retired: &[&str],
+    not_saved: &str,
+    value: C,
+    fresh: impl FnOnce(&mut Settings, C),
+) -> std::io::Result<()> {
     save_field(
         path,
-        "the limit ring was not saved",
-        |text| with_limit_ring(text, mode),
+        not_saved,
+        |text| with_choice(text, key, retired, value),
         || {
-            Settings {
-                limit_ring: mode,
-                ..Settings::default()
-            }
-            .to_toml()
+            let mut settings = Settings::default();
+            fresh(&mut settings, value);
+            settings.to_toml()
         },
     )
 }
@@ -227,66 +230,6 @@ pub fn save_show_speed(path: &Path, show_speed: bool) -> std::io::Result<()> {
         || {
             Settings {
                 show_speed,
-                ..Settings::default()
-            }
-            .to_toml()
-        },
-    )
-}
-
-pub fn save_island_speed_mode(path: &Path, mode: IslandSpeedMode) -> std::io::Result<()> {
-    save_field(
-        path,
-        "the island speed mode was not saved",
-        |text| with_island_speed_mode(text, mode),
-        || {
-            Settings {
-                island_speed_mode: mode,
-                ..Settings::default()
-            }
-            .to_toml()
-        },
-    )
-}
-
-pub fn save_outer_ring(path: &Path, outer: OuterRing) -> std::io::Result<()> {
-    save_field(
-        path,
-        "the outer ring was not saved",
-        |text| with_outer_ring(text, outer),
-        || {
-            Settings {
-                outer_ring: outer,
-                ..Settings::default()
-            }
-            .to_toml()
-        },
-    )
-}
-
-pub fn save_island_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
-    save_field(
-        path,
-        "the island speed window was not saved",
-        |text| with_island_speed_window(text, window),
-        || {
-            Settings {
-                island_speed_window: window,
-                ..Settings::default()
-            }
-            .to_toml()
-        },
-    )
-}
-
-pub fn save_row_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
-    save_field(
-        path,
-        "the row speed window was not saved",
-        |text| with_row_speed_window(text, window),
-        || {
-            Settings {
-                row_speed_window: window,
                 ..Settings::default()
             }
             .to_toml()
@@ -457,6 +400,73 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::fs;
+
+    use agent_island_core::settings::{IslandSpeedMode, LimitRingMode, OuterRing, SpeedWindow};
+
+    fn save_limit_ring(path: &Path, mode: LimitRingMode) -> std::io::Result<()> {
+        save_choice(
+            path,
+            "limit_ring",
+            &[],
+            "the limit ring was not saved",
+            mode,
+            |settings, mode| {
+                settings.limit_ring = mode;
+            },
+        )
+    }
+
+    fn save_outer_ring(path: &Path, outer: OuterRing) -> std::io::Result<()> {
+        save_choice(
+            path,
+            "outer_ring",
+            &[],
+            "the outer ring was not saved",
+            outer,
+            |settings, outer| {
+                settings.outer_ring = outer;
+            },
+        )
+    }
+
+    fn save_island_speed_mode(path: &Path, mode: IslandSpeedMode) -> std::io::Result<()> {
+        save_choice(
+            path,
+            "island_speed_mode",
+            &[],
+            "the island speed mode was not saved",
+            mode,
+            |settings, mode| {
+                settings.island_speed_mode = mode;
+            },
+        )
+    }
+
+    fn save_island_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
+        save_choice(
+            path,
+            "island_speed_window",
+            &["pill_speed_window"],
+            "the island speed window was not saved",
+            window,
+            |settings, window| {
+                settings.island_speed_window = window;
+            },
+        )
+    }
+
+    fn save_row_speed_window(path: &Path, window: SpeedWindow) -> std::io::Result<()> {
+        save_choice(
+            path,
+            "row_speed_window",
+            &[],
+            "the row speed window was not saved",
+            window,
+            |settings, window| {
+                settings.row_speed_window = window;
+            },
+        )
+    }
 
     struct TempDir {
         path: PathBuf,

@@ -4,6 +4,53 @@ use crate::pricing::ModelPrice;
 
 pub const DEFAULT_SESSION_FILTERS: [&str; 2] = ["-t3code-claude-title-", "--t3-scratch-"];
 
+pub trait Choice: Copy + PartialEq + Default + 'static {
+    const ALL: &'static [Self];
+    const LABELS: &'static [&'static str];
+
+    fn word(self) -> &'static str;
+
+    fn index(self) -> u8 {
+        Self::ALL
+            .iter()
+            .position(|known| *known == self)
+            .unwrap_or_default() as u8
+    }
+
+    fn from_index(index: u8) -> Self {
+        Self::ALL
+            .get(usize::from(index))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|known| known.word() == word)
+    }
+
+    fn read(value: Option<&toml::Value>) -> Option<Self> {
+        value.and_then(toml::Value::as_str).and_then(Self::of_word)
+    }
+
+    fn label(self) -> &'static str {
+        Self::LABELS[usize::from(self.index())]
+    }
+}
+
+pub fn labels<C: Choice>() -> Vec<String> {
+    C::ALL
+        .iter()
+        .map(|known| known.label().to_string())
+        .collect()
+}
+
+fn serialize_choice<C: Choice, S: serde::Serializer>(
+    value: &C,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(value.word())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Anchor {
@@ -46,8 +93,7 @@ impl Default for Position {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ShareRings {
     Off,
     #[default]
@@ -55,27 +101,20 @@ pub enum ShareRings {
     Tokens,
 }
 
-impl ShareRings {
-    pub fn to_u8(self) -> u8 {
-        match self {
-            ShareRings::Off => 0,
-            ShareRings::Money => 1,
-            ShareRings::Tokens => 2,
-        }
-    }
+impl Choice for ShareRings {
+    const ALL: &'static [Self] = &[ShareRings::Off, ShareRings::Money, ShareRings::Tokens];
+    const LABELS: &'static [&'static str] = &["Off", "$", "Tokens"];
 
-    pub fn from_u8(value: u8) -> ShareRings {
-        match value {
-            0 => ShareRings::Off,
-            1 => ShareRings::Money,
-            2 => ShareRings::Tokens,
-            _ => ShareRings::Money,
+    fn word(self) -> &'static str {
+        match self {
+            ShareRings::Off => "off",
+            ShareRings::Money => "money",
+            ShareRings::Tokens => "tokens",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SharePeriod {
     Today,
     #[default]
@@ -83,113 +122,84 @@ pub enum SharePeriod {
     Month,
 }
 
-impl SharePeriod {
-    pub fn to_u8(self) -> u8 {
-        match self {
-            SharePeriod::Today => 0,
-            SharePeriod::Week => 1,
-            SharePeriod::Month => 2,
-        }
-    }
+impl Choice for SharePeriod {
+    const ALL: &'static [Self] = &[SharePeriod::Today, SharePeriod::Week, SharePeriod::Month];
+    const LABELS: &'static [&'static str] = &["Today", "Week", "30 days"];
 
-    pub fn from_u8(value: u8) -> SharePeriod {
-        match value {
-            0 => SharePeriod::Today,
-            1 => SharePeriod::Week,
-            2 => SharePeriod::Month,
-            _ => SharePeriod::Week,
+    fn word(self) -> &'static str {
+        match self {
+            SharePeriod::Today => "today",
+            SharePeriod::Week => "week",
+            SharePeriod::Month => "month",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum LimitRingMode {
     #[default]
     Both,
-    #[serde(rename = "five_hour")]
     FiveHour,
     Week,
     Fuller,
     Off,
 }
 
-impl LimitRingMode {
-    pub fn to_u8(self) -> u8 {
-        match self {
-            LimitRingMode::Both => 0,
-            LimitRingMode::FiveHour => 1,
-            LimitRingMode::Week => 2,
-            LimitRingMode::Fuller => 3,
-            LimitRingMode::Off => 4,
-        }
-    }
+impl Choice for LimitRingMode {
+    const ALL: &'static [Self] = &[
+        LimitRingMode::Both,
+        LimitRingMode::FiveHour,
+        LimitRingMode::Week,
+        LimitRingMode::Fuller,
+        LimitRingMode::Off,
+    ];
+    const LABELS: &'static [&'static str] = &["Both", "5 h", "Week", "Fuller", "Off"];
 
-    pub fn from_u8(value: u8) -> LimitRingMode {
-        match value {
-            1 => LimitRingMode::FiveHour,
-            2 => LimitRingMode::Week,
-            3 => LimitRingMode::Fuller,
-            4 => LimitRingMode::Off,
-            _ => LimitRingMode::Both,
+    fn word(self) -> &'static str {
+        match self {
+            LimitRingMode::Both => "both",
+            LimitRingMode::FiveHour => "five_hour",
+            LimitRingMode::Week => "week",
+            LimitRingMode::Fuller => "fuller",
+            LimitRingMode::Off => "off",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum OuterRing {
     #[default]
-    #[serde(rename = "five_hour")]
     FiveHour,
     Week,
 }
 
-impl OuterRing {
-    pub fn to_u8(self) -> u8 {
-        match self {
-            OuterRing::FiveHour => 0,
-            OuterRing::Week => 1,
-        }
-    }
+impl Choice for OuterRing {
+    const ALL: &'static [Self] = &[OuterRing::FiveHour, OuterRing::Week];
+    const LABELS: &'static [&'static str] = &["5 h", "Week"];
 
-    pub fn from_u8(value: u8) -> OuterRing {
-        match value {
-            1 => OuterRing::Week,
-            _ => OuterRing::FiveHour,
+    fn word(self) -> &'static str {
+        match self {
+            OuterRing::FiveHour => "five_hour",
+            OuterRing::Week => "week",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IslandSpeedMode {
     #[default]
-    #[serde(rename = "throughput")]
     Throughput,
-    #[serde(rename = "combined")]
     Combined,
 }
 
-impl IslandSpeedMode {
-    pub fn to_u8(self) -> u8 {
+impl Choice for IslandSpeedMode {
+    const ALL: &'static [Self] = &[IslandSpeedMode::Throughput, IslandSpeedMode::Combined];
+    const LABELS: &'static [&'static str] = &["Throughput", "Combined"];
+
+    fn word(self) -> &'static str {
         match self {
-            IslandSpeedMode::Throughput => 0,
-            IslandSpeedMode::Combined => 1,
-        }
-    }
-
-    pub fn from_u8(value: u8) -> IslandSpeedMode {
-        match value {
-            1 => IslandSpeedMode::Combined,
-            _ => IslandSpeedMode::Throughput,
-        }
-    }
-
-    pub fn of_word(word: &str) -> Option<IslandSpeedMode> {
-        match word {
-            "throughput" => Some(IslandSpeedMode::Throughput),
-            "combined" => Some(IslandSpeedMode::Combined),
-            _ => None,
+            IslandSpeedMode::Throughput => "throughput",
+            IslandSpeedMode::Combined => "combined",
         }
     }
 }
@@ -207,6 +217,35 @@ pub enum SpeedWindow {
 pub const ISLAND_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M1;
 pub const ROW_SPEED_DEFAULT: SpeedWindow = SpeedWindow::M5;
 
+impl Default for SpeedWindow {
+    fn default() -> SpeedWindow {
+        ROW_SPEED_DEFAULT
+    }
+}
+
+impl Choice for SpeedWindow {
+    const ALL: &'static [Self] = &[
+        SpeedWindow::S5,
+        SpeedWindow::S15,
+        SpeedWindow::S30,
+        SpeedWindow::M1,
+        SpeedWindow::M2,
+        SpeedWindow::M5,
+    ];
+    const LABELS: &'static [&'static str] = &["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
+
+    fn word(self) -> &'static str {
+        match self {
+            SpeedWindow::S5 => "5s",
+            SpeedWindow::S15 => "15s",
+            SpeedWindow::S30 => "30s",
+            SpeedWindow::M1 => "60s",
+            SpeedWindow::M2 => "2m",
+            SpeedWindow::M5 => "5m",
+        }
+    }
+}
+
 impl SpeedWindow {
     pub fn seconds(self) -> i64 {
         match self {
@@ -217,57 +256,6 @@ impl SpeedWindow {
             SpeedWindow::M2 => 120,
             SpeedWindow::M5 => 300,
         }
-    }
-
-    pub fn word(self) -> &'static str {
-        match self {
-            SpeedWindow::S5 => "5s",
-            SpeedWindow::S15 => "15s",
-            SpeedWindow::S30 => "30s",
-            SpeedWindow::M1 => "60s",
-            SpeedWindow::M2 => "2m",
-            SpeedWindow::M5 => "5m",
-        }
-    }
-
-    pub fn of_word(word: &str) -> Option<SpeedWindow> {
-        match word {
-            "5s" => Some(SpeedWindow::S5),
-            "15s" => Some(SpeedWindow::S15),
-            "30s" => Some(SpeedWindow::S30),
-            "60s" => Some(SpeedWindow::M1),
-            "2m" => Some(SpeedWindow::M2),
-            "5m" => Some(SpeedWindow::M5),
-            _ => None,
-        }
-    }
-
-    pub fn to_u8(self) -> u8 {
-        match self {
-            SpeedWindow::S5 => 0,
-            SpeedWindow::S15 => 1,
-            SpeedWindow::S30 => 2,
-            SpeedWindow::M1 => 3,
-            SpeedWindow::M2 => 4,
-            SpeedWindow::M5 => 5,
-        }
-    }
-
-    pub fn from_u8(value: u8) -> SpeedWindow {
-        match value {
-            0 => SpeedWindow::S5,
-            1 => SpeedWindow::S15,
-            2 => SpeedWindow::S30,
-            4 => SpeedWindow::M2,
-            5 => SpeedWindow::M5,
-            _ => SpeedWindow::M1,
-        }
-    }
-}
-
-impl serde::Serialize for SpeedWindow {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.word())
     }
 }
 
@@ -295,21 +283,21 @@ pub struct Settings {
     pub prices: BTreeMap<String, ModelPrice>,
     #[serde(default = "default_session_filters")]
     pub session_filters: Vec<String>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub share_rings: ShareRings,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub share_period: SharePeriod,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub limit_ring: LimitRingMode,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub outer_ring: OuterRing,
     #[serde(default)]
     pub show_speed: bool,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub island_speed_mode: IslandSpeedMode,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub island_speed_window: SpeedWindow,
-    #[serde(default)]
+    #[serde(default, serialize_with = "serialize_choice")]
     pub row_speed_window: SpeedWindow,
 }
 
@@ -341,77 +329,22 @@ struct RawSettings {
     row_speed_window: Option<toml::Value>,
 }
 
-fn period_of_word(word: &str) -> Option<SharePeriod> {
-    match word {
-        "today" => Some(SharePeriod::Today),
-        "week" => Some(SharePeriod::Week),
-        "month" => Some(SharePeriod::Month),
-        _ => None,
-    }
-}
-
-fn period_word(value: Option<&toml::Value>) -> Option<SharePeriod> {
-    value.and_then(toml::Value::as_str).and_then(period_of_word)
-}
-
-fn limit_ring_of_word(word: &str) -> Option<LimitRingMode> {
-    match word {
-        "both" => Some(LimitRingMode::Both),
-        "five_hour" => Some(LimitRingMode::FiveHour),
-        "week" => Some(LimitRingMode::Week),
-        "fuller" => Some(LimitRingMode::Fuller),
-        "off" => Some(LimitRingMode::Off),
-        _ => None,
-    }
-}
-
-fn limit_ring_word(value: Option<&toml::Value>) -> LimitRingMode {
-    value
-        .and_then(toml::Value::as_str)
-        .and_then(limit_ring_of_word)
-        .unwrap_or_default()
-}
-
-fn outer_ring_of_word(word: &str) -> Option<OuterRing> {
-    match word {
-        "five_hour" => Some(OuterRing::FiveHour),
-        "week" => Some(OuterRing::Week),
-        _ => None,
-    }
-}
-
-fn outer_ring_word(value: Option<&toml::Value>) -> OuterRing {
-    value
-        .and_then(toml::Value::as_str)
-        .and_then(outer_ring_of_word)
-        .unwrap_or_default()
-}
-
 fn show_speed_flag(value: Option<&toml::Value>) -> bool {
     value.and_then(toml::Value::as_bool).unwrap_or(false)
-}
-
-fn speed_window_of(value: Option<&toml::Value>) -> Option<SpeedWindow> {
-    value
-        .and_then(toml::Value::as_str)
-        .and_then(SpeedWindow::of_word)
 }
 
 fn rings_and_period(
     rings: Option<&toml::Value>,
     period: Option<&toml::Value>,
 ) -> (ShareRings, SharePeriod) {
-    let saved_period = period_word(period);
+    let saved_period = SharePeriod::read(period);
     let period = saved_period.unwrap_or_default();
-    match rings.and_then(toml::Value::as_str) {
-        Some("off") => (ShareRings::Off, period),
-        Some("money") => (ShareRings::Money, period),
-        Some("tokens") => (ShareRings::Tokens, period),
-        Some(word) => match period_of_word(word) {
+    match ShareRings::read(rings) {
+        Some(rings) => (rings, period),
+        None => match SharePeriod::read(rings) {
             Some(moved) => (ShareRings::Money, saved_period.unwrap_or(moved)),
             None => (ShareRings::Money, period),
         },
-        None => (ShareRings::Money, period),
     }
 }
 
@@ -425,19 +358,15 @@ impl From<RawSettings> for Settings {
             session_filters: raw.session_filters,
             share_rings,
             share_period,
-            limit_ring: limit_ring_word(raw.limit_ring.as_ref()),
-            outer_ring: outer_ring_word(raw.outer_ring.as_ref()),
+            limit_ring: LimitRingMode::read(raw.limit_ring.as_ref()).unwrap_or_default(),
+            outer_ring: OuterRing::read(raw.outer_ring.as_ref()).unwrap_or_default(),
             show_speed: show_speed_flag(raw.show_speed.as_ref()),
-            island_speed_mode: raw
-                .island_speed_mode
-                .as_ref()
-                .and_then(toml::Value::as_str)
-                .and_then(IslandSpeedMode::of_word)
+            island_speed_mode: IslandSpeedMode::read(raw.island_speed_mode.as_ref())
                 .unwrap_or_default(),
-            island_speed_window: speed_window_of(raw.island_speed_window.as_ref())
-                .or_else(|| speed_window_of(raw.pill_speed_window.as_ref()))
+            island_speed_window: SpeedWindow::read(raw.island_speed_window.as_ref())
+                .or_else(|| SpeedWindow::read(raw.pill_speed_window.as_ref()))
                 .unwrap_or(ISLAND_SPEED_DEFAULT),
-            row_speed_window: speed_window_of(raw.row_speed_window.as_ref())
+            row_speed_window: SpeedWindow::read(raw.row_speed_window.as_ref())
                 .unwrap_or(ROW_SPEED_DEFAULT),
         }
     }
@@ -504,26 +433,12 @@ pub fn with_share_rings(text: &str, rings: ShareRings, period: SharePeriod) -> O
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert(
         "share_rings".to_string(),
-        toml::Value::try_from(rings).ok()?,
+        toml::Value::String(rings.word().to_string()),
     );
     table.insert(
         "share_period".to_string(),
-        toml::Value::try_from(period).ok()?,
+        toml::Value::String(period.word().to_string()),
     );
-    toml::to_string(&table).ok()
-}
-
-pub fn with_limit_ring(text: &str, mode: LimitRingMode) -> Option<String> {
-    Settings::from_toml(text).ok()?;
-    let mut table: toml::Table = toml::from_str(text).ok()?;
-    table.insert("limit_ring".to_string(), toml::Value::try_from(mode).ok()?);
-    toml::to_string(&table).ok()
-}
-
-pub fn with_outer_ring(text: &str, outer: OuterRing) -> Option<String> {
-    Settings::from_toml(text).ok()?;
-    let mut table: toml::Table = toml::from_str(text).ok()?;
-    table.insert("outer_ring".to_string(), toml::Value::try_from(outer).ok()?);
     toml::to_string(&table).ok()
 }
 
@@ -534,33 +449,13 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
-pub fn with_island_speed_mode(text: &str, mode: IslandSpeedMode) -> Option<String> {
+pub fn with_choice<C: Choice>(text: &str, key: &str, retired: &[&str], value: C) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert(
-        "island_speed_mode".to_string(),
-        toml::Value::try_from(mode).ok()?,
+        key.to_string(),
+        toml::Value::String(value.word().to_string()),
     );
-    toml::to_string(&table).ok()
-}
-
-pub fn with_island_speed_window(text: &str, window: SpeedWindow) -> Option<String> {
-    with_speed_window_key(text, "island_speed_window", &["pill_speed_window"], window)
-}
-
-pub fn with_row_speed_window(text: &str, window: SpeedWindow) -> Option<String> {
-    with_speed_window_key(text, "row_speed_window", &[], window)
-}
-
-fn with_speed_window_key(
-    text: &str,
-    key: &str,
-    retired: &[&str],
-    window: SpeedWindow,
-) -> Option<String> {
-    Settings::from_toml(text).ok()?;
-    let mut table: toml::Table = toml::from_str(text).ok()?;
-    table.insert(key.to_string(), toml::Value::try_from(window).ok()?);
     for old in retired {
         table.remove(*old);
     }
@@ -1138,36 +1033,36 @@ monitor = "\\\\.\\DISPLAY1""#,
 
     #[test]
     fn the_ring_and_period_choices_take_their_segment_indices() {
-        assert_eq!(ShareRings::Off.to_u8(), 0);
-        assert_eq!(ShareRings::Money.to_u8(), 1);
-        assert_eq!(ShareRings::Tokens.to_u8(), 2);
+        assert_eq!(ShareRings::Off.index(), 0);
+        assert_eq!(ShareRings::Money.index(), 1);
+        assert_eq!(ShareRings::Tokens.index(), 2);
         for (index, rings) in [
             (0u8, ShareRings::Off),
             (1, ShareRings::Money),
             (2, ShareRings::Tokens),
         ] {
-            assert_eq!(ShareRings::from_u8(index), rings, "index {index}");
+            assert_eq!(ShareRings::from_index(index), rings, "index {index}");
         }
         for index in [3, 9, u8::MAX] {
             assert_eq!(
-                ShareRings::from_u8(index),
+                ShareRings::from_index(index),
                 ShareRings::Money,
                 "index {index}"
             );
         }
-        assert_eq!(SharePeriod::Today.to_u8(), 0);
-        assert_eq!(SharePeriod::Week.to_u8(), 1);
-        assert_eq!(SharePeriod::Month.to_u8(), 2);
+        assert_eq!(SharePeriod::Today.index(), 0);
+        assert_eq!(SharePeriod::Week.index(), 1);
+        assert_eq!(SharePeriod::Month.index(), 2);
         for (index, period) in [
             (0u8, SharePeriod::Today),
             (1, SharePeriod::Week),
             (2, SharePeriod::Month),
         ] {
-            assert_eq!(SharePeriod::from_u8(index), period, "index {index}");
+            assert_eq!(SharePeriod::from_index(index), period, "index {index}");
         }
         for index in [3, 9, u8::MAX] {
             assert_eq!(
-                SharePeriod::from_u8(index),
+                SharePeriod::from_index(index),
                 SharePeriod::Week,
                 "index {index}"
             );
@@ -1176,11 +1071,11 @@ monitor = "\\\\.\\DISPLAY1""#,
 
     #[test]
     fn the_limit_ring_controls_take_their_segment_indices() {
-        assert_eq!(LimitRingMode::Both.to_u8(), 0);
-        assert_eq!(LimitRingMode::FiveHour.to_u8(), 1);
-        assert_eq!(LimitRingMode::Week.to_u8(), 2);
-        assert_eq!(LimitRingMode::Fuller.to_u8(), 3);
-        assert_eq!(LimitRingMode::Off.to_u8(), 4);
+        assert_eq!(LimitRingMode::Both.index(), 0);
+        assert_eq!(LimitRingMode::FiveHour.index(), 1);
+        assert_eq!(LimitRingMode::Week.index(), 2);
+        assert_eq!(LimitRingMode::Fuller.index(), 3);
+        assert_eq!(LimitRingMode::Off.index(), 4);
         for (index, mode) in [
             (0u8, LimitRingMode::Both),
             (1, LimitRingMode::FiveHour),
@@ -1188,26 +1083,71 @@ monitor = "\\\\.\\DISPLAY1""#,
             (3, LimitRingMode::Fuller),
             (4, LimitRingMode::Off),
         ] {
-            assert_eq!(LimitRingMode::from_u8(index), mode, "index {index}");
+            assert_eq!(LimitRingMode::from_index(index), mode, "index {index}");
         }
         for index in [5, 9, u8::MAX] {
             assert_eq!(
-                LimitRingMode::from_u8(index),
+                LimitRingMode::from_index(index),
                 LimitRingMode::Both,
                 "index {index}"
             );
         }
-        assert_eq!(OuterRing::FiveHour.to_u8(), 0);
-        assert_eq!(OuterRing::Week.to_u8(), 1);
-        assert_eq!(OuterRing::from_u8(0), OuterRing::FiveHour);
-        assert_eq!(OuterRing::from_u8(1), OuterRing::Week);
+        assert_eq!(OuterRing::FiveHour.index(), 0);
+        assert_eq!(OuterRing::Week.index(), 1);
+        assert_eq!(OuterRing::from_index(0), OuterRing::FiveHour);
+        assert_eq!(OuterRing::from_index(1), OuterRing::Week);
         for index in [2, 9, u8::MAX] {
             assert_eq!(
-                OuterRing::from_u8(index),
+                OuterRing::from_index(index),
                 OuterRing::FiveHour,
                 "index {index}"
             );
         }
+    }
+
+    fn choice_shape<C: Choice>(name: &str) {
+        assert_eq!(C::ALL.len(), C::LABELS.len(), "{name}");
+        let words = C::ALL
+            .iter()
+            .map(|choice| choice.word())
+            .collect::<Vec<&str>>();
+        let unique = words
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<&str>>()
+            .len();
+        assert_eq!(unique, words.len(), "{name} words repeat: {words:?}");
+    }
+
+    #[test]
+    fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
+        choice_shape::<ShareRings>("share_rings");
+        choice_shape::<SharePeriod>("share_period");
+        choice_shape::<LimitRingMode>("limit_ring");
+        choice_shape::<OuterRing>("outer_ring");
+        choice_shape::<IslandSpeedMode>("island_speed_mode");
+        choice_shape::<SpeedWindow>("speed_window");
+        assert_eq!(
+            labels::<ShareRings>(),
+            ["Off", "$", "Tokens"].map(str::to_string)
+        );
+        assert_eq!(
+            labels::<SharePeriod>(),
+            ["Today", "Week", "30 days"].map(str::to_string)
+        );
+        assert_eq!(
+            labels::<LimitRingMode>(),
+            ["Both", "5 h", "Week", "Fuller", "Off"].map(str::to_string)
+        );
+        assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
+        assert_eq!(
+            labels::<IslandSpeedMode>(),
+            ["Throughput", "Combined"].map(str::to_string)
+        );
+        assert_eq!(
+            labels::<SpeedWindow>(),
+            ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"].map(str::to_string)
+        );
     }
 
     #[test]
@@ -1330,18 +1270,22 @@ monitor = "\\\\.\\DISPLAY1""#,
             (4, "2m", SpeedWindow::M2),
             (5, "5m", SpeedWindow::M5),
         ] {
-            assert_eq!(window.to_u8(), index, "{word}");
-            assert_eq!(SpeedWindow::from_u8(index), window, "{word}");
+            assert_eq!(window.index(), index, "{word}");
+            assert_eq!(SpeedWindow::from_index(index), window, "{word}");
             assert_eq!(SpeedWindow::of_word(word), Some(window), "{word}");
             let text = format!("island_speed_window = \"{word}\"\n");
             let settings = Settings::from_toml(&text)
                 .unwrap_or_else(|error| panic!("{text} must load: {error}"));
             assert_eq!(settings.island_speed_window, window, "{word}");
         }
+    }
+
+    #[test]
+    fn an_unknown_speed_window_index_reads_the_five_minute_window() {
         for index in [6, 9, u8::MAX] {
             assert_eq!(
-                SpeedWindow::from_u8(index),
-                SpeedWindow::M1,
+                SpeedWindow::from_index(index),
+                SpeedWindow::M5,
                 "index {index}"
             );
         }
@@ -1360,15 +1304,20 @@ monitor = "\\\\.\\DISPLAY1""#,
 
     #[test]
     fn saving_a_speed_window_keeps_the_prices_the_position_and_the_other_window() {
-        let saved = with_island_speed_window(&sample().to_toml(), SpeedWindow::S15)
-            .expect("an island window must be savable over the sample file");
+        let saved = with_choice(
+            &sample().to_toml(),
+            "island_speed_window",
+            &["pill_speed_window"],
+            SpeedWindow::S15,
+        )
+        .expect("an island window must be savable over the sample file");
         let settings = Settings::from_toml(&saved).unwrap();
         assert_eq!(settings.island_speed_window, SpeedWindow::S15);
         assert_eq!(settings.row_speed_window, SpeedWindow::M5);
         assert_eq!(settings.prices, sample().prices);
         assert_eq!(settings.position, sample().position);
-        let saved =
-            with_row_speed_window(&saved, SpeedWindow::M2).expect("a row window must be savable");
+        let saved = with_choice(&saved, "row_speed_window", &[], SpeedWindow::M2)
+            .expect("a row window must be savable");
         let settings = Settings::from_toml(&saved).unwrap();
         assert_eq!(settings.island_speed_window, SpeedWindow::S15);
         assert_eq!(settings.row_speed_window, SpeedWindow::M2);
@@ -1415,8 +1364,13 @@ monitor = "\\\\.\\DISPLAY1""#,
             "pill_speed_window = \"30s\"",
         );
         assert!(old.contains("pill_speed_window"), "{old}");
-        let saved =
-            with_island_speed_window(&old, SpeedWindow::S15).expect("a valid file has a rewrite");
+        let saved = with_choice(
+            &old,
+            "island_speed_window",
+            &["pill_speed_window"],
+            SpeedWindow::S15,
+        )
+        .expect("a valid file has a rewrite");
         assert!(saved.contains("island_speed_window = \"15s\""), "{saved}");
         assert!(!saved.contains("pill_speed_window"), "{saved}");
         assert_eq!(saved.matches("island_speed_window").count(), 1, "{saved}");
@@ -1485,8 +1439,13 @@ monitor = "\\\\.\\DISPLAY1""#,
 
     #[test]
     fn saving_the_island_speed_mode_writes_one_key_and_keeps_the_other_choices() {
-        let saved = with_island_speed_mode(&sample().to_toml(), IslandSpeedMode::Combined)
-            .expect("a speed mode must be savable over the sample file");
+        let saved = with_choice(
+            &sample().to_toml(),
+            "island_speed_mode",
+            &[],
+            IslandSpeedMode::Combined,
+        )
+        .expect("a speed mode must be savable over the sample file");
         assert!(
             saved.contains("island_speed_mode = \"combined\""),
             "{saved}"
@@ -1540,9 +1499,11 @@ monitor = "\\\\.\\DISPLAY1""#,
         let rings =
             with_share_rings(base, ShareRings::Money, SharePeriod::Month).expect("rings save");
         assert!(rings.contains("show_speed = true"), "{rings}");
-        let ring = with_limit_ring(base, LimitRingMode::Week).expect("the limit ring saves");
+        let ring = with_choice(base, "limit_ring", &[], LimitRingMode::Week)
+            .expect("the limit ring saves");
         assert!(ring.contains("show_speed = true"), "{ring}");
-        let outer = with_outer_ring(base, OuterRing::Week).expect("the outer ring saves");
+        let outer =
+            with_choice(base, "outer_ring", &[], OuterRing::Week).expect("the outer ring saves");
         assert!(outer.contains("show_speed = true"), "{outer}");
         for text in [moved, rings, ring, outer] {
             let back = Settings::from_toml(&text).expect("the file stays readable");

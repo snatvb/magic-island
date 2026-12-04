@@ -13,8 +13,8 @@ use agent_island_core::pricing::{
     parse_price_input,
 };
 use agent_island_core::settings::{
-    IslandSpeedMode, LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
-    SpeedWindow,
+    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings,
+    SpeedWindow, labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -398,51 +398,98 @@ impl SettingsPanel {
         window.on_model_removed(move |row| {
             for_remove.remove_model(row);
         });
-        let rings = self.settings.borrow().share_rings.to_u8() as i32;
-        window.set_share_rings(rings);
-        let period = self.settings.borrow().share_period.to_u8() as i32;
-        window.set_share_period(period);
+        self.bind_choice(
+            window,
+            self.settings.borrow().share_rings,
+            SettingsWindow::set_share_rings,
+            SettingsWindow::set_share_rings_options,
+            |window, callback| window.on_share_rings_changed(callback),
+            SettingsPanel::set_share_rings,
+        );
         window.set_share_period_dimmed(self.settings.borrow().share_rings == ShareRings::Off);
-        let for_rings = Rc::clone(self);
-        window.on_share_rings_changed(move |index| {
-            for_rings.set_share_rings(ShareRings::from_u8(index as u8));
-        });
-        let for_period = Rc::clone(self);
-        window.on_share_period_changed(move |index| {
-            for_period.set_share_period(SharePeriod::from_u8(index as u8));
-        });
-        window.set_limit_ring(self.settings.borrow().limit_ring.to_u8() as i32);
-        window.set_outer_ring(self.settings.borrow().outer_ring.to_u8() as i32);
+        self.bind_choice(
+            window,
+            self.settings.borrow().share_period,
+            SettingsWindow::set_share_period,
+            SettingsWindow::set_share_period_options,
+            |window, callback| window.on_share_period_changed(callback),
+            SettingsPanel::set_share_period,
+        );
+        self.bind_choice(
+            window,
+            self.settings.borrow().limit_ring,
+            SettingsWindow::set_limit_ring,
+            SettingsWindow::set_limit_ring_options,
+            |window, callback| window.on_limit_ring_changed(callback),
+            SettingsPanel::set_limit_ring,
+        );
         window.set_outer_ring_dimmed(self.settings.borrow().limit_ring != LimitRingMode::Both);
-        let for_limit_ring = Rc::clone(self);
-        window.on_limit_ring_changed(move |index| {
-            for_limit_ring.set_limit_ring(LimitRingMode::from_u8(index as u8));
-        });
-        let for_outer_ring = Rc::clone(self);
-        window.on_outer_ring_changed(move |index| {
-            for_outer_ring.set_outer_ring(OuterRing::from_u8(index as u8));
-        });
+        self.bind_choice(
+            window,
+            self.settings.borrow().outer_ring,
+            SettingsWindow::set_outer_ring,
+            SettingsWindow::set_outer_ring_options,
+            |window, callback| window.on_outer_ring_changed(callback),
+            SettingsPanel::set_outer_ring,
+        );
         window.set_show_speed(i32::from(self.settings.borrow().show_speed));
         let for_speed = Rc::clone(self);
         window.on_show_speed_changed(move |index| {
             for_speed.set_show_speed(index != 0);
         });
-        window.set_island_speed_mode(self.settings.borrow().island_speed_mode.to_u8() as i32);
-        let for_speed_mode = Rc::clone(self);
-        window.on_island_speed_mode_changed(move |index| {
-            for_speed_mode.set_island_speed_mode(IslandSpeedMode::from_u8(index as u8));
-        });
+        self.bind_choice(
+            window,
+            self.settings.borrow().island_speed_mode,
+            SettingsWindow::set_island_speed_mode,
+            SettingsWindow::set_island_speed_mode_options,
+            |window, callback| window.on_island_speed_mode_changed(callback),
+            SettingsPanel::set_island_speed_mode,
+        );
         self.repaint_speed_dimming(window);
-        window.set_island_window(self.settings.borrow().island_speed_window.to_u8() as i32);
-        let for_island_window = Rc::clone(self);
-        window.on_island_window_changed(move |index| {
-            for_island_window.set_island_speed_window(SpeedWindow::from_u8(index as u8));
-        });
-        window.set_row_window(self.settings.borrow().row_speed_window.to_u8() as i32);
-        let for_row_window = Rc::clone(self);
-        window.on_row_window_changed(move |index| {
-            for_row_window.set_row_speed_window(SpeedWindow::from_u8(index as u8));
-        });
+        self.bind_choice(
+            window,
+            self.settings.borrow().island_speed_window,
+            SettingsWindow::set_island_window,
+            SettingsWindow::set_island_window_options,
+            |window, callback| window.on_island_window_changed(callback),
+            SettingsPanel::set_island_speed_window,
+        );
+        self.bind_choice(
+            window,
+            self.settings.borrow().row_speed_window,
+            SettingsWindow::set_row_window,
+            SettingsWindow::set_row_window_options,
+            |window, callback| window.on_row_window_changed(callback),
+            SettingsPanel::set_row_speed_window,
+        );
+    }
+
+    fn bind_choice<C: Choice>(
+        self: &Rc<Self>,
+        window: &SettingsWindow,
+        value: C,
+        set_selected: fn(&SettingsWindow, i32),
+        set_options: fn(&SettingsWindow, ModelRc<SharedString>),
+        register: impl FnOnce(&SettingsWindow, Box<dyn FnMut(i32)>),
+        on_choice: fn(&SettingsPanel, C),
+    ) {
+        set_options(
+            window,
+            ModelRc::from(Rc::new(VecModel::from(
+                labels::<C>()
+                    .into_iter()
+                    .map(SharedString::from)
+                    .collect::<Vec<SharedString>>(),
+            ))),
+        );
+        set_selected(window, i32::from(value.index()));
+        let for_choice = Rc::clone(self);
+        register(
+            window,
+            Box::new(move |index| {
+                on_choice(&for_choice, C::from_index(index.max(0) as u8));
+            }),
+        );
     }
 
     fn shown(&self) -> Option<SettingsWindow> {
@@ -722,22 +769,22 @@ impl SettingsPanel {
     }
 
     fn set_share_rings(&self, rings: ShareRings) {
-        self.rings.mode.store(rings.to_u8(), Ordering::Relaxed);
+        self.rings.mode.store(rings.index(), Ordering::Relaxed);
         self.settings.borrow_mut().share_rings = rings;
         self.save_share_choices();
         if let Some(window) = self.shown() {
-            window.set_share_rings(rings.to_u8() as i32);
+            window.set_share_rings(i32::from(rings.index()));
             window.set_share_period_dimmed(rings == ShareRings::Off);
         }
         self.redraw_rings();
     }
 
     fn set_share_period(&self, period: SharePeriod) {
-        self.rings.period.store(period.to_u8(), Ordering::Relaxed);
+        self.rings.period.store(period.index(), Ordering::Relaxed);
         self.settings.borrow_mut().share_period = period;
         self.save_share_choices();
         if let Some(window) = self.shown() {
-            window.set_share_period(period.to_u8() as i32);
+            window.set_share_period(i32::from(period.index()));
         }
         self.redraw_rings();
     }
@@ -747,6 +794,24 @@ impl SettingsPanel {
         let saved = self.settings_file.as_deref().map(|path| {
             config::save_share_rings(path, settings.share_rings, settings.share_period)
         });
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn save_choice<C: Choice>(
+        &self,
+        value: C,
+        key: &str,
+        retired: &[&str],
+        not_saved: &str,
+        fresh: impl FnOnce(&mut Settings, C),
+    ) {
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_choice(path, key, retired, not_saved, value, fresh));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -772,11 +837,19 @@ impl SettingsPanel {
     }
 
     fn set_limit_ring(&self, mode: LimitRingMode) {
-        self.rings.limit_ring.store(mode.to_u8(), Ordering::Relaxed);
+        self.rings.limit_ring.store(mode.index(), Ordering::Relaxed);
         self.settings.borrow_mut().limit_ring = mode;
-        self.save_limit_ring_choice();
+        self.save_choice(
+            mode,
+            "limit_ring",
+            &[],
+            "the limit ring was not saved",
+            |settings, mode| {
+                settings.limit_ring = mode;
+            },
+        );
         if let Some(window) = self.shown() {
-            window.set_limit_ring(mode.to_u8() as i32);
+            window.set_limit_ring(i32::from(mode.index()));
             window.set_outer_ring_dimmed(mode != LimitRingMode::Both);
         }
         self.redraw_collapsed();
@@ -785,37 +858,21 @@ impl SettingsPanel {
     fn set_outer_ring(&self, outer: OuterRing) {
         self.rings
             .outer_ring
-            .store(outer.to_u8(), Ordering::Relaxed);
+            .store(outer.index(), Ordering::Relaxed);
         self.settings.borrow_mut().outer_ring = outer;
-        self.save_outer_ring_choice();
+        self.save_choice(
+            outer,
+            "outer_ring",
+            &[],
+            "the outer ring was not saved",
+            |settings, outer| {
+                settings.outer_ring = outer;
+            },
+        );
         if let Some(window) = self.shown() {
-            window.set_outer_ring(outer.to_u8() as i32);
+            window.set_outer_ring(i32::from(outer.index()));
         }
         self.redraw_collapsed();
-    }
-
-    fn save_limit_ring_choice(&self) {
-        let settings = self.settings.borrow();
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_limit_ring(path, settings.limit_ring));
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
-    }
-
-    fn save_outer_ring_choice(&self) {
-        let settings = self.settings.borrow();
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_outer_ring(path, settings.outer_ring));
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
     }
 
     fn set_show_speed(&self, show_speed: bool) {
@@ -841,9 +898,17 @@ impl SettingsPanel {
     fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
         self.rings.speed.set_mode(mode);
         self.settings.borrow_mut().island_speed_mode = mode;
-        self.save_island_speed_mode_choice();
+        self.save_choice(
+            mode,
+            "island_speed_mode",
+            &[],
+            "the island speed mode was not saved",
+            |settings, mode| {
+                settings.island_speed_mode = mode;
+            },
+        );
         if let Some(window) = self.shown() {
-            window.set_island_speed_mode(mode.to_u8() as i32);
+            window.set_island_speed_mode(i32::from(mode.index()));
             self.repaint_speed_dimming(&window);
         }
         self.wake_data_loop();
@@ -853,9 +918,17 @@ impl SettingsPanel {
     fn set_island_speed_window(&self, speed: SpeedWindow) {
         self.rings.speed.set_island(speed);
         self.settings.borrow_mut().island_speed_window = speed;
-        self.save_island_speed_window_choice();
+        self.save_choice(
+            speed,
+            "island_speed_window",
+            &["pill_speed_window"],
+            "the island speed window was not saved",
+            |settings, speed| {
+                settings.island_speed_window = speed;
+            },
+        );
         if let Some(window) = self.shown() {
-            window.set_island_window(speed.to_u8() as i32);
+            window.set_island_window(i32::from(speed.index()));
         }
         self.wake_data_loop();
     }
@@ -863,9 +936,17 @@ impl SettingsPanel {
     fn set_row_speed_window(&self, speed: SpeedWindow) {
         self.rings.speed.set_row(speed);
         self.settings.borrow_mut().row_speed_window = speed;
-        self.save_row_speed_window_choice();
+        self.save_choice(
+            speed,
+            "row_speed_window",
+            &[],
+            "the row speed window was not saved",
+            |settings, speed| {
+                settings.row_speed_window = speed;
+            },
+        );
         if let Some(window) = self.shown() {
-            window.set_row_window(speed.to_u8() as i32);
+            window.set_row_window(i32::from(speed.index()));
         }
         self.wake_data_loop();
     }
@@ -880,42 +961,6 @@ impl SettingsPanel {
             .settings_file
             .as_deref()
             .map(|path| config::save_show_speed(path, settings.show_speed));
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
-    }
-
-    fn save_island_speed_mode_choice(&self) {
-        let settings = self.settings.borrow();
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_island_speed_mode(path, settings.island_speed_mode));
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
-    }
-
-    fn save_island_speed_window_choice(&self) {
-        let settings = self.settings.borrow();
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_island_speed_window(path, settings.island_speed_window));
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
-    }
-
-    fn save_row_speed_window_choice(&self) {
-        let settings = self.settings.borrow();
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_row_speed_window(path, settings.row_speed_window));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -1392,10 +1437,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot_with(models)))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -1895,10 +1940,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -1972,7 +2017,7 @@ mod tests {
         panel.set_share_rings(ShareRings::Tokens);
         assert_eq!(
             panel.rings.mode.load(Ordering::Relaxed),
-            ShareRings::Tokens.to_u8()
+            ShareRings::Tokens.index()
         );
         assert_eq!(panel.settings.borrow().share_rings, ShareRings::Tokens);
         let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -1996,7 +2041,7 @@ mod tests {
         panel.set_share_period(SharePeriod::Month);
         assert_eq!(
             panel.rings.period.load(Ordering::Relaxed),
-            SharePeriod::Month.to_u8()
+            SharePeriod::Month.index()
         );
         assert_eq!(panel.settings.borrow().share_period, SharePeriod::Month);
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2015,7 +2060,7 @@ mod tests {
         panel.set_share_rings(ShareRings::Off);
         assert_eq!(
             panel.rings.mode.load(Ordering::Relaxed),
-            ShareRings::Off.to_u8()
+            ShareRings::Off.index()
         );
         assert_eq!(panel.settings.borrow().share_rings, ShareRings::Off);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "position = 5\n");
@@ -2034,7 +2079,7 @@ mod tests {
         panel.attach(&window);
         assert_eq!(
             window.get_limit_ring(),
-            LimitRingMode::Week.to_u8() as i32,
+            LimitRingMode::Week.index() as i32,
             "the file says Week and the control starts elsewhere"
         );
         for (index, mode, word) in [
@@ -2047,7 +2092,7 @@ mod tests {
             window.invoke_limit_ring_changed(index);
             assert_eq!(panel.settings.borrow().limit_ring, mode, "segment {index}");
             assert_eq!(
-                LimitRingMode::from_u8(panel.rings.limit_ring.load(Ordering::Relaxed)),
+                LimitRingMode::from_index(panel.rings.limit_ring.load(Ordering::Relaxed)),
                 mode,
                 "segment {index}"
             );
@@ -2079,13 +2124,13 @@ mod tests {
         panel.attach(&window);
         assert_eq!(
             window.get_outer_ring(),
-            OuterRing::Week.to_u8() as i32,
+            OuterRing::Week.index() as i32,
             "the file says Week and the control starts elsewhere"
         );
         window.invoke_outer_ring_changed(0);
         assert_eq!(panel.settings.borrow().outer_ring, OuterRing::FiveHour);
         assert_eq!(
-            OuterRing::from_u8(panel.rings.outer_ring.load(Ordering::Relaxed)),
+            OuterRing::from_index(panel.rings.outer_ring.load(Ordering::Relaxed)),
             OuterRing::FiveHour
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2136,12 +2181,12 @@ mod tests {
         panel.attach(&window);
         assert_eq!(
             window.get_island_window(),
-            SpeedWindow::S15.to_u8() as i32,
+            SpeedWindow::S15.index() as i32,
             "the file says 15 s and the island window control starts elsewhere"
         );
         assert_eq!(
             window.get_row_window(),
-            SpeedWindow::M2.to_u8() as i32,
+            SpeedWindow::M2.index() as i32,
             "the file says 2 m and the row control starts elsewhere"
         );
         assert!(
@@ -2152,10 +2197,10 @@ mod tests {
             !window.get_row_window_dimmed(),
             "the row window control is dim while the speed is on"
         );
-        window.invoke_island_window_changed(SpeedWindow::M5.to_u8() as i32);
+        window.invoke_island_window_changed(SpeedWindow::M5.index() as i32);
         assert_eq!(panel.settings.borrow().island_speed_window, SpeedWindow::M5);
         assert_eq!(panel.rings.speed.island(), SpeedWindow::M5);
-        window.invoke_row_window_changed(SpeedWindow::S30.to_u8() as i32);
+        window.invoke_row_window_changed(SpeedWindow::S30.index() as i32);
         assert_eq!(panel.settings.borrow().row_speed_window, SpeedWindow::S30);
         assert_eq!(panel.rings.speed.row(), SpeedWindow::S30);
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2166,12 +2211,12 @@ mod tests {
         assert_eq!(text.matches("row_speed_window").count(), 1, "{text}");
         assert_eq!(
             window.get_island_window(),
-            SpeedWindow::M5.to_u8() as i32,
+            SpeedWindow::M5.index() as i32,
             "the island window control did not move the highlight"
         );
         assert_eq!(
             window.get_row_window(),
-            SpeedWindow::S30.to_u8() as i32,
+            SpeedWindow::S30.index() as i32,
             "the row control did not move the highlight"
         );
     }
@@ -2220,8 +2265,8 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        assert_eq!(window.get_island_window(), SpeedWindow::M1.to_u8() as i32);
-        assert_eq!(window.get_row_window(), SpeedWindow::M5.to_u8() as i32);
+        assert_eq!(window.get_island_window(), SpeedWindow::M1.index() as i32);
+        assert_eq!(window.get_row_window(), SpeedWindow::M5.index() as i32);
     }
 
     #[test]
@@ -2234,7 +2279,7 @@ mod tests {
         panel.attach(&window);
         assert_eq!(
             window.get_island_speed_mode(),
-            IslandSpeedMode::Combined.to_u8() as i32,
+            IslandSpeedMode::Combined.index() as i32,
             "the file says Combined and the control starts elsewhere"
         );
         assert!(
@@ -2249,7 +2294,7 @@ mod tests {
             !window.get_row_window_dimmed(),
             "the row window control is dim although Combined reads it"
         );
-        window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.to_u8() as i32);
+        window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.index() as i32);
         assert_eq!(
             panel.settings.borrow().island_speed_mode,
             IslandSpeedMode::Throughput
@@ -2261,7 +2306,7 @@ mod tests {
         );
         assert_eq!(
             window.get_island_speed_mode(),
-            IslandSpeedMode::Throughput.to_u8() as i32,
+            IslandSpeedMode::Throughput.index() as i32,
             "the control did not move the highlight"
         );
         let text = std::fs::read_to_string(&path).unwrap();
@@ -2294,11 +2339,11 @@ mod tests {
         assert_woken(&events);
         window.invoke_show_speed_changed(1);
         assert_woken(&events);
-        window.invoke_island_speed_mode_changed(IslandSpeedMode::Combined.to_u8() as i32);
+        window.invoke_island_speed_mode_changed(IslandSpeedMode::Combined.index() as i32);
         assert_woken(&events);
-        window.invoke_island_window_changed(SpeedWindow::S15.to_u8() as i32);
+        window.invoke_island_window_changed(SpeedWindow::S15.index() as i32);
         assert_woken(&events);
-        window.invoke_row_window_changed(SpeedWindow::S30.to_u8() as i32);
+        window.invoke_row_window_changed(SpeedWindow::S30.index() as i32);
         assert_woken(&events);
     }
 
@@ -2319,7 +2364,7 @@ mod tests {
         let y =
             speed_mode_row_y(&window, &panel).expect("a click reaches the Island speed control");
         assert!(!window.get_island_speed_mode_dimmed());
-        click(&window, RIGHT_SEGMENT_X, y);
+        click(&window, speed_mode_segment_x(&window, 1.0), y);
         assert_eq!(
             panel.settings.borrow().island_speed_mode,
             IslandSpeedMode::Combined,
@@ -2328,7 +2373,7 @@ mod tests {
         window.invoke_show_speed_changed(0);
         let before = std::fs::read_to_string(&path).unwrap();
         crate::test_platform::render_last_window(720, 640);
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, speed_mode_segment_x(&window, 0.0), y);
         assert_eq!(
             panel.settings.borrow().island_speed_mode,
             IslandSpeedMode::Combined,
@@ -2339,14 +2384,15 @@ mod tests {
     }
 
     fn speed_mode_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        let x = speed_mode_segment_x(window, 1.0);
         for step in 0..200 {
             let y = 40.0 + step as f32 * 2.0;
-            click(window, RIGHT_SEGMENT_X, y);
+            click(window, x, y);
             if !panel.settings.borrow().show_speed {
                 window.invoke_show_speed_changed(1);
             }
             if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
-                window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.to_u8() as i32);
+                window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.index() as i32);
                 return Some(y);
             }
         }
@@ -2383,10 +2429,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -2438,10 +2484,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -2926,7 +2972,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        assert_eq!(window.get_share_rings(), ShareRings::Money.to_u8() as i32);
+        assert_eq!(window.get_share_rings(), ShareRings::Money.index() as i32);
         window.invoke_share_rings_changed(0);
         assert_eq!(panel.rings.mode.load(Ordering::Relaxed), 0);
         assert_eq!(
@@ -2963,7 +3009,7 @@ mod tests {
             window.invoke_share_rings_changed(index);
             assert_eq!(panel.settings.borrow().share_rings, mode, "segment {index}");
             assert_eq!(
-                ShareRings::from_u8(panel.rings.mode.load(Ordering::Relaxed)),
+                ShareRings::from_index(panel.rings.mode.load(Ordering::Relaxed)),
                 mode,
                 "segment {index}"
             );
@@ -2993,7 +3039,7 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        assert_eq!(window.get_share_period(), SharePeriod::Week.to_u8() as i32);
+        assert_eq!(window.get_share_period(), SharePeriod::Week.index() as i32);
         assert_eq!(
             window
                 .get_share_period_options()
@@ -3062,15 +3108,53 @@ mod tests {
         window.window().dispatch_event(WindowEvent::PointerExited);
     }
 
-    const RIGHT_SEGMENT_X: f32 = 650.0;
-    const LEFT_SEGMENT_X: f32 = 480.0;
+    fn segment_x(x: f32, width: f32, segments: f32, index: f32) -> f32 {
+        x + width * (index + 0.5) / segments
+    }
+
+    fn period_segment_x(window: &SettingsWindow, index: f32) -> f32 {
+        segment_x(
+            window.get_period_control_x(),
+            window.get_period_control_width(),
+            3.0,
+            index,
+        )
+    }
+
+    fn outer_segment_x(window: &SettingsWindow, index: f32) -> f32 {
+        segment_x(
+            window.get_outer_control_x(),
+            window.get_outer_control_width(),
+            2.0,
+            index,
+        )
+    }
+
+    fn speed_mode_segment_x(window: &SettingsWindow, index: f32) -> f32 {
+        segment_x(
+            window.get_speed_mode_control_x(),
+            window.get_speed_mode_control_width(),
+            2.0,
+            index,
+        )
+    }
+
+    fn island_window_segment_x(window: &SettingsWindow, index: f32) -> f32 {
+        segment_x(
+            window.get_island_window_control_x(),
+            window.get_island_window_control_width(),
+            6.0,
+            index,
+        )
+    }
 
     fn period_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        let x = period_segment_x(window, 2.0);
         for step in 0..320 {
             let y = 80.0 + step as f32 * 2.0;
-            click(window, RIGHT_SEGMENT_X, y);
+            click(window, x, y);
             if panel.settings.borrow().share_rings != ShareRings::Money {
-                window.invoke_share_rings_changed(ShareRings::Money.to_u8() as i32);
+                window.invoke_share_rings_changed(ShareRings::Money.index() as i32);
             }
             if panel.settings.borrow().share_period == SharePeriod::Month {
                 return Some(y);
@@ -3133,13 +3217,13 @@ mod tests {
         panel.attach(&window);
         crate::test_platform::render_last_window(720, 640);
         let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, period_segment_x(&window, 0.0), y);
         let live = panel.settings.borrow().share_period;
-        window.invoke_share_rings_changed(ShareRings::Off.to_u8() as i32);
-        window.invoke_share_period_changed(SharePeriod::Month.to_u8() as i32);
+        window.invoke_share_rings_changed(ShareRings::Off.index() as i32);
+        window.invoke_share_period_changed(SharePeriod::Month.index() as i32);
         let before_off = std::fs::read_to_string(&path).unwrap();
         crate::test_platform::render_last_window(720, 640);
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, period_segment_x(&window, 0.0), y);
         let dimmed = panel.settings.borrow().share_period;
         let after_off = std::fs::read_to_string(&path).unwrap();
         assert_eq!(live, SharePeriod::Today, "the control click did not land");
@@ -3148,11 +3232,12 @@ mod tests {
     }
 
     fn outer_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        let x = outer_segment_x(window, 1.0);
         for step in 0..200 {
             let y = 40.0 + step as f32 * 2.0;
-            click(window, RIGHT_SEGMENT_X, y);
+            click(window, x, y);
             if panel.settings.borrow().limit_ring != LimitRingMode::Both {
-                window.invoke_limit_ring_changed(LimitRingMode::Both.to_u8() as i32);
+                window.invoke_limit_ring_changed(LimitRingMode::Both.index() as i32);
             }
             if panel.settings.borrow().outer_ring == OuterRing::Week {
                 return Some(y);
@@ -3171,13 +3256,13 @@ mod tests {
         panel.attach(&window);
         crate::test_platform::render_last_window(720, 640);
         let y = outer_row_y(&window, &panel).expect("a click reaches the Outer ring control");
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, outer_segment_x(&window, 0.0), y);
         let live = panel.settings.borrow().outer_ring;
-        window.invoke_outer_ring_changed(OuterRing::Week.to_u8() as i32);
-        window.invoke_limit_ring_changed(LimitRingMode::Fuller.to_u8() as i32);
+        window.invoke_outer_ring_changed(OuterRing::Week.index() as i32);
+        window.invoke_limit_ring_changed(LimitRingMode::Fuller.index() as i32);
         let before = std::fs::read_to_string(&path).unwrap();
         crate::test_platform::render_last_window(720, 640);
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, outer_segment_x(&window, 0.0), y);
         let dimmed = panel.settings.borrow().outer_ring;
         let after = std::fs::read_to_string(&path).unwrap();
         assert_eq!(live, OuterRing::FiveHour, "the live click did not land");
@@ -3186,9 +3271,10 @@ mod tests {
     }
 
     fn island_window_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        let x = island_window_segment_x(window, 5.0);
         for step in 0..240 {
             let y = 40.0 + step as f32 * 2.0;
-            click(window, RIGHT_SEGMENT_X, y);
+            click(window, x, y);
             keep_island_window_live(window, panel);
             if panel.rings.speed.island() == SpeedWindow::M5 {
                 return Some(y);
@@ -3199,7 +3285,7 @@ mod tests {
 
     fn keep_island_window_live(window: &SettingsWindow, panel: &SettingsPanel) {
         if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
-            window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.to_u8() as i32);
+            window.invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.index() as i32);
         }
         if !panel.settings.borrow().show_speed {
             window.invoke_show_speed_changed(1);
@@ -3226,9 +3312,6 @@ mod tests {
         list.iter().map(|text| text.to_string()).collect()
     }
 
-    const MIN_LAST_SEGMENT_X: f32 = 496.0;
-    const MIN_FIRST_SEGMENT_X: f32 = 264.0;
-
     #[test]
     fn the_speed_window_controls_offer_the_five_second_choice_first() {
         crate::test_platform::install();
@@ -3252,10 +3335,11 @@ mod tests {
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
         crate::test_platform::render_last_window(560, 620);
-        let y = island_window_row_y_at(&window, &panel, MIN_LAST_SEGMENT_X).expect(
-            "the last segment of the Island window control is clickable at the minimum width",
-        );
-        click(&window, MIN_FIRST_SEGMENT_X, y);
+        let y = island_window_row_y_at(&window, &panel, island_window_segment_x(&window, 5.0))
+            .expect(
+                "the last segment of the Island window control is clickable at the minimum width",
+            );
+        click(&window, island_window_segment_x(&window, 0.0), y);
         let chosen = panel
             .settings
             .borrow()
@@ -3284,13 +3368,13 @@ mod tests {
         crate::test_platform::render_last_window(720, 640);
         let y = island_window_row_y(&window, &panel)
             .expect("a click reaches the Island window control");
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, island_window_segment_x(&window, 0.0), y);
         let landed = panel.settings.borrow().island_speed_window;
         assert_ne!(landed, SpeedWindow::M5, "the live click did not land");
         window.invoke_show_speed_changed(0);
         let before = std::fs::read_to_string(&path).unwrap();
         crate::test_platform::render_last_window(720, 640);
-        click(&window, LEFT_SEGMENT_X, y);
+        click(&window, island_window_segment_x(&window, 0.0), y);
         let dimmed = panel.settings.borrow().island_speed_window;
         let after = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
@@ -3331,10 +3415,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -3403,10 +3487,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(Some(snapshot))),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -3460,10 +3544,10 @@ mod tests {
             events,
             latest.clone(),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },
@@ -3562,10 +3646,10 @@ mod tests {
             events,
             Arc::new(Mutex::new(None)),
             ShareRingsHandle {
-                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
-                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
-                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
-                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
             },

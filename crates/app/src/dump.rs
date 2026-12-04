@@ -8,7 +8,7 @@ use agent_island_core::island::{
 };
 use agent_island_core::limits::{LimitKind, PaceVerdict};
 use agent_island_core::money::format_usd;
-use agent_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
+use agent_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
 

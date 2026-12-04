@@ -10,7 +10,7 @@ use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
 use agent_island_core::settings::{
-    IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
+    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -219,23 +219,23 @@ pub struct DisplaySwitches {
 impl DisplaySwitches {
     pub fn from_settings(settings: &Settings, speed: SpeedWindowSwitches) -> DisplaySwitches {
         DisplaySwitches {
-            rings: Arc::new(AtomicU8::new(settings.share_rings.to_u8())),
-            period: Arc::new(AtomicU8::new(settings.share_period.to_u8())),
-            limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.to_u8())),
-            outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.to_u8())),
+            rings: Arc::new(AtomicU8::new(settings.share_rings.index())),
+            period: Arc::new(AtomicU8::new(settings.share_period.index())),
+            limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.index())),
+            outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
             speed,
         }
     }
 
     pub fn collapsed(&self, snapshot: &IslandSnapshot) -> CollapsedView {
-        let mode = LimitRingMode::from_u8(self.limit_ring.load(Ordering::Relaxed));
-        let outer = OuterRing::from_u8(self.outer_ring.load(Ordering::Relaxed));
+        let mode = LimitRingMode::from_index(self.limit_ring.load(Ordering::Relaxed));
+        let outer = OuterRing::from_index(self.outer_ring.load(Ordering::Relaxed));
         collapsed_view(snapshot, mode, outer, self.speed.shown(), self.speed.mode())
     }
 
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
-        let rings = ShareRings::from_u8(self.rings.load(Ordering::Relaxed));
-        let period = SharePeriod::from_u8(self.period.load(Ordering::Relaxed));
+        let rings = ShareRings::from_index(self.rings.load(Ordering::Relaxed));
+        let period = SharePeriod::from_index(self.period.load(Ordering::Relaxed));
         expanded_view(snapshot, now, rings, period, self.speed.shown())
     }
 
@@ -691,7 +691,7 @@ mod tests {
     use super::*;
     use agent_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
     use agent_island_core::limits::{LimitKind, PaceVerdict};
-    use agent_island_core::settings::{LimitRingMode, OuterRing};
+    use agent_island_core::settings::{Choice, LimitRingMode, OuterRing};
     use std::collections::BTreeSet;
     use std::f64::consts::PI;
 
@@ -1193,10 +1193,10 @@ mod tests {
         let speed = SpeedWindowSwitches::default();
         speed.set_shown(show_speed);
         DisplaySwitches {
-            rings: Arc::new(AtomicU8::new(rings.to_u8())),
-            period: Arc::new(AtomicU8::new(period.to_u8())),
-            limit_ring: Arc::new(AtomicU8::new(mode.to_u8())),
-            outer_ring: Arc::new(AtomicU8::new(outer.to_u8())),
+            rings: Arc::new(AtomicU8::new(rings.index())),
+            period: Arc::new(AtomicU8::new(period.index())),
+            limit_ring: Arc::new(AtomicU8::new(mode.index())),
+            outer_ring: Arc::new(AtomicU8::new(outer.index())),
             speed,
         }
     }
@@ -1392,7 +1392,7 @@ mod tests {
         switches.speed.set_shown(true);
         switches
             .rings
-            .store(ShareRings::Money.to_u8(), Ordering::Relaxed);
+            .store(ShareRings::Money.index(), Ordering::Relaxed);
         let (collapsed, expanded) = switches.views(&snapshot, now);
         assert_eq!(collapsed.speed, "240 t/s");
         assert_eq!(expanded.rows[0].speed.to_string(), "240 t/s");
@@ -1479,19 +1479,19 @@ mod tests {
         );
         assert_eq!(
             switches.rings.load(Ordering::Relaxed),
-            ShareRings::Tokens.to_u8()
+            ShareRings::Tokens.index()
         );
         assert_eq!(
             switches.period.load(Ordering::Relaxed),
-            SharePeriod::Month.to_u8()
+            SharePeriod::Month.index()
         );
         assert_eq!(
             switches.limit_ring.load(Ordering::Relaxed),
-            LimitRingMode::Fuller.to_u8()
+            LimitRingMode::Fuller.index()
         );
         assert_eq!(
             switches.outer_ring.load(Ordering::Relaxed),
-            OuterRing::Week.to_u8()
+            OuterRing::Week.index()
         );
         assert!(switches.speed.shown());
     }
