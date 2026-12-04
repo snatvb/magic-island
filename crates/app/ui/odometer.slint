@@ -1,8 +1,118 @@
+import { Theme } from "common.slint";
+
 export struct OdometerGlyph {
     digit: int,
     text: string,
 }
 
-export component Odometer inherits HorizontalLayout {
+component OdometerCell inherits Rectangle {
+    in property <int> digit;
+    in property <string> text;
+    in property <string> font-family;
+    in property <length> font-size;
+    in property <int> font-weight;
+    in property <color> ink;
+    in property <length> digit-width;
+    in property <length> digit-height;
+    width: root.digit >= 0 ? root.digit-width : glyph-ink.preferred-width;
+    height: root.digit-height;
+    clip: root.digit >= 0;
+
+    glyph-ink := Text {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        text: root.digit >= 0 ? "" : root.text;
+        color: root.ink;
+        font-family: root.font-family;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+    }
+
+    strip := Rectangle {
+        x: 0px;
+        y: -root.digit * root.digit-height;
+        width: 100%;
+        height: 10 * root.digit-height;
+        visible: root.digit >= 0;
+        animate y {
+            duration: 420ms;
+            easing: ease-out;
+        }
+        for face in 10 : Text {
+            y: face * root.digit-height;
+            width: 100%;
+            height: root.digit-height;
+            text: "\{face}";
+            color: root.ink;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Odometer inherits Rectangle {
     in property <[OdometerGlyph]> glyphs;
+    in property <string> font-family;
+    in property <length> font-size: 16px;
+    in property <int> font-weight: 400;
+    in property <color> ink: Theme.label;
+    out property <length> digit-width: probe.preferred-width;
+    out property <length> digit-height: probe.preferred-height / 10;
+    width: row.preferred-width;
+    height: root.digit-height;
+
+    probe := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        visible: false;
+        for numeral in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] : Text {
+            text: numeral;
+            color: root.ink;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+        }
+    }
+
+    row := HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: self.preferred-width;
+        spacing: 0px;
+        for glyph in root.glyphs : OdometerCell {
+            digit: glyph.digit;
+            text: glyph.text;
+            digit-width: root.digit-width;
+            digit-height: root.digit-height;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            ink: root.ink;
+        }
+    }
+}
+
+export component OdometerProbe inherits Window {
+    in property <[OdometerGlyph]> glyphs;
+    in property <string> font-family;
+    in property <length> font-size: 24px;
+    in property <int> font-weight: 600;
+    in property <color> ink: Theme.label;
+    out property <length> probe-width: odometer.width;
+    out property <length> probe-digit-width: odometer.digit-width;
+    out property <length> probe-digit-height: odometer.digit-height;
+    background: transparent;
+
+    odometer := Odometer {
+        x: 0px;
+        y: 0px;
+        glyphs: root.glyphs;
+        font-family: root.font-family;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        ink: root.ink;
+    }
 }
