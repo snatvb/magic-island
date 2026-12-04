@@ -495,14 +495,12 @@ export component IslandWindow inherits Window {
     property <string> shown-speed;
     property <length> speed-size: 12px;
     property <int> speed-weight: 600;
-    property <length> speed-gap: 8px;
     property <length> speed-number-width: Math.max(
-        speed-four.width,
+        speed-three.width,
         speed-kilo.width,
         speed-word.preferred-width,
     );
-    out property <length> speed-slot-width: (root.speed-number-width + root.speed-gap)
-        * max(root.speed-presence, 0);
+    out property <length> speed-slot-width: root.speed-number-width * max(root.speed-presence, 0);
     out property <float> speed-slot-opacity: clamp(root.speed-presence, 0, 1);
     out property <string> speed-shown-text: root.shown-speed == ""
         ? ""
@@ -644,7 +642,6 @@ export component IslandWindow inherits Window {
                 speed-slot := HorizontalLayout {
                     x: 0;
                     width: self.preferred-width;
-                    padding-left: root.speed-gap;
                     padding-top: root.text-drop * 2;
                     Rectangle {
                         width: root.speed-number-width;
@@ -812,7 +809,7 @@ export component IslandWindow inherits Window {
             model-entries: root.model-legend;
             agent-entries: root.agent-legend;
         }
-        speed-four := Odometer {
+        speed-three := Odometer {
             x: 0px;
             y: 0px;
             visible: false;
@@ -823,7 +820,6 @@ export component IslandWindow inherits Window {
             glyphs: [
                 { digit: -1, text: "⚡" },
                 { digit: -1, text: " " },
-                { digit: 9, text: "" },
                 { digit: 9, text: "" },
                 { digit: 9, text: "" },
                 { digit: 9, text: "" },

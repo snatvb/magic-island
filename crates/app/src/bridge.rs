@@ -1477,7 +1477,7 @@ mod tests {
     #[test]
     fn the_collapsed_island_is_the_same_width_whatever_the_speed_shows() {
         let shown: Vec<(String, f32, f32)> = [
-            "7 t/s", "42 t/s", "999 t/s", "9999 t/s", "1.0k t/s", "10k t/s",
+            "7 t/s", "42 t/s", "999 t/s", "9.9k t/s", "1.0k t/s", "10k t/s",
         ]
         .into_iter()
         .map(|speed| {
@@ -1506,11 +1506,43 @@ mod tests {
     }
 
     #[test]
+    fn a_three_digit_speed_sits_one_plain_gap_after_the_count() {
+        let island = island_showing_speed("999 t/s");
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let width = ISLAND_W as usize;
+        let from = island.get_amount_x().ceil() as usize;
+        let to = island.get_ring_x().floor() as usize;
+        let column_has = |x: usize, test: &dyn Fn(u8, u8, u8) -> bool| {
+            (0..ISLAND_H as usize).any(|y| {
+                let pixel = &buffer[y * width + x];
+                test(pixel.r, pixel.g, pixel.b)
+            })
+        };
+        let grey =
+            |r: u8, g: u8, b: u8| r.max(g).max(b) > 90 && r.max(g).max(b) - r.min(g).min(b) < 24;
+        let speed = |r: u8, _: u8, b: u8| {
+            (b > 150 && b.saturating_sub(r) > 60) || (r > 150 && r.saturating_sub(b) > 100)
+        };
+        let speed_start = (from..to)
+            .find(|x| column_has(*x, &speed))
+            .expect("the speed is drawn between the amount and the ring");
+        let count_end = (from..speed_start)
+            .rev()
+            .find(|x| column_has(*x, &grey))
+            .expect("the count is drawn before the speed");
+        let gap = speed_start - count_end - 1;
+        assert!(
+            gap <= 11,
+            "\"×2\" and \"⚡ 999 t/s\" stand {gap}px apart: the speed slot reserves room no shown speed uses"
+        );
+    }
+
+    #[test]
     fn the_amount_and_the_ring_stand_still_while_only_the_speed_changes() {
         let narrow = island_showing_speed("7 t/s");
         let amount_x = narrow.get_amount_x();
         let ring_x = narrow.get_ring_x();
-        let wide = island_showing_speed("9999 t/s");
+        let wide = island_showing_speed("9.9k t/s");
         assert!(
             amount_x > 0.0 && ring_x > amount_x,
             "the island must draw the amount before the ring: {amount_x} vs {ring_x}"
@@ -1713,8 +1745,8 @@ mod tests {
 
     const MID_ROLL: Duration = Duration::from_millis(140);
     const SETTLE: Duration = Duration::from_millis(560);
-    const REST_ISLAND_WIDTH: f32 = 222.0;
-    const REST_SPEED_SLOT: f32 = 77.0;
+    const REST_ISLAND_WIDTH: f32 = 210.0;
+    const REST_SPEED_SLOT: f32 = 65.0;
 
     fn settle_island() {
         std::thread::sleep(SETTLE);
