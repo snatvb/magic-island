@@ -1,4 +1,7 @@
-use std::os::windows::io::RawHandle;
+use std::io;
+use std::os::windows::io::{AsRawHandle, RawHandle};
+use std::os::windows::process::CommandExt;
+use std::process::{Child, Command};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::JobObjects::{
@@ -8,8 +11,27 @@ use windows::Win32::System::JobObjects::{
 };
 use windows::core::{PCWSTR, Result};
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 pub struct KillOnCloseJob {
     handle: HANDLE,
+}
+
+pub struct SpawnedTree {
+    pub child: Child,
+    pub job: Option<KillOnCloseJob>,
+}
+
+pub fn spawn_tree(command: &mut Command) -> io::Result<SpawnedTree> {
+    let child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
+    let job = join_kill_job(&child);
+    Ok(SpawnedTree { child, job })
+}
+
+fn join_kill_job(child: &Child) -> Option<KillOnCloseJob> {
+    let job = KillOnCloseJob::new().ok()?;
+    job.assign(child.as_raw_handle()).ok()?;
+    Some(job)
 }
 
 impl KillOnCloseJob {

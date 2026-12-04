@@ -6,11 +6,17 @@ license.workspace = true
 
 [dependencies]
 magic-island-core.workspace = true
-magic-island-win.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 notify = { version = "=9.0.0", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
+
+[target.'cfg(windows)'.dependencies]
+magic-island-win.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+magic-island-mac.workspace = true
+notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

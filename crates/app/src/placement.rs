@@ -2,18 +2,18 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use magic_island_core::motion::{LogicalSize, frame_size};
-use magic_island_core::settings::Position;
-use magic_island_win::{
-    HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, WindowHandle, anchored_rect,
-    colorref, make_layered, make_non_activating, monitors, paint_title_bar, primary_work_area,
-    set_click_through, set_window_rect, snap_spot,
+use magic_island_core::screen::{
+    HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, anchored_rect, snap_spot,
 };
+use magic_island_core::settings::Position;
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
-use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use slint::winit_030::winit::window::Window as WinitWindow;
 
 use crate::IslandWindow;
+use crate::platform::{
+    WindowHandle, colorref, make_layered, make_non_activating, monitors, paint_title_bar,
+    primary_work_area, set_click_through, set_window_rect, window_handle,
+};
 use crate::position::{Resolved, horizontal_align, resolve, vertical_align};
 
 pub const SNAP_MARGIN: f64 = 8.0;
@@ -40,7 +40,7 @@ pub fn place_once_created(
         let Ok(winit_window) = island.window().winit_window().await else {
             return;
         };
-        let Some(handle) = win32_handle(&winit_window) else {
+        let Some(handle) = window_handle(&winit_window) else {
             return;
         };
         make_non_activating(handle);
@@ -195,7 +195,7 @@ pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
         let Ok(winit_window) = component.window().winit_window().await else {
             return;
         };
-        if let Some(handle) = win32_handle(&winit_window) {
+        if let Some(handle) = window_handle(&winit_window) {
             paint_title_bar(handle, rgb(caption), rgb(text), rgb(border));
         }
     });
@@ -203,11 +203,4 @@ pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
 
 fn rgb(color: slint::Color) -> u32 {
     colorref(color.red(), color.green(), color.blue())
-}
-
-fn win32_handle(winit_window: &WinitWindow) -> Option<WindowHandle> {
-    match winit_window.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(handle) => Some(WindowHandle::from_raw(handle.hwnd)),
-        _ => None,
-    }
 }

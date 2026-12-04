@@ -14,6 +14,7 @@ mod limits;
 mod odometer;
 mod opencode_source;
 mod placement;
+mod platform;
 mod position;
 mod presence_driver;
 mod settings_window;
@@ -35,7 +36,6 @@ use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::motion::Side;
-use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
 use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return dump_snapshot(&options);
     }
     select_backend()?;
-    let _instance = match magic_island_win::instance::claim_instance(&config::instance_name(
+    let _instance = match platform::instance::claim_instance(&config::instance_name(
         config::settings_file(&options).as_deref(),
     )) {
         Ok(Some(guard)) => Some(guard),
@@ -360,8 +360,7 @@ fn island_attributes(attributes: WindowAttributes, normal: bool) -> WindowAttrib
     if normal {
         return attributes;
     }
-    attributes
-        .with_skip_taskbar(true)
+    platform::overlay_attributes(attributes)
         .with_transparent(true)
         .with_active(false)
 }

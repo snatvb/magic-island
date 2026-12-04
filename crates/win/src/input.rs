@@ -2,7 +2,7 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyState, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
-pub fn ctrl_pressed() -> bool {
+pub fn drag_modifier_pressed() -> bool {
     unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 }
 }
 

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/win", "crates/app"]
+members = ["crates/core", "crates/win", "crates/mac", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ license = "MIT"
 [workspace.dependencies]
 magic-island-core = { path = "crates/core" }
 magic-island-win = { path = "crates/win" }
+magic-island-mac = { path = "crates/mac" }
 
 [profile.release]
 lto = true

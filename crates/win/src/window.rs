@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
 
-use crate::geometry::ScreenRect;
+use magic_island_core::screen::ScreenRect;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WindowHandle(HWND);

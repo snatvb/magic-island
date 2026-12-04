@@ -1,8 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -11,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 
+use crate::platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
 use magic_island_core::limits::{
     LimitWindow, LimitsCache, LimitsError, is_control_response, parse_claude_usage,
 };
-use magic_island_win::job::KillOnCloseJob;
 
 use crate::data::DataEvent;
 
@@ -22,7 +20,6 @@ pub const REFRESH_EVERY: Duration = Duration::from_secs(300);
 pub const USAGE_REQUEST: &str =
     r#"{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}"#;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const EXIT_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,16 +113,15 @@ pub fn fetch_usage(
     command: &UsageCommand,
     timings: FetchTimings,
 ) -> Result<Vec<LimitWindow>, FetchError> {
-    let mut child = Command::new(&command.program)
-        .args(&command.args)
-        .current_dir(&command.working_dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(FetchError::Spawn)?;
-    let job = join_kill_job(&child);
+    let SpawnedTree { mut child, job } = spawn_tree(
+        Command::new(&command.program)
+            .args(&command.args)
+            .current_dir(&command.working_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    )
+    .map_err(FetchError::Spawn)?;
     let mut stdin = child.stdin.take().expect("stdin is piped at spawn");
     let stdout = child.stdout.take().expect("stdout is piped at spawn");
     let (sender, receiver) = mpsc::channel();
@@ -150,12 +146,6 @@ pub fn fetch_usage(
     };
     end_the_tree(job.as_ref(), reader);
     outcome
-}
-
-fn join_kill_job(child: &Child) -> Option<KillOnCloseJob> {
-    let job = KillOnCloseJob::new().ok()?;
-    job.assign(child.as_raw_handle()).ok()?;
-    Some(job)
 }
 
 fn kill_tree(child: &mut Child, job: Option<&KillOnCloseJob>) {

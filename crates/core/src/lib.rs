@@ -8,6 +8,7 @@ pub mod motion;
 pub mod opencode;
 pub mod pricing;
 pub mod scan;
+pub mod screen;
 pub mod session;
 pub mod settings;
 pub mod spring;

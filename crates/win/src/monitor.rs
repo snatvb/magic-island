@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::BOOL;
 
-use crate::geometry::ScreenRect;
+use magic_island_core::screen::ScreenRect;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Monitor {

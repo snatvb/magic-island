@@ -3,9 +3,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use magic_island_core::hover::CollapsedRect;
+use magic_island_core::screen::Spot;
 use magic_island_core::settings::Settings;
-use magic_island_win::{
-    Spot, ctrl_pressed, cursor_position, monitor_at, move_window, window_origin,
+
+use crate::platform::{
+    cursor_position, drag_modifier_pressed, monitor_at, move_window, window_origin,
 };
 use slint::ComponentHandle;
 
@@ -40,7 +42,7 @@ pub fn wire_drag(
     let press_placed = placed.clone();
     let press_dragging = dragging.clone();
     island.on_drag_pressed(move || {
-        if !drag_accepted(ctrl_pressed()) {
+        if !drag_accepted(drag_modifier_pressed()) {
             return;
         }
         let Some(placed) = press_placed.get() else {
@@ -118,7 +120,7 @@ pub fn wire_drag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_win::{HorizontalAnchor, VerticalAnchor};
+    use magic_island_core::screen::{HorizontalAnchor, VerticalAnchor};
 
     use HorizontalAnchor::{Center, Left};
     use VerticalAnchor::Top;

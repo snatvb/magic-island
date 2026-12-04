@@ -889,6 +889,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn save_position_removes_the_temporary_file_when_the_rename_fails() {
         use std::os::windows::fs::OpenOptionsExt;

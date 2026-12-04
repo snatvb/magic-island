@@ -732,7 +732,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let tz = self.tz.clone();
         self.backfill_running = true;
         let join = std::thread::spawn(move || {
-            magic_island_win::run_in_background_mode();
+            crate::platform::run_in_background_mode();
             let days =
                 collect_backfill_days(&root, &filters, db.as_deref(), &prices, &tz, since, &dates);
             let _ = sender.send(days);

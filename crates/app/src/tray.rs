@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use magic_island_win::{
+use crate::platform::{
     RUN_KEY, autostart_command, carry_over_autostart, disable_autostart, double_click_time,
     enable_autostart, set_window_shown,
 };

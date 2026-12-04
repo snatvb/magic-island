@@ -4,8 +4,10 @@ use std::time::{Duration, Instant};
 
 use magic_island_core::hover::{CollapsedRect, HoverMotion, pointer_inside};
 use magic_island_core::motion::Side;
-use magic_island_win::{
-    ScreenRect, ctrl_pressed, cursor_position, set_click_through, window_origin, window_shown,
+use magic_island_core::screen::ScreenRect;
+
+use crate::platform::{
+    cursor_position, drag_modifier_pressed, set_click_through, window_origin, window_shown,
 };
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -113,7 +115,7 @@ impl HoverDriver {
             };
             let shown = window_shown(placed.handle);
             let over_collapsed = pointer_inside(origin, collapsed, placed.scale, cursor);
-            let ctrl = ctrl_pressed();
+            let ctrl = drag_modifier_pressed();
             if let Some(report) = pointer_report(shown, over_collapsed, ctrl, reported.get()) {
                 reported.set((report.inside, report.ctrl));
                 set_click_through(placed.handle, report.click_through);

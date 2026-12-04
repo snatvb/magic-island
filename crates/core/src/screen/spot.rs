@@ -1,4 +1,4 @@
-use crate::geometry::{HorizontalAnchor, ScreenRect, VerticalAnchor};
+use super::geometry::{HorizontalAnchor, ScreenRect, VerticalAnchor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
