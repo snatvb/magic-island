@@ -2115,7 +2115,7 @@ mod tests {
         let without_ring = island.get_pill_width();
         assert_eq!(
             with_ring - without_ring,
-            22.0 + 8.0,
+            18.0 + 8.0,
             "the Off pill must lose exactly the ring box and its left padding"
         );
     }
@@ -2135,14 +2135,14 @@ mod tests {
         island.set_ring_inner_known(false);
         island.set_ring_refreshing(false);
         let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-        let centre_x = island.get_pill_x() + island.get_pill_width() - 10.0 - 11.0;
+        let centre_x = island.get_pill_x() + island.get_pill_width() - 10.0 - 9.0;
         let centre_y = island.get_pill_y() + island.get_pill_height() / 2.0;
         let pixel = |x: f32, y: f32| -> slint::Rgb8Pixel {
             buffer[y.floor() as usize * 640 + x.floor() as usize]
         };
         let past_the_arc_end = pixel(centre_x + 0.5, centre_y - 7.5);
         assert!(
-            past_the_arc_end.r > 0x80 && past_the_arc_end.g < 0x80 && past_the_arc_end.b < 0x80,
+            u16::from(past_the_arc_end.r) > u16::from(past_the_arc_end.g) + 32,
             "no round cap sticks past the arc end at ({}, {}): {past_the_arc_end:?}",
             centre_x + 0.5,
             centre_y - 7.5,

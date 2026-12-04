@@ -28,52 +28,52 @@ component Ring inherits Rectangle {
     in property <float> inner-left;
     in property <int> inner-tone;
     in property <bool> refreshing;
-    width: 22px;
-    height: 22px;
-    property <float> outer-radius: 8.5;
-    property <float> inner-radius: 5;
+    property <float> size: root.has-inner ? 26 : 18;
+    property <float> centre: root.size / 2;
+    width: root.size * 1px;
+    height: root.size * 1px;
+    property <float> stroke: 3;
+    property <float> outer-radius: root.has-inner ? 11.5 : 7.5;
+    property <float> inner-radius: 7.5;
     property <float> fraction: clamp(root.left / 100, 0, 0.9999);
     property <float> inner-fraction: clamp(root.inner-left / 100, 0, 0.9999);
     property <angle> spent: (1 - root.fraction) * 360deg;
     property <angle> inner-spent: (1 - root.inner-fraction) * 360deg;
     property <angle> spin: root.refreshing ? mod(animation-tick() / 1ms, 900) / 900 * 360deg : 0deg;
-    Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 22;
-        viewbox-height: 22;
-        stroke: Theme.fill;
-        stroke-width: 2.5px;
-        MoveTo { x: 11; y: 2.5; }
-        ArcTo { x: 11; y: 19.5; radius-x: root.outer-radius; radius-y: root.outer-radius; sweep: true; }
-        ArcTo { x: 11; y: 2.5; radius-x: root.outer-radius; radius-y: root.outer-radius; sweep: true; }
+    Rectangle {
+        x: (root.centre - root.outer-radius - root.stroke / 2) * 1px;
+        y: self.x;
+        width: (2 * root.outer-radius + root.stroke) * 1px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: root.stroke * 1px;
+        border-color: Theme.fill;
     }
-    if root.has-inner : Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 22;
-        viewbox-height: 22;
-        stroke: Theme.fill;
-        stroke-width: 2.5px;
-        MoveTo { x: 11; y: 11 - root.inner-radius; }
-        ArcTo { x: 11; y: 11 + root.inner-radius; radius-x: root.inner-radius; radius-y: root.inner-radius; sweep: true; }
-        ArcTo { x: 11; y: 11 - root.inner-radius; radius-x: root.inner-radius; radius-y: root.inner-radius; sweep: true; }
+    if root.has-inner : Rectangle {
+        x: (root.centre - root.inner-radius - root.stroke / 2) * 1px;
+        y: self.x;
+        width: (2 * root.inner-radius + root.stroke) * 1px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: root.stroke * 1px;
+        border-color: Theme.fill;
     }
     if root.known && root.left > 0 && !root.refreshing : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 22;
-        viewbox-height: 22;
+        viewbox-width: root.size;
+        viewbox-height: root.size;
         stroke: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : Theme.label;
-        stroke-width: 2.5px;
+        stroke-width: root.stroke * 1px;
         stroke-line-cap: round;
+        
         MoveTo {
-            x: 11 + root.outer-radius * Math.sin(root.spent);
-            y: 11 - root.outer-radius * Math.cos(root.spent);
+            x: root.centre + root.outer-radius * Math.sin(root.spent);
+            y: root.centre - root.outer-radius * Math.cos(root.spent);
         }
         ArcTo {
-            x: 11;
-            y: 2.5;
+            x: root.centre;
+            y: root.centre - root.outer-radius;
             radius-x: root.outer-radius;
             radius-y: root.outer-radius;
             sweep: true;
@@ -83,18 +83,18 @@ component Ring inherits Rectangle {
     if root.has-inner && root.inner-known && root.inner-left > 0 : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 22;
-        viewbox-height: 22;
+        viewbox-width: root.size;
+        viewbox-height: root.size;
         stroke: root.inner-tone == 2 ? Theme.red : root.inner-tone == 1 ? Theme.yellow : Theme.secondary;
-        stroke-width: 2.5px;
+        stroke-width: root.stroke * 1px;
         stroke-line-cap: round;
         MoveTo {
-            x: 11 + root.inner-radius * Math.sin(root.inner-spent);
-            y: 11 - root.inner-radius * Math.cos(root.inner-spent);
+            x: root.centre + root.inner-radius * Math.sin(root.inner-spent);
+            y: root.centre - root.inner-radius * Math.cos(root.inner-spent);
         }
         ArcTo {
-            x: 11;
-            y: 11 - root.inner-radius;
+            x: root.centre;
+            y: root.centre - root.inner-radius;
             radius-x: root.inner-radius;
             radius-y: root.inner-radius;
             sweep: true;
@@ -104,17 +104,17 @@ component Ring inherits Rectangle {
     if root.refreshing : Path {
         width: 100%;
         height: 100%;
-        viewbox-width: 22;
-        viewbox-height: 22;
+        viewbox-width: root.size;
+        viewbox-height: root.size;
         stroke: Theme.spinner;
-        stroke-width: 2.5px;
+        stroke-width: root.stroke * 1px;
         MoveTo {
-            x: 11 + root.outer-radius * Math.sin(root.spin);
-            y: 11 - root.outer-radius * Math.cos(root.spin);
+            x: root.centre + root.outer-radius * Math.sin(root.spin);
+            y: root.centre - root.outer-radius * Math.cos(root.spin);
         }
         ArcTo {
-            x: 11 + root.outer-radius * Math.sin(root.spin + 100deg);
-            y: 11 - root.outer-radius * Math.cos(root.spin + 100deg);
+            x: root.centre + root.outer-radius * Math.sin(root.spin + 100deg);
+            y: root.centre - root.outer-radius * Math.cos(root.spin + 100deg);
             radius-x: root.outer-radius;
             radius-y: root.outer-radius;
             sweep: true;
