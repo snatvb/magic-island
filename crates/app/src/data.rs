@@ -2304,7 +2304,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fifteen_second_island_window_takes_the_combined_speed_out_within_six_seconds() {
+    fn a_fifteen_second_island_window_wakes_the_loop_and_combined_keeps_the_run_speed() {
         let root = TempRoot::new("loop-combined-15s");
         let content = format!(
             "{}\n{}",
@@ -2340,8 +2340,9 @@ mod tests {
         let faded = next_snapshot(&snapshots, Duration::from_secs(12));
         let waited = started.elapsed();
         assert_eq!(
-            faded.combined, None,
-            "16 s after the answer a 15 s island window has nothing left to add"
+            faded.combined,
+            Some(60.0),
+            "16 s after the answer the agent still runs, so Combined keeps its speed since it started"
         );
         assert_eq!(
             faded.rows[0].tokens_per_second,
@@ -2350,8 +2351,8 @@ mod tests {
         );
         assert!(
             waited < Duration::from_secs(6),
-            "the combined speed sat on the island {waited:?} after its island window ran out: \
-             while a combined speed is published the loop must wake at the island-window pace"
+            "the next snapshot came {waited:?} after the island window ran out: while a speed is \
+             published the loop must wake at the island-window pace"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);
@@ -2359,7 +2360,7 @@ mod tests {
     }
 
     #[test]
-    fn a_five_second_island_window_takes_the_combined_speed_out_within_four_seconds() {
+    fn a_five_second_island_window_takes_the_throughput_out_and_combined_keeps_the_run_speed() {
         let root = TempRoot::new("loop-combined-5s");
         let content = format!(
             "{}\n{}",
@@ -2391,12 +2392,13 @@ mod tests {
         let faded = next_snapshot(&snapshots, Duration::from_secs(12));
         let waited = started.elapsed();
         assert_eq!(
-            faded.combined, None,
-            "6 s after the answer a 5 s island window has nothing left to add"
+            faded.combined,
+            Some(60.0),
+            "6 s after the answer the agent still runs, so Combined keeps its speed since it started"
         );
         assert_eq!(
             faded.live_tokens_per_second, None,
-            "the island number fades with the island window it shares with combined"
+            "the throughput fades with the island window"
         );
         assert_eq!(
             faded.rows[0].tokens_per_second,
@@ -2405,8 +2407,8 @@ mod tests {
         );
         assert!(
             waited < Duration::from_secs(4),
-            "the combined speed sat on the island {waited:?} after its 5 s island window ran \
-             out: the loop must wake at half the island window"
+            "the throughput sat on the island {waited:?} after its 5 s island window ran out: \
+             the loop must wake at half the island window"
         );
         expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);

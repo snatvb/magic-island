@@ -334,18 +334,28 @@ fn member_speeds(
     window: SpeedWindow,
 ) -> impl Iterator<Item = f64> + '_ {
     let from = now - window_delta(window);
-    let own = member
-        .own_running_since(now)
-        .and(member.own_answer_speed(from, now).tokens_per_second());
+    let own = member.own_running_since(now).and_then(|since| {
+        window_or_run_speed(
+            member.own_answer_speed(from, now),
+            member.own_answer_speed(since, now),
+        )
+    });
     let subagents = member
         .running_subagents(now)
         .into_iter()
         .filter_map(move |subagent| {
-            member
-                .subagent_answer_speed(subagent.agent, from, now)
-                .tokens_per_second()
+            window_or_run_speed(
+                member.subagent_answer_speed(subagent.agent, from, now),
+                member.subagent_answer_speed(subagent.agent, subagent.running_since, now),
+            )
         });
     own.into_iter().chain(subagents)
+}
+
+fn window_or_run_speed(window: AnswerSpeed, run: AnswerSpeed) -> Option<f64> {
+    window
+        .tokens_per_second()
+        .or_else(|| run.tokens_per_second())
 }
 
 fn window_delta(window: SpeedWindow) -> TimeDelta {
@@ -1474,7 +1484,7 @@ mod tests {
     }
 
     #[test]
-    fn the_island_window_decides_what_the_combined_sum_counts_not_the_row_window() {
+    fn an_empty_island_window_falls_back_to_the_run_speed_and_a_wider_one_counts_the_answer() {
         let now = utc("2026-12-02T12:00:00Z");
         let answered = || {
             running_with_output(
@@ -1499,9 +1509,10 @@ mod tests {
             within(faded.rows[0].tokens_per_second.unwrap_or_default(), 20.0),
             "the 5 m row window must still show the answer that ended just under 2 minutes ago"
         );
-        assert_eq!(
-            faded.combined, None,
-            "the 60 s island window must have forgotten the answer that ended 119 s ago"
+        assert!(
+            within(faded.combined.unwrap_or_default(), 20.0),
+            "the 60 s island window holds no answer, so the running agent counts with its speed              since it started: {:?}",
+            faded.combined
         );
         let counted = snapshot_with_windows(
             &[answered()],
@@ -1883,6 +1894,38 @@ mod tests {
             children[0].tokens_per_second.unwrap_or_default(),
             10.0
         ));
+    }
+
+    #[test]
+    fn combined_keeps_each_running_agents_run_speed_when_its_last_answer_left_the_window() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = running_with_output(
+            Provider::Claude,
+            "parent",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(10),
+            1_200,
+        );
+        push_subagent(
+            &mut parent,
+            "agent-a1",
+            [
+                ClaudeRecord::Prompt {
+                    at: now - TimeDelta::seconds(50),
+                },
+                answer_at(now - TimeDelta::seconds(20), "msg_sub", false, 300),
+            ],
+        );
+        let windows = SpeedWindows {
+            island: SpeedWindow::S5,
+            row: SpeedWindow::S5,
+        };
+        let snapshot = snapshot_with_windows(&[parent], &[], "2026-12-02T12:00:00Z", 0, windows);
+        assert!(
+            within(snapshot.combined.unwrap_or_default(), 30.0),
+            "both agents still run, so their own 20 and 10 t/s since they started must add up: {:?}",
+            snapshot.combined
+        );
     }
 
     #[test]
