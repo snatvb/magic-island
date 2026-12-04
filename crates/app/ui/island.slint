@@ -293,7 +293,7 @@ component SharesRow inherits HorizontalLayout {
     in property <[ShareSlice]> agent-slices;
     in property <[LegendEntry]> model-entries;
     in property <[LegendEntry]> agent-entries;
-    in property <length> pair-width;
+    out property <length> pair-width: (root.width - root.spacing) / 2;
     out property <length> model-pair-width: model-pair.width;
     out property <length> agent-pair-width: agent-pair.width;
     out property <length> model-names-width: model-pair.names-width;
@@ -518,7 +518,6 @@ export component IslandWindow inherits Window {
     out property <length> footer-width: footer.preferred-width;
     out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
     property <length> shares-spacing: 12px;
-    out property <length> share-pair-width: (root.expanded-width - root.panel-padding * 2 - root.shares-spacing) / 2;
     out property <length> model-pair-width: shares-probe.model-pair-width;
     out property <length> agent-pair-width: shares-probe.agent-pair-width;
     out property <length> model-names-width: shares-probe.model-names-width;
@@ -619,7 +618,7 @@ export component IslandWindow inherits Window {
                 speed-text := HorizontalLayout {
                     x: 0;
                     width: self.preferred-width;
-                    padding-left: 8px;
+                    padding-left: root.speed == "" ? 0px : 8px;
                     padding-top: root.text-drop * 2;
                     Text {
                         text: root.speed == "" ? "" : "⚡ \{root.speed}";
@@ -676,7 +675,6 @@ export component IslandWindow inherits Window {
                 Rectangle { height: 1px; background: Theme.fill; }
                 if root.shares-visible : SharesRow {
                     spacing: root.shares-spacing;
-                    pair-width: root.share-pair-width;
                     model-slices: root.model-slices;
                     agent-slices: root.agent-slices;
                     model-entries: root.model-legend;
@@ -711,7 +709,6 @@ export component IslandWindow inherits Window {
             height: self.preferred-height;
             visible: false;
             spacing: root.shares-spacing;
-            pair-width: root.share-pair-width;
             model-slices: root.model-slices;
             agent-slices: root.agent-slices;
             model-entries: root.model-legend;
@@ -1115,6 +1112,8 @@ export component SettingsWindow inherits Window {
     in property <int> outer-ring: 0;
     out property <[string]> outer-ring-options: ["5 h", "Week"];
     in property <bool> outer-ring-dimmed: true;
+    in property <int> show-speed: 0;
+    out property <[string]> show-speed-options: ["Off", "On"];
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
@@ -1124,6 +1123,7 @@ export component SettingsWindow inherits Window {
     callback share-period-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
+    callback show-speed-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -1210,6 +1210,32 @@ export component SettingsWindow inherits Window {
                         color: Theme.secondary;
                         font-size: 13px;
                         wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Tokens per second";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 120px;
+                            selected: root.show-speed;
+                            options: root.show-speed-options;
+                            chosen(index) => {
+                                root.show-speed-changed(index);
+                            }
+                        }
                     }
                 }
             }

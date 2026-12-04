@@ -7,7 +7,7 @@ use agent_island_core::ledger::Ledger;
 use agent_island_core::pricing::{ModelPrice, PriceTable};
 use agent_island_core::settings::{
     LimitRingMode, OuterRing, Position, Settings, SharePeriod, ShareRings, with_limit_ring,
-    with_outer_ring, with_position, with_price_changes, with_share_rings,
+    with_outer_ring, with_position, with_price_changes, with_share_rings, with_show_speed,
 };
 use agent_island_core::store::SessionStore;
 use chrono::{Local, Utc};
@@ -210,6 +210,21 @@ pub fn save_limit_ring(path: &Path, mode: LimitRingMode) -> std::io::Result<()> 
         || {
             Settings {
                 limit_ring: mode,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_show_speed(path: &Path, show_speed: bool) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the speed choice was not saved",
+        |text| with_show_speed(text, show_speed),
+        || {
+            Settings {
+                show_speed,
                 ..Settings::default()
             }
             .to_toml()
@@ -962,6 +977,80 @@ mod tests {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         assert!(
             error.to_string().contains("the limit ring was not saved"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
+    }
+
+    #[test]
+    fn save_show_speed_creates_a_file_with_the_choice_when_it_is_missing() {
+        let dir = TempDir::new("save-speed-new");
+        let file = dir.path.join("settings.toml");
+        save_show_speed(&file, true).unwrap();
+        assert!(read_back(&file).show_speed);
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{:?}",
+            tmp_files(&dir.path)
+        );
+    }
+
+    #[test]
+    fn save_show_speed_keeps_prices_position_and_writes_only_its_own_key() {
+        let dir = TempDir::new("save-speed-keep");
+        let file = dir.write(
+            "settings.toml",
+            "start_hidden = true\nshare_rings = \"tokens\"\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
+        );
+        let before = fs::read_to_string(&file).unwrap();
+        save_show_speed(&file, true).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("show_speed = true"), "{text}");
+        assert_eq!(text.matches("show_speed").count(), 1, "{text}");
+        assert!(
+            text.contains("[prices.my-model]\ninput = 1.0"),
+            "the prices section changed: {text}"
+        );
+        assert!(
+            before.contains("[prices.my-model]\ninput = 1.0"),
+            "the fixture itself no longer matches the saved bytes: {before}"
+        );
+        assert!(text.contains("start_hidden = true"), "{text}");
+        let settings = read_back(&file);
+        assert!(settings.show_speed);
+        assert_eq!(settings.share_rings, ShareRings::Tokens);
+        assert_eq!(
+            settings.position.monitor,
+            Some("\\\\.\\DISPLAY1".to_string())
+        );
+        assert_eq!(settings.prices["my-model"].input, 1.0);
+    }
+
+    #[test]
+    fn save_show_speed_replaces_the_saved_choice_without_duplicating_it() {
+        let dir = TempDir::new("save-speed-replace");
+        let file = dir.write(
+            "settings.toml",
+            "show_speed = true\nshare_period = \"month\"\n",
+        );
+        save_show_speed(&file, false).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("show_speed = false"), "{text}");
+        assert_eq!(text.matches("show_speed").count(), 1, "{text}");
+        let settings = read_back(&file);
+        assert!(!settings.show_speed);
+        assert_eq!(settings.share_period, SharePeriod::Month);
+    }
+
+    #[test]
+    fn save_show_speed_refuses_a_half_typed_file_without_touching_it() {
+        let dir = TempDir::new("save-speed-half-typed");
+        let half_typed = "session_filters = []\n[prices.other\n".to_string();
+        let file = dir.write("settings.toml", &half_typed);
+        let error = save_show_speed(&file, true).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error.to_string().contains("the speed choice was not saved"),
             "{error}"
         );
         assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());

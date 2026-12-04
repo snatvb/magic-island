@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak as RcWeak};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -278,6 +278,7 @@ pub struct ShareRingsHandle {
     pub period: Arc<AtomicU8>,
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
+    pub show_speed: Arc<AtomicBool>,
     pub clock: Clock,
 }
 
@@ -409,6 +410,11 @@ impl SettingsPanel {
         let for_outer_ring = Rc::clone(self);
         window.on_outer_ring_changed(move |index| {
             for_outer_ring.set_outer_ring(OuterRing::from_u8(index as u8));
+        });
+        window.set_show_speed(i32::from(self.settings.borrow().show_speed));
+        let for_speed = Rc::clone(self);
+        window.on_show_speed_changed(move |index| {
+            for_speed.set_show_speed(index != 0);
         });
     }
 
@@ -732,6 +738,7 @@ impl SettingsPanel {
                     (self.rings.clock)(),
                     settings.share_rings,
                     settings.share_period,
+                    settings.show_speed,
                 ),
             );
         }
@@ -784,6 +791,29 @@ impl SettingsPanel {
         }
     }
 
+    fn set_show_speed(&self, show_speed: bool) {
+        self.rings.show_speed.store(show_speed, Ordering::Relaxed);
+        self.settings.borrow_mut().show_speed = show_speed;
+        self.save_show_speed_choice();
+        if let Some(window) = self.shown() {
+            window.set_show_speed(i32::from(show_speed));
+        }
+        self.redraw_pill();
+        self.redraw_rings();
+    }
+
+    fn save_show_speed_choice(&self) {
+        let settings = self.settings.borrow();
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_show_speed(path, settings.show_speed));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
     fn redraw_pill(&self) {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
@@ -791,7 +821,12 @@ impl SettingsPanel {
             let settings = self.settings.borrow();
             bridge::show_collapsed(
                 &island,
-                &bridge::collapsed_view(&snapshot, settings.limit_ring, settings.outer_ring),
+                &bridge::collapsed_view(
+                    &snapshot,
+                    settings.limit_ring,
+                    settings.outer_ring,
+                    settings.show_speed,
+                ),
             );
         }
     }
@@ -1251,6 +1286,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
                 clock: fixed_clock(),
             },
         );
@@ -1753,6 +1789,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
                 clock: fixed_clock(),
             },
         );
@@ -2012,6 +2049,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
                 clock: fixed_clock(),
             },
         );
@@ -2715,6 +2753,176 @@ mod tests {
         assert_eq!(before_off, after_off, "a click on the dimmed control saved");
     }
 
+    fn outer_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+        for step in 0..200 {
+            let y = 40.0 + step as f32 * 2.0;
+            click(window, RIGHT_SEGMENT_X, y);
+            if panel.settings.borrow().limit_ring != LimitRingMode::Both {
+                window.invoke_limit_ring_changed(LimitRingMode::Both.to_u8() as i32);
+            }
+            if panel.settings.borrow().outer_ring == OuterRing::Week {
+                return Some(y);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_click_on_the_dimmed_outer_ring_control_changes_nothing() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("k10-outer-click");
+        let path = scratch.file("session_filters = []\n");
+        let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        crate::test_platform::render_last_window(720, 640);
+        let y = outer_row_y(&window, &panel).expect("a click reaches the Outer ring control");
+        click(&window, LEFT_SEGMENT_X, y);
+        let live = panel.settings.borrow().outer_ring;
+        window.invoke_outer_ring_changed(OuterRing::Week.to_u8() as i32);
+        window.invoke_limit_ring_changed(LimitRingMode::Fuller.to_u8() as i32);
+        let before = std::fs::read_to_string(&path).unwrap();
+        crate::test_platform::render_last_window(720, 640);
+        click(&window, LEFT_SEGMENT_X, y);
+        let dimmed = panel.settings.borrow().outer_ring;
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(live, OuterRing::FiveHour, "the live click did not land");
+        assert_eq!(dimmed, OuterRing::Week, "a dimmed Outer ring took a click");
+        assert_eq!(before, after, "a click on the dimmed control saved");
+    }
+
+    #[test]
+    fn the_outer_ring_choice_swaps_the_pill_at_once() {
+        use agent_island_core::limits::LimitKind;
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("k10-outer-redraw");
+        let path = scratch.file("session_filters = []\n");
+        let mut snapshot = snapshot_with(&[]);
+        snapshot.rings = LimitRings {
+            five_hour: Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 96.0,
+            }),
+            week: Some(LimitRing {
+                kind: LimitKind::SevenDay,
+                used_percent: 30.0,
+            }),
+            fuller: Some(LimitRing {
+                kind: LimitKind::FiveHour,
+                used_percent: 96.0,
+            }),
+        };
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(Settings::default())),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
+                clock: fixed_clock(),
+            },
+        );
+        panel.set_limit_ring(LimitRingMode::Both);
+        let five_outside = (island.get_ring_left(), island.get_ring_tone());
+        panel.set_outer_ring(OuterRing::Week);
+        let week_outside = (
+            island.get_ring_left(),
+            island.get_ring_tone(),
+            island.get_ring_inner_left(),
+            island.get_ring_inner_tone(),
+        );
+        assert_eq!(five_outside, (4.0, 2));
+        assert_eq!(week_outside, (70.0, 0, 4.0, 2));
+    }
+
+    #[test]
+    fn the_speed_control_starts_at_the_saved_choice() {
+        crate::test_platform::install();
+        for (text, chosen) in [
+            ("", 0),
+            ("show_speed = true\n", 1),
+            ("show_speed = \"on\"\n", 0),
+        ] {
+            let scratch = Scratch::new("k10-speed-start");
+            let path = scratch.file(text);
+            let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+            let window = SettingsWindow::new().expect("settings window on the software platform");
+            panel.attach(&window);
+            assert_eq!(window.get_show_speed(), chosen, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_speed_choice_reaches_the_pill_the_rows_and_the_file_at_once() {
+        use agent_island_core::island::SessionRow;
+        use agent_island_core::session::Provider;
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("k10-speed-redraw");
+        let path = scratch.file("session_filters = []\n");
+        let mut snapshot = snapshot_with(&[]);
+        snapshot.collapsed = Collapsed::Running {
+            providers: vec![Provider::Claude],
+            total_usd: 2.0,
+            count: 1,
+        };
+        snapshot.live_tokens_per_second = Some(240.0);
+        snapshot.rows = vec![SessionRow {
+            provider: Provider::Claude,
+            name: "agent-island".to_string(),
+            model: "qwen3.8-flash-next".to_string(),
+            cost_usd: 2.0,
+            tokens_per_second: Some(240.0),
+            running_since: Some(fixed_clock()()),
+            last_activity: Some(fixed_clock()()),
+            children: Vec::new(),
+        }];
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(Settings::default())),
+            Some(path.clone()),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.to_u8())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
+                clock: fixed_clock(),
+            },
+        );
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        window.invoke_show_speed_changed(1);
+        assert!(panel.settings.borrow().show_speed);
+        assert!(panel.rings.show_speed.load(Ordering::Relaxed));
+        assert_eq!(island.get_speed().to_string(), "240 t/s");
+        assert_eq!(
+            island.get_rows().row_data(0).unwrap().speed.to_string(),
+            "240 t/s"
+        );
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("show_speed = true"), "{saved}");
+        assert!(saved.contains("session_filters = []"), "{saved}");
+        window.invoke_show_speed_changed(0);
+        assert_eq!(island.get_speed().to_string(), "");
+        assert_eq!(island.get_rows().row_data(0).unwrap().speed.to_string(), "");
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("show_speed = false"), "{saved}");
+        assert_eq!(saved.matches("show_speed").count(), 1, "{saved}");
+    }
+
     #[test]
     fn a_rings_choice_redraws_the_open_panel_at_once() {
         crate::test_platform::install();
@@ -2747,6 +2955,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
                 clock: fixed_clock(),
             },
         );
@@ -2848,6 +3057,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.to_u8())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.to_u8())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.to_u8())),
+                show_speed: Arc::new(AtomicBool::new(false)),
                 clock: fixed_clock(),
             },
         );

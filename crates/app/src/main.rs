@@ -23,14 +23,13 @@ mod tray;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_island_core::island::IslandSnapshot;
 use agent_island_core::motion::Side;
-use agent_island_core::settings::{LimitRingMode, OuterRing, SharePeriod, ShareRings};
 use chrono::Local;
 use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
@@ -100,27 +99,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _presence_driver = presence_driver::PresenceDriver::start(&island);
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
-    let rings_mode = Arc::new(AtomicU8::new(settings.borrow().share_rings.to_u8()));
-    let period_mode = Arc::new(AtomicU8::new(settings.borrow().share_period.to_u8()));
-    let limit_ring_mode = Arc::new(AtomicU8::new(settings.borrow().limit_ring.to_u8()));
-    let outer_ring_mode = Arc::new(AtomicU8::new(settings.borrow().outer_ring.to_u8()));
+    let switches = bridge::DisplaySwitches::from_settings(&settings.borrow());
 
     let demo_width = options.demo_width;
     let clock_options = options.clone();
     let weak = island.as_weak();
     let latest_for_data = latest.clone();
-    let rings_for_data = rings_mode.clone();
-    let period_for_data = period_mode.clone();
-    let limit_ring_for_data = limit_ring_mode.clone();
-    let outer_ring_for_data = outer_ring_mode.clone();
+    let switches_for_data = switches.clone();
     let data_events = data::spawn_data_thread(source, move |snapshot| {
-        let mode = LimitRingMode::from_u8(limit_ring_for_data.load(Ordering::Relaxed));
-        let outer = OuterRing::from_u8(outer_ring_for_data.load(Ordering::Relaxed));
-        let collapsed = bridge::collapsed_view(&snapshot, mode, outer);
         let clock = config::clock_from_options(&clock_options);
-        let rings = ShareRings::from_u8(rings_for_data.load(Ordering::Relaxed));
-        let period = SharePeriod::from_u8(period_for_data.load(Ordering::Relaxed));
-        let expanded = bridge::expanded_view(&snapshot, clock(), rings, period);
+        let (collapsed, expanded) = switches_for_data.views(&snapshot, clock());
         if let Ok(mut guard) = latest_for_data.lock() {
             *guard = Some(snapshot.clone());
         }
@@ -151,8 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_island = island.as_weak();
     let tick_latest = latest.clone();
     let tick_driver = driver.clone();
-    let tick_rings = rings_mode.clone();
-    let tick_period = period_mode.clone();
+    let tick_switches = switches.clone();
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
         let Ok(guard) = tick_latest.lock() else {
@@ -165,12 +152,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return;
         };
         if bridge::needs_turn_tick(tick_driver.side(), snapshot) {
-            let rings = ShareRings::from_u8(tick_rings.load(Ordering::Relaxed));
-            let period = SharePeriod::from_u8(tick_period.load(Ordering::Relaxed));
-            bridge::show_expanded(
-                &island,
-                &bridge::expanded_view(snapshot, clock(), rings, period),
-            );
+            bridge::show_expanded(&island, &tick_switches.expanded(snapshot, clock()));
         }
     });
 
@@ -217,10 +199,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         data_events.clone(),
         latest.clone(),
         settings_window::ShareRingsHandle {
-            mode: rings_mode.clone(),
-            period: period_mode.clone(),
-            limit_ring: limit_ring_mode.clone(),
-            outer_ring: outer_ring_mode.clone(),
+            mode: switches.rings.clone(),
+            period: switches.period.clone(),
+            limit_ring: switches.limit_ring.clone(),
+            outer_ring: switches.outer_ring.clone(),
+            show_speed: switches.show_speed.clone(),
             clock: config::clock_from_options(&options),
         },
     );

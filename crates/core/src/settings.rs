@@ -178,6 +178,8 @@ pub struct Settings {
     pub limit_ring: LimitRingMode,
     #[serde(default)]
     pub outer_ring: OuterRing,
+    #[serde(default)]
+    pub show_speed: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -196,6 +198,8 @@ struct RawSettings {
     limit_ring: Option<toml::Value>,
     #[serde(default)]
     outer_ring: Option<toml::Value>,
+    #[serde(default)]
+    show_speed: Option<toml::Value>,
 }
 
 fn period_of_word(word: &str) -> Option<SharePeriod> {
@@ -244,6 +248,10 @@ fn outer_ring_word(value: Option<&toml::Value>) -> OuterRing {
         .unwrap_or_default()
 }
 
+fn show_speed_flag(value: Option<&toml::Value>) -> bool {
+    value.and_then(toml::Value::as_bool).unwrap_or(false)
+}
+
 fn rings_and_period(
     rings: Option<&toml::Value>,
     period: Option<&toml::Value>,
@@ -274,6 +282,7 @@ impl From<RawSettings> for Settings {
             share_period,
             limit_ring: limit_ring_word(raw.limit_ring.as_ref()),
             outer_ring: outer_ring_word(raw.outer_ring.as_ref()),
+            show_speed: show_speed_flag(raw.show_speed.as_ref()),
         }
     }
 }
@@ -295,6 +304,7 @@ impl Default for Settings {
             share_period: SharePeriod::default(),
             limit_ring: LimitRingMode::default(),
             outer_ring: OuterRing::default(),
+            show_speed: false,
         }
     }
 }
@@ -355,6 +365,13 @@ pub fn with_outer_ring(text: &str, outer: OuterRing) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert("outer_ring".to_string(), toml::Value::try_from(outer).ok()?);
+    toml::to_string(&table).ok()
+}
+
+pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert("show_speed".to_string(), toml::Value::Boolean(show_speed));
     toml::to_string(&table).ok()
 }
 
@@ -443,6 +460,7 @@ mod tests {
             share_period: SharePeriod::Week,
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
+            show_speed: false,
         }
     }
 
@@ -608,6 +626,7 @@ monitor = "\\\\.\\DISPLAY1""#,
             share_period: SharePeriod::Month,
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
+            show_speed: true,
         };
         let text = settings.to_toml();
         assert_eq!(Settings::from_toml(&text).unwrap(), settings);
@@ -1052,6 +1071,69 @@ monitor = "\\\\.\\DISPLAY1""#,
     fn the_limit_ring_defaults_are_both_and_five_hour() {
         assert_eq!(Settings::default().limit_ring, LimitRingMode::Both);
         assert_eq!(Settings::default().outer_ring, OuterRing::FiveHour);
+    }
+
+    #[test]
+    fn the_speed_is_off_until_the_file_asks_for_it() {
+        assert!(!Settings::default().show_speed);
+        assert!(!Settings::from_toml("").unwrap().show_speed);
+        assert!(
+            Settings::from_toml("show_speed = true\n")
+                .unwrap()
+                .show_speed
+        );
+        assert!(
+            !Settings::from_toml("show_speed = false\n")
+                .unwrap()
+                .show_speed
+        );
+    }
+
+    #[test]
+    fn a_speed_setting_of_the_wrong_type_reads_off_without_breaking_the_file() {
+        let settings = Settings::from_toml("show_speed = \"on\"\nshare_rings = \"tokens\"\n")
+            .expect("a speed value of the wrong type must not break the file");
+        assert!(!settings.show_speed);
+        assert_eq!(settings.share_rings, ShareRings::Tokens);
+        let numeric = Settings::from_toml("show_speed = 1\n").unwrap();
+        assert!(!numeric.show_speed);
+    }
+
+    #[test]
+    fn the_speed_choice_survives_every_other_save() {
+        let base = "show_speed = true\nshare_rings = \"tokens\"\n[prices.\"m\"]\ninput = 1.0\n";
+        let moved = with_position(base, &Position::default()).expect("position saves");
+        assert!(moved.contains("show_speed = true"), "{moved}");
+        let rings =
+            with_share_rings(base, ShareRings::Money, SharePeriod::Month).expect("rings save");
+        assert!(rings.contains("show_speed = true"), "{rings}");
+        let ring = with_limit_ring(base, LimitRingMode::Week).expect("the limit ring saves");
+        assert!(ring.contains("show_speed = true"), "{ring}");
+        let outer = with_outer_ring(base, OuterRing::Week).expect("the outer ring saves");
+        assert!(outer.contains("show_speed = true"), "{outer}");
+        for text in [moved, rings, ring, outer] {
+            let back = Settings::from_toml(&text).expect("the file stays readable");
+            assert!(back.show_speed, "{text}");
+            assert_eq!(back.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn with_show_speed_writes_only_its_own_key() {
+        let base = "[prices.\"m\"]\ninput = 1.0\n";
+        let on = with_show_speed(base, true).expect("the speed choice saves");
+        assert!(on.contains("show_speed = true"), "{on}");
+        assert!(on.contains("[prices.m]"), "{on}");
+        assert!(Settings::from_toml(&on).unwrap().show_speed);
+        let off = with_show_speed(&on, false).expect("the speed choice saves again");
+        assert!(off.contains("show_speed = false"), "{off}");
+        assert_eq!(off.matches("show_speed").count(), 1, "{off}");
+        assert!(!Settings::from_toml(&off).unwrap().show_speed);
+    }
+
+    #[test]
+    fn with_show_speed_refuses_a_half_typed_file() {
+        assert!(with_show_speed("session_filters = []\n[prices.other\n", true).is_none());
     }
 
     #[test]

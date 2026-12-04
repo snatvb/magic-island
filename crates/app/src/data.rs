@@ -431,6 +431,9 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 if ledger.contains_day(date, tz) {
                     continue;
                 }
+                if day.claude_absent && self.store.root().is_dir() {
+                    continue;
+                }
                 ledger.insert(date, day);
                 changed = true;
             }
@@ -6172,6 +6175,72 @@ mod tests {
                 opus_line("2026-11-20T10:01:00.000Z", "msg_old", "end_turn")
             ),
             Some(epoch("2026-11-20T10:01:00Z")),
+        );
+    }
+
+    #[test]
+    fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_it_lands() {
+        let root = TempRoot::missing("k10-late-backfill");
+        let start = utc("2026-12-02T12:00:00Z");
+        let (_seconds, clock) = movable_clock(start);
+        let mut source = root.source(clock).with_ledger(LedgerConfig {
+            path: None,
+            ledger: Ledger::new(PriceTable::embedded().tiers(), Vec::new()),
+            memory_since: week_start(start, &Utc),
+        });
+        let (sender, _receiver) = mpsc::channel();
+        let mut watch = LogsWatch::new(root.path.clone(), None, sender);
+        source
+            .cold_scan()
+            .expect("a missing folder reads as no Claude, not as an error");
+        let dates = source
+            .sync_plan(start)
+            .expect("a ledger plan")
+            .backfill_dates;
+        let since = day_bounds(dates[0], &Utc).0;
+        let in_flight = collect_backfill_days(
+            &root.path,
+            &[],
+            None,
+            &PriceTable::embedded(),
+            &Utc,
+            since,
+            &dates,
+        );
+        assert!(
+            in_flight.iter().all(|(_, day)| day.claude_absent),
+            "the fixture must start with the folder away"
+        );
+        old_log(&root);
+        watch.refresh(&mut source);
+        source.finish_ledger_backfill(in_flight);
+        source.maintain_ledger();
+        let after = source.snapshot().month_usd;
+        let truth = month_truth(&root.path, None, &Utc, start);
+        for date in &dates {
+            let stored = source
+                .ledger
+                .as_ref()
+                .and_then(|ledger| ledger.stored_day(*date, &Utc));
+            assert!(
+                stored.is_none_or(|day| !day.claude_absent),
+                "{date} stayed marked absent in the ledger although the folder was back"
+            );
+        }
+        assert!(
+            after.is_none_or(|usd| within(usd, truth)),
+            "the in-flight backfill claimed a wrong month after the folder appeared: \
+             {after:?} vs {truth}"
+        );
+        source.cold_scan().expect("the folder is there now");
+        source.run_ledger_backfill_sync();
+        source.maintain_ledger();
+        let after_restart = source.snapshot().month_usd;
+        drop(watch);
+        assert!(
+            after_restart.is_some_and(|usd| within(usd, truth)),
+            "the month was not rebuilt from the folder after one more cold scan: \
+             {after_restart:?} vs {truth}"
         );
     }
 

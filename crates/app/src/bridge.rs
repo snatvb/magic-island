@@ -1,4 +1,6 @@
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use agent_island_core::island::{
     Collapsed, IslandSnapshot, LimitRing, LimitRings, SessionRow, Share,
@@ -7,7 +9,7 @@ use agent_island_core::limits::LimitKind;
 use agent_island_core::money::format_usd;
 use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
-use agent_island_core::settings::{LimitRingMode, OuterRing, SharePeriod, ShareRings};
+use agent_island_core::settings::{LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings};
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -106,6 +108,7 @@ pub fn collapsed_view(
     snapshot: &IslandSnapshot,
     mode: LimitRingMode,
     outer: OuterRing,
+    show_speed: bool,
 ) -> CollapsedView {
     let (running, amount, count, providers) = match &snapshot.collapsed {
         Collapsed::Running {
@@ -124,8 +127,8 @@ pub fn collapsed_view(
         Collapsed::Idle { today_usd } => (false, format_usd(*today_usd), 0, Vec::new()),
     };
     let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
-    let speed = match (running, snapshot.live_tokens_per_second) {
-        (true, Some(speed)) => speed_amount(speed),
+    let speed = match (running, show_speed, snapshot.live_tokens_per_second) {
+        (true, true, Some(speed)) => speed_amount(speed),
         _ => String::new(),
     };
     CollapsedView {
@@ -192,6 +195,58 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
     if let Some(ring) = view.inner_ring {
         island.set_ring_inner_left(ring.left_percent as f32);
         island.set_ring_inner_tone(tone_index(ring.tone));
+    }
+}
+
+#[derive(Clone)]
+pub struct DisplaySwitches {
+    pub rings: Arc<AtomicU8>,
+    pub period: Arc<AtomicU8>,
+    pub limit_ring: Arc<AtomicU8>,
+    pub outer_ring: Arc<AtomicU8>,
+    pub show_speed: Arc<AtomicBool>,
+}
+
+impl DisplaySwitches {
+    pub fn from_settings(settings: &Settings) -> DisplaySwitches {
+        DisplaySwitches {
+            rings: Arc::new(AtomicU8::new(settings.share_rings.to_u8())),
+            period: Arc::new(AtomicU8::new(settings.share_period.to_u8())),
+            limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.to_u8())),
+            outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.to_u8())),
+            show_speed: Arc::new(AtomicBool::new(settings.show_speed)),
+        }
+    }
+
+    pub fn collapsed(&self, snapshot: &IslandSnapshot) -> CollapsedView {
+        let mode = LimitRingMode::from_u8(self.limit_ring.load(Ordering::Relaxed));
+        let outer = OuterRing::from_u8(self.outer_ring.load(Ordering::Relaxed));
+        collapsed_view(
+            snapshot,
+            mode,
+            outer,
+            self.show_speed.load(Ordering::Relaxed),
+        )
+    }
+
+    pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
+        let rings = ShareRings::from_u8(self.rings.load(Ordering::Relaxed));
+        let period = SharePeriod::from_u8(self.period.load(Ordering::Relaxed));
+        expanded_view(
+            snapshot,
+            now,
+            rings,
+            period,
+            self.show_speed.load(Ordering::Relaxed),
+        )
+    }
+
+    pub fn views(
+        &self,
+        snapshot: &IslandSnapshot,
+        now: DateTime<Utc>,
+    ) -> (CollapsedView, ExpandedView) {
+        (self.collapsed(snapshot), self.expanded(snapshot, now))
     }
 }
 
@@ -494,7 +549,7 @@ pub fn limit_label(kind: &LimitKind) -> &'static str {
 
 const MAX_SUB_ROWS: usize = 3;
 
-fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>) -> RowView {
+fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, show_speed: bool) -> RowView {
     let timer = row
         .running_since
         .map_or_else(String::new, |since| format_turn(now - since));
@@ -502,11 +557,14 @@ fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>) -> RowView {
         name: row.name.as_str().into(),
         model: row.model.as_str().into(),
         cost: format_usd(row.cost_usd).as_str().into(),
-        speed: row
-            .tokens_per_second
-            .map_or_else(String::new, speed_amount)
-            .as_str()
-            .into(),
+        speed: if show_speed {
+            row.tokens_per_second
+                .map_or_else(String::new, speed_amount)
+                .as_str()
+                .into()
+        } else {
+            SharedString::default()
+        },
         timer: timer.as_str().into(),
         running: sub || row.running_since.is_some(),
         provider: provider_key(row.provider).into(),
@@ -527,15 +585,16 @@ pub fn expanded_view(
     now: DateTime<Utc>,
     rings: ShareRings,
     period: SharePeriod,
+    show_speed: bool,
 ) -> ExpandedView {
     let mut rows: Vec<RowView> = Vec::new();
     for row in &snapshot.rows {
-        rows.push(row_view(row, false, now));
+        rows.push(row_view(row, false, now, show_speed));
         rows.extend(
             row.children
                 .iter()
                 .take(MAX_SUB_ROWS)
-                .map(|child| row_view(child, true, now)),
+                .map(|child| row_view(child, true, now, show_speed)),
         );
     }
     let bars = snapshot
@@ -694,7 +753,7 @@ mod tests {
             },
         );
         assert_eq!(
-            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour),
+            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true),
             CollapsedView {
                 running: true,
                 amount: "$29.99".to_string(),
@@ -716,7 +775,7 @@ mod tests {
     fn an_idle_snapshot_shows_todays_dollars_alone() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 214.73 }, LimitRings::default());
         assert_eq!(
-            collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour),
+            collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, true),
             CollapsedView {
                 running: false,
                 amount: "$214.73".to_string(),
@@ -742,7 +801,7 @@ mod tests {
             },
         );
         assert_eq!(
-            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour).outer_ring,
+            collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true).outer_ring,
             Some(RingView {
                 left_percent: 100.0,
                 tone: RingTone::Calm,
@@ -766,7 +825,7 @@ mod tests {
     #[test]
     fn both_mode_draws_the_five_hour_outside_and_the_week_inside() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour);
+        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, true);
         assert!(view.has_inner, "both mode must draw the inner ring too");
         assert_eq!(
             view.outer_ring,
@@ -787,7 +846,7 @@ mod tests {
     #[test]
     fn the_outer_ring_choice_moves_the_week_outside_and_the_five_hour_inside() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::Week);
+        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::Week, true);
         assert_eq!(
             view.outer_ring,
             Some(RingView {
@@ -807,7 +866,7 @@ mod tests {
     #[test]
     fn each_single_mode_shows_only_its_own_window() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let five = collapsed_view(&snapshot, LimitRingMode::FiveHour, OuterRing::Week);
+        let five = collapsed_view(&snapshot, LimitRingMode::FiveHour, OuterRing::Week, true);
         assert!(!five.has_inner);
         assert_eq!(
             five.outer_ring,
@@ -817,7 +876,7 @@ mod tests {
             })
         );
         assert_eq!(five.inner_ring, None);
-        let week = collapsed_view(&snapshot, LimitRingMode::Week, OuterRing::FiveHour);
+        let week = collapsed_view(&snapshot, LimitRingMode::Week, OuterRing::FiveHour, true);
         assert!(!week.has_inner);
         assert_eq!(
             week.outer_ring,
@@ -827,7 +886,7 @@ mod tests {
             })
         );
         assert_eq!(week.inner_ring, None);
-        let fuller = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::Week);
+        let fuller = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::Week, true);
         assert!(!fuller.has_inner);
         assert_eq!(
             fuller.outer_ring,
@@ -842,7 +901,7 @@ mod tests {
     #[test]
     fn off_mode_shows_no_ring_at_all() {
         let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
-        let view = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour);
+        let view = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true);
         assert!(!view.has_inner);
         assert_eq!(view.outer_ring, None);
         assert_eq!(view.inner_ring, None);
@@ -858,7 +917,7 @@ mod tests {
                 fuller: Some(ring(60.0)),
             },
         );
-        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour);
+        let view = collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, true);
         assert!(view.has_inner, "the unknown inner side must keep its track");
         assert_eq!(view.inner_ring, None);
         assert_eq!(
@@ -959,7 +1018,7 @@ mod tests {
             running(vec![Provider::Claude], 0.0, 1),
             LimitRings::default(),
         );
-        let view = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour);
+        let view = collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true);
         assert_eq!(view.amount, "$0.00");
         assert_eq!(view.count, 1);
     }
@@ -971,11 +1030,11 @@ mod tests {
             LimitRings::default(),
         );
         live.live_tokens_per_second = Some(240.0);
-        let view = collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour);
+        let view = collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour, true);
         assert_eq!(view.speed, "240 t/s");
         let mut idle = snapshot(Collapsed::Idle { today_usd: 5.0 }, LimitRings::default());
         idle.live_tokens_per_second = Some(240.0);
-        let view = collapsed_view(&idle, LimitRingMode::Off, OuterRing::FiveHour);
+        let view = collapsed_view(&idle, LimitRingMode::Off, OuterRing::FiveHour, true);
         assert_eq!(
             view.speed, "",
             "the pill must stay as it was while nothing runs"
@@ -1005,7 +1064,7 @@ mod tests {
         live.live_tokens_per_second = Some(98.4);
         show_collapsed(
             &island,
-            &collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour),
+            &collapsed_view(&live, LimitRingMode::Off, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
         assert_eq!(island.get_speed().to_string(), "98 t/s");
@@ -1015,9 +1074,395 @@ mod tests {
                 &snapshot(Collapsed::Idle { today_usd: 1.0 }, LimitRings::default()),
                 LimitRingMode::Off,
                 OuterRing::FiveHour,
+                true,
             ),
         );
         assert_eq!(island.get_speed().to_string(), "");
+    }
+
+    fn live_snapshot_with_row(speed: f64) -> IslandSnapshot {
+        let mut snapshot = snapshot(
+            running(vec![Provider::Claude], 1.0, 1),
+            LimitRings::default(),
+        );
+        snapshot.live_tokens_per_second = Some(speed);
+        let mut row = session_row(
+            "agent-island",
+            "qwen3.8-flash-next",
+            1.0,
+            Some(utc("2026-11-25T06:19:00Z")),
+            Some(utc("2026-11-25T06:19:30Z")),
+        );
+        row.tokens_per_second = Some(speed);
+        snapshot.rows = vec![row];
+        snapshot
+    }
+
+    fn switches(
+        rings: ShareRings,
+        period: SharePeriod,
+        mode: LimitRingMode,
+        outer: OuterRing,
+        show_speed: bool,
+    ) -> DisplaySwitches {
+        DisplaySwitches {
+            rings: Arc::new(AtomicU8::new(rings.to_u8())),
+            period: Arc::new(AtomicU8::new(period.to_u8())),
+            limit_ring: Arc::new(AtomicU8::new(mode.to_u8())),
+            outer_ring: Arc::new(AtomicU8::new(outer.to_u8())),
+            show_speed: Arc::new(AtomicBool::new(show_speed)),
+        }
+    }
+
+    #[test]
+    fn the_pill_hides_the_speed_text_when_the_switch_is_off() {
+        let snapshot = live_snapshot_with_row(240.0);
+        let on = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true);
+        assert_eq!(on.speed, "240 t/s");
+        let off = collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, false);
+        assert_eq!(off.speed, "", "an off switch must cost no words");
+        assert_eq!(off.running, on.running);
+        assert_eq!(off.amount, on.amount);
+    }
+
+    #[test]
+    fn the_panel_rows_hide_the_speed_when_the_switch_is_off() {
+        let snapshot = live_snapshot_with_row(98.4);
+        let now = utc("2026-11-25T06:20:00Z");
+        let on = expanded_view(&snapshot, now, ShareRings::Money, SharePeriod::Week, true);
+        assert_eq!(on.rows[0].speed.to_string(), "98 t/s");
+        let off = expanded_view(&snapshot, now, ShareRings::Money, SharePeriod::Week, false);
+        assert_eq!(off.rows[0].speed.to_string(), "");
+        assert_eq!(off.rows[0].cost, on.rows[0].cost);
+    }
+
+    #[test]
+    fn an_off_speed_switch_leaves_the_running_pill_as_narrow_as_a_pill_without_speed() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_running_presence(1.0);
+        let snapshot = live_snapshot_with_row(240.0);
+        show_collapsed(
+            &island,
+            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        let with_speed = island.get_pill_width();
+        show_collapsed(
+            &island,
+            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, false),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        let off_width = island.get_pill_width();
+        assert!(
+            with_speed > off_width,
+            "the speed text costs no room even when it is shown: {with_speed} vs {off_width}"
+        );
+        let mut no_live = snapshot.clone();
+        no_live.live_tokens_per_second = None;
+        show_collapsed(
+            &island,
+            &collapsed_view(&no_live, LimitRingMode::Off, OuterRing::FiveHour, true),
+        );
+        crate::test_platform::render_last_window(640, 200);
+        assert!(
+            (island.get_pill_width() - off_width).abs() < 0.01,
+            "an off switch leaves {}px of padding: a pill that never measured speed is \
+             {}px wide",
+            island.get_pill_width() - off_width,
+            island.get_pill_width()
+        );
+    }
+
+    #[test]
+    fn the_display_switches_answer_for_the_whole_view() {
+        let mut snapshot = live_snapshot_with_row(240.0);
+        let month = month_snapshot(&[("opus", 40.0)], &[("Claude", 40.0)]);
+        snapshot.month_usd = month.month_usd;
+        snapshot.month_models = month.month_models;
+        snapshot.month_agents = month.month_agents;
+        let now = utc("2026-11-25T06:20:00Z");
+        let switches = switches(
+            ShareRings::Off,
+            SharePeriod::Month,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            false,
+        );
+        let (collapsed, expanded) = switches.views(&snapshot, now);
+        assert_eq!(collapsed.speed, "");
+        assert_eq!(expanded.rows[0].speed.to_string(), "");
+        assert!(!expanded.shares_visible, "the off rings show nothing");
+        switches.show_speed.store(true, Ordering::Relaxed);
+        switches
+            .rings
+            .store(ShareRings::Money.to_u8(), Ordering::Relaxed);
+        let (collapsed, expanded) = switches.views(&snapshot, now);
+        assert_eq!(collapsed.speed, "240 t/s");
+        assert_eq!(expanded.rows[0].speed.to_string(), "240 t/s");
+        assert!(expanded.shares_visible, "the money rings draw at once");
+    }
+
+    #[test]
+    fn the_limit_ring_switches_answer_for_the_pill() {
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, two_windows());
+        let now = utc("2026-11-25T06:20:00Z");
+        let five_outside = switches(
+            ShareRings::Off,
+            SharePeriod::Week,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            false,
+        );
+        let (collapsed, _) = five_outside.views(&snapshot, now);
+        assert!(collapsed.ring_visible);
+        assert!(collapsed.has_inner, "the both mode draws two rings");
+        assert_eq!(
+            ring_at(96.0),
+            (
+                collapsed.outer_ring.unwrap().left_percent,
+                collapsed.outer_ring.unwrap().tone
+            )
+        );
+        assert_eq!(
+            ring_at(30.0),
+            (
+                collapsed.inner_ring.unwrap().left_percent,
+                collapsed.inner_ring.unwrap().tone
+            )
+        );
+        let week_outside = switches(
+            ShareRings::Off,
+            SharePeriod::Week,
+            LimitRingMode::Both,
+            OuterRing::Week,
+            false,
+        );
+        let (collapsed, _) = week_outside.views(&snapshot, now);
+        assert_eq!(
+            ring_at(30.0),
+            (
+                collapsed.outer_ring.unwrap().left_percent,
+                collapsed.outer_ring.unwrap().tone
+            )
+        );
+        assert_eq!(
+            ring_at(96.0),
+            (
+                collapsed.inner_ring.unwrap().left_percent,
+                collapsed.inner_ring.unwrap().tone
+            )
+        );
+        let off = switches(
+            ShareRings::Off,
+            SharePeriod::Week,
+            LimitRingMode::Off,
+            OuterRing::FiveHour,
+            false,
+        );
+        let (collapsed, _) = off.views(&snapshot, now);
+        assert!(
+            !collapsed.ring_visible,
+            "the off switch hides the rings at once"
+        );
+    }
+
+    #[test]
+    fn the_display_switches_start_where_the_settings_file_said() {
+        let settings = Settings {
+            share_rings: ShareRings::Tokens,
+            share_period: SharePeriod::Month,
+            limit_ring: LimitRingMode::Fuller,
+            outer_ring: OuterRing::Week,
+            show_speed: true,
+            ..Settings::default()
+        };
+        let switches = DisplaySwitches::from_settings(&settings);
+        assert_eq!(
+            switches.rings.load(Ordering::Relaxed),
+            ShareRings::Tokens.to_u8()
+        );
+        assert_eq!(
+            switches.period.load(Ordering::Relaxed),
+            SharePeriod::Month.to_u8()
+        );
+        assert_eq!(
+            switches.limit_ring.load(Ordering::Relaxed),
+            LimitRingMode::Fuller.to_u8()
+        );
+        assert_eq!(
+            switches.outer_ring.load(Ordering::Relaxed),
+            OuterRing::Week.to_u8()
+        );
+        assert!(switches.show_speed.load(Ordering::Relaxed));
+    }
+
+    fn limits_of(five: Option<f64>, week: Option<f64>) -> LimitRings {
+        let five = five.map(ring);
+        let week = week.map(week_ring);
+        let fuller = match (&five, &week) {
+            (Some(a), Some(b)) if b.used_percent > a.used_percent => Some(b.clone()),
+            (Some(a), _) => Some(a.clone()),
+            (None, other) => other.clone(),
+        };
+        LimitRings {
+            five_hour: five,
+            week,
+            fuller,
+        }
+    }
+
+    const PILL_W: u32 = 640;
+    const PILL_H: u32 = 200;
+
+    fn ring_box(island: &IslandWindow, has_inner: bool) -> (usize, usize, usize) {
+        let size = if has_inner { 22.0 } else { 18.0 };
+        let centre_x = island.get_pill_x() + island.get_pill_width() - 10.0 - size / 2.0;
+        let centre_y = island.get_pill_y() + island.get_pill_height() / 2.0;
+        let left = (centre_x - size / 2.0 - 1.0).floor() as usize;
+        let top = (centre_y - size / 2.0 - 1.0).floor() as usize;
+        (left, top, size as usize + 2)
+    }
+
+    fn ring_box_hash(island: &IslandWindow, view: &CollapsedView) -> u64 {
+        show_collapsed(island, view);
+        island.set_ring_refreshing(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(PILL_W, PILL_H);
+        let (left, top, span) = ring_box(island, view.has_inner);
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for y in top..top + span {
+            for x in left..left + span {
+                let pixel = buffer[y * PILL_W as usize + x];
+                for byte in [pixel.r, pixel.g, pixel.b] {
+                    hash ^= byte as u64;
+                    hash = hash.wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        hash
+    }
+
+    fn spinner_pixels_in_ring_box(island: &IslandWindow, has_inner: bool) -> usize {
+        let buffer = crate::test_platform::render_last_window_to_buffer(PILL_W, PILL_H);
+        let (left, top, span) = ring_box(island, has_inner);
+        buffer
+            .iter()
+            .enumerate()
+            .filter(|(index, pixel)| {
+                let x = index % PILL_W as usize;
+                let y = index / PILL_W as usize;
+                x >= left
+                    && x < left + span
+                    && y >= top
+                    && y < top + span
+                    && pixel.r > 200
+                    && pixel.g > 200
+                    && pixel.b > 200
+            })
+            .count()
+    }
+
+    const REVIEWED_RING_HASHES: [u64; 6] = [
+        7411342596663507221,
+        12000700222181027561,
+        7992950518040074892,
+        13309106640970546261,
+        12867287108992145827,
+        1138559610620850500,
+    ];
+
+    #[test]
+    fn the_pill_rings_render_the_reviewed_pixels() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let cases = [
+            (
+                "both 5h danger week calm",
+                limits_of(Some(96.0), Some(30.0)),
+                LimitRingMode::Both,
+                OuterRing::FiveHour,
+            ),
+            (
+                "both 5h calm week warning",
+                limits_of(Some(20.0), Some(80.0)),
+                LimitRingMode::Both,
+                OuterRing::FiveHour,
+            ),
+            (
+                "both swapped",
+                limits_of(Some(20.0), Some(80.0)),
+                LimitRingMode::Both,
+                OuterRing::Week,
+            ),
+            (
+                "both inner unknown",
+                limits_of(Some(40.0), None),
+                LimitRingMode::Both,
+                OuterRing::FiveHour,
+            ),
+            (
+                "fuller",
+                limits_of(Some(40.0), Some(80.0)),
+                LimitRingMode::Fuller,
+                OuterRing::FiveHour,
+            ),
+            (
+                "week",
+                limits_of(Some(40.0), Some(10.0)),
+                LimitRingMode::Week,
+                OuterRing::FiveHour,
+            ),
+        ];
+        let mut found = Vec::new();
+        for (label, rings, mode, outer) in cases {
+            let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, rings);
+            let view = collapsed_view(&snapshot, mode, outer, false);
+            found.push((label, ring_box_hash(&island, &view)));
+        }
+        eprintln!("k10 ring hashes: {found:?}");
+        let changed: Vec<&str> = found
+            .iter()
+            .zip(REVIEWED_RING_HASHES)
+            .filter(|(now, then)| now.1 != *then)
+            .map(|(now, _)| now.0)
+            .collect();
+        assert!(
+            changed.is_empty(),
+            "the pill ring render changed for {changed:?}"
+        );
+        let snapshot = snapshot(
+            Collapsed::Idle { today_usd: 1.0 },
+            limits_of(Some(40.0), Some(10.0)),
+        );
+        show_collapsed(
+            &island,
+            &collapsed_view(&snapshot, LimitRingMode::Both, OuterRing::FiveHour, false),
+        );
+        island.set_ring_refreshing(true);
+        let spinner = spinner_pixels_in_ring_box(&island, true);
+        assert!(
+            spinner > 0,
+            "no spinner while refreshing with both limits known"
+        );
+    }
+
+    #[test]
+    fn the_spinner_shows_while_the_first_limits_load() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+        for mode in [LimitRingMode::Both, LimitRingMode::Fuller] {
+            show_collapsed(
+                &island,
+                &collapsed_view(&snapshot, mode, OuterRing::FiveHour, false),
+            );
+            island.set_ring_refreshing(true);
+            let found = spinner_pixels_in_ring_box(&island, mode == LimitRingMode::Both);
+            assert!(
+                found > 0,
+                "no spinner while the first limits load in {mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -1109,6 +1554,7 @@ mod tests {
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
             SharePeriod::Week,
+            true,
         )
     }
 
@@ -1509,6 +1955,7 @@ mod tests {
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
             SharePeriod::Week,
+            true,
         );
         assert_eq!(view.today, "$34.00");
         assert_eq!(view.week, "$219.53");
@@ -1524,6 +1971,7 @@ mod tests {
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
             SharePeriod::Week,
+            true,
         );
         assert_eq!(unknown.today, "$34.00");
         assert_eq!(unknown.week, "$219.53");
@@ -1534,6 +1982,7 @@ mod tests {
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
             SharePeriod::Week,
+            true,
         );
         assert_eq!(known.month, "$12345.67");
     }
@@ -1633,7 +2082,7 @@ mod tests {
     }
 
     fn rings(snapshot: &IslandSnapshot, rings: ShareRings, period: SharePeriod) -> ExpandedView {
-        expanded_view(snapshot, utc("2026-11-25T06:20:00Z"), rings, period)
+        expanded_view(snapshot, utc("2026-11-25T06:20:00Z"), rings, period, true)
     }
 
     #[test]
@@ -1892,6 +2341,7 @@ mod tests {
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
             SharePeriod::Month,
+            true,
         );
         show_expanded(&island, &view);
         crate::test_platform::render_last_window(640, 200);
@@ -1916,6 +2366,49 @@ mod tests {
         assert!(
             (models - agents).abs() < 0.01,
             "the model pair took {models}px and the agent pair {agents}px: the halves must be equal"
+        );
+    }
+
+    #[test]
+    fn the_real_share_row_splits_the_panel_the_way_the_probe_measures_it() {
+        let _island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let mut xs: Vec<usize> = Vec::new();
+        for (index, pixel) in buffer.iter().enumerate() {
+            let brightest = pixel
+                .r
+                .max(pixel.g)
+                .max(pixel.b)
+                .saturating_sub(pixel.r.min(pixel.g).min(pixel.b));
+            if brightest > 40 {
+                xs.push(index % 640);
+            }
+        }
+        xs.sort_unstable();
+        let mut clusters: Vec<Vec<usize>> = Vec::new();
+        for x in xs {
+            match clusters.last_mut() {
+                Some(last) if x - *last.last().unwrap() <= 40 => last.push(x),
+                _ => clusters.push(vec![x]),
+            }
+        }
+        let means: Vec<f64> = clusters
+            .iter()
+            .map(|cluster| cluster.iter().sum::<usize>() as f64 / cluster.len() as f64)
+            .collect();
+        assert_eq!(
+            clusters.len(),
+            2,
+            "the two coloured share rings did not form two clusters: {means:?} from {clusters:?}",
+        );
+        let expected_half = (380.0 - 2.0 * 14.0 - 12.0) / 2.0;
+        let expected_distance = expected_half + 12.0;
+        let distance = means[1] - means[0];
+        assert!(
+            (distance - expected_distance).abs() < 3.0,
+            "the rings the user sees are {distance}px apart, half the panel content plus \
+             the spacing is {expected_distance}px: the row in the panel and the measured \
+             probe row are not the same row"
         );
     }
 
@@ -2108,13 +2601,13 @@ mod tests {
         );
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour),
+            &collapsed_view(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
         let with_ring = island.get_pill_width();
         show_collapsed(
             &island,
-            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour),
+            &collapsed_view(&snapshot, LimitRingMode::Off, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
         let without_ring = island.get_pill_width();
@@ -2170,6 +2663,7 @@ mod tests {
             utc("2026-11-25T06:20:00Z"),
             ShareRings::Money,
             SharePeriod::Month,
+            true,
         );
         assert_eq!(view.month, "$12345.67");
         show_expanded(&island, &view);
@@ -2599,7 +3093,7 @@ mod tests {
         let unknown = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
         show_collapsed(
             &island,
-            &collapsed_view(&unknown, LimitRingMode::Off, OuterRing::FiveHour),
+            &collapsed_view(&unknown, LimitRingMode::Off, OuterRing::FiveHour, true),
         );
         crate::test_platform::render_last_window(640, 200);
         let off = island.get_pill_width();
@@ -2609,7 +3103,7 @@ mod tests {
             LimitRingMode::Week,
             LimitRingMode::Fuller,
         ] {
-            let view = collapsed_view(&unknown, mode, OuterRing::FiveHour);
+            let view = collapsed_view(&unknown, mode, OuterRing::FiveHour, true);
             assert!(
                 view.ring_visible,
                 "{mode:?} hides the ring while limits are unknown"
