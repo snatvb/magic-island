@@ -4,3 +4,7 @@ CLAUDE.local.md
 *.log
 .claude/worktrees/
 CLAUDE.md
+AGENTS.md
+.claude/agents/
+.claude/skills/
+.claude/tools/
