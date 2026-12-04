@@ -1,0 +1,316 @@
+import { Theme } from "common.slint";
+
+export struct PriceRowView {
+    model: string,
+    builtin: string,
+    unpriced: bool,
+    custom: bool,
+    fields: [string],
+    error: string,
+    removable: bool,
+    tier-visible: bool,
+    long-context: bool,
+    tier-threshold: string,
+    tier-fields: [string],
+}
+
+export component IosInput inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    callback edited(string);
+    callback accepted(string);
+    height: 32px;
+    border-radius: 8px;
+    clip: true;
+    background: input.has-focus ? Theme.separator : Theme.fill;
+    forward-focus: input;
+    TouchArea {
+        clicked => {
+            input.focus();
+        }
+    }
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        font-size: 14px;
+        color: Theme.label;
+        vertical-alignment: center;
+        edited => {
+            root.edited(self.text);
+        }
+        accepted => {
+            root.accepted(self.text);
+        }
+    }
+    if root.placeholder != "" && input.text == "" && !input.has-focus : Text {
+        x: 10px;
+        width: parent.width - 20px;
+        font-size: 14px;
+        color: Theme.tertiary;
+        vertical-alignment: center;
+        text: root.placeholder;
+    }
+    init => {
+        input.text = root.value;
+    }
+    changed value => {
+        if !input.has-focus || root.value == "" {
+            input.text = root.value;
+        }
+    }
+}
+
+export component IosSwitch inherits Rectangle {
+    in property <bool> checked;
+    callback toggled(bool);
+    width: 51px;
+    height: 31px;
+    border-radius: 15.5px;
+    background: root.checked ? Theme.green : Theme.fill;
+    TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+    Rectangle {
+        width: 27px;
+        height: 27px;
+        border-radius: 13.5px;
+        x: root.checked ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        background: Theme.label;
+        animate x { duration: 200ms; easing: ease-out; }
+    }
+    animate background { duration: 200ms; easing: ease-out; }
+}
+
+component PriceColumn inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    callback edited(string);
+    spacing: 4px;
+    alignment: start;
+    horizontal-stretch: 1;
+    preferred-width: 96px;
+    Text {
+        text: root.label;
+        color: Theme.secondary;
+        font-size: 12px;
+        overflow: elide;
+    }
+    IosInput {
+        value: root.value;
+        edited(text) => {
+            root.edited(text);
+        }
+    }
+}
+
+export component PriceRow inherits VerticalLayout {
+    in property <PriceRowView> view;
+    in property <int> index;
+    callback field-edited(int, int, string);
+    callback custom-toggled(int, bool);
+    callback tier-toggled(int, bool);
+    callback tier-field-edited(int, int, string);
+    callback model-removed(int);
+    padding-top: 12px;
+    padding-bottom: 12px;
+    padding-left: 16px;
+    padding-right: 16px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: root.view.model;
+                color: Theme.label;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.view.builtin;
+                color: root.view.unpriced ? Theme.orange : Theme.secondary;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+        Text {
+            text: "My price";
+            color: Theme.label;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            IosSwitch {
+                checked: root.view.custom;
+                toggled(on) => {
+                    root.custom-toggled(root.index, on);
+                }
+            }
+        }
+        if root.view.removable : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+                background: remove-touch.has-hover ? Theme.separator : transparent;
+                Text {
+                    text: "×";
+                    color: Theme.secondary;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    opacity: remove-touch.pressed ? 0.6 : 1;
+                    animate opacity { duration: 100ms; easing: ease-out; }
+                }
+                remove-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.model-removed(root.index);
+                    }
+                }
+            }
+        }
+    }
+    if root.view.custom : VerticalLayout {
+        padding-top: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            PriceColumn {
+                label: "Input";
+                value: root.view.fields[0];
+                edited(text) => {
+                    root.field-edited(root.index, 0, text);
+                }
+            }
+            PriceColumn {
+                label: "Output";
+                value: root.view.fields[1];
+                edited(text) => {
+                    root.field-edited(root.index, 1, text);
+                }
+            }
+            PriceColumn {
+                label: "Read";
+                value: root.view.fields[2];
+                edited(text) => {
+                    root.field-edited(root.index, 2, text);
+                }
+            }
+            PriceColumn {
+                label: "Write 5m";
+                value: root.view.fields[3];
+                edited(text) => {
+                    root.field-edited(root.index, 3, text);
+                }
+            }
+            PriceColumn {
+                label: "Write 1h";
+                value: root.view.fields[4];
+                edited(text) => {
+                    root.field-edited(root.index, 4, text);
+                }
+            }
+        }
+    }
+    if root.view.tier-visible : VerticalLayout {
+        padding-top: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Long context";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                IosSwitch {
+                    checked: root.view.long-context;
+                    toggled(on) => {
+                        root.tier-toggled(root.index, on);
+                    }
+                }
+            }
+        }
+        if root.view.long-context : HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            Text {
+                text: "Above";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            IosInput {
+                width: 112px;
+                value: root.view.tier-threshold;
+                edited(text) => {
+                    root.tier-field-edited(root.index, 0, text);
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "prompt tokens";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        if root.view.long-context : HorizontalLayout {
+            padding-top: 10px;
+            spacing: 8px;
+            PriceColumn {
+                label: "Input";
+                value: root.view.tier-fields[0];
+                edited(text) => {
+                    root.tier-field-edited(root.index, 1, text);
+                }
+            }
+            PriceColumn {
+                label: "Output";
+                value: root.view.tier-fields[1];
+                edited(text) => {
+                    root.tier-field-edited(root.index, 2, text);
+                }
+            }
+            PriceColumn {
+                label: "Read";
+                value: root.view.tier-fields[2];
+                edited(text) => {
+                    root.tier-field-edited(root.index, 3, text);
+                }
+            }
+            PriceColumn {
+                label: "Write 5m";
+                value: root.view.tier-fields[3];
+                edited(text) => {
+                    root.tier-field-edited(root.index, 4, text);
+                }
+            }
+            PriceColumn {
+                label: "Write 1h";
+                value: root.view.tier-fields[4];
+                edited(text) => {
+                    root.tier-field-edited(root.index, 5, text);
+                }
+            }
+        }
+    }
+    if root.view.error != "" : VerticalLayout {
+        padding-top: 6px;
+        Text {
+            text: root.view.error;
+            color: Theme.red;
+            font-size: 12px;
+        }
+    }
+}
