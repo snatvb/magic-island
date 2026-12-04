@@ -352,7 +352,7 @@ fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
         fields: texts(&row.fields),
         error: error.into(),
         removable: row.removable,
-        tier_visible: row.custom || row.long_context,
+        tier_visible: row.custom,
         long_context: row.long_context,
         tier_editable: row.custom,
         tier_threshold: row.tier_threshold.as_str().into(),
@@ -1833,9 +1833,11 @@ mod tests {
         assert_eq!(haiku.tier_threshold, "100000");
         assert_eq!(haiku.tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
         let view = row_view(haiku, "");
-        assert!(view.tier_visible);
+        assert!(
+            !view.tier_visible,
+            "without My price the built-in tier applies silently, no Long context row"
+        );
         assert!(view.long_context);
-        assert!(!view.tier_editable);
         let opus = rows
             .iter()
             .find(|row| row.model == "claude-opus-5")
