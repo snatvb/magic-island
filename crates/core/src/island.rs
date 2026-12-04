@@ -427,10 +427,15 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut today_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
     let mut week_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
 
-    let sessions: Vec<&Session> = sessions.into_iter().collect();
-    let roots = thread_roots(&sessions, links, week_start, now);
-    let mut members: Vec<Vec<&Session>> = vec![Vec::new(); sessions.len()];
-    for (session, root) in sessions.iter().zip(roots) {
+    let all: Vec<&Session> = sessions.into_iter().collect();
+    let visible: Vec<&Session> = all
+        .iter()
+        .copied()
+        .filter(|session| !session.hidden())
+        .collect();
+    let roots = thread_roots(&visible, links, week_start, now);
+    let mut members: Vec<Vec<&Session>> = vec![Vec::new(); visible.len()];
+    for session in &all {
         let today_shares = session.cost_by_model_between(prices, day_start, day_end);
         let week_shares = session.cost_by_model_between(prices, week_start, week_end);
         let today_tokens = session.tokens_by_model_between(day_start, day_end);
@@ -454,12 +459,14 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         unpriced_models.extend(session.unpriced_models(prices, week_start));
         models_seen.extend(session.models_seen());
         reported_models.extend(session.reported_models(week_start));
+    }
+    for (session, root) in visible.iter().zip(roots) {
         if let Some(root) = root {
             members[root].push(session);
         }
     }
     let mut combined: Option<f64> = None;
-    for (root, thread) in sessions.iter().zip(&members) {
+    for (root, thread) in visible.iter().zip(&members) {
         if thread.is_empty() {
             continue;
         }
@@ -507,7 +514,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let live_tokens_per_second = (running_count > 0)
         .then(|| {
             let window = window_delta(windows.island);
-            sessions
+            visible
                 .iter()
                 .map(|session| session.overlap_weighted_output_tokens_between(now - window, now))
                 .sum::<f64>()
@@ -1671,6 +1678,93 @@ mod tests {
         assert!(within(snapshot.week_usd, 8.0));
         assert_eq!(snapshot.rows.len(), 1);
         assert!(within(snapshot.rows[0].cost_usd, 8.0));
+    }
+
+    #[test]
+    fn a_hidden_session_adds_money_without_a_row_and_without_running_state() {
+        let visible = finished("visible", OPUS, utc("2026-12-02T11:00:00Z"), 1);
+        let mut secret = running("title", OPUS, utc("2026-12-02T11:58:00Z"), 4);
+        push_subagent(
+            &mut secret,
+            "a",
+            [
+                ClaudeRecord::Prompt {
+                    at: utc("2026-12-02T11:56:00Z"),
+                },
+                assistant(
+                    utc("2026-12-02T11:57:00Z"),
+                    "msg_sub",
+                    OPUS,
+                    false,
+                    dollars(2),
+                ),
+            ],
+        );
+        secret.set_hidden();
+        let snapshot = snapshot(&[visible, secret], &[], "2026-12-02T12:00:00Z", 0);
+        assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 7.0 });
+        assert_eq!(snapshot.rows.len(), 1);
+        assert_eq!(snapshot.rows[0].id, "visible");
+        assert!(snapshot.rows[0].children.is_empty());
+        assert!(within(snapshot.today_usd, 7.0), "{}", snapshot.today_usd);
+        assert!(within(snapshot.week_usd, 7.0), "{}", snapshot.week_usd);
+        assert_eq!(snapshot.live_tokens_per_second, None);
+        assert_eq!(snapshot.combined, None);
+        let agents: Vec<(&str, f64)> = snapshot
+            .today_agents
+            .iter()
+            .map(|share| (share.label.as_str(), share.usd))
+            .collect();
+        assert_eq!(agents, [("Claude", 7.0)]);
+        let models: Vec<(&str, f64)> = snapshot
+            .today_models
+            .iter()
+            .map(|share| (share.label.as_str(), share.usd))
+            .collect();
+        assert_eq!(models, [("opus", 7.0)]);
+    }
+
+    #[test]
+    fn the_throughput_and_combined_ignore_hidden_sessions() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let visible = running_with_output(
+            Provider::Claude,
+            "visible",
+            now - TimeDelta::seconds(20),
+            now - TimeDelta::seconds(10),
+            500,
+        );
+        let mut secret = running_with_output(
+            Provider::Claude,
+            "title",
+            now - TimeDelta::seconds(20),
+            now - TimeDelta::seconds(5),
+            1_500,
+        );
+        secret.set_hidden();
+        let snapshot = snapshot_with_windows(
+            &[visible, secret],
+            &[],
+            "2026-12-02T12:00:00Z",
+            0,
+            SpeedWindows {
+                island: SpeedWindow::M1,
+                row: SpeedWindow::M5,
+            },
+        );
+        assert!(
+            within(
+                snapshot.live_tokens_per_second.unwrap_or_default(),
+                500.0 / 60.0
+            ),
+            "the hidden session's 1 500 tokens must stay out of the throughput: {:?}",
+            snapshot.live_tokens_per_second
+        );
+        assert!(
+            within(snapshot.combined.unwrap_or_default(), 50.0),
+            "only the visible agent's 500 tokens in 10 s may feed the combined speed: {:?}",
+            snapshot.combined
+        );
     }
 
     #[test]

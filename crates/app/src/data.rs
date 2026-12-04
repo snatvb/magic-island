@@ -2979,6 +2979,48 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_folder_adds_its_money_to_the_usage_report_without_a_row() {
+        let root = TempRoot::new("usage-hidden");
+        root.write(
+            "p/near.jsonl",
+            &dated_session("2026-12-02", "msg_near"),
+            Some(epoch("2026-12-02T10:01:00Z")),
+        );
+        root.write(
+            "c--users-x-temp-t3code-claude-title-y/title.jsonl",
+            &dated_session("2026-12-02", "msg_title"),
+            Some(epoch("2026-12-02T10:02:00Z")),
+        );
+        let now = utc("2026-12-02T12:00:00Z");
+        let (_, clock) = movable_clock(now);
+        let mut source = DataSource::new(
+            SessionStore::new(root.path.clone(), vec!["-t3code-claude-title-".to_string()]),
+            PriceTable::embedded(),
+            clock,
+            Utc,
+        );
+        source.cold_scan().expect("the scan succeeds");
+        let report = source.usage_report(UsagePeriod::Days7);
+        assert!(
+            within(report.usd, 8.0),
+            "the hidden folder's money must reach the Usage total: {}",
+            report.usd
+        );
+        assert_eq!(report.processed_tokens, 2_000_000);
+        let snapshot = source.snapshot();
+        assert_eq!(
+            snapshot.rows.iter().filter(|row| row.id == "title").count(),
+            0
+        );
+        match &snapshot.collapsed {
+            Collapsed::Idle { today_usd } => {
+                assert!(within(*today_usd, 8.0), "{today_usd}");
+            }
+            other => panic!("a hidden session must not make the island running: {other:?}"),
+        }
+    }
+
+    #[test]
     fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
         let root = TempRoot::new("usage-backfill-switch");
         root.write(
@@ -6794,7 +6836,7 @@ mod tests {
     }
 
     #[test]
-    fn the_backfill_skips_filtered_folders() {
+    fn the_backfill_counts_a_filtered_folders_money() {
         let root = TempRoot::new("filters");
         root.write(
             "p/far.jsonl",
@@ -6827,8 +6869,8 @@ mod tests {
         source.finish_ledger_backfill(days);
         let month = source.snapshot().month_usd;
         assert!(
-            month.is_some_and(|usd| within(usd, 4.0)),
-            "the backfill counted a filtered folder: {month:?}"
+            month.is_some_and(|usd| within(usd, 8.0)),
+            "the backfill lost a filtered folder's money: {month:?}"
         );
     }
 

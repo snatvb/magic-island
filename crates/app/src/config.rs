@@ -1463,6 +1463,21 @@ mod tests {
         assert!(load_ledger(&foreign, &prices, &filters).is_empty());
     }
 
+    #[test]
+    fn a_ledger_written_under_the_old_filtered_meaning_is_rebuilt() {
+        let dir = TempDir::new("ledger-old-meaning");
+        let prices = PriceTable::embedded();
+        let filters = vec!["p/**/*.jsonl".to_string()];
+        let saved = ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone()))
+            .to_json()
+            .replace("\"version\":2", "\"version\":1");
+        let old = dir.write("old.json", &saved);
+        assert!(
+            load_ledger(&old, &prices, &filters).is_empty(),
+            "days written while filters dropped sessions must not be reused"
+        );
+    }
+
     fn ledger_with_one_day(mut ledger: Ledger) -> Ledger {
         use agent_island_core::ledger::{LedgerDay, day_bounds};
         let today = Utc::now().date_naive();

@@ -12,9 +12,16 @@ use crate::tail::{LineTail, TailStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogFile {
-    Session { session_id: String, stream: Stream },
-    SubagentMeta { session_id: String, agent: String },
-    Filtered,
+    Session {
+        session_id: String,
+        stream: Stream,
+        hidden: bool,
+    },
+    SubagentMeta {
+        session_id: String,
+        agent: String,
+        hidden: bool,
+    },
     NotALog,
 }
 
@@ -32,17 +39,13 @@ pub fn classify_path(root: &Path, path: &Path, filters: &[String]) -> LogFile {
     let Some(slug) = parts.first() else {
         return LogFile::NotALog;
     };
-    if filters
-        .iter()
-        .any(|filter| !filter.is_empty() && slug.to_string_lossy().contains(filter.as_str()))
-    {
-        return LogFile::Filtered;
-    }
+    let hidden = matches_filter(slug, filters);
     match parts.as_slice() {
         [_, file] => match jsonl_stem(file) {
             Some(session_id) => LogFile::Session {
                 session_id,
                 stream: Stream::Main,
+                hidden,
             },
             None => LogFile::NotALog,
         },
@@ -51,11 +54,13 @@ pub fn classify_path(root: &Path, path: &Path, filters: &[String]) -> LogFile {
                 Some(agent) => LogFile::Session {
                     session_id: session_id.to_string_lossy().into_owned(),
                     stream: Stream::Subagent(agent),
+                    hidden,
                 },
                 None => match meta_stem(file) {
                     Some(agent) => LogFile::SubagentMeta {
                         session_id: session_id.to_string_lossy().into_owned(),
                         agent,
+                        hidden,
                     },
                     None => LogFile::NotALog,
                 },
@@ -63,6 +68,12 @@ pub fn classify_path(root: &Path, path: &Path, filters: &[String]) -> LogFile {
         }
         _ => LogFile::NotALog,
     }
+}
+
+fn matches_filter(slug: &OsStr, filters: &[String]) -> bool {
+    filters
+        .iter()
+        .any(|filter| !filter.is_empty() && slug.to_string_lossy().contains(filter.as_str()))
 }
 
 fn jsonl_stem(name: &OsStr) -> Option<String> {
@@ -192,15 +203,25 @@ impl SessionStore {
     }
 
     pub fn ingest(&mut self, path: &Path) -> io::Result<bool> {
-        let (session_id, stream) = match classify_path(&self.root, path, &self.filters) {
-            LogFile::Session { session_id, stream } => (session_id, stream),
-            LogFile::SubagentMeta { session_id, agent } => {
-                return Ok(self
-                    .sessions
-                    .get_mut(&session_id)
-                    .is_some_and(|session| session.set_subagent_meta(&agent, read_meta(path))));
+        let (session_id, stream, hidden) = match classify_path(&self.root, path, &self.filters) {
+            LogFile::Session {
+                session_id,
+                stream,
+                hidden,
+            } => (session_id, stream, hidden),
+            LogFile::SubagentMeta {
+                session_id,
+                agent,
+                hidden,
+            } => {
+                return Ok(self.sessions.get_mut(&session_id).is_some_and(|session| {
+                    if hidden {
+                        session.set_hidden();
+                    }
+                    session.set_subagent_meta(&agent, read_meta(path))
+                }));
             }
-            LogFile::Filtered | LogFile::NotALog => return Ok(false),
+            LogFile::NotALog => return Ok(false),
         };
         let size = std::fs::metadata(path)?.len();
         let owner = self.register_session(&session_id);
@@ -226,6 +247,9 @@ impl SessionStore {
         let session = sessions
             .get_mut(&session_id)
             .expect("session created above");
+        if hidden {
+            session.set_hidden();
+        }
         if restarted {
             session.reset_stream(&stream);
             if stream == Stream::Main {
@@ -414,6 +438,7 @@ mod tests {
             LogFile::Session {
                 session_id: "s1".to_string(),
                 stream: Stream::Main,
+                hidden: false,
             }
         );
     }
@@ -426,6 +451,7 @@ mod tests {
             LogFile::Session {
                 session_id: "s1".to_string(),
                 stream: Stream::Subagent("a1".to_string()),
+                hidden: false,
             }
         );
     }
@@ -461,12 +487,16 @@ mod tests {
     }
 
     #[test]
-    fn filtered_slug_classifies_as_filtered() {
+    fn filtered_slug_classifies_as_a_hidden_main_session() {
         let root = TempRoot::new("classify-filtered");
         let slug = "C--Users-x-AppData-Local-Temp-t3code-claude-title-abc";
         assert_eq!(
             classify(&root.path, &format!("{slug}/s1.jsonl"), &[TITLE_FILTER]),
-            LogFile::Filtered
+            LogFile::Session {
+                session_id: "s1".to_string(),
+                stream: Stream::Main,
+                hidden: true,
+            }
         );
     }
 
@@ -482,6 +512,7 @@ mod tests {
             LogFile::Session {
                 session_id: "s1".to_string(),
                 stream: Stream::Main,
+                hidden: false,
             }
         );
     }
@@ -502,16 +533,47 @@ mod tests {
     }
 
     #[test]
-    fn filtered_file_is_not_ingested_and_creates_no_session() {
-        let root = TempRoot::new("ingest-filtered");
+    fn filtered_file_is_ingested_as_a_hidden_session_with_its_money() {
+        let root = TempRoot::new("ingest-hidden");
         let path = root.write(
             "C--temp-t3code-claude-title-abc/s1.jsonl",
-            &joined(&[PROMPT]),
+            &joined(&[PROMPT, EXPENSIVE]),
         );
         let mut store = SessionStore::new(root.path.clone(), vec![TITLE_FILTER.to_string()]);
-        assert!(!ingest(&mut store, &path));
-        assert_eq!(store.sessions().count(), 0);
-        assert_eq!(store.stats().lines, 0);
+        assert!(ingest(&mut store, &path));
+        assert_eq!(store.sessions().count(), 1);
+        assert_eq!(store.stats().lines, 2);
+        let session = main_session(&store, "s1");
+        assert!(session.hidden());
+        assert!(
+            within(total_cost(&store), 4.0),
+            "a filtered folder must still bring its money: {:?}",
+            total_cost(&store)
+        );
+    }
+
+    #[test]
+    fn a_file_outside_the_filters_marks_the_session_visible() {
+        let root = TempRoot::new("ingest-visible");
+        let path = root.write("p1/s1.jsonl", &joined(&[PROMPT]));
+        let mut store = SessionStore::new(root.path.clone(), vec![TITLE_FILTER.to_string()]);
+        assert!(ingest(&mut store, &path));
+        assert!(!main_session(&store, "s1").hidden());
+    }
+
+    #[test]
+    fn a_subagent_meta_in_a_filtered_folder_marks_its_session_hidden() {
+        let root = TempRoot::new("ingest-hidden-meta");
+        let slug = "C--temp-t3code-claude-title-abc";
+        let main = root.write(&format!("{slug}/s1.jsonl"), &joined(&[PROMPT]));
+        let meta = root.write(
+            &format!("{slug}/s1/subagents/a1.meta.json"),
+            r#"{"description":"title work"}"#,
+        );
+        let mut store = SessionStore::new(root.path.clone(), vec![TITLE_FILTER.to_string()]);
+        assert!(ingest(&mut store, &main));
+        assert!(ingest(&mut store, &meta));
+        assert!(main_session(&store, "s1").hidden());
     }
 
     #[test]
@@ -579,6 +641,7 @@ mod tests {
             LogFile::SubagentMeta {
                 session_id: "s1".to_string(),
                 agent: "agent-a1".to_string(),
+                hidden: false,
             }
         );
         for relative in [
@@ -794,6 +857,7 @@ mod tests {
             LogFile::Session {
                 session_id: "s1".to_string(),
                 stream: Stream::Main,
+                hidden: false,
             }
         );
     }

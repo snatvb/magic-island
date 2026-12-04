@@ -249,6 +249,7 @@ pub struct Session {
     children: BTreeMap<String, SessionTotals>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
+    hidden: bool,
 }
 
 impl Session {
@@ -268,6 +269,7 @@ impl Session {
             children: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
+            hidden: false,
         }
     }
 
@@ -284,6 +286,14 @@ impl Session {
 
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub(crate) fn set_hidden(&mut self) {
+        self.hidden = true;
     }
 
     pub fn name(&self) -> String {
