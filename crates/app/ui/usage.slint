@@ -475,6 +475,12 @@ export component UsageWindow inherits Window {
     out property <length> content-right: content-col.absolute-position.x + content-col.width;
     out property <length> scroll-right: scroll.absolute-position.x + scroll.width;
     out property <length> period-switch-right: period-switch.absolute-position.x + period-switch.width;
+    out property <length> refresh-x: refresh-button.absolute-position.x;
+    out property <length> refresh-y: refresh-button.absolute-position.y;
+    out property <length> refresh-width: refresh-button.width;
+    out property <length> refresh-height: refresh-button.height;
+    out property <length> refresh-right: refresh-button.absolute-position.x + refresh-button.width;
+    out property <MouseCursor> refresh-cursor: refresh-touch.mouse-cursor;
     out property <length> types-x: type-strip.absolute-position.x;
     out property <length> types-y: type-strip.absolute-position.y;
     out property <length> types-width: type-strip.width;
@@ -488,6 +494,7 @@ export component UsageWindow inherits Window {
     callback breakdown-chosen(int);
     callback hovered-at(float);
     callback hover-ended();
+    callback refresh();
     in property <int> repaint-generation;
 
     init => {
@@ -504,6 +511,7 @@ export component UsageWindow inherits Window {
         spacing: 0;
         HorizontalLayout {
             padding-right: root.margin;
+            spacing: 12px;
             Text {
                 text: "Usage / All agents";
                 color: Theme.label;
@@ -518,6 +526,28 @@ export component UsageWindow inherits Window {
                 selected: root.period;
                 chosen(index) => {
                     root.period-chosen(index);
+                }
+            }
+            refresh-button := Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: refresh-touch.has-hover ? Theme.separator : Theme.fill;
+                Text {
+                    text: "↻";
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    font-family: "Segoe UI Symbol";
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                refresh-touch := TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.refresh();
+                    }
                 }
             }
         }

@@ -3061,6 +3061,7 @@ mod tests {
 
     use slint::ComponentHandle;
     use slint::platform::WindowEvent;
+    use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 
     const TRACK_R: f32 = 44.0;
     const OVERFLOW_LIMIT: usize = 16;
@@ -4475,8 +4476,9 @@ mod tests {
         let blue: Vec<(usize, usize)> = buffer
             .iter()
             .enumerate()
-            .filter(|(_, pixel)| {
-                pixel.b > 150
+            .filter(|(index, pixel)| {
+                (300..520).contains(&(index % 640))
+                    && pixel.b > 150
                     && pixel.b.saturating_sub(pixel.r) > 90
                     && pixel.b.saturating_sub(pixel.g) > 50
             })
@@ -4501,6 +4503,72 @@ mod tests {
             opened.get(),
             1,
             "a click on the 'Details ›' link at ({centre_x}, {centre_y}) did not reach it"
+        );
+    }
+
+    #[test]
+    fn the_refresh_link_is_drawn_left_of_the_details_link() {
+        let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let blue = |x: usize, y: usize| {
+            let pixel = &buffer[y * 640 + x];
+            pixel.b > 150
+                && pixel.b.saturating_sub(pixel.r) > 90
+                && pixel.b.saturating_sub(pixel.g) > 50
+        };
+        let count = (40..200)
+            .flat_map(|y| (100..300).map(move |x| (x, y)))
+            .filter(|(x, y)| blue(*x, *y))
+            .count();
+        assert!(
+            count >= 40,
+            "the row shows no blue '↻ Refresh' link on the left ({count} blue pixels)"
+        );
+        assert!(
+            island.get_refresh_link_x() < island.get_island_x() + 190.0,
+            "the Refresh link sits in the right half at {}",
+            island.get_refresh_link_x()
+        );
+        assert_eq!(
+            island.get_refresh_cursor(),
+            MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer)
+        );
+    }
+
+    #[test]
+    fn a_pointer_click_on_the_refresh_link_refreshes() {
+        let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let blue: Vec<(usize, usize)> = buffer
+            .iter()
+            .enumerate()
+            .filter(|(index, pixel)| {
+                (100..300).contains(&(index % 640))
+                    && pixel.b > 150
+                    && pixel.b.saturating_sub(pixel.r) > 90
+                    && pixel.b.saturating_sub(pixel.g) > 50
+            })
+            .map(|(index, _)| (index % 640, index / 640))
+            .collect();
+        assert!(blue.len() >= 40, "no blue '↻ Refresh' link is drawn");
+        let centre_x = blue.iter().map(|(x, _)| *x).sum::<usize>() as f32 / blue.len() as f32;
+        let centre_y = blue.iter().map(|(_, y)| *y).sum::<usize>() as f32 / blue.len() as f32;
+        let refreshed = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&refreshed);
+        island.on_refresh(move || {
+            counter.set(counter.get() + 1);
+        });
+        let position = slint::LogicalPosition::new(centre_x, centre_y);
+        let button = slint::platform::PointerEventButton::Left;
+        let window = island.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        window.dispatch_event(WindowEvent::PointerExited);
+        assert_eq!(
+            refreshed.get(),
+            1,
+            "a click on the '↻ Refresh' link at ({centre_x}, {centre_y}) did not reach it"
         );
     }
 

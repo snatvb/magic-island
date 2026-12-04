@@ -48,6 +48,7 @@ pub fn usage_handle() -> UsageHandle {
 pub struct UsagePanel {
     handle: UsageHandle,
     sender: RefCell<Option<Sender<DataEvent>>>,
+    wake: RefCell<Option<Sender<()>>>,
 }
 
 impl UsagePanel {
@@ -55,11 +56,28 @@ impl UsagePanel {
         Rc::new(UsagePanel {
             handle,
             sender: RefCell::new(None),
+            wake: RefCell::new(None),
         })
     }
 
     pub fn attach_sender(&self, sender: Sender<DataEvent>) {
         *self.sender.borrow_mut() = Some(sender);
+    }
+
+    pub fn attach_wake(&self, wake: Sender<()>) {
+        *self.wake.borrow_mut() = Some(wake);
+    }
+
+    pub fn refresh(&self) {
+        if let Some(wake) = self.wake.borrow().as_ref() {
+            crate::tray::request_refresh(wake);
+        }
+        if let Some(sender) = self.sender.borrow().as_ref() {
+            let _ = sender.send(DataEvent::OpenCodeChanged);
+        }
+        if let Some(window) = self.window() {
+            self.request(&window);
+        }
     }
 
     pub fn open(self: &Rc<Self>, slot: &RefCell<Option<UsageWindow>>) {
@@ -135,6 +153,10 @@ impl UsagePanel {
                 window.set_hovered(false);
                 repaint_whole(&window);
             }
+        });
+        let for_refresh = Rc::clone(self);
+        window.on_refresh(move || {
+            for_refresh.refresh();
         });
     }
 
@@ -893,7 +915,11 @@ mod tests {
     use agent_island_core::settings::{SharePeriod, ShareRings};
     use agent_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
     use slint::Model;
+    use slint::platform::WindowEvent;
+    use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
+    use std::cell::Cell;
     use std::collections::BTreeSet;
+    use std::sync::mpsc;
 
     fn utc(instant: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(instant)
@@ -2348,10 +2374,10 @@ mod tests {
             }
         }
         assert_eq!(bars.len(), 3, "the strip row shows {bars:?}");
-        let switch_right = window.get_period_switch_right().round() as usize;
+        let header_right = window.get_refresh_right().round() as usize;
         assert!(
-            bars[2].1 < switch_right,
-            "the third bar ends at {} past the header edge {switch_right}",
+            bars[2].1 < header_right,
+            "the third bar ends at {} past the header edge {header_right}",
             bars[2].1
         );
     }
@@ -2716,6 +2742,149 @@ mod tests {
             slot.borrow().iter().count(),
             1,
             "a second open made a second window"
+        );
+    }
+
+    #[test]
+    fn refresh_wakes_the_limits_once_and_requests_data_and_the_open_period() {
+        let window = fresh_window();
+        window.set_period(0);
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        let panel = UsagePanel::new(handle);
+        let (events, seen) = mpsc::channel();
+        panel.attach_sender(events);
+        let (wake, woken) = mpsc::channel();
+        panel.attach_wake(wake);
+        panel.refresh();
+        assert_eq!(woken.try_recv(), Ok(()), "the limits thread was not woken");
+        assert!(
+            woken.try_recv().is_err(),
+            "the limits thread was woken twice"
+        );
+        assert_eq!(
+            seen.try_recv(),
+            Ok(DataEvent::OpenCodeChanged),
+            "the data thread was not told to reload"
+        );
+        assert_eq!(
+            seen.try_recv(),
+            Ok(DataEvent::UsageRequested(UsagePeriod::Hours24)),
+            "the open window's period was not re-requested"
+        );
+        assert!(
+            seen.try_recv().is_err(),
+            "the data thread got more than the two events"
+        );
+    }
+
+    #[test]
+    fn refresh_with_the_window_closed_reloads_data_but_requests_no_usage() {
+        let panel = UsagePanel::new(usage_handle());
+        let (events, seen) = mpsc::channel();
+        panel.attach_sender(events);
+        let (wake, woken) = mpsc::channel();
+        panel.attach_wake(wake);
+        panel.refresh();
+        assert_eq!(woken.try_recv(), Ok(()), "the limits thread was not woken");
+        assert_eq!(
+            seen.try_recv(),
+            Ok(DataEvent::OpenCodeChanged),
+            "a closed window must still reload the data"
+        );
+        assert!(
+            seen.try_recv().is_err(),
+            "a closed window must not request usage"
+        );
+    }
+
+    #[test]
+    fn refresh_without_a_running_limits_thread_only_skips_the_wake() {
+        let window = fresh_window();
+        let handle = usage_handle();
+        handle.lock().unwrap().window = Some(window.as_weak());
+        let panel = UsagePanel::new(handle);
+        let (events, seen) = mpsc::channel();
+        panel.attach_sender(events);
+        panel.refresh();
+        assert_eq!(
+            seen.try_recv(),
+            Ok(DataEvent::OpenCodeChanged),
+            "the data thread was not told to reload"
+        );
+        assert_eq!(
+            seen.try_recv(),
+            Ok(DataEvent::UsageRequested(UsagePeriod::Days30)),
+            "the open window's period was not re-requested"
+        );
+        assert!(
+            seen.try_recv().is_err(),
+            "the data thread got more than the two events"
+        );
+    }
+
+    #[test]
+    fn the_refresh_button_is_drawn_right_of_the_period_switch() {
+        let window = fresh_window();
+        window.set_loading(false);
+        let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+        assert!(
+            window.get_refresh_x() >= window.get_period_switch_right(),
+            "the refresh button starts at {} while the period switch ends at {}",
+            window.get_refresh_x(),
+            window.get_period_switch_right()
+        );
+        assert!(
+            (window.get_refresh_height() - 32.0).abs() < 0.01,
+            "the button is {} px tall while the switch is 32 px",
+            window.get_refresh_height()
+        );
+        assert_eq!(
+            window.get_refresh_cursor(),
+            MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer)
+        );
+        let x0 = window.get_refresh_x().round() as usize;
+        let x1 = window.get_refresh_right().round() as usize;
+        let y0 = window.get_refresh_y().round() as usize;
+        let y1 = (window.get_refresh_y() + window.get_refresh_height()).round() as usize;
+        let glyph_ink = |x: usize, y: usize| {
+            let pixel = &buffer[y * 712 + x];
+            pixel.r.max(pixel.g).max(pixel.b) > 60
+        };
+        let glyph = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .filter(|(x, y)| glyph_ink(*x, *y))
+            .count();
+        assert!(
+            glyph >= 20,
+            "the button box holds only {glyph} lit pixels, so the ↻ is not drawn"
+        );
+    }
+
+    #[test]
+    fn a_pointer_click_on_the_usage_refresh_button_refreshes() {
+        let window = fresh_window();
+        window.set_loading(false);
+        crate::test_platform::render_last_window(712, 620);
+        let refreshed = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&refreshed);
+        window.on_refresh(move || counter.set(counter.get() + 1));
+        let position = slint::LogicalPosition::new(
+            window.get_refresh_x() + window.get_refresh_width() / 2.0,
+            window.get_refresh_y() + window.get_refresh_height() / 2.0,
+        );
+        let button = slint::platform::PointerEventButton::Left;
+        let screen = window.window();
+        screen.dispatch_event(WindowEvent::PointerMoved { position });
+        screen.dispatch_event(WindowEvent::PointerPressed { position, button });
+        screen.dispatch_event(WindowEvent::PointerReleased { position, button });
+        screen.dispatch_event(WindowEvent::PointerExited);
+        assert_eq!(
+            refreshed.get(),
+            1,
+            "a click on the refresh button at ({}, {}) did not reach it",
+            position.x,
+            position.y
         );
     }
 }

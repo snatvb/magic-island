@@ -569,6 +569,11 @@ export component IslandWindow inherits Window {
     property <length> text-drop: 1px;
     property <length> panel-padding: 14px;
     out property <length> footer-width: footer.preferred-width;
+    out property <length> refresh-link-x: refresh-row.absolute-position.x;
+    out property <length> refresh-link-y: refresh-row.absolute-position.y;
+    out property <length> refresh-link-width: refresh-row.width;
+    out property <length> refresh-link-height: refresh-row.height;
+    out property <MouseCursor> refresh-cursor: refresh-touch.mouse-cursor;
     out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
     property <length> shares-spacing: 12px;
     out property <length> model-pair-width: shares-probe.model-pair-width;
@@ -588,6 +593,7 @@ export component IslandWindow inherits Window {
     callback expanded-height-changed();
     callback running-changed();
     callback open-details();
+    callback refresh();
     callback drag-pressed();
     callback drag-moved();
     callback drag-released();
@@ -781,6 +787,35 @@ export component IslandWindow inherits Window {
                 }
                 HorizontalLayout {
                     height: 16px;
+                    Rectangle {
+                        width: refresh-row.preferred-width;
+                        height: 16px;
+                        refresh-row := HorizontalLayout {
+                            x: 0px;
+                            height: 16px;
+                            Text {
+                                text: "↻";
+                                color: Theme.blue;
+                                font-size: 12px;
+                                font-family: "Segoe UI Symbol";
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: " Refresh";
+                                color: Theme.blue;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+                        refresh-touch := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.refresh();
+                            }
+                        }
+                    }
                     Rectangle { horizontal-stretch: 1; }
                     Rectangle {
                         width: details-link.preferred-width;

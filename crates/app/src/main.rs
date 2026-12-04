@@ -248,6 +248,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let open_slot = Rc::clone(&settings_slot);
     let open_settings = Rc::new(move || open_panel.open(&open_slot));
     usage_panel.attach_sender(data_events.clone());
+    if real_limits_running {
+        usage_panel.attach_wake(wake_sender.clone());
+    }
+    let refresh_panel = Rc::clone(&usage_panel);
+    island.on_refresh(move || {
+        refresh_panel.refresh();
+    });
     let usage_slot: Rc<RefCell<Option<UsageWindow>>> = Rc::new(RefCell::new(None));
     let open_usage = {
         let panel = Rc::clone(&usage_panel);
