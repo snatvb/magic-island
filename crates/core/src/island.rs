@@ -48,6 +48,7 @@ pub struct LimitBar {
 pub struct LimitRing {
     pub kind: LimitKind,
     pub used_percent: f64,
+    pub time_left_percent: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -519,18 +520,12 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             .filter(|window| window.kind == kind)
             .cloned()
             .collect();
-        most_spent(&same_kind).map(|window| LimitRing {
-            kind: window.kind.clone(),
-            used_percent: window.used_percent,
-        })
+        most_spent(&same_kind).map(|window| limit_ring(window, now))
     };
     let rings = LimitRings {
         five_hour: ring_of(LimitKind::FiveHour),
         week: ring_of(LimitKind::SevenDay),
-        fuller: most_spent(limits).map(|window| LimitRing {
-            kind: window.kind.clone(),
-            used_percent: window.used_percent,
-        }),
+        fuller: most_spent(limits).map(|window| limit_ring(window, now)),
     };
 
     IslandSnapshot {
@@ -565,6 +560,14 @@ fn limit_bar(window: &LimitWindow, now: DateTime<Utc>) -> LimitBar {
         time_left_percent: computed.time_left_percent,
         verdict: computed.verdict,
         resets_at: window.resets_at,
+    }
+}
+
+fn limit_ring(window: &LimitWindow, now: DateTime<Utc>) -> LimitRing {
+    LimitRing {
+        kind: window.kind.clone(),
+        used_percent: window.used_percent,
+        time_left_percent: pace(window, now).time_left_percent,
     }
 }
 
@@ -2132,6 +2135,39 @@ mod tests {
     }
 
     #[test]
+    fn a_ring_carries_the_same_time_left_as_the_bar_of_its_window() {
+        let limits = crate::limits::parse_claude_usage(include_str!(
+            "../tests/fixtures/claude/get_usage.json"
+        ))
+        .expect("valid fixture");
+        let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+        let five_hour = snapshot.rings.five_hour.as_ref().expect("five hour ring");
+        assert!(
+            (five_hour.time_left_percent - snapshot.bars[0].time_left_percent).abs() < 1e-9,
+            "{:?} against {:?}",
+            five_hour.time_left_percent,
+            snapshot.bars[0].time_left_percent
+        );
+        let week = snapshot.rings.week.as_ref().expect("week ring");
+        assert!(
+            (week.time_left_percent - snapshot.bars[1].time_left_percent).abs() < 1e-9,
+            "{:?} against {:?}",
+            week.time_left_percent,
+            snapshot.bars[1].time_left_percent
+        );
+        assert!(
+            (week.time_left_percent - 100.0 * 133.0 / 168.0).abs() < 1e-3,
+            "{:?}",
+            week.time_left_percent
+        );
+        assert!(
+            (five_hour.time_left_percent - (100.0 - five_hour.used_percent)).abs() > 0.01,
+            "the mark would just mirror the ring fill: {:?}",
+            five_hour.time_left_percent
+        );
+    }
+
+    #[test]
     fn a_sunday_message_is_out_of_a_monday_week() {
         let sun = finished("sun", OPUS, utc("2026-11-29T23:00:00Z"), 3);
         let snapshot = snapshot(&[sun], &[], "2026-11-30T10:00:00Z", 0);
@@ -2146,6 +2182,11 @@ mod tests {
         assert!(within(snapshot.week_usd, 4.0), "{:?}", snapshot.week_usd);
     }
 
+    fn ring_shape(ring: &Option<LimitRing>) -> Option<(LimitKind, f64)> {
+        ring.as_ref()
+            .map(|ring| (ring.kind.clone(), ring.used_percent))
+    }
+
     #[test]
     fn fixture_limits_give_two_bars_and_the_five_hour_ring() {
         let limits = crate::limits::parse_claude_usage(include_str!(
@@ -2157,18 +2198,12 @@ mod tests {
         assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
         assert_eq!(snapshot.bars[1].kind, LimitKind::SevenDay);
         assert_eq!(
-            snapshot.rings.five_hour,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 23.0,
-            })
+            ring_shape(&snapshot.rings.five_hour),
+            Some((LimitKind::FiveHour, 23.0))
         );
         assert_eq!(
-            snapshot.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 23.0,
-            })
+            ring_shape(&snapshot.rings.fuller),
+            Some((LimitKind::FiveHour, 23.0))
         );
     }
 
@@ -2182,18 +2217,12 @@ mod tests {
         let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
         assert_eq!(snapshot.bars.len(), 2);
         assert_eq!(
-            snapshot.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::SevenDayModel("fable".to_string()),
-                used_percent: 95.0,
-            })
+            ring_shape(&snapshot.rings.fuller),
+            Some((LimitKind::SevenDayModel("fable".to_string()), 95.0))
         );
         assert_eq!(
-            snapshot.rings.week,
-            Some(LimitRing {
-                kind: LimitKind::SevenDay,
-                used_percent: 18.5,
-            })
+            ring_shape(&snapshot.rings.week),
+            Some((LimitKind::SevenDay, 18.5))
         );
     }
 
@@ -2232,11 +2261,8 @@ mod tests {
         let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
         assert!(snapshot.bars.is_empty());
         assert_eq!(
-            snapshot.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::SevenDayModel("opus".to_string()),
-                used_percent: 90.0,
-            })
+            ring_shape(&snapshot.rings.fuller),
+            Some((LimitKind::SevenDayModel("opus".to_string()), 90.0))
         );
     }
 
@@ -2248,25 +2274,16 @@ mod tests {
         ];
         let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
         assert_eq!(
-            snapshot.rings.five_hour,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 60.0,
-            })
+            ring_shape(&snapshot.rings.five_hour),
+            Some((LimitKind::FiveHour, 60.0))
         );
         assert_eq!(
-            snapshot.rings.week,
-            Some(LimitRing {
-                kind: LimitKind::SevenDay,
-                used_percent: 25.0,
-            })
+            ring_shape(&snapshot.rings.week),
+            Some((LimitKind::SevenDay, 25.0))
         );
         assert_eq!(
-            snapshot.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 60.0,
-            })
+            ring_shape(&snapshot.rings.fuller),
+            Some((LimitKind::FiveHour, 60.0))
         );
     }
 
@@ -2278,11 +2295,8 @@ mod tests {
         ];
         let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
         assert_eq!(
-            snapshot.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::SevenDay,
-                used_percent: 80.0,
-            })
+            ring_shape(&snapshot.rings.fuller),
+            Some((LimitKind::SevenDay, 80.0))
         );
         assert_eq!(snapshot.rings.five_hour.unwrap().used_percent, 20.0);
     }

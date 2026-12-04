@@ -13,7 +13,7 @@ use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
 use agent_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
-    SpeedWindow,
+    SpeedWindow, TimeMark,
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -46,6 +46,7 @@ pub enum RingTone {
 pub struct RingView {
     pub left_percent: f64,
     pub tone: RingTone,
+    pub mark_percent: Option<f64>,
 }
 
 pub(crate) const LOW_LEFT: f64 = 10.0;
@@ -69,7 +70,21 @@ pub fn ring_view(used_percent: f64) -> RingView {
     RingView {
         left_percent: (100.0 - used_percent).clamp(0.0, 100.0),
         tone,
+        mark_percent: None,
     }
+}
+
+pub fn ring_marked(ring: &LimitRing) -> RingView {
+    RingView {
+        mark_percent: shown_mark(ring.time_left_percent),
+        ..ring_view(ring.used_percent)
+    }
+}
+
+fn shown_mark(time_left_percent: f64) -> Option<f64> {
+    (0.0..100.0)
+        .contains(&time_left_percent)
+        .then_some(time_left_percent)
 }
 
 fn tone_index(tone: RingTone) -> i32 {
@@ -88,7 +103,7 @@ pub fn provider_key(provider: Provider) -> &'static str {
 }
 
 fn side_view(ring: &Option<LimitRing>) -> Option<RingView> {
-    ring.as_ref().map(|ring| ring_view(ring.used_percent))
+    ring.as_ref().map(ring_marked)
 }
 
 fn rings_view(
@@ -117,6 +132,7 @@ pub fn collapsed_view(
     outer: OuterRing,
     show_speed: bool,
     speed_mode: IslandSpeedMode,
+    time_mark: TimeMark,
 ) -> CollapsedView {
     let (running, amount, count, providers) = match &snapshot.collapsed {
         Collapsed::Running {
@@ -135,6 +151,19 @@ pub fn collapsed_view(
         Collapsed::Idle { today_usd } => (false, format_usd(*today_usd), 0, Vec::new()),
     };
     let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
+    let (outer_ring, inner_ring) = match time_mark {
+        TimeMark::On => (outer_ring, inner_ring),
+        TimeMark::Off => (
+            outer_ring.map(|ring| RingView {
+                mark_percent: None,
+                ..ring
+            }),
+            inner_ring.map(|ring| RingView {
+                mark_percent: None,
+                ..ring
+            }),
+        ),
+    };
     let shown_speed = match speed_mode {
         IslandSpeedMode::Throughput => snapshot.live_tokens_per_second,
         IslandSpeedMode::Combined => snapshot.combined,
@@ -177,8 +206,14 @@ pub fn demo_view(step: u32) -> CollapsedView {
         },
         ring_visible: true,
         has_inner: true,
-        outer_ring: Some(ring_view(used_percent)),
-        inner_ring: Some(ring_view(45.0)),
+        outer_ring: Some(RingView {
+            mark_percent: Some(70.0),
+            ..ring_view(used_percent)
+        }),
+        inner_ring: Some(RingView {
+            mark_percent: Some(30.0),
+            ..ring_view(45.0)
+        }),
     }
 }
 
@@ -242,6 +277,16 @@ impl IslandOdometers {
         if let Some(ring) = view.inner_ring {
             island.set_ring_inner_left(ring.left_percent as f32);
             island.set_ring_inner_tone(tone_index(ring.tone));
+        }
+        island.set_ring_mark_known(view.outer_ring.and_then(|ring| ring.mark_percent).is_some());
+        if let Some(percent) = view.outer_ring.and_then(|ring| ring.mark_percent) {
+            island.set_ring_mark(percent as f32);
+        }
+        island.set_ring_inner_mark_known(
+            view.inner_ring.and_then(|ring| ring.mark_percent).is_some(),
+        );
+        if let Some(percent) = view.inner_ring.and_then(|ring| ring.mark_percent) {
+            island.set_ring_inner_mark(percent as f32);
         }
         self.amount.update(&view.amount);
         if !view.speed.is_empty() {
@@ -387,6 +432,7 @@ pub struct DisplaySwitches {
     pub period: Arc<AtomicU8>,
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
+    pub time_mark: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     hold: Rc<RefCell<SpeedHold>>,
 }
@@ -398,6 +444,7 @@ impl DisplaySwitches {
             period: Arc::new(AtomicU8::new(settings.share_period.index())),
             limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.index())),
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
+            time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
             speed,
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
@@ -415,7 +462,15 @@ impl DisplaySwitches {
     pub fn collapsed(&self, snapshot: &IslandSnapshot) -> CollapsedView {
         let mode = LimitRingMode::from_index(self.limit_ring.load(Ordering::Relaxed));
         let outer = OuterRing::from_index(self.outer_ring.load(Ordering::Relaxed));
-        let mut view = collapsed_view(snapshot, mode, outer, self.speed.shown(), self.speed.mode());
+        let time_mark = TimeMark::from_index(self.time_mark.load(Ordering::Relaxed));
+        let mut view = collapsed_view(
+            snapshot,
+            mode,
+            outer,
+            self.speed.shown(),
+            self.speed.mode(),
+            time_mark,
+        );
         view.speed = self
             .hold
             .borrow_mut()
@@ -923,6 +978,7 @@ mod tests {
         LimitRing {
             kind: LimitKind::FiveHour,
             used_percent,
+            time_left_percent: 100.0,
         }
     }
 
@@ -930,6 +986,7 @@ mod tests {
         LimitRing {
             kind: LimitKind::SevenDay,
             used_percent,
+            time_left_percent: 100.0,
         }
     }
 
@@ -957,7 +1014,8 @@ mod tests {
                 LimitRingMode::Fuller,
                 OuterRing::FiveHour,
                 true,
-                IslandSpeedMode::Throughput
+                IslandSpeedMode::Throughput,
+                TimeMark::On
             ),
             CollapsedView {
                 running: true,
@@ -970,6 +1028,7 @@ mod tests {
                 outer_ring: Some(RingView {
                     left_percent: 37.5,
                     tone: RingTone::Calm,
+                    mark_percent: None
                 }),
                 inner_ring: None,
             }
@@ -985,7 +1044,8 @@ mod tests {
                 LimitRingMode::Both,
                 OuterRing::FiveHour,
                 true,
-                IslandSpeedMode::Throughput
+                IslandSpeedMode::Throughput,
+                TimeMark::On
             ),
             CollapsedView {
                 running: false,
@@ -1017,12 +1077,14 @@ mod tests {
                 LimitRingMode::Fuller,
                 OuterRing::FiveHour,
                 true,
-                IslandSpeedMode::Throughput
+                IslandSpeedMode::Throughput,
+                TimeMark::On
             )
             .outer_ring,
             Some(RingView {
                 left_percent: 100.0,
                 tone: RingTone::Calm,
+                mark_percent: None
             })
         );
     }
@@ -1049,6 +1111,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert!(view.has_inner, "both mode must draw the inner ring too");
         assert_eq!(
@@ -1056,6 +1119,7 @@ mod tests {
             Some(RingView {
                 left_percent: 4.0,
                 tone: RingTone::Danger,
+                mark_percent: None
             })
         );
         assert_eq!(
@@ -1063,6 +1127,7 @@ mod tests {
             Some(RingView {
                 left_percent: 70.0,
                 tone: RingTone::Calm,
+                mark_percent: None
             })
         );
     }
@@ -1076,12 +1141,14 @@ mod tests {
             OuterRing::Week,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(
             view.outer_ring,
             Some(RingView {
                 left_percent: 70.0,
                 tone: RingTone::Calm,
+                mark_percent: None
             })
         );
         assert_eq!(
@@ -1089,6 +1156,7 @@ mod tests {
             Some(RingView {
                 left_percent: 4.0,
                 tone: RingTone::Danger,
+                mark_percent: None
             })
         );
     }
@@ -1102,6 +1170,7 @@ mod tests {
             OuterRing::Week,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert!(!five.has_inner);
         assert_eq!(
@@ -1109,6 +1178,7 @@ mod tests {
             Some(RingView {
                 left_percent: 4.0,
                 tone: RingTone::Danger,
+                mark_percent: None
             })
         );
         assert_eq!(five.inner_ring, None);
@@ -1118,6 +1188,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert!(!week.has_inner);
         assert_eq!(
@@ -1125,6 +1196,7 @@ mod tests {
             Some(RingView {
                 left_percent: 70.0,
                 tone: RingTone::Calm,
+                mark_percent: None
             })
         );
         assert_eq!(week.inner_ring, None);
@@ -1134,6 +1206,7 @@ mod tests {
             OuterRing::Week,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert!(!fuller.has_inner);
         assert_eq!(
@@ -1141,6 +1214,7 @@ mod tests {
             Some(RingView {
                 left_percent: 4.0,
                 tone: RingTone::Danger,
+                mark_percent: None
             })
         );
         assert_eq!(fuller.inner_ring, None);
@@ -1155,6 +1229,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert!(!view.has_inner);
         assert_eq!(view.outer_ring, None);
@@ -1177,6 +1252,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert!(view.has_inner, "the unknown inner side must keep its track");
         assert_eq!(view.inner_ring, None);
@@ -1185,6 +1261,7 @@ mod tests {
             Some(RingView {
                 left_percent: 40.0,
                 tone: RingTone::Calm,
+                mark_percent: None
             })
         );
     }
@@ -1284,6 +1361,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(view.amount, "$0.00");
         assert_eq!(view.count, 1);
@@ -1302,6 +1380,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(view.speed, "240 t/s");
         let mut idle = snapshot(Collapsed::Idle { today_usd: 5.0 }, LimitRings::default());
@@ -1312,6 +1391,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(
             view.speed, "",
@@ -1348,6 +1428,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(640, 200);
@@ -1360,6 +1441,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         assert_eq!(island.get_speed().to_string(), "");
@@ -1397,6 +1479,7 @@ mod tests {
             period: Arc::new(AtomicU8::new(period.index())),
             limit_ring: Arc::new(AtomicU8::new(mode.index())),
             outer_ring: Arc::new(AtomicU8::new(outer.index())),
+            time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
             speed,
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
@@ -1418,6 +1501,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(throughput.speed, "240 t/s");
         let combined = collapsed_view(
@@ -1426,6 +1510,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Combined,
+            TimeMark::On,
         );
         assert_eq!(combined.speed, "98 t/s");
         let mut without_sum = snapshot.clone();
@@ -1436,6 +1521,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Combined,
+            TimeMark::On,
         );
         assert_eq!(
             no_sum.speed, "",
@@ -1665,6 +1751,7 @@ mod tests {
             OuterRing::FiveHour,
             true,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(on.speed, "240 t/s");
         let off = collapsed_view(
@@ -1673,6 +1760,7 @@ mod tests {
             OuterRing::FiveHour,
             false,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         );
         assert_eq!(off.speed, "", "an off switch must cost no words");
         assert_eq!(off.running, on.running);
@@ -1703,6 +1791,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
@@ -1715,6 +1804,7 @@ mod tests {
                 OuterRing::FiveHour,
                 false,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
@@ -1733,6 +1823,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
@@ -2523,7 +2614,14 @@ mod tests {
         let mut found = Vec::new();
         for (label, rings, mode, outer) in cases {
             let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, rings);
-            let view = collapsed_view(&snapshot, mode, outer, false, IslandSpeedMode::Throughput);
+            let view = collapsed_view(
+                &snapshot,
+                mode,
+                outer,
+                false,
+                IslandSpeedMode::Throughput,
+                TimeMark::On,
+            );
             found.push((label, ring_box_hash(&island, &view)));
         }
         eprintln!("k10 ring hashes: {found:?}");
@@ -2549,6 +2647,7 @@ mod tests {
                 OuterRing::FiveHour,
                 false,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         island.set_ring_refreshing(true);
@@ -2557,6 +2656,241 @@ mod tests {
             spinner > 0,
             "no spinner while refreshing with both limits known"
         );
+    }
+
+    fn ring_mark_view(time_left: f64) -> CollapsedView {
+        let mut five = ring(50.0);
+        five.time_left_percent = time_left;
+        collapsed_view(
+            &snapshot(
+                Collapsed::Idle { today_usd: 1.0 },
+                LimitRings {
+                    five_hour: None,
+                    week: None,
+                    fuller: Some(five),
+                },
+            ),
+            LimitRingMode::Fuller,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+            TimeMark::On,
+        )
+    }
+
+    fn white_ring_angles(sample: &RingSample) -> Vec<f32> {
+        sample
+            .points()
+            .iter()
+            .filter(|point| {
+                let pixel = sample.at(point);
+                point.radius >= 6.0 && point.radius < 9.0 && pixel.r > 150 && pixel.b > 100
+            })
+            .map(|point| point.angle)
+            .collect()
+    }
+
+    fn angle_distance(from: f32, to: f32) -> f32 {
+        (from - to).abs().min(360.0 - (from - to).abs())
+    }
+
+    fn mark_render_view(mode: LimitRingMode) -> CollapsedView {
+        let mut five = ring(60.0);
+        five.time_left_percent = 25.0;
+        let mut week = week_ring(20.0);
+        week.time_left_percent = 90.0;
+        collapsed_view(
+            &snapshot(
+                Collapsed::Idle { today_usd: 46.18 },
+                LimitRings {
+                    five_hour: Some(five.clone()),
+                    week: Some(week),
+                    fuller: Some(five),
+                },
+            ),
+            mode,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+            TimeMark::On,
+        )
+    }
+
+    #[test]
+    fn a_time_mark_inside_the_remaining_arc_cuts_a_dark_notch_into_it() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        for scale in [1.0f32, 1.25, 1.5] {
+            let sample = ring_sample(&island, &ring_mark_view(25.0), scale, 1);
+            let band: Vec<RingPoint> = sample
+                .points()
+                .into_iter()
+                .filter(|point| point.radius >= 6.5 && point.radius < 8.5)
+                .collect();
+            let lit = |pixel: slint::Rgb8Pixel| pixel.r.max(pixel.g) > 150;
+            let notch = band
+                .iter()
+                .filter(|point| angle_distance(point.angle, 270.0) <= 4.0)
+                .any(|point| !lit(sample.at(point)));
+            let arc_around = [250.0, 290.0].iter().all(|angle| {
+                band.iter()
+                    .filter(|point| angle_distance(point.angle, *angle) <= 3.0)
+                    .any(|point| lit(sample.at(point)))
+            });
+            assert!(
+                notch && arc_around,
+                "at an under pace the mark must cut the arc at 270 degrees (scale {scale}): notch {notch}, arc {arc_around}"
+            );
+            assert!(
+                white_ring_angles(&sample).is_empty(),
+                "a mark inside the arc must not be drawn white (scale {scale})"
+            );
+        }
+    }
+
+    #[test]
+    fn the_time_mark_draws_a_white_tick_only_at_the_time_left_angle() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        for scale in [1.0f32, 1.25, 1.5] {
+            for (time_left, angle) in [(75.0, 90.0), (60.0, 144.0)] {
+                let sample = ring_sample(&island, &ring_mark_view(time_left), scale, 1);
+                let angles = white_ring_angles(&sample);
+                assert!(
+                    angles
+                        .iter()
+                        .any(|found| angle_distance(*found, angle) <= 12.0),
+                    "no white tick near {angle} degrees (time left {time_left}%, scale {scale}): {angles:?}"
+                );
+                let strays: Vec<f32> = angles
+                    .iter()
+                    .filter(|found| angle_distance(**found, angle) > 12.0)
+                    .copied()
+                    .collect();
+                assert!(
+                    strays.is_empty(),
+                    "white pixels away from the mark at {angle} degrees (scale {scale}): {strays:?}"
+                );
+            }
+            let mut five = ring(50.0);
+            five.time_left_percent = 25.0;
+            let off = collapsed_view(
+                &snapshot(
+                    Collapsed::Idle { today_usd: 1.0 },
+                    LimitRings {
+                        five_hour: None,
+                        week: None,
+                        fuller: Some(five),
+                    },
+                ),
+                LimitRingMode::Fuller,
+                OuterRing::FiveHour,
+                false,
+                IslandSpeedMode::Throughput,
+                TimeMark::Off,
+            );
+            let sample = ring_sample(&island, &off, 1.0, 1);
+            assert!(
+                white_ring_angles(&sample).is_empty(),
+                "the mark stayed in the island with the switch off"
+            );
+        }
+    }
+
+    #[test]
+    fn the_time_mark_is_out_while_the_ring_is_refreshing() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let view = mark_render_view(LimitRingMode::Both);
+        for refreshing in [false, true] {
+            island
+                .window()
+                .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+            show_collapsed(&island, &view);
+            island.set_ring_tone(1);
+            island.set_ring_inner_tone(1);
+            island.set_ring_refreshing(refreshing);
+            let sample = render_ring(&island, &view, 1.0);
+            let inner_ticks: Vec<f32> = sample
+                .points()
+                .iter()
+                .filter(|point| {
+                    let pixel = sample.at(point);
+                    point.radius >= 4.2 && point.radius < 5.6 && pixel.r > 150 && pixel.b > 100
+                })
+                .map(|point| point.angle)
+                .collect();
+            if refreshing {
+                assert!(
+                    inner_ticks.is_empty(),
+                    "the inner tick stayed on the ring while refreshing: {inner_ticks:?}"
+                );
+            } else {
+                assert!(
+                    inner_ticks
+                        .iter()
+                        .any(|found| angle_distance(*found, 36.0) <= 12.0),
+                    "no inner tick near 36 degrees (week time left 90%): {inner_ticks:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_ring_view_carries_the_time_mark_and_hides_it_when_time_is_unknown() {
+        let mut five = ring(60.0);
+        five.time_left_percent = 62.5;
+        assert_eq!(
+            ring_marked(&five),
+            RingView {
+                left_percent: 40.0,
+                tone: RingTone::Calm,
+                mark_percent: Some(62.5),
+            }
+        );
+        assert_eq!(ring_marked(&ring(60.0)).mark_percent, None);
+        let mut spent_time = ring(60.0);
+        spent_time.time_left_percent = 0.0;
+        assert_eq!(ring_marked(&spent_time).mark_percent, Some(0.0));
+        let mut broken = ring(60.0);
+        broken.time_left_percent = f64::NAN;
+        assert_eq!(ring_marked(&broken).mark_percent, None);
+    }
+
+    #[test]
+    fn the_time_mark_switch_clears_the_marks_of_both_ring_sides() {
+        let mut five = ring(60.0);
+        five.time_left_percent = 25.0;
+        let mut week = week_ring(20.0);
+        week.time_left_percent = 40.0;
+        let snapshot = snapshot(
+            Collapsed::Idle { today_usd: 1.0 },
+            LimitRings {
+                five_hour: Some(five),
+                week: Some(week),
+                fuller: None,
+            },
+        );
+        let on = collapsed_view(
+            &snapshot,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+            TimeMark::On,
+        );
+        assert_eq!(on.outer_ring.unwrap().mark_percent, Some(25.0));
+        assert_eq!(on.inner_ring.unwrap().mark_percent, Some(40.0));
+        let off = collapsed_view(
+            &snapshot,
+            LimitRingMode::Both,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+            TimeMark::Off,
+        );
+        assert_eq!(off.outer_ring.unwrap().mark_percent, None);
+        assert_eq!(off.inner_ring.unwrap().mark_percent, None);
     }
 
     #[test]
@@ -2573,6 +2907,7 @@ mod tests {
                     OuterRing::FiveHour,
                     false,
                     IslandSpeedMode::Throughput,
+                    TimeMark::On,
                 ),
             );
             island.set_ring_refreshing(true);
@@ -2767,6 +3102,7 @@ mod tests {
             OuterRing::FiveHour,
             false,
             IslandSpeedMode::Throughput,
+            TimeMark::On,
         )
     }
 
@@ -2898,6 +3234,7 @@ mod tests {
                     OuterRing::FiveHour,
                     show_speed,
                     IslandSpeedMode::Throughput,
+                    TimeMark::On,
                 ),
             );
             let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
@@ -4153,6 +4490,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(640, 200);
@@ -4165,6 +4503,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(640, 200);
@@ -4659,6 +4998,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             ),
         );
         crate::test_platform::render_last_window(640, 200);
@@ -4675,6 +5015,7 @@ mod tests {
                 OuterRing::FiveHour,
                 true,
                 IslandSpeedMode::Throughput,
+                TimeMark::On,
             );
             assert!(
                 view.ring_visible,

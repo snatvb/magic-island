@@ -1359,7 +1359,7 @@ where
 mod tests {
     use super::*;
     use crate::dump::render_snapshot;
-    use agent_island_core::island::{Collapsed, LimitRing, LimitRings};
+    use agent_island_core::island::{Collapsed, LimitRings};
     use agent_island_core::limits::LimitKind;
     use agent_island_core::session::Provider;
     use agent_island_core::settings::{LimitRingMode, OuterRing};
@@ -1580,19 +1580,21 @@ mod tests {
         let snapshot = source.snapshot();
         assert_eq!(snapshot.bars.len(), 1);
         assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
-        assert_eq!(
-            snapshot.rings.five_hour,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 60.0,
-            })
+        let five_hour = snapshot.rings.five_hour.as_ref().expect("five hour ring");
+        assert_eq!(five_hour.kind, LimitKind::FiveHour);
+        assert_eq!(five_hour.used_percent, 60.0);
+        assert!(
+            (five_hour.time_left_percent - 20.0).abs() < 1e-6,
+            "{:?}",
+            five_hour.time_left_percent
         );
-        assert_eq!(
-            snapshot.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 60.0,
-            })
+        let fuller = snapshot.rings.fuller.as_ref().expect("fuller ring");
+        assert_eq!(fuller.kind, LimitKind::FiveHour);
+        assert_eq!(fuller.used_percent, 60.0);
+        assert!(
+            (fuller.time_left_percent - 20.0).abs() < 1e-6,
+            "{:?}",
+            fuller.time_left_percent
         );
     }
 
@@ -2660,12 +2662,13 @@ mod tests {
             .unwrap();
 
         let updated = next_snapshot(&snapshots, Duration::from_secs(2));
-        assert_eq!(
-            updated.rings.fuller,
-            Some(LimitRing {
-                kind: LimitKind::FiveHour,
-                used_percent: 60.0,
-            })
+        let fuller = updated.rings.fuller.as_ref().expect("fuller ring");
+        assert_eq!(fuller.kind, LimitKind::FiveHour);
+        assert_eq!(fuller.used_percent, 60.0);
+        assert!(
+            (fuller.time_left_percent - 20.0).abs() < 1e-6,
+            "{:?}",
+            fuller.time_left_percent
         );
         assert_eq!(updated.rings.week, None);
         assert_eq!(updated.bars.len(), 1);

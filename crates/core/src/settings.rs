@@ -192,6 +192,25 @@ impl Choice for OuterRing {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TimeMark {
+    Off,
+    #[default]
+    On,
+}
+
+impl Choice for TimeMark {
+    const ALL: &'static [Self] = &[TimeMark::Off, TimeMark::On];
+    const LABELS: &'static [&'static str] = &["Off", "On"];
+
+    fn word(self) -> &'static str {
+        match self {
+            TimeMark::Off => "off",
+            TimeMark::On => "on",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IslandSpeedMode {
     #[default]
@@ -292,6 +311,8 @@ pub struct Settings {
     pub limit_ring: LimitRingMode,
     #[serde(default, serialize_with = "serialize_choice")]
     pub outer_ring: OuterRing,
+    #[serde(default, serialize_with = "serialize_choice")]
+    pub time_mark: TimeMark,
     #[serde(default)]
     pub show_speed: bool,
     #[serde(default, serialize_with = "serialize_choice")]
@@ -318,6 +339,8 @@ struct RawSettings {
     limit_ring: Option<toml::Value>,
     #[serde(default)]
     outer_ring: Option<toml::Value>,
+    #[serde(default)]
+    time_mark: Option<toml::Value>,
     #[serde(default)]
     show_speed: Option<toml::Value>,
     #[serde(default)]
@@ -361,6 +384,7 @@ impl From<RawSettings> for Settings {
             share_period,
             limit_ring: LimitRingMode::read(raw.limit_ring.as_ref()).unwrap_or_default(),
             outer_ring: OuterRing::read(raw.outer_ring.as_ref()).unwrap_or_default(),
+            time_mark: TimeMark::read(raw.time_mark.as_ref()).unwrap_or_default(),
             show_speed: show_speed_flag(raw.show_speed.as_ref()),
             island_speed_mode: IslandSpeedMode::read(raw.island_speed_mode.as_ref())
                 .unwrap_or_default(),
@@ -390,6 +414,7 @@ impl Default for Settings {
             share_period: SharePeriod::default(),
             limit_ring: LimitRingMode::default(),
             outer_ring: OuterRing::default(),
+            time_mark: TimeMark::On,
             show_speed: false,
             island_speed_mode: IslandSpeedMode::default(),
             island_speed_window: ISLAND_SPEED_DEFAULT,
@@ -457,6 +482,14 @@ pub const OUTER_RING: Stored<OuterRing> = Stored {
     not_saved: "the outer ring was not saved",
     field: |settings| &mut settings.outer_ring,
     default: OuterRing::FiveHour,
+};
+
+pub const TIME_MARK: Stored<TimeMark> = Stored {
+    key: "time_mark",
+    retired: &[],
+    not_saved: "the time mark was not saved",
+    field: |settings| &mut settings.time_mark,
+    default: TimeMark::On,
 };
 
 pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
@@ -612,6 +645,7 @@ mod tests {
             share_period: SharePeriod::Week,
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
+            time_mark: TimeMark::On,
             show_speed: false,
             island_speed_mode: IslandSpeedMode::Throughput,
             island_speed_window: SpeedWindow::M1,
@@ -781,6 +815,7 @@ monitor = "\\\\.\\DISPLAY1""#,
             share_period: SharePeriod::Month,
             limit_ring: LimitRingMode::Both,
             outer_ring: OuterRing::FiveHour,
+            time_mark: TimeMark::Off,
             show_speed: true,
             island_speed_mode: IslandSpeedMode::Combined,
             island_speed_window: SpeedWindow::S30,
@@ -1190,6 +1225,7 @@ monitor = "\\\\.\\DISPLAY1""#,
         choice_shape::<SharePeriod>("share_period");
         choice_shape::<LimitRingMode>("limit_ring");
         choice_shape::<OuterRing>("outer_ring");
+        choice_shape::<TimeMark>("time_mark");
         choice_shape::<IslandSpeedMode>("island_speed_mode");
         choice_shape::<SpeedWindow>("speed_window");
         assert_eq!(
@@ -1205,6 +1241,7 @@ monitor = "\\\\.\\DISPLAY1""#,
             ["Both", "5 h", "Week", "Fuller", "Off"].map(str::to_string)
         );
         assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
+        assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
         assert_eq!(
             labels::<IslandSpeedMode>(),
             ["Throughput", "Combined"].map(str::to_string)
@@ -1221,6 +1258,7 @@ monitor = "\\\\.\\DISPLAY1""#,
         assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
         assert_eq!(LIMIT_RING.default, LimitRingMode::default());
         assert_eq!(OUTER_RING.default, OuterRing::default());
+        assert_eq!(TIME_MARK.default, TimeMark::default());
         assert_eq!(ISLAND_SPEED_MODE.default, IslandSpeedMode::default());
         assert_eq!(ISLAND_SPEED_WINDOW.default, ISLAND_SPEED_DEFAULT);
         assert_eq!(ROW_SPEED_WINDOW.default, ROW_SPEED_DEFAULT);
@@ -1259,6 +1297,28 @@ monitor = "\\\\.\\DISPLAY1""#,
             assert!(text.contains(&format!("outer_ring = \"{word}\"")), "{text}");
             assert_eq!(Settings::from_toml(&text).unwrap().outer_ring, outer);
         }
+    }
+
+    #[test]
+    fn the_time_mark_defaults_to_on_and_round_trips_as_a_lowercase_word() {
+        assert_eq!(Settings::default().time_mark, TimeMark::On);
+        for (word, mark) in [("off", TimeMark::Off), ("on", TimeMark::On)] {
+            let settings = Settings {
+                time_mark: mark,
+                ..Settings::default()
+            };
+            let text = settings.to_toml();
+            assert!(text.contains(&format!("time_mark = \"{word}\"")), "{text}");
+            assert_eq!(Settings::from_toml(&text).unwrap().time_mark, mark);
+        }
+    }
+
+    #[test]
+    fn an_off_time_mark_survives_the_file_and_an_unknown_word_reads_on() {
+        let saved = Settings::from_toml("session_filters = []\ntime_mark = \"off\"\n").unwrap();
+        assert_eq!(saved.time_mark, TimeMark::Off);
+        let broken = Settings::from_toml("session_filters = []\ntime_mark = \"banana\"\n").unwrap();
+        assert_eq!(broken.time_mark, TimeMark::On);
     }
 
     #[test]

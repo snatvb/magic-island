@@ -15,7 +15,7 @@ use agent_island_core::pricing::{
 use agent_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
     OUTER_RING, OuterRing, Position, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
-    SharePeriod, ShareRings, SpeedWindow, Stored, labels,
+    SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -285,6 +285,7 @@ pub struct ShareRingsHandle {
     pub period: Arc<AtomicU8>,
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
+    pub time_mark: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     pub clock: Clock,
     pub odometers: Rc<bridge::IslandOdometers>,
@@ -428,6 +429,14 @@ impl SettingsPanel {
             SettingsWindow::set_outer_ring_options,
             |window, callback| window.on_outer_ring_changed(callback),
             SettingsPanel::set_outer_ring,
+        );
+        self.bind_choice(
+            window,
+            &TIME_MARK,
+            SettingsWindow::set_time_mark,
+            SettingsWindow::set_time_mark_options,
+            |window, callback| window.on_time_mark_changed(callback),
+            SettingsPanel::set_time_mark,
         );
         window.set_show_speed(i32::from(self.settings.borrow().show_speed));
         let for_speed = Rc::clone(self);
@@ -860,6 +869,16 @@ impl SettingsPanel {
         self.redraw_collapsed();
     }
 
+    fn set_time_mark(&self, mark: TimeMark) {
+        self.choose(&TIME_MARK, mark, |rings, mark| {
+            rings.time_mark.store(mark.index(), Ordering::Relaxed);
+        });
+        if let Some(window) = self.shown() {
+            window.set_time_mark(i32::from(mark.index()));
+        }
+        self.redraw_collapsed();
+    }
+
     fn set_show_speed(&self, show_speed: bool) {
         self.rings.speed.set_shown(show_speed);
         self.settings.borrow_mut().show_speed = show_speed;
@@ -941,6 +960,7 @@ impl SettingsPanel {
                     settings.outer_ring,
                     settings.show_speed,
                     settings.island_speed_mode,
+                    settings.time_mark,
                 ),
             );
         }
@@ -953,7 +973,9 @@ mod tests {
     use agent_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
     use agent_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
     use agent_island_core::pricing::TokenUsage;
-    use agent_island_core::settings::{LimitRingMode, OuterRing, Placement, SpeedWindows};
+    use agent_island_core::settings::{
+        LimitRingMode, OuterRing, Placement, SpeedWindows, TimeMark,
+    };
     use chrono::{DateTime, Utc};
     use slint::platform::{PointerEventButton, WindowEvent};
     use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
@@ -1404,6 +1426,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -1908,6 +1931,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -2435,14 +2459,17 @@ mod tests {
             five_hour: Some(LimitRing {
                 kind: agent_island_core::limits::LimitKind::FiveHour,
                 used_percent: 60.0,
+                time_left_percent: 100.0,
             }),
             week: Some(LimitRing {
                 kind: agent_island_core::limits::LimitKind::SevenDay,
                 used_percent: 20.0,
+                time_left_percent: 100.0,
             }),
             fuller: Some(LimitRing {
                 kind: agent_island_core::limits::LimitKind::FiveHour,
                 used_percent: 60.0,
+                time_left_percent: 100.0,
             }),
         };
         let (events, _received) = mpsc::channel();
@@ -2458,6 +2485,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -2480,6 +2508,86 @@ mod tests {
         assert!(
             !island.get_ring_has_inner(),
             "a single ring still draws the inner track"
+        );
+    }
+
+    #[test]
+    fn a_time_mark_choice_redraws_the_island_at_once() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let scratch = Scratch::new("time-mark-redraw");
+        let path = scratch.file("session_filters = []\n");
+        let mut snapshot = snapshot_with(&[]);
+        snapshot.rings = LimitRings {
+            five_hour: Some(LimitRing {
+                kind: agent_island_core::limits::LimitKind::FiveHour,
+                used_percent: 60.0,
+                time_left_percent: 25.0,
+            }),
+            week: None,
+            fuller: Some(LimitRing {
+                kind: agent_island_core::limits::LimitKind::FiveHour,
+                used_percent: 60.0,
+                time_left_percent: 25.0,
+            }),
+        };
+        let (events, _received) = mpsc::channel();
+        let panel = SettingsPanel::new(
+            island.as_weak(),
+            Rc::new(Cell::new(None)),
+            Rc::new(RefCell::new(Settings::default())),
+            Some(path),
+            events,
+            Arc::new(Mutex::new(Some(snapshot))),
+            ShareRingsHandle {
+                mode: Arc::new(AtomicU8::new(ShareRings::Money.index())),
+                period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
+                limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
+                outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
+                speed: SpeedWindowSwitches::default(),
+                clock: fixed_clock(),
+                odometers: Rc::new(bridge::IslandOdometers::default()),
+            },
+        );
+        panel.set_time_mark(TimeMark::On);
+        assert!(island.get_ring_mark_known(), "On hid the time mark");
+        assert_eq!(island.get_ring_mark(), 25.0);
+        panel.set_time_mark(TimeMark::Off);
+        assert!(
+            !island.get_ring_mark_known(),
+            "Off left the time mark in the island"
+        );
+    }
+
+    #[test]
+    fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
+        crate::test_platform::install();
+        let scratch = Scratch::new("time-mark-segments");
+        let path = scratch.file("session_filters = []\ntime_mark = \"off\"\n");
+        let (panel, events) = started_island(&path, Some(path.clone()), &[]);
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        panel.attach(&window);
+        assert_eq!(
+            window.get_time_mark(),
+            TimeMark::Off.index() as i32,
+            "the file says Off and the control starts elsewhere"
+        );
+        window.invoke_time_mark_changed(TimeMark::On.index() as i32);
+        assert_eq!(panel.settings.borrow().time_mark, TimeMark::On);
+        assert_eq!(
+            panel.rings.time_mark.load(Ordering::Relaxed),
+            TimeMark::On.index()
+        );
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("time_mark = \"on\""), "{saved}");
+        window.invoke_time_mark_changed(TimeMark::Off.index() as i32);
+        assert_eq!(panel.settings.borrow().time_mark, TimeMark::Off);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("time_mark = \"off\""), "{saved}");
+        assert!(
+            events.try_recv().is_err(),
+            "a render switch must not wake the data loop"
         );
     }
 
@@ -2514,6 +2622,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -3242,14 +3351,14 @@ mod tests {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        crate::test_platform::render_last_window(720, 640);
+        crate::test_platform::render_last_window(720, 700);
         let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
         click(&window, period_segment_x(&window, 0.0), y);
         let live = panel.settings.borrow().share_period;
         window.invoke_share_rings_changed(ShareRings::Off.index() as i32);
         window.invoke_share_period_changed(SharePeriod::Month.index() as i32);
         let before_off = std::fs::read_to_string(&path).unwrap();
-        crate::test_platform::render_last_window(720, 640);
+        crate::test_platform::render_last_window(720, 700);
         click(&window, period_segment_x(&window, 0.0), y);
         let dimmed = panel.settings.borrow().share_period;
         let after_off = std::fs::read_to_string(&path).unwrap();
@@ -3423,14 +3532,17 @@ mod tests {
             five_hour: Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 96.0,
+                time_left_percent: 100.0,
             }),
             week: Some(LimitRing {
                 kind: LimitKind::SevenDay,
                 used_percent: 30.0,
+                time_left_percent: 100.0,
             }),
             fuller: Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 96.0,
+                time_left_percent: 100.0,
             }),
         };
         let (events, _received) = mpsc::channel();
@@ -3446,6 +3558,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -3520,6 +3633,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -3578,6 +3692,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),
@@ -3681,6 +3796,7 @@ mod tests {
                 period: Arc::new(AtomicU8::new(SharePeriod::Week.index())),
                 limit_ring: Arc::new(AtomicU8::new(LimitRingMode::Both.index())),
                 outer_ring: Arc::new(AtomicU8::new(OuterRing::FiveHour.index())),
+                time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
                 speed: SpeedWindowSwitches::default(),
                 clock: fixed_clock(),
                 odometers: Rc::new(bridge::IslandOdometers::default()),

@@ -464,6 +464,7 @@ mod tests {
         snapshot.rings.fuller = Some(LimitRing {
             kind: LimitKind::SevenDayModel("opus".to_string()),
             used_percent: 82.5,
+            time_left_percent: 100.0,
         });
         assert!(
             dump_as(&snapshot, LimitRingMode::Fuller, OuterRing::FiveHour)
@@ -478,14 +479,17 @@ mod tests {
             five_hour: Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 60.0,
+                time_left_percent: 100.0,
             }),
             week: Some(LimitRing {
                 kind: LimitKind::SevenDay,
                 used_percent: 20.0,
+                time_left_percent: 100.0,
             }),
             fuller: Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 60.0,
+                time_left_percent: 100.0,
             }),
         };
         assert!(
@@ -503,10 +507,12 @@ mod tests {
         snapshot.rings.five_hour = Some(LimitRing {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
+            time_left_percent: 100.0,
         });
         snapshot.rings.fuller = Some(LimitRing {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
+            time_left_percent: 100.0,
         });
         assert!(
             dump(&snapshot).contains("ring outer=five-hour used=60.0 inner=-\n"),
@@ -522,14 +528,17 @@ mod tests {
             five_hour: Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 60.0,
+                time_left_percent: 100.0,
             }),
             week: Some(LimitRing {
                 kind: LimitKind::SevenDay,
                 used_percent: 20.0,
+                time_left_percent: 100.0,
             }),
             fuller: Some(LimitRing {
                 kind: LimitKind::FiveHour,
                 used_percent: 60.0,
+                time_left_percent: 100.0,
             }),
         };
         assert!(
@@ -550,10 +559,12 @@ mod tests {
         snapshot.rings.five_hour = Some(LimitRing {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
+            time_left_percent: 100.0,
         });
         snapshot.rings.week = Some(LimitRing {
             kind: LimitKind::SevenDay,
             used_percent: 20.0,
+            time_left_percent: 100.0,
         });
         assert!(
             dump_as(&snapshot, LimitRingMode::Off, OuterRing::FiveHour).contains("ring -\n"),
@@ -812,6 +823,7 @@ mod tests {
         snapshot.rings.fuller = Some(LimitRing {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
+            time_left_percent: 100.0,
         });
         snapshot.today_usd = 4.50;
         snapshot.week_usd = 6.50;
