@@ -162,6 +162,32 @@ fn overlap_ms(started: i64, ended: i64, from: i64, to: i64) -> i64 {
     (ended.min(to) - started.max(from)).max(0)
 }
 
+fn answer_speed_over<'a>(
+    messages: impl Iterator<Item = &'a StoredMessage>,
+    from: i64,
+    to: i64,
+) -> AnswerSpeed {
+    let mut speed = AnswerSpeed::default();
+    for message in messages {
+        if message.usage.output < MIN_ANSWER_TOKENS {
+            continue;
+        }
+        let (Some(started), Some(ended)) = (message.started_ms(), message.ended_ms()) else {
+            continue;
+        };
+        if overlap_ms(started, ended, from, to) == 0 {
+            continue;
+        }
+        let duration = ended - started;
+        if duration < MIN_ANSWER_MS {
+            continue;
+        }
+        speed.output_tokens += message.usage.output;
+        speed.answer_ms += duration;
+    }
+    speed
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Answer<'a> {
     pub provider: Provider,
@@ -189,6 +215,22 @@ struct StreamState {
     messages: Vec<StoredMessage>,
     window: VecDeque<WindowEntry>,
     last_record_ms: Option<i64>,
+    model: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SubagentMeta {
+    pub description: Option<String>,
+    pub model: Option<String>,
+    pub finished: bool,
+}
+
+pub struct SubagentRunning<'a> {
+    pub agent: &'a str,
+    pub name: String,
+    pub model: Option<&'a str>,
+    pub running_since: DateTime<Utc>,
+    pub last_activity: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug)]
@@ -201,6 +243,7 @@ pub struct Session {
     turn: TurnState,
     side_turns: BTreeMap<String, TurnState>,
     streams: BTreeMap<Option<String>, StreamState>,
+    subagent_meta: BTreeMap<String, SubagentMeta>,
     opencode: BTreeMap<String, StoredMessage>,
     totals: Option<SessionTotals>,
     children: BTreeMap<String, SessionTotals>,
@@ -219,6 +262,7 @@ impl Session {
             turn: TurnState::default(),
             side_turns: BTreeMap::new(),
             streams: BTreeMap::new(),
+            subagent_meta: BTreeMap::new(),
             opencode: BTreeMap::new(),
             totals: None,
             children: BTreeMap::new(),
@@ -267,6 +311,62 @@ impl Session {
                 .filter_map(|turn| turn.running_since(now))
                 .min()
         })
+    }
+
+    pub fn own_running_since(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.turn.running_since(now).or_else(|| {
+            self.side_turns
+                .iter()
+                .filter(|(name, _)| !self.streams.contains_key(&Some((**name).clone())))
+                .filter_map(|(_, turn)| turn.running_since(now))
+                .min()
+        })
+    }
+
+    pub fn running_subagents(&self, now: DateTime<Utc>) -> Vec<SubagentRunning<'_>> {
+        self.streams
+            .iter()
+            .filter_map(|(key, state)| {
+                let agent = key.as_deref()?;
+                let meta = self.subagent_meta.get(agent);
+                if meta.is_some_and(|meta| meta.finished) {
+                    return None;
+                }
+                let turn = self.side_turns.get(agent)?;
+                let running_since = turn.running_since(now)?;
+                let name = meta
+                    .and_then(|meta| meta.description.as_deref())
+                    .filter(|description| !description.is_empty())
+                    .unwrap_or("subagent")
+                    .to_string();
+                Some(SubagentRunning {
+                    agent,
+                    name,
+                    model: state
+                        .model
+                        .as_deref()
+                        .or_else(|| meta.and_then(|meta| meta.model.as_deref())),
+                    running_since,
+                    last_activity: turn.last_activity(),
+                })
+            })
+            .collect()
+    }
+
+    pub fn set_subagent_meta(&mut self, agent: &str, meta: SubagentMeta) -> bool {
+        if self
+            .subagent_meta
+            .get(agent)
+            .is_some_and(|existing| *existing == meta)
+        {
+            return false;
+        }
+        self.subagent_meta.insert(agent.to_string(), meta);
+        true
+    }
+
+    pub fn subagent_meta(&self, agent: &str) -> Option<&SubagentMeta> {
+        self.subagent_meta.get(agent)
     }
 
     pub fn last_activity(&self) -> Option<DateTime<Utc>> {
@@ -319,25 +419,53 @@ impl Session {
 
     pub fn answer_speed_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> AnswerSpeed {
         let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
-        let mut speed = AnswerSpeed::default();
-        for message in self.stored_messages() {
-            if message.usage.output < MIN_ANSWER_TOKENS {
-                continue;
-            }
-            let (Some(started), Some(ended)) = (message.started_ms(), message.ended_ms()) else {
-                continue;
-            };
-            if overlap_ms(started, ended, from, to) == 0 {
-                continue;
-            }
-            let duration = ended - started;
-            if duration < MIN_ANSWER_MS {
-                continue;
-            }
-            speed.output_tokens += message.usage.output;
-            speed.answer_ms += duration;
-        }
-        speed
+        answer_speed_over(self.stored_messages(), from, to)
+    }
+
+    pub fn own_answer_speed(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> AnswerSpeed {
+        let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
+        let main = self
+            .streams
+            .get(&None)
+            .into_iter()
+            .flat_map(|state| &state.messages);
+        answer_speed_over(main.chain(self.opencode.values()), from, to)
+    }
+
+    pub fn subagent_answer_speed(
+        &self,
+        agent: &str,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> AnswerSpeed {
+        let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
+        let state = self.streams.get(&Some(agent.to_string()));
+        answer_speed_over(
+            state.into_iter().flat_map(|state| &state.messages),
+            from,
+            to,
+        )
+    }
+
+    pub fn subagent_cost(&self, agent: &str, prices: &PriceTable) -> f64 {
+        self.streams
+            .get(&Some(agent.to_string()))
+            .map_or(0.0, |state| {
+                state
+                    .messages
+                    .iter()
+                    .map(|message| {
+                        prices
+                            .cost_with_report(
+                                &self.model_ids[message.model as usize],
+                                &message.usage,
+                                message.speed,
+                                message.reported_cost(),
+                            )
+                            .unwrap_or_default()
+                    })
+                    .sum()
+            })
     }
 
     pub fn overlap_weighted_output_tokens_between(
@@ -516,6 +644,9 @@ impl Session {
     fn count_message(&mut self, key: Option<&str>, message: &AssistantMessage) -> bool {
         let model = self.remember_model(&message.model);
         let state = self.streams.entry(key.map(str::to_string)).or_default();
+        if message.model != SYNTHETIC_MODEL {
+            state.model = Some(message.model.clone());
+        }
         let position = state.window.iter().position(|entry| {
             entry.same_key(
                 &message.message_id,

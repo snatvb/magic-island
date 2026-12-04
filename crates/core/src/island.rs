@@ -5,7 +5,7 @@ use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc};
 use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::pricing::PriceTable;
-use crate::session::{AnswerSpeed, Provider, Session};
+use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::{SpeedWindow, SpeedWindows};
 
 pub const MAX_ROWS: usize = 8;
@@ -253,17 +253,50 @@ fn running_children(
     row_window: SpeedWindow,
 ) -> Vec<SessionRow> {
     let root_key = session_key(root);
-    let mut folded: Vec<&Session> = members
+    let mut children: Vec<SessionRow> = members
         .iter()
         .filter(|member| session_key(member) != root_key)
         .filter(|member| member.running_since(now).is_some())
-        .copied()
-        .collect();
-    folded.sort_by_key(|member| (member.running_since(now), session_key(member)));
-    folded
-        .into_iter()
         .map(|member| member_row(member, prices, now, row_window))
-        .collect()
+        .collect();
+    for member in members {
+        children.extend(
+            member
+                .running_subagents(now)
+                .into_iter()
+                .map(|subagent| subagent_row(member, subagent, prices, now, row_window)),
+        );
+    }
+    children.sort_by(|a, b| {
+        a.running_since
+            .cmp(&b.running_since)
+            .then_with(|| (&a.provider, a.id.as_str()).cmp(&(&b.provider, b.id.as_str())))
+    });
+    children
+}
+
+fn subagent_row(
+    member: &Session,
+    subagent: SubagentRunning<'_>,
+    prices: &PriceTable,
+    now: DateTime<Utc>,
+    row_window: SpeedWindow,
+) -> SessionRow {
+    SessionRow {
+        id: format!("{}/{}", member.id(), subagent.agent),
+        provider: member.provider(),
+        name: subagent.name,
+        model: subagent
+            .model
+            .map_or_else(String::new, |model| short_model(prices, model)),
+        cost_usd: member.subagent_cost(subagent.agent, prices),
+        tokens_per_second: member
+            .subagent_answer_speed(subagent.agent, now - window_delta(row_window), now)
+            .tokens_per_second(),
+        running_since: Some(subagent.running_since),
+        last_activity: subagent.last_activity,
+        children: Vec::new(),
+    }
 }
 
 fn member_row(
@@ -293,6 +326,26 @@ fn running_speed(session: &Session, now: DateTime<Utc>, window: SpeedWindow) -> 
             .answer_speed_between(now - window_delta(window), now)
             .tokens_per_second(),
     )
+}
+
+fn member_speeds(
+    member: &Session,
+    now: DateTime<Utc>,
+    window: SpeedWindow,
+) -> impl Iterator<Item = f64> + '_ {
+    let from = now - window_delta(window);
+    let own = member
+        .own_running_since(now)
+        .and(member.own_answer_speed(from, now).tokens_per_second());
+    let subagents = member
+        .running_subagents(now)
+        .into_iter()
+        .filter_map(move |subagent| {
+            member
+                .subagent_answer_speed(subagent.agent, from, now)
+                .tokens_per_second()
+        });
+    own.into_iter().chain(subagents)
 }
 
 fn window_delta(window: SpeedWindow) -> TimeDelta {
@@ -379,7 +432,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
                 .is_some_and(|at| at >= day_start && at < day_end);
         if is_today {
             for &member in thread {
-                if let Some(speed) = running_speed(member, now, windows.island) {
+                for speed in member_speeds(member, now, windows.island) {
                     combined = Some(combined.unwrap_or(0.0) + speed);
                 }
             }
@@ -719,7 +772,7 @@ mod tests {
     use crate::ledger::{LedgerDay, LedgerRow, summarize_day};
     use crate::opencode::{OpenCodeAnswer, SessionTotals};
     use crate::pricing::{ModelPrice, Speed, TokenUsage};
-    use crate::session::Stream;
+    use crate::session::{Stream, SubagentMeta};
     use chrono::FixedOffset;
 
     const OPUS: &str = "claude-opus-5-5";
@@ -1629,6 +1682,260 @@ mod tests {
             Collapsed::Running { count, .. } => assert_eq!(*count, 1),
             other => panic!("expected a running collapse, got {other:?}"),
         }
+    }
+
+    fn sub_meta(description: Option<&str>, model: Option<&str>, finished: bool) -> SubagentMeta {
+        SubagentMeta {
+            description: description.map(str::to_string),
+            model: model.map(str::to_string),
+            finished,
+        }
+    }
+
+    fn running_subagent(
+        session: &mut Session,
+        agent: &str,
+        started: DateTime<Utc>,
+        ended: DateTime<Utc>,
+        output: u64,
+    ) {
+        push_subagent(
+            session,
+            agent,
+            [
+                ClaudeRecord::Prompt { at: started },
+                answer_at(ended, "msg_sub", false, output),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_running_claude_subagent_shows_as_a_named_sub_row() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+        running_subagent(
+            &mut parent,
+            "agent-a1",
+            now - TimeDelta::seconds(60),
+            now - TimeDelta::seconds(30),
+            600,
+        );
+        parent.set_subagent_meta(
+            "agent-a1",
+            sub_meta(Some("44 Usage window UX fixes"), None, false),
+        );
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        assert_eq!(snapshot.rows.len(), 1);
+        let children = &snapshot.rows[0].children;
+        assert_eq!(children.len(), 1, "{children:?}");
+        assert_eq!(children[0].id, "parent/agent-a1");
+        assert_eq!(children[0].name, "44 Usage window UX fixes");
+        assert_eq!(children[0].provider, Provider::Claude);
+        assert_eq!(children[0].model, "opus");
+        assert_eq!(
+            children[0].running_since,
+            Some(now - TimeDelta::seconds(60))
+        );
+        assert_eq!(
+            children[0].last_activity,
+            Some(now - TimeDelta::seconds(30))
+        );
+        assert!(within(
+            children[0].tokens_per_second.unwrap_or_default(),
+            20.0
+        ));
+        assert!(children[0].children.is_empty());
+    }
+
+    #[test]
+    fn a_subagent_without_meta_is_named_subagent() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+        running_subagent(
+            &mut parent,
+            "agent-a1",
+            now - TimeDelta::seconds(60),
+            now - TimeDelta::seconds(30),
+            600,
+        );
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        let children = &snapshot.rows[0].children;
+        assert_eq!(children.len(), 1, "{children:?}");
+        assert_eq!(children[0].name, "subagent");
+        assert_eq!(children[0].model, "opus");
+    }
+
+    #[test]
+    fn a_subagent_with_only_a_prompt_takes_its_model_from_meta() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+        push_subagent(
+            &mut parent,
+            "agent-a1",
+            [ClaudeRecord::Prompt {
+                at: now - TimeDelta::minutes(2),
+            }],
+        );
+        parent.set_subagent_meta(
+            "agent-a1",
+            sub_meta(None, Some("qwen3.8-flash-next"), false),
+        );
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        let children = &snapshot.rows[0].children;
+        assert_eq!(children.len(), 1, "{children:?}");
+        assert_eq!(children[0].name, "subagent");
+        assert_eq!(children[0].model, "qwen3.8-flash-next");
+        assert_eq!(children[0].tokens_per_second, None);
+        assert_eq!(children[0].last_activity, Some(now - TimeDelta::minutes(2)));
+    }
+
+    #[test]
+    fn a_subagent_row_disappears_when_meta_marks_it_finished() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let worker = |finished_flag: bool| {
+            let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+            running_subagent(
+                &mut parent,
+                "agent-a1",
+                now - TimeDelta::seconds(60),
+                now - TimeDelta::seconds(30),
+                600,
+            );
+            parent.set_subagent_meta("agent-a1", sub_meta(Some("worker"), None, finished_flag));
+            parent
+        };
+        let before = snapshot(&[worker(false)], &[], "2026-12-02T12:00:00Z", 0);
+        assert_eq!(before.rows[0].children.len(), 1);
+        assert!(before.rows[0].running_since.is_some());
+        let after = snapshot(&[worker(true)], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(after.rows[0].children.is_empty(), "{:?}", after.rows[0]);
+        assert!(after.rows[0].running_since.is_some());
+    }
+
+    #[test]
+    fn the_parent_row_cost_still_includes_its_subagent_money() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+        push_subagent(
+            &mut parent,
+            "agent-a1",
+            [
+                ClaudeRecord::Prompt {
+                    at: now - TimeDelta::minutes(2),
+                },
+                assistant(
+                    utc("2026-12-02T11:59:00Z"),
+                    "msg_sub",
+                    OPUS,
+                    false,
+                    dollars(3),
+                ),
+            ],
+        );
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(
+            within(snapshot.rows[0].cost_usd, 5.0),
+            "{:?}",
+            snapshot.rows[0].cost_usd
+        );
+        let children = &snapshot.rows[0].children;
+        assert_eq!(children.len(), 1, "{children:?}");
+        assert!(
+            within(children[0].cost_usd, 3.0),
+            "{:?}",
+            children[0].cost_usd
+        );
+    }
+
+    #[test]
+    fn combined_adds_the_subagents_own_speed_and_the_parents_speed_from_its_main_stream() {
+        let now = utc("2026-12-02T12:00:00Z");
+        let mut parent = running_with_output(
+            Provider::Claude,
+            "parent",
+            now - TimeDelta::seconds(70),
+            now - TimeDelta::seconds(10),
+            1_200,
+        );
+        push_subagent(
+            &mut parent,
+            "agent-a1",
+            [
+                ClaudeRecord::Prompt {
+                    at: now - TimeDelta::seconds(50),
+                },
+                answer_at(now - TimeDelta::seconds(20), "msg_sub", false, 300),
+            ],
+        );
+        let snapshot = snapshot(&[parent], &[], "2026-12-02T12:00:00Z", 0);
+        assert!(
+            within(snapshot.combined.unwrap_or_default(), 30.0),
+            "the main stream's own 20 t/s and the subagent stream's own 10 t/s must both count: {:?}",
+            snapshot.combined
+        );
+        assert!(within(
+            snapshot.rows[0].tokens_per_second.unwrap_or_default(),
+            1_500.0 * 1_000.0 / 90_000.0
+        ));
+        let children = &snapshot.rows[0].children;
+        assert_eq!(children.len(), 1);
+        assert!(within(
+            children[0].tokens_per_second.unwrap_or_default(),
+            10.0
+        ));
+    }
+
+    #[test]
+    fn sub_rows_and_t3_children_are_ordered_together_by_their_start() {
+        let mut parent = titled(
+            finished("parent", OPUS, utc("2026-12-02T11:40:00Z"), 2),
+            "thread",
+        );
+        push_subagent(
+            &mut parent,
+            "agent-early",
+            [ClaudeRecord::Prompt {
+                at: utc("2026-12-02T11:51:00Z"),
+            }],
+        );
+        push_subagent(
+            &mut parent,
+            "agent-late",
+            [ClaudeRecord::Prompt {
+                at: utc("2026-12-02T11:55:00Z"),
+            }],
+        );
+        parent.set_subagent_meta("agent-early", sub_meta(Some("s-early"), None, false));
+        parent.set_subagent_meta("agent-late", sub_meta(Some("s-late"), None, false));
+        let middle = titled(
+            opencode_running("ses_t1", utc("2026-12-02T11:55:00Z"), 1),
+            "t-late",
+        );
+        let last = titled(
+            opencode_running("ses_t2", utc("2026-12-02T11:59:00Z"), 1),
+            "t-last",
+        );
+        let links = [
+            link((Provider::OpenCode, "ses_t1"), (Provider::Claude, "parent")),
+            link((Provider::OpenCode, "ses_t2"), (Provider::Claude, "parent")),
+        ];
+        let snapshot = linked(&[parent, middle, last], &links, "2026-12-02T12:00:00Z");
+        assert_eq!(snapshot.rows.len(), 1);
+        let children = &snapshot.rows[0].children;
+        let names: Vec<&str> = children.iter().map(|child| child.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "s-early".to_string(),
+                "t-late".to_string(),
+                "s-late".to_string(),
+                "t-last".to_string()
+            ]
+        );
+        assert_eq!(children[0].id, "parent/agent-early");
+        assert_eq!(children[1].id, "ses_t1");
+        assert_eq!(children[2].id, "parent/agent-late");
+        assert_eq!(children[3].id, "ses_t2");
     }
 
     #[test]

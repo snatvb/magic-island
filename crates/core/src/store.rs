@@ -7,12 +7,13 @@ use std::path::{Component, Path, PathBuf};
 use chrono::{DateTime, Utc};
 
 use crate::claude::record::{ClaudeLine, ClaudeRecord, parse_line};
-use crate::session::{Provider, Session, Stream};
+use crate::session::{Provider, Session, Stream, SubagentMeta};
 use crate::tail::{LineTail, TailStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogFile {
     Session { session_id: String, stream: Stream },
+    SubagentMeta { session_id: String, agent: String },
     Filtered,
     NotALog,
 }
@@ -51,7 +52,13 @@ pub fn classify_path(root: &Path, path: &Path, filters: &[String]) -> LogFile {
                     session_id: session_id.to_string_lossy().into_owned(),
                     stream: Stream::Subagent(agent),
                 },
-                None => LogFile::NotALog,
+                None => match meta_stem(file) {
+                    Some(agent) => LogFile::SubagentMeta {
+                        session_id: session_id.to_string_lossy().into_owned(),
+                        agent,
+                    },
+                    None => LogFile::NotALog,
+                },
             }
         }
         _ => LogFile::NotALog,
@@ -64,6 +71,36 @@ fn jsonl_stem(name: &OsStr) -> Option<String> {
         return None;
     }
     Some(file.file_stem()?.to_string_lossy().into_owned())
+}
+
+fn meta_stem(name: &OsStr) -> Option<String> {
+    let agent = name
+        .to_string_lossy()
+        .strip_suffix(".meta.json")?
+        .to_string();
+    (!agent.is_empty()).then_some(agent)
+}
+
+fn read_meta(path: &Path) -> SubagentMeta {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .map(|value| SubagentMeta {
+            description: text_field(&value, "description"),
+            model: text_field(&value, "model"),
+            finished: value
+                .get("finished")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+        })
+        .unwrap_or_default()
+}
+
+fn text_field(value: &serde_json::Value, key: &str) -> Option<String> {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
 }
 
 fn response_key(message_id: &str, request_id: Option<&str>) -> u64 {
@@ -157,6 +194,12 @@ impl SessionStore {
     pub fn ingest(&mut self, path: &Path) -> io::Result<bool> {
         let (session_id, stream) = match classify_path(&self.root, path, &self.filters) {
             LogFile::Session { session_id, stream } => (session_id, stream),
+            LogFile::SubagentMeta { session_id, agent } => {
+                return Ok(self
+                    .sessions
+                    .get_mut(&session_id)
+                    .is_some_and(|session| session.set_subagent_meta(&agent, read_meta(path))));
+            }
             LogFile::Filtered | LogFile::NotALog => return Ok(false),
         };
         let size = std::fs::metadata(path)?.len();
@@ -211,7 +254,13 @@ impl SessionStore {
                 Err(_) => stats.skipped_lines += 1,
             }
         })?;
-        Ok(applied || restarted || status == TailStatus::Restarted)
+        let meta_changed = match &stream {
+            Stream::Subagent(agent) => {
+                session.set_subagent_meta(agent, read_meta(&path.with_extension("meta.json")))
+            }
+            Stream::Main => false,
+        };
+        Ok(applied || restarted || status == TailStatus::Restarted || meta_changed)
     }
 
     pub fn forget_inactive(&mut self, before: DateTime<Utc>, now: DateTime<Utc>) -> usize {
@@ -520,6 +569,116 @@ mod tests {
         assert!(ingest(&mut store, &sub));
         assert_eq!(store.sessions().count(), 1);
         assert_eq!(main_session(&store, "s1").message_count(), 3);
+    }
+
+    #[test]
+    fn subagent_meta_file_classifies_as_meta() {
+        let root = TempRoot::new("classify-meta");
+        assert_eq!(
+            classify(&root.path, "p1/s1/subagents/agent-a1.meta.json", &[]),
+            LogFile::SubagentMeta {
+                session_id: "s1".to_string(),
+                agent: "agent-a1".to_string(),
+            }
+        );
+        for relative in [
+            "p1/s1/subagents/.meta.json",
+            "p1/s1/agent-a1.meta.json",
+            "p1/s1/subagents/notes.txt",
+        ] {
+            assert_eq!(
+                classify(&root.path, relative, &[]),
+                LogFile::NotALog,
+                "{relative}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subagent_meta_file_names_the_stream_and_its_model() {
+        let root = TempRoot::new("ingest-meta-name");
+        let sub = root.write("p1/s1/subagents/agent-a1.jsonl", &joined(&[PROMPT]));
+        root.write(
+            "p1/s1/subagents/agent-a1.meta.json",
+            r#"{"agentType":"general","description":"44 Usage window UX fixes","model":"opus","worktreePath":"J:\\x","toolUseId":"t1","finished":false}"#,
+        );
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        assert!(ingest(&mut store, &sub));
+        assert_eq!(
+            main_session(&store, "s1").subagent_meta("agent-a1"),
+            Some(&SubagentMeta {
+                description: Some("44 Usage window UX fixes".to_string()),
+                model: Some("opus".to_string()),
+                finished: false,
+            })
+        );
+        let running = main_session(&store, "s1").running_subagents(at(9));
+        assert_eq!(running.len(), 1);
+        assert_eq!(running[0].agent, "agent-a1");
+        assert_eq!(running[0].name, "44 Usage window UX fixes");
+        assert_eq!(running[0].model, Some("opus"));
+        assert_eq!(running[0].running_since, at(0));
+    }
+
+    #[test]
+    fn a_missing_or_broken_meta_file_is_not_an_error() {
+        let root = TempRoot::new("ingest-meta-broken");
+        let sub = root.write(
+            "p1/s1/subagents/agent-a1.jsonl",
+            &joined(&[PROMPT, TOOL_USE]),
+        );
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        assert!(ingest(&mut store, &sub));
+        assert_eq!(
+            main_session(&store, "s1").subagent_meta("agent-a1"),
+            Some(&SubagentMeta::default())
+        );
+        assert_eq!(
+            main_session(&store, "s1").running_subagents(at(9))[0].name,
+            "subagent"
+        );
+        root.write("p1/s1/subagents/agent-a1.meta.json", "{ not json");
+        assert!(!ingest(&mut store, &sub));
+        assert_eq!(
+            main_session(&store, "s1").subagent_meta("agent-a1"),
+            Some(&SubagentMeta::default())
+        );
+        assert_eq!(
+            main_session(&store, "s1").running_subagents(at(9))[0].name,
+            "subagent"
+        );
+    }
+
+    #[test]
+    fn a_meta_file_marking_finished_drops_the_subagent_on_reread() {
+        let root = TempRoot::new("ingest-meta-finished");
+        let sub = root.write(
+            "p1/s1/subagents/agent-a1.jsonl",
+            &joined(&[PROMPT, TOOL_USE]),
+        );
+        root.write(
+            "p1/s1/subagents/agent-a1.meta.json",
+            r#"{"description":"work"}"#,
+        );
+        let mut store = SessionStore::new(root.path.clone(), Vec::new());
+        ingest(&mut store, &sub);
+        assert_eq!(main_session(&store, "s1").running_subagents(at(9)).len(), 1);
+        let meta = root.write(
+            "p1/s1/subagents/agent-a1.meta.json",
+            r#"{"description":"work","finished":true}"#,
+        );
+        assert!(ingest(&mut store, &meta));
+        assert!(
+            main_session(&store, "s1")
+                .running_subagents(at(9))
+                .is_empty()
+        );
+        root.write(
+            "p1/s1/subagents/agent-a1.meta.json",
+            r#"{"description":"work","finished":false}"#,
+        );
+        assert!(ingest(&mut store, &sub));
+        assert_eq!(main_session(&store, "s1").running_subagents(at(9)).len(), 1);
     }
 
     #[test]

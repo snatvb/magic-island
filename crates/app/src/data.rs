@@ -897,7 +897,12 @@ pub fn changed_logs(event: &notify::Event) -> Vec<PathBuf> {
         notify::EventKind::Create(_) | notify::EventKind::Modify(_) => event
             .paths
             .iter()
-            .filter(|path| path.extension() == Some(OsStr::new("jsonl")))
+            .filter(|path| {
+                path.extension() == Some(OsStr::new("jsonl"))
+                    || path
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with(".meta.json"))
+            })
             .cloned()
             .collect(),
         _ => Vec::new(),
@@ -1742,6 +1747,18 @@ mod tests {
             &["a.jsonl", "b.txt"],
         );
         assert_eq!(changed_logs(&event), [PathBuf::from("a.jsonl")]);
+    }
+
+    #[test]
+    fn a_content_change_keeps_a_subagent_meta_path() {
+        let event = notify_event(
+            notify::EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+            &["p/s1/subagents/agent-a1.meta.json", "notes.txt"],
+        );
+        assert_eq!(
+            changed_logs(&event),
+            [PathBuf::from("p/s1/subagents/agent-a1.meta.json")]
+        );
     }
 
     #[test]
