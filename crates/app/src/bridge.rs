@@ -3619,6 +3619,42 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_click_on_the_details_link_opens_details() {
+        let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let blue: Vec<(usize, usize)> = buffer
+            .iter()
+            .enumerate()
+            .filter(|(_, pixel)| {
+                pixel.b > 150
+                    && pixel.b.saturating_sub(pixel.r) > 90
+                    && pixel.b.saturating_sub(pixel.g) > 50
+            })
+            .map(|(index, _)| (index % 640, index / 640))
+            .collect();
+        assert!(blue.len() >= 40, "no blue 'Details ›' link is drawn");
+        let centre_x = blue.iter().map(|(x, _)| *x).sum::<usize>() as f32 / blue.len() as f32;
+        let centre_y = blue.iter().map(|(_, y)| *y).sum::<usize>() as f32 / blue.len() as f32;
+        let opened = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&opened);
+        island.on_open_details(move || {
+            counter.set(counter.get() + 1);
+        });
+        let position = slint::LogicalPosition::new(centre_x, centre_y);
+        let button = slint::platform::PointerEventButton::Left;
+        let window = island.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        window.dispatch_event(WindowEvent::PointerExited);
+        assert_eq!(
+            opened.get(),
+            1,
+            "a click on the 'Details ›' link at ({centre_x}, {centre_y}) did not reach it"
+        );
+    }
+
+    #[test]
     fn both_legends_show_every_name_in_full_at_the_real_panel_width() {
         let island = shares_window(
             &[("opus", 1014.4), ("sonnet", 3.96), ("haiku", 3.0)],

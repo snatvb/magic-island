@@ -560,6 +560,22 @@ export component IslandWindow inherits Window {
         border-radius: 18px;
         background: Theme.ground;
         clip: true;
+        TouchArea {
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.cancel {
+                    root.drag-released();
+                } else if event.button == PointerEventButton.left {
+                    if event.kind == PointerEventKind.down {
+                        root.drag-pressed();
+                    } else if event.kind == PointerEventKind.up {
+                        root.drag-released();
+                    }
+                }
+            }
+            moved => {
+                root.drag-moved();
+            }
+        }
         collapsed := HorizontalLayout {
             x: (parent.width - self.preferred-width) * root.h-align;
             y: (parent.height - root.collapsed-height) * root.v-align;
@@ -845,22 +861,6 @@ export component IslandWindow inherits Window {
             text: root.speed-shown-text;
             font-size: root.speed-size;
             font-weight: root.speed-weight;
-        }
-        TouchArea {
-            pointer-event(event) => {
-                if event.kind == PointerEventKind.cancel {
-                    root.drag-released();
-                } else if event.button == PointerEventButton.left {
-                    if event.kind == PointerEventKind.down {
-                        root.drag-pressed();
-                    } else if event.kind == PointerEventKind.up {
-                        root.drag-released();
-                    }
-                }
-            }
-            moved => {
-                root.drag-moved();
-            }
         }
     }
 }
