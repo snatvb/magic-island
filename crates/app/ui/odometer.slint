@@ -1,0 +1,8 @@
+export struct OdometerGlyph {
+    digit: int,
+    text: string,
+}
+
+export component Odometer inherits HorizontalLayout {
+    in property <[OdometerGlyph]> glyphs;
+}

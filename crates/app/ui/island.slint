@@ -1,4 +1,6 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+export { OdometerGlyph } from "odometer.slint";
+export { UsageWindow } from "usage.slint";
 
 export global Theme {
     out property <color> ground: #000000;
@@ -897,6 +899,7 @@ component IosSwitch inherits Rectangle {
     border-radius: 15.5px;
     background: root.checked ? Theme.green : Theme.fill;
     TouchArea {
+        mouse-cursor: MouseCursor.pointer;
         clicked => {
             root.toggled(!root.checked);
         }
@@ -996,6 +999,7 @@ component PriceRow inherits VerticalLayout {
                     animate opacity { duration: 100ms; easing: ease-out; }
                 }
                 remove-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
                     clicked => {
                         root.model-removed(root.index);
                     }
@@ -1064,6 +1068,7 @@ component SegmentedChoice inherits Rectangle {
     in property <int> selected;
     in property <[string]> options;
     in property <bool> dimmed;
+    out property <MouseCursor> segment-cursor: root.dimmed ? MouseCursor.default : MouseCursor.pointer;
     callback chosen(int);
     height: 32px;
     border-radius: 8px;
@@ -1087,6 +1092,7 @@ component SegmentedChoice inherits Rectangle {
             }
             TouchArea {
                 enabled: !root.dimmed;
+                mouse-cursor: root.segment-cursor;
                 clicked => {
                     root.chosen(index);
                 }
@@ -1137,6 +1143,9 @@ export component SettingsWindow inherits Window {
     out property <length> speed-mode-control-width: for-speed-mode.width;
     out property <length> island-window-control-x: for-island-window.absolute-position.x;
     out property <length> island-window-control-width: for-island-window.width;
+    out property <MouseCursor> period-segment-cursor: for-period.segment-cursor;
+    out property <MouseCursor> add-cursor: add-touch.mouse-cursor;
+    out property <MouseCursor> reset-cursor: reset-touch.mouse-cursor;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback reset-position();
@@ -1516,6 +1525,7 @@ export component SettingsWindow inherits Window {
                             opacity: add-touch.pressed ? 0.6 : 1;
                             animate opacity { duration: 100ms; easing: ease-out; }
                             add-touch := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
                                 clicked => {
                                     root.add-model(root.new-model);
                                 }
@@ -1556,6 +1566,7 @@ export component SettingsWindow inherits Window {
                         opacity: reset-touch.pressed ? 0.6 : 1;
                         animate opacity { duration: 100ms; easing: ease-out; }
                         reset-touch := TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
                             clicked => {
                                 root.reset-position();
                             }

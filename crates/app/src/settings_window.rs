@@ -960,6 +960,7 @@ mod tests {
     use agent_island_core::settings::{LimitRingMode, OuterRing, Placement, SpeedWindows};
     use chrono::{DateTime, Utc};
     use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
     use std::path::Path;
     use std::sync::mpsc;
 
@@ -3746,5 +3747,36 @@ mod tests {
             }),
             "a remove + Add made while the file was broken wrote an all-zero own price once it was fixed"
         );
+    }
+
+    fn pointer_cursor() -> MouseCursorInner {
+        MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer)
+    }
+
+    fn arrow_cursor() -> MouseCursorInner {
+        MouseCursorInner::BuiltIn(BuiltInMouseCursor::Default)
+    }
+
+    #[test]
+    fn an_active_segment_shows_the_pointer_and_a_dimmed_one_the_arrow() {
+        crate::test_platform::install();
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        assert_eq!(window.get_period_segment_cursor(), pointer_cursor());
+        window.set_share_period_dimmed(true);
+        assert_eq!(window.get_period_segment_cursor(), arrow_cursor());
+    }
+
+    #[test]
+    fn the_add_action_shows_the_pointer_cursor() {
+        crate::test_platform::install();
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        assert_eq!(window.get_add_cursor(), pointer_cursor());
+    }
+
+    #[test]
+    fn the_reset_action_shows_the_pointer_cursor() {
+        crate::test_platform::install();
+        let window = SettingsWindow::new().expect("settings window on the software platform");
+        assert_eq!(window.get_reset_cursor(), pointer_cursor());
     }
 }
