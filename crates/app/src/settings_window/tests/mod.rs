@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
 use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::pricing::TokenUsage;
-use magic_island_core::settings::{LimitRingMode, OuterRing, Placement, SpeedWindows, TimeMark};
+use magic_island_core::settings::{
+    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Placement, SharePeriod, ShareRings,
+    SpeedWindow, SpeedWindows, TimeMark,
+};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::path::Path;
