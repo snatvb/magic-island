@@ -3,3 +3,4 @@ CLAUDE.local.md
 .claude/settings.local.json
 *.log
 .claude/worktrees/
+CLAUDE.md
