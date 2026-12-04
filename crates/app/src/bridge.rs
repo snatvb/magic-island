@@ -2850,6 +2850,45 @@ mod tests {
     }
 
     #[test]
+    fn a_time_mark_on_the_round_cap_of_a_white_arc_still_cuts_a_notch() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let mut five = ring(20.0);
+        five.time_left_percent = 81.0;
+        let view = collapsed_view(
+            &snapshot(
+                Collapsed::Idle { today_usd: 1.0 },
+                LimitRings {
+                    five_hour: None,
+                    week: None,
+                    fuller: Some(five),
+                },
+            ),
+            LimitRingMode::Fuller,
+            OuterRing::FiveHour,
+            false,
+            IslandSpeedMode::Throughput,
+            TimeMark::On,
+        );
+        for scale in [1.0f32, 1.5] {
+            let sample = ring_sample(&island, &view, scale, 1);
+            let notch = sample
+                .points()
+                .iter()
+                .filter(|point| point.radius >= 6.5 && point.radius < 8.5)
+                .filter(|point| angle_distance(point.angle, 68.4) <= 4.0)
+                .any(|point| {
+                    let pixel = sample.at(point);
+                    pixel.r.max(pixel.g).max(pixel.b) < 20
+                });
+            assert!(
+                notch,
+                "a mark just past the end of the white arc sits on its round cap and must cut it (scale {scale})"
+            );
+        }
+    }
+
+    #[test]
     fn the_time_mark_draws_a_white_tick_only_at_the_time_left_angle() {
         crate::test_platform::install();
         let island = IslandWindow::new().expect("island on the software platform");
@@ -3830,6 +3869,52 @@ mod tests {
         );
     }
 
+    fn bar_marker_middle_is_dark(time_left: f64) -> bool {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_expansion(1.0);
+        let view = expanded(
+            Vec::new(),
+            0,
+            vec![limit_bar(
+                LimitKind::FiveHour,
+                96.0,
+                time_left,
+                "2026-11-25T09:05:00Z",
+            )],
+        );
+        show_expanded(&island, &view);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let orange = |pixel: &slint::Rgb8Pixel| {
+            pixel.r > 200 && pixel.g > 100 && pixel.g < 190 && pixel.b < 90
+        };
+        let rows: Vec<usize> = (0..200)
+            .filter(|y| (0..640).filter(|x| orange(&buffer[y * 640 + x])).count() > 100)
+            .collect();
+        let (top, bottom) = (rows[0], rows[rows.len() - 1]);
+        let dark = |pixel: &slint::Rgb8Pixel| pixel.r.max(pixel.g).max(pixel.b) < 40;
+        let border = (1..639)
+            .find(|x| {
+                dark(&buffer[(top + 1) * 640 + x])
+                    && orange(&buffer[(top + 1) * 640 + x - 1])
+                    && dark(&buffer[(bottom - 1) * 640 + x])
+            })
+            .expect("the time marker's dark edge on the bar");
+        dark(&buffer[((top + bottom) / 2) * 640 + border])
+    }
+
+    #[test]
+    fn the_bar_marker_steps_aside_where_the_text_is() {
+        assert!(
+            !bar_marker_middle_is_dark(92.0),
+            "the marker crosses the '96% left' text: only stubs above and below the text may show"
+        );
+        assert!(
+            bar_marker_middle_is_dark(50.0),
+            "away from the text the marker runs the full height of the bar"
+        );
+    }
+
     fn bar_with_remaining(remaining: f64) -> BarView {
         expanded(
             Vec::new(),
@@ -4315,12 +4400,12 @@ mod tests {
     fn the_real_share_row_splits_the_panel_the_way_the_probe_measures_it() {
         let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
         let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-        let details_row_height = 16.0;
-        let above_details = (island.get_island_y() + island.get_expanded_height()
-            - 2.0 * details_row_height) as usize;
+        let footer_rows_height = 16.0;
+        let above_footer = (island.get_island_y() + island.get_expanded_height()
+            - 4.0 * footer_rows_height) as usize;
         let mut xs: Vec<usize> = Vec::new();
         for (index, pixel) in buffer.iter().enumerate() {
-            if index / 640 >= above_details {
+            if index / 640 >= above_footer {
                 continue;
             }
             let brightest = pixel
@@ -4357,6 +4442,29 @@ mod tests {
             "the rings the user sees are {distance}px apart, half the panel content plus \
              the spacing is {expected_distance}px: the row in the panel and the measured \
              probe row are not the same row"
+        );
+    }
+
+    #[test]
+    fn the_details_link_sits_above_the_footer_numbers() {
+        let _island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+        let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+        let rows_where = |test: &dyn Fn(&slint::Rgb8Pixel) -> bool| -> Vec<usize> {
+            (0..200)
+                .filter(|y| (0..640).any(|x| test(&buffer[y * 640 + x])))
+                .collect()
+        };
+        let blue = rows_where(&|pixel| {
+            pixel.b > 150
+                && pixel.b.saturating_sub(pixel.r) > 90
+                && pixel.b.saturating_sub(pixel.g) > 50
+        });
+        let white = rows_where(&|pixel| pixel.r > 220 && pixel.g > 220 && pixel.b > 220);
+        let details_bottom = *blue.last().expect("the Details link is drawn");
+        let lowest_text = *white.last().expect("the footer numbers are drawn");
+        assert!(
+            lowest_text > details_bottom,
+            "the footer numbers (lowest white row {lowest_text}) must be below 'Details ›' (down to row {details_bottom})"
         );
     }
 

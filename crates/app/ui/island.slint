@@ -21,6 +21,8 @@ component Ring inherits Rectangle {
     in property <float> inner-mark;
     property <angle> mark-angle: (100 - root.mark) / 100 * 360deg;
     property <angle> inner-mark-angle: (100 - root.inner-mark) / 100 * 360deg;
+    property <float> cap-share: root.stroke / (2 * 3.14159 * root.outer-radius) * 100;
+    property <float> inner-cap-share: root.stroke / (2 * 3.14159 * root.inner-radius) * 100;
     property <float> size: Math.round((root.has-inner ? 22 : 18) * root.scale) / root.scale;
     property <float> centre: root.size / 2;
     width: root.size * 1px;
@@ -138,7 +140,7 @@ component Ring inherits Rectangle {
         width: 100%;
         height: 100%;
         fit: preserve;
-        stroke: root.mark <= root.left ? Theme.ground : Theme.label;
+        stroke: root.mark <= root.left + root.cap-share ? Theme.ground : Theme.label;
         // The software renderer drops Path strokes thinner than two physical pixels.
         stroke-width: (2 / root.scale) * 1px;
         stroke-line-cap: butt;
@@ -155,7 +157,7 @@ component Ring inherits Rectangle {
         width: 100%;
         height: 100%;
         fit: preserve;
-        stroke: root.inner-mark <= root.inner-left ? Theme.ground : Theme.label;
+        stroke: root.inner-mark <= root.inner-left + root.inner-cap-share ? Theme.ground : Theme.label;
         stroke-width: (2 / root.scale) * 1px;
         MoveTo {
             x: root.centre + (root.inner-radius - root.stroke / 2) * Math.sin(root.inner-mark-angle);
@@ -328,9 +330,11 @@ component SharesRow inherits HorizontalLayout {
 component BarText inherits HorizontalLayout {
     in property <BarView> bar;
     in property <color> ink;
+    out property <length> label-end: label.x + label.width;
+    out property <length> value-start: value.x;
     padding-left: 8px;
     padding-right: 8px;
-    Text {
+    label := Text {
         text: root.bar.label;
         color: root.ink;
         font-size: 12px;
@@ -338,7 +342,7 @@ component BarText inherits HorizontalLayout {
         vertical-alignment: center;
     }
     Rectangle { horizontal-stretch: 1; }
-    Text {
+    value := Text {
         text: root.bar.left;
         color: root.ink;
         font-size: 12px;
@@ -352,6 +356,8 @@ component LimitBar inherits Rectangle {
     height: 16px;
     property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 ? Theme.purple : Theme.purple-light;
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
+    out property <length> marker-stub: 3px;
+    out property <bool> marker-over-text: marker.over-text;
     HorizontalLayout {
         spacing: 8px;
         Rectangle {
@@ -376,17 +382,22 @@ component LimitBar inherits Rectangle {
                     vertical-tiling: repeat;
                 }
             }
-            Rectangle {
+            marker := Rectangle {
+                property <bool> over-text: self.x < bar-text.label-end + 2px || self.x + self.width > bar-text.value-start - 2px;
                 x: clamp(Math.round(parent.width * root.bar.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
                 width: 4px;
-                background: Theme.ground;
-                Rectangle {
-                    x: 1px;
-                    width: 2px;
-                    background: Theme.label;
+                for piece in (self.over-text ? [0, 1] : [2]) : Rectangle {
+                    y: piece == 1 ? parent.height - root.marker-stub : 0px;
+                    height: piece == 2 ? parent.height : root.marker-stub;
+                    background: Theme.ground;
+                    Rectangle {
+                        x: 1px;
+                        width: 2px;
+                        background: Theme.label;
+                    }
                 }
             }
-            BarText {
+            bar-text := BarText {
                 bar: root.bar;
                 ink: Theme.label;
             }
@@ -768,6 +779,32 @@ export component IslandWindow inherits Window {
                     model-entries: root.model-legend;
                     agent-entries: root.agent-legend;
                 }
+                HorizontalLayout {
+                    height: 16px;
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        width: details-link.preferred-width;
+                        height: 16px;
+                        details-link := Text {
+                            x: 0px;
+                            y: 0px;
+                            width: 100%;
+                            height: 100%;
+                            text: "Details ›";
+                            color: Theme.blue;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.open-details();
+                            }
+                        }
+                    }
+                }
                 footer := HorizontalLayout {
                     spacing: 4px;
                     HorizontalLayout {
@@ -811,32 +848,6 @@ export component IslandWindow inherits Window {
                                 font-size: 13px;
                                 font-weight: 600;
                                 ink: Theme.label;
-                            }
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    height: 16px;
-                    Rectangle { horizontal-stretch: 1; }
-                    Rectangle {
-                        width: details-link.preferred-width;
-                        height: 16px;
-                        details-link := Text {
-                            x: 0px;
-                            y: 0px;
-                            width: 100%;
-                            height: 100%;
-                            text: "Details ›";
-                            color: Theme.blue;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.open-details();
                             }
                         }
                     }
