@@ -11,7 +11,7 @@ use agent_island_core::motion::Side;
 use agent_island_core::session::Provider;
 use agent_island_core::settings::{LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings};
 use chrono::{DateTime, TimeDelta, Utc};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{BarView, IslandWindow, LegendEntry, RowView, ShareSlice};
 
@@ -185,6 +185,7 @@ pub fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
         island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
     }
     island.set_ring_visible(view.ring_visible);
+    island.set_ring_scale(island.window().scale_factor());
     island.set_ring_has_inner(view.has_inner);
     island.set_ring_known(view.outer_ring.is_some());
     if let Some(ring) = view.outer_ring {
@@ -1463,6 +1464,344 @@ mod tests {
                 "no spinner while the first limits load in {mode:?}"
             );
         }
+    }
+
+    use slint::ComponentHandle;
+    use slint::platform::WindowEvent;
+
+    const TRACK_R: f32 = 44.0;
+    const SPILL_LIMIT: usize = 16;
+    const UNCOVERED_LIMIT: usize = 20;
+    const MAX_EMPTY_SPEED_GAP: usize = 19;
+
+    fn columns_with(
+        buffer: &[slint::Rgb8Pixel],
+        colour: (u8, u8, u8),
+        tolerance: u8,
+    ) -> Vec<usize> {
+        (0..PILL_W as usize)
+            .filter(|&x| {
+                (0..PILL_H as usize).any(|y| {
+                    let pixel = buffer[y * PILL_W as usize + x];
+                    pixel.r.abs_diff(colour.0) <= tolerance
+                        && pixel.g.abs_diff(colour.1) <= tolerance
+                        && pixel.b.abs_diff(colour.2) <= tolerance
+                })
+            })
+            .collect()
+    }
+
+    fn ring_start_in(buffer: &[slint::Rgb8Pixel]) -> usize {
+        let track = columns_with(buffer, (0x2c, 0x2c, 0x2e), 0);
+        (PILL_W as usize / 2..)
+            .find(|&start| (start..start + 12).all(|x| track.contains(&x)))
+            .expect("a ring track wide enough to measure")
+    }
+
+    struct RingSample {
+        width: usize,
+        scale: f32,
+        centre: (f32, f32),
+        pixels: Vec<slint::Rgb8Pixel>,
+    }
+
+    struct RingPoint {
+        radius: f32,
+        angle: f32,
+        x: usize,
+        y: usize,
+    }
+
+    impl RingSample {
+        fn at(&self, point: &RingPoint) -> slint::Rgb8Pixel {
+            self.pixels[point.y * self.width + point.x]
+        }
+
+        fn points(&self) -> Vec<RingPoint> {
+            let (cx, cy) = self.centre;
+            let span = (13.0 * self.scale).ceil() as i32;
+            let (x0, y0) = (cx.floor() as i32 - span, cy.floor() as i32 - span);
+            let mut points = Vec::new();
+            for y in y0..y0 + 2 * span {
+                for x in x0..x0 + 2 * span {
+                    let dx = (x as f32 + 0.5 - cx) / self.scale;
+                    let dy = (y as f32 + 0.5 - cy) / self.scale;
+                    points.push(RingPoint {
+                        radius: (dx * dx + dy * dy).sqrt(),
+                        angle: dx.atan2(-dy).to_degrees().rem_euclid(360.0),
+                        x: x as usize,
+                        y: y as usize,
+                    });
+                }
+            }
+            points
+        }
+
+        fn box_pixels(&self) -> Vec<slint::Rgb8Pixel> {
+            self.points().iter().map(|point| self.at(point)).collect()
+        }
+    }
+
+    fn render_ring(island: &IslandWindow, view: &CollapsedView, scale: f32) -> RingSample {
+        let width = (PILL_W as f32 * scale).ceil() as u32;
+        let height = (PILL_H as f32 * scale).ceil() as u32;
+        let pixels = crate::test_platform::render_last_window_to_buffer(width, height);
+        let size = if view.has_inner { 22.0 } else { 18.0 };
+        let centre = (
+            (island.get_pill_x() + island.get_pill_width() - 10.0 - size / 2.0) * scale,
+            (island.get_pill_y() + island.get_pill_height() / 2.0) * scale,
+        );
+        RingSample {
+            width: width as usize,
+            scale,
+            centre,
+            pixels,
+        }
+    }
+
+    fn draw_ring(
+        island: &IslandWindow,
+        view: &CollapsedView,
+        scale: f32,
+        outer: Option<f32>,
+        inner: Option<f32>,
+        tone: i32,
+        refreshing: bool,
+    ) -> RingSample {
+        island
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        show_collapsed(island, view);
+        island.set_ring_known(outer.is_some());
+        island.set_ring_left(outer.unwrap_or(0.0));
+        island.set_ring_inner_known(inner.is_some());
+        island.set_ring_inner_left(inner.unwrap_or(0.0));
+        island.set_ring_tone(tone);
+        island.set_ring_inner_tone(tone);
+        island.set_ring_refreshing(refreshing);
+        render_ring(island, view, scale)
+    }
+
+    fn ring_sample(
+        island: &IslandWindow,
+        view: &CollapsedView,
+        scale: f32,
+        tone: i32,
+    ) -> RingSample {
+        island
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        show_collapsed(island, view);
+        island.set_ring_tone(tone);
+        island.set_ring_inner_tone(tone);
+        island.set_ring_refreshing(false);
+        render_ring(island, view, scale)
+    }
+
+    fn ring_box_pixels(
+        island: &IslandWindow,
+        view: &CollapsedView,
+        scale: f32,
+        outer: Option<f32>,
+        inner: Option<f32>,
+    ) -> Vec<slint::Rgb8Pixel> {
+        draw_ring(island, view, scale, outer, inner, 0, false).box_pixels()
+    }
+
+    fn arc_cover(arc: &RingSample, track: &RingSample, point: &RingPoint) -> f32 {
+        let base = f32::from(track.at(point).r);
+        ((f32::from(arc.at(point).r) - base) / (255.0 - base)).clamp(0.0, 1.0)
+    }
+
+    fn track_cover(track: &RingSample, point: &RingPoint) -> f32 {
+        (f32::from(track.at(point).r) / TRACK_R).min(1.0)
+    }
+
+    fn arc_fit(arc: &RingSample, track: &RingSample, band: (f32, f32)) -> (usize, usize) {
+        let (mut spill, mut uncovered) = (0, 0);
+        for point in arc.points() {
+            if point.radius < band.0 - 1.0 || point.radius >= band.1 + 1.0 {
+                continue;
+            }
+            if point.angle <= 105.0 || point.angle >= 345.0 {
+                continue;
+            }
+            let a = arc_cover(arc, track, &point);
+            let t = track_cover(track, &point);
+            if a > 0.1 && t < 0.02 {
+                spill += 1;
+            }
+            if point.radius >= band.0 && point.radius < band.1 && t > 0.98 && a < 0.9 {
+                uncovered += 1;
+            }
+        }
+        (spill, uncovered)
+    }
+
+    fn idle_view(mode: LimitRingMode, rings: LimitRings) -> CollapsedView {
+        collapsed_view(
+            &snapshot(Collapsed::Idle { today_usd: 1.0 }, rings),
+            mode,
+            OuterRing::FiveHour,
+            false,
+        )
+    }
+
+    #[test]
+    fn arcs_stay_on_their_tracks_at_every_window_scale() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let mut report = Vec::new();
+        for scale in [1.0f32, 1.25, 1.5] {
+            let both_tracks = ring_sample(
+                &island,
+                &idle_view(LimitRingMode::Both, LimitRings::default()),
+                scale,
+                0,
+            );
+            let both_arcs = ring_sample(
+                &island,
+                &idle_view(LimitRingMode::Both, limits_of(Some(25.0), Some(25.0))),
+                scale,
+                2,
+            );
+            let single_tracks = ring_sample(
+                &island,
+                &idle_view(LimitRingMode::Fuller, LimitRings::default()),
+                scale,
+                0,
+            );
+            let single_arc = ring_sample(
+                &island,
+                &idle_view(LimitRingMode::Fuller, limits_of(Some(25.0), None)),
+                scale,
+                2,
+            );
+            for (label, arc, track, band) in [
+                ("outer", &both_arcs, &both_tracks, (8.0, 11.0)),
+                ("inner", &both_arcs, &both_tracks, (4.0, 7.0)),
+                ("single", &single_arc, &single_tracks, (6.0, 9.0)),
+            ] {
+                let (spill, uncovered) = arc_fit(arc, track, band);
+                report.push((scale, label, spill, uncovered));
+            }
+        }
+        assert!(
+            report
+                .iter()
+                .all(|(_, _, spill, uncovered)| *spill <= SPILL_LIMIT
+                    && *uncovered <= UNCOVERED_LIMIT),
+            "arcs left their tracks (scale, ring, spill, uncovered): {report:?}"
+        );
+    }
+
+    #[test]
+    fn a_ring_past_its_threshold_draws_exactly_like_a_full_ring() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let both = idle_view(LimitRingMode::Both, LimitRings::default());
+        let single = idle_view(LimitRingMode::Fuller, LimitRings::default());
+        let mut mismatched = Vec::new();
+        for scale in [1.0f32, 1.25, 1.5] {
+            for (label, outer, inner) in [
+                ("outer", Some(95.0f32), None),
+                ("inner", None, Some(91.4f32)),
+            ] {
+                let near = ring_box_pixels(&island, &both, scale, outer, inner);
+                let full = ring_box_pixels(
+                    &island,
+                    &both,
+                    scale,
+                    outer.map(|_| 100.0),
+                    inner.map(|_| 100.0),
+                );
+                if near != full {
+                    let diffs = near.iter().zip(&full).filter(|(a, b)| a != b).count();
+                    mismatched.push(format!("{label} at {scale}: {diffs} differing pixels"));
+                }
+            }
+            let near = ring_box_pixels(&island, &single, scale, Some(93.7), None);
+            let full = ring_box_pixels(&island, &single, scale, Some(100.0), None);
+            if near != full {
+                mismatched.push(format!("single at {scale}"));
+            }
+        }
+        assert!(
+            mismatched.is_empty(),
+            "near-full rings unlike full ones: {mismatched:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_outer_ring_never_covers_the_spinner() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let sample = draw_ring(
+            &island,
+            &idle_view(LimitRingMode::Both, LimitRings::default()),
+            1.0,
+            Some(100.0),
+            None,
+            2,
+            true,
+        );
+        let red = sample
+            .points()
+            .iter()
+            .filter(|point| point.radius >= 8.0 && point.radius < 11.0)
+            .filter(|point| {
+                let pixel = sample.at(point);
+                pixel.r > 200 && pixel.g < 120
+            })
+            .count();
+        assert_eq!(red, 0, "the full ring was drawn over the spinner");
+    }
+
+    #[test]
+    fn an_empty_speed_block_leaves_no_gap_before_the_ring() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        island.set_running_presence(1.0);
+        let snapshot = snapshot(
+            running(vec![Provider::Claude], 2.0, 3),
+            LimitRings::default(),
+        );
+        for show_speed in [true, false] {
+            show_collapsed(
+                &island,
+                &collapsed_view(
+                    &snapshot,
+                    LimitRingMode::Both,
+                    OuterRing::FiveHour,
+                    show_speed,
+                ),
+            );
+            let buffer = crate::test_platform::render_last_window_to_buffer(PILL_W, PILL_H);
+            let ring_start = ring_start_in(&buffer);
+            let text_end = columns_with(&buffer, (0x98, 0x98, 0x9f), 12)
+                .into_iter()
+                .filter(|&x| x < ring_start)
+                .max()
+                .unwrap_or_default();
+            let gap = ring_start - text_end;
+            assert!(
+                gap <= MAX_EMPTY_SPEED_GAP,
+                "an empty speed block left a {gap}px gap before the ring with show_speed {show_speed}"
+            );
+        }
+    }
+
+    #[test]
+    fn speed_that_rounds_up_to_a_thousand_is_written_in_k() {
+        let shown: Vec<String> = [999.4, 999.5, 999.6]
+            .into_iter()
+            .map(speed_amount)
+            .collect();
+        assert_eq!(shown, ["999 t/s", "1.0k t/s", "1.0k t/s"].map(String::from));
     }
 
     #[test]

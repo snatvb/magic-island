@@ -28,13 +28,17 @@ component Ring inherits Rectangle {
     in property <float> inner-left;
     in property <int> inner-tone;
     in property <bool> refreshing;
-    property <float> size: root.has-inner ? 22 : 18;
+    in property <float> scale: 1;
+    property <float> size: Math.round((root.has-inner ? 22 : 18) * root.scale) / root.scale;
     property <float> centre: root.size / 2;
     width: root.size * 1px;
     height: root.size * 1px;
-    property <float> stroke: 3;
-    property <float> outer-radius: root.has-inner ? 9.5 : 7.5;
-    property <float> inner-radius: 5.5;
+    property <float> physical-stroke: Math.round(3 * root.scale);
+    property <float> stroke: root.physical-stroke / root.scale;
+    property <float> outer-edge: Math.round((root.has-inner ? 11 : 9) * root.scale);
+    property <float> inner-edge: Math.round(7 * root.scale);
+    property <float> outer-radius: (root.outer-edge - root.physical-stroke / 2) / root.scale;
+    property <float> inner-radius: (root.inner-edge - root.physical-stroke / 2) / root.scale;
     property <bool> outer-full: root.fraction >= 1 - root.stroke / (2 * 3.14159 * root.outer-radius);
     property <bool> inner-full: root.inner-fraction >= 1 - root.stroke / (2 * 3.14159 * root.inner-radius);
     property <color> outer-ink: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : Theme.label;
@@ -494,6 +498,7 @@ export component IslandWindow inherits Window {
     in property <float> ring-inner-left;
     in property <int> ring-inner-tone;
     in property <bool> ring-refreshing;
+    in property <float> ring-scale: 1;
     in property <[RowView]> rows;
     in property <int> hidden;
     in property <[BarView]> bars;
@@ -641,6 +646,7 @@ export component IslandWindow inherits Window {
                     inner-left: root.ring-inner-left;
                     inner-tone: root.ring-inner-tone;
                     refreshing: root.ring-refreshing;
+                    scale: root.ring-scale;
                 }
             }
         }

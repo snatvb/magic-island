@@ -13,6 +13,7 @@ const ID_NAME_PREFIX: usize = 8;
 const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "refusal"];
 const NO_OFFSET: i32 = i32::MIN;
 const MIN_ANSWER_MS: i64 = 1_000;
+const MIN_ANSWER_TOKENS: u64 = 200;
 
 pub const ANSWER_SPEED_WINDOW: TimeDelta = TimeDelta::minutes(5);
 pub const OUTPUT_RATE_WINDOW: TimeDelta = TimeDelta::seconds(60);
@@ -300,6 +301,9 @@ impl Session {
         let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
         let mut speed = AnswerSpeed::default();
         for message in self.stored_messages() {
+            if message.usage.output < MIN_ANSWER_TOKENS {
+                continue;
+            }
             let (Some(started), Some(ended)) = (message.started_ms(), message.ended_ms()) else {
                 continue;
             };
@@ -1547,7 +1551,7 @@ mod tests {
                     Some("req_1"),
                     OPUS,
                     None,
-                    usage(0, 100),
+                    usage(0, 300),
                 ),
                 assistant(
                     at(10, 0, 15),
@@ -1555,7 +1559,7 @@ mod tests {
                     Some("req_1"),
                     OPUS,
                     None,
-                    usage(0, 150),
+                    usage(0, 450),
                 ),
                 ClaudeRecord::ToolResult { at: at(10, 0, 16) },
                 assistant(
@@ -1564,33 +1568,33 @@ mod tests {
                     Some("req_1"),
                     OPUS,
                     None,
-                    usage(0, 50),
+                    usage(0, 250),
                 ),
             ],
         );
         let first = session.answer_speed_between(at(9, 55, 16), at(10, 0, 16));
         assert_eq!(
-            first.output_tokens, 150,
+            first.output_tokens, 450,
             "the merged line's usage is the answer's"
         );
         assert_eq!(
             first.answer_ms, 15_000,
             "from the prompt to the last merged line"
         );
-        assert_eq!(first.tokens_per_second(), Some(10.0));
+        assert_eq!(first.tokens_per_second(), Some(30.0));
         let both = session.answer_speed_between(at(9, 55, 20), at(10, 0, 20));
-        assert_eq!(both.output_tokens, 200);
+        assert_eq!(both.output_tokens, 700);
         assert_eq!(
             both.answer_ms, 19_000,
             "the second answer starts at the tool result"
         );
         assert!(within(
             both.tokens_per_second().unwrap_or_default(),
-            200_000.0 / 19_000.0
+            700_000.0 / 19_000.0
         ));
         assert_eq!(
             session.output_tokens_ended_between(at(9, 59, 16), at(10, 0, 16)),
-            150
+            450
         );
     }
 
@@ -1605,7 +1609,7 @@ mod tests {
                 Some("req_1"),
                 OPUS,
                 None,
-                usage(0, 100),
+                usage(0, 250),
             )],
         );
         assert_eq!(
@@ -1616,14 +1620,14 @@ mod tests {
         );
         assert_eq!(
             session.output_tokens_ended_between(at(9, 59, 10), at(10, 0, 10)),
-            100
+            250
         );
     }
 
     #[test]
     fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
         let mut session = Session::new(Provider::OpenCode, ID.to_string());
-        session.apply_opencode(&opencode_answer("m1", at(10, 0, 0), None, 100));
+        session.apply_opencode(&opencode_answer("m1", at(10, 0, 0), None, 1_000));
         assert_eq!(
             session
                 .answer_speed_between(at(9, 55, 0), at(10, 0, 10))
@@ -1639,18 +1643,18 @@ mod tests {
             "m1",
             at(10, 0, 0),
             Some(at(10, 0, 10)),
-            100,
+            1_000,
         ));
         assert!(within(
             session
                 .answer_speed_between(at(9, 55, 10), at(10, 0, 10))
                 .tokens_per_second()
                 .unwrap_or_default(),
-            10.0
+            100.0
         ));
         assert_eq!(
             session.output_tokens_ended_between(at(9, 59, 10), at(10, 0, 10)),
-            100
+            1_000
         );
     }
 
@@ -1739,6 +1743,134 @@ mod tests {
             session.output_tokens_ended_between(at(9, 59, 0), at(10, 0, 0)),
             500,
             "the sub-second answer has no row speed but feeds the pill"
+        );
+    }
+
+    #[test]
+    fn an_error_answer_without_output_tokens_is_neither_row_speed_nor_pill_output() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 2, 0),
+                    "err",
+                    None,
+                    SYNTHETIC_MODEL,
+                    Some("stop_sequence"),
+                    usage(0, 0),
+                ),
+                ClaudeRecord::Prompt { at: at(10, 2, 5) },
+                assistant(
+                    at(10, 2, 15),
+                    "ok",
+                    Some("req_ok"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 1_000),
+                ),
+            ],
+        );
+        let speed = session.answer_speed_between(at(9, 57, 20), at(10, 2, 20));
+        assert_eq!(speed.output_tokens, 1_000);
+        assert_eq!(
+            speed.answer_ms, 10_000,
+            "a two-minute zero-token error answer is not generation time"
+        );
+        assert!(within(speed.tokens_per_second().unwrap_or_default(), 100.0));
+        assert_eq!(
+            session.output_tokens_ended_between(at(10, 1, 20), at(10, 2, 20)),
+            1_000
+        );
+    }
+
+    #[test]
+    fn short_answers_feed_the_pill_but_only_long_answers_move_the_row_speed() {
+        let mut lines: Vec<ClaudeRecord> = vec![ClaudeRecord::Prompt { at: at(10, 0, 0) }];
+        let mut clock = at(10, 0, 0);
+        for step in 0..10u32 {
+            let long = step == 4 || step == 9;
+            let (output, millis) = if long { (1_200, 15_000) } else { (40, 3_400) };
+            clock += TimeDelta::milliseconds(millis);
+            lines.push(assistant(
+                clock,
+                &format!("msg_{step}"),
+                Some("req_1"),
+                OPUS,
+                Some("tool_use"),
+                usage(0, output),
+            ));
+            clock += TimeDelta::seconds(2);
+            lines.push(ClaudeRecord::ToolResult { at: clock });
+        }
+        let mut session = new_session();
+        apply_main(&mut session, lines);
+        let speed = session.answer_speed_between(clock - TimeDelta::minutes(5), clock);
+        assert_eq!(speed.output_tokens, 2_400);
+        assert_eq!(speed.answer_ms, 30_000, "only the two long answers count");
+        assert!(within(speed.tokens_per_second().unwrap_or_default(), 80.0));
+        assert_eq!(
+            session.output_tokens_ended_between(clock - TimeDelta::minutes(1), clock),
+            2_600,
+            "the pill sums every answer that ended inside its minute"
+        );
+    }
+
+    #[test]
+    fn subagent_records_never_move_the_start_of_a_main_stream_answer() {
+        let mut session = new_session();
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::Prompt { at: at(10, 0, 0) },
+                assistant(
+                    at(10, 0, 5),
+                    "main1",
+                    Some("req_1"),
+                    OPUS,
+                    Some("tool_use"),
+                    usage(0, 250),
+                ),
+            ],
+        );
+        apply_subagent(
+            &mut session,
+            "agent-1",
+            [ClaudeRecord::Prompt { at: at(10, 0, 6) }],
+        );
+        apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 7) }]);
+        apply_subagent(
+            &mut session,
+            "agent-1",
+            [assistant(
+                at(10, 0, 26),
+                "sub1",
+                Some("req_2"),
+                OPUS,
+                Some("end_turn"),
+                usage(0, 2_000),
+            )],
+        );
+        apply_main(
+            &mut session,
+            [
+                ClaudeRecord::ToolResult { at: at(10, 1, 0) },
+                assistant(
+                    at(10, 1, 10),
+                    "main2",
+                    Some("req_3"),
+                    OPUS,
+                    Some("end_turn"),
+                    usage(0, 300),
+                ),
+            ],
+        );
+        let speed = session.answer_speed_between(at(9, 56, 20), at(10, 1, 20));
+        assert_eq!(speed.output_tokens, 2_550);
+        assert_eq!(
+            speed.answer_ms, 35_000,
+            "5 s + 20 s + 10 s: the subagent records never shift a main answer's start"
         );
     }
 

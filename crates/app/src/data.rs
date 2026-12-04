@@ -672,6 +672,7 @@ fn warn_once(part: &mut OpenCodePart, error: &str) {
 const LEDGER_RETENTION_DAYS: u64 = 35;
 const LEDGER_BACKFILL_RETRY: Duration = Duration::from_secs(3600);
 const BACKFILL_POLL: Duration = Duration::from_millis(100);
+const SPEED_REBUILD: Duration = Duration::from_secs(5);
 
 fn collect_backfill_days<Tz: TimeZone>(
     root: &Path,
@@ -896,10 +897,16 @@ pub fn run_loop<Tz>(
         } else {
             timings.idle_rebuild
         };
+        let speed_shown = last.live_tokens_per_second.is_some();
         let timeout = if source.backfill_running {
             base.min(BACKFILL_POLL)
         } else {
             base
+        };
+        let timeout = if speed_shown {
+            timeout.min(SPEED_REBUILD)
+        } else {
+            timeout
         };
         let first = match events.recv_timeout(timeout) {
             Ok(event) => event,
@@ -927,7 +934,7 @@ pub fn run_loop<Tz>(
                     source.finish_ledger_backfill(backfilled);
                 }
                 let died = !had_backfill && source.note_backfill_stopped();
-                if read || had_backfill || died {
+                if read || had_backfill || died || speed_shown {
                     let snapshot = source.snapshot();
                     if snapshot != last {
                         on_snapshot(snapshot.clone());
@@ -1976,6 +1983,45 @@ mod tests {
         seconds.store(utc("2026-11-25T10:20:00Z").timestamp(), Ordering::SeqCst);
         let settled = next_snapshot(&snapshots, Duration::from_secs(2));
         assert_eq!(settled.rows[0].running_since, None);
+        drop(events);
+        handle.join().expect("the loop thread ends");
+    }
+
+    #[test]
+    fn a_running_session_takes_the_pill_speed_out_within_five_seconds_of_its_minute() {
+        let root = TempRoot::new("loop-speed-fade");
+        let content = format!(
+            "{}\n{}",
+            prompt("2026-12-04T12:00:00.000Z"),
+            assistant(
+                "2026-12-04T12:00:20.000Z",
+                "msg_live",
+                "claude-opus-5-5",
+                "tool_use",
+                10,
+                1_200,
+            )
+        );
+        root.write("p/live.jsonl", &content, None);
+        let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:25Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("the cold scan");
+        let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+
+        let first = next_snapshot(&snapshots, Duration::from_secs(2));
+        assert_eq!(first.live_tokens_per_second, Some(20.0));
+
+        seconds.store(utc("2026-12-04T12:01:21Z").timestamp(), Ordering::SeqCst);
+        let started = Instant::now();
+        let faded = next_snapshot(&snapshots, Duration::from_secs(12));
+        let waited = started.elapsed();
+        assert_eq!(faded.live_tokens_per_second, None);
+        assert!(
+            waited < Duration::from_secs(6),
+            "the speed sat on the pill {waited:?} after its minute ran out: while a live \
+             speed is published the loop must wake at least every five seconds"
+        );
+        expect_no_snapshot(&snapshots, Duration::from_secs(6));
         drop(events);
         handle.join().expect("the loop thread ends");
     }
