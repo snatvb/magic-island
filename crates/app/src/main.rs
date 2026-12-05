@@ -26,6 +26,8 @@ mod island_size;
 mod limits;
 mod main_menu;
 mod marketing;
+#[cfg(test)]
+mod notch_ears_tests;
 mod odometer;
 mod offscreen;
 mod opencode_source;

@@ -51,7 +51,7 @@ pub(super) fn resolved(spot: Spot, work_area: ScreenRect) -> Resolved {
     Resolved {
         spot,
         work_area,
-        over_menu_bar: false,
+        camera: None,
     }
 }
 

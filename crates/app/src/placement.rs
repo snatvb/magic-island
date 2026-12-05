@@ -54,7 +54,7 @@ pub fn place_once_created(
         let resolved = resolve_position(&settings.position, scale);
         island.set_h_align(horizontal_align(resolved.spot.horizontal));
         island.set_v_align(vertical_align(resolved.spot.vertical));
-        place_resolved(handle, scale, frame, resolved);
+        place_resolved(&island, handle, scale, frame, resolved);
         placed.set(Some(Placed {
             handle,
             scale,
@@ -79,6 +79,7 @@ pub fn place_at(
     island.set_h_align(horizontal_align(spot.horizontal));
     island.set_v_align(vertical_align(spot.vertical));
     set_over_menu_bar(previous.handle, false);
+    island.set_notch(false);
     place_frame(previous.handle, scale, previous.frame, spot, work_area);
     placed.set(Some(Placed {
         handle: previous.handle,
@@ -125,7 +126,7 @@ pub fn replace_from_settings(
     let resolved = resolve_position(position, scale);
     island.set_h_align(horizontal_align(resolved.spot.horizontal));
     island.set_v_align(vertical_align(resolved.spot.vertical));
-    place_resolved(previous.handle, scale, previous.frame, resolved);
+    place_resolved(island, previous.handle, scale, previous.frame, resolved);
     placed.set(Some(Placed {
         handle: previous.handle,
         scale,
@@ -159,14 +160,29 @@ fn resolve_position(position: &Position, scale: f64) -> Resolved {
         Resolved {
             spot,
             work_area,
-            over_menu_bar: false,
+            camera: None,
         }
     })
 }
 
-fn place_resolved(handle: WindowHandle, scale: f64, frame: LogicalSize, resolved: Resolved) {
-    set_over_menu_bar(handle, resolved.over_menu_bar);
+fn place_resolved(
+    island: &IslandWindow,
+    handle: WindowHandle,
+    scale: f64,
+    frame: LogicalSize,
+    resolved: Resolved,
+) {
+    let notch = resolved.camera.is_some();
+    set_over_menu_bar(handle, notch);
+    island.set_notch(notch);
+    if let Some(camera) = resolved.camera {
+        island.set_notch_gap(notch_gap(camera, scale));
+    }
     place_frame(handle, scale, frame, resolved.spot, resolved.work_area);
+}
+
+fn notch_gap(camera: ScreenRect, scale: f64) -> f32 {
+    (f64::from(camera.width()) / scale) as f32
 }
 
 fn place_frame(
@@ -217,4 +233,20 @@ pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
 
 fn rgb(color: slint::Color) -> u32 {
     colorref(color.red(), color.green(), color.blue())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_notch_gap_is_the_camera_width_in_island_px() {
+        let camera = ScreenRect {
+            left: 1542,
+            top: 0,
+            right: 1912,
+            bottom: 64,
+        };
+        assert_eq!(notch_gap(camera, 2.0), 185.0);
+    }
 }

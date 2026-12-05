@@ -10,7 +10,7 @@ use crate::platform::Monitor;
 pub struct Resolved {
     pub spot: Spot,
     pub work_area: ScreenRect,
-    pub over_menu_bar: bool,
+    pub camera: Option<ScreenRect>,
 }
 
 pub fn resolve(position: &Position, monitors: &[Monitor], margin: i32) -> Option<Resolved> {
@@ -34,7 +34,7 @@ fn resolve_notch(monitors: &[Monitor]) -> Option<Resolved> {
     Some(Resolved {
         spot,
         work_area: monitor.frame,
-        over_menu_bar: true,
+        camera: Some(camera),
     })
 }
 
@@ -61,7 +61,7 @@ fn resolve_on(
     Some(Resolved {
         spot,
         work_area,
-        over_menu_bar: false,
+        camera: None,
     })
 }
 
@@ -234,7 +234,7 @@ mod tests {
             Some(Resolved {
                 spot: spot(1727, 0, HorizontalAnchor::Center, VerticalAnchor::Top),
                 work_area: work(0, 0, 3456, 2234),
-                over_menu_bar: true,
+                camera: Some(work(1542, 0, 1912, 64)),
             })
         );
     }
@@ -251,7 +251,7 @@ mod tests {
             Some(Resolved {
                 spot: spot(1727, 0, HorizontalAnchor::Center, VerticalAnchor::Top),
                 work_area: work(0, 0, 3456, 2234),
-                over_menu_bar: true,
+                camera: Some(work(1542, 0, 1912, 64)),
             })
         );
     }
