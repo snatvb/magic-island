@@ -1,7 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -9,11 +8,10 @@ use crate::platform::{
     RUN_KEY, autostart_command, carry_over_autostart, disable_autostart, double_click_time,
     enable_autostart, set_window_shown,
 };
-use slint::{ComponentHandle, Timer, TimerMode};
+use slint::{Timer, TimerMode};
 
-use crate::NORMAL_WINDOW;
-use crate::placement::{Placed, paint_title_bar_once_created, show_in_front};
-use crate::{AboutWindow, IslandTray, Theme};
+use crate::IslandTray;
+use crate::placement::Placed;
 
 pub const AUTOSTART_NAME: &str = "magic-island";
 const OLD_AUTOSTART_NAME: &str = "agent-island";
@@ -144,7 +142,7 @@ pub fn wire_tray(
     placed: Rc<Cell<Option<Placed>>>,
     user_hidden: Rc<Cell<bool>>,
     wake: Sender<()>,
-    about: Rc<RefCell<Option<AboutWindow>>>,
+    open_about: Rc<dyn Fn()>,
     open_settings: Rc<dyn Fn()>,
     open_usage: Rc<dyn Fn()>,
 ) {
@@ -177,7 +175,7 @@ pub fn wire_tray(
     });
 
     tray.on_open_about(move || {
-        show_about(&about);
+        open_about();
     });
 
     wire_icon_clicks(tray, Rc::clone(&open_settings));
@@ -193,35 +191,6 @@ pub fn wire_tray(
     tray.on_quit(|| {
         let _ = slint::quit_event_loop();
     });
-}
-
-fn show_about(slot: &RefCell<Option<AboutWindow>>) {
-    let mut slot = slot.borrow_mut();
-    if slot.is_none() {
-        NORMAL_WINDOW.store(true, Ordering::Relaxed);
-        let created = AboutWindow::new();
-        NORMAL_WINDOW.store(false, Ordering::Relaxed);
-        match created {
-            Ok(window) => {
-                window.set_version(env!("CARGO_PKG_VERSION").into());
-                let theme = window.global::<Theme>();
-                paint_title_bar_once_created(
-                    &window,
-                    theme.get_ground(),
-                    theme.get_label(),
-                    theme.get_separator(),
-                );
-                *slot = Some(window);
-            }
-            Err(error) => {
-                eprintln!("about: {error}");
-                return;
-            }
-        }
-    }
-    if let Some(window) = slot.as_ref() {
-        show_in_front(window.window());
-    }
 }
 
 #[cfg(test)]

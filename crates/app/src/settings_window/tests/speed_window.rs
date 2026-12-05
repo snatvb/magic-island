@@ -7,7 +7,8 @@ fn the_speed_window_controls_start_at_the_saved_choices_and_save_their_clicks() 
     let path = scratch
         .file("show_speed = true\nisland_speed_window = \"15s\"\nrow_speed_window = \"2m\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_island_window(),
@@ -57,7 +58,8 @@ fn the_speed_window_controls_go_dim_while_the_speed_is_off() {
     let scratch = Scratch::new("speed-windows-dimmed");
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     assert!(
         state(&window).get_island_window_dimmed(),
@@ -93,7 +95,8 @@ fn the_speed_window_controls_default_to_60s_and_5m_when_the_file_says_nothing() 
     let scratch = Scratch::new("speed-windows-default");
     let path = scratch.file("session_filters = []\nshow_speed = true\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_island_window(),
@@ -111,7 +114,8 @@ fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
     let scratch = Scratch::new("speed-windows-unknown-index");
     let path = scratch.file("show_speed = true\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     state(&window).invoke_island_window_changed(SpeedWindow::S5.index() as i32);
     state(&window).invoke_row_window_changed(SpeedWindow::S5.index() as i32);
@@ -177,7 +181,8 @@ fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
     let scratch = Scratch::new("speed-mode-save");
     let path = scratch.file("show_speed = true\nisland_speed_mode = \"combined\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_island_speed_mode(),
@@ -238,7 +243,8 @@ fn the_speed_controls_wake_the_data_loop() {
     let scratch = Scratch::new("speed-wake");
     let path = scratch.file("session_filters = []\nshow_speed = true\n");
     let (panel, events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     state(&window).invoke_show_speed_changed(0);
     assert_woken(&events);
@@ -258,7 +264,8 @@ fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
     let scratch = Scratch::new("speed-mode-inert");
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     assert!(
         state(&window).get_island_speed_mode_dimmed(),
@@ -287,7 +294,7 @@ fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
     assert_eq!(before, after, "a click on the dimmed control saved");
 }
 
-fn speed_mode_row_y(window: &SettingsWindow, panel: &SettingsPanel) -> Option<f32> {
+fn speed_mode_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = speed_mode_segment_x(window, 1.0);
     for step in 0..200 {
         let y = 40.0 + step as f32 * 2.0;

@@ -128,7 +128,8 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
     let scratch = Scratch::new("time-mark-segments");
     let path = scratch.file("session_filters = []\ntime_mark = \"off\"\n");
     let (panel, events) = started_island(&path, Some(path.clone()), &[]);
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_time_mark(),

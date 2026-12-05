@@ -2,7 +2,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak as RcWeak};
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,12 +13,11 @@ use magic_island_core::pricing::{
 use magic_island_core::settings::{Position, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
-use crate::NORMAL_WINDOW;
 use crate::bridge;
 use crate::config;
 use crate::data::{Clock, DataEvent};
-use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
-use crate::{IslandWindow, PriceRowView, SettingsState, SettingsWindow, Theme};
+use crate::placement::{Placed, replace_from_settings};
+use crate::{AppWindow, IslandWindow, PriceRowView, SettingsState};
 use price_format::{
     PRICED_BY_AGENT, builtin_text, own_price_text, price_texts, price_values, tier_texts,
     untiered_texts,
@@ -28,7 +26,7 @@ use price_format::{
 mod choices;
 mod price_format;
 
-fn state(window: &SettingsWindow) -> SettingsState<'_> {
+fn state(window: &AppWindow) -> SettingsState<'_> {
     window.global::<SettingsState>()
 }
 
@@ -314,7 +312,7 @@ pub struct SettingsPanel {
     settings_file: Option<PathBuf>,
     data_events: Sender<DataEvent>,
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
-    window: RefCell<Option<Weak<SettingsWindow>>>,
+    window: RefCell<Option<Weak<AppWindow>>>,
     rows: RefCell<Vec<PriceRow>>,
     errors: RefCell<Vec<String>>,
     built_from: RefCell<BTreeMap<String, ModelPrice>>,
@@ -358,38 +356,13 @@ impl SettingsPanel {
         panel
     }
 
-    pub fn open(self: &Rc<SettingsPanel>, slot: &RefCell<Option<SettingsWindow>>) {
-        if slot.borrow().is_none() {
-            NORMAL_WINDOW.store(true, Ordering::Relaxed);
-            let created = SettingsWindow::new();
-            NORMAL_WINDOW.store(false, Ordering::Relaxed);
-            match created {
-                Ok(window) => {
-                    self.attach(&window);
-                    let theme = window.global::<Theme>();
-                    paint_title_bar_once_created(
-                        &window,
-                        theme.get_ground(),
-                        theme.get_label(),
-                        theme.get_separator(),
-                    );
-                    *slot.borrow_mut() = Some(window);
-                }
-                Err(error) => {
-                    eprintln!("settings: {error}");
-                    return;
-                }
-            }
-        }
+    pub fn open(&self) {
         self.flush_pending();
         self.set_status("", true);
         self.rebuild();
-        if let Some(window) = slot.borrow().as_ref() {
-            crate::placement::show_in_front(window.window());
-        }
     }
 
-    fn attach(self: &Rc<SettingsPanel>, window: &SettingsWindow) {
+    pub fn attach(self: &Rc<SettingsPanel>, window: &AppWindow) {
         *self.window.borrow_mut() = Some(window.as_weak());
         state(window).set_rows(ModelRc::from(self.views.clone()));
         let for_edit = Rc::clone(self);
@@ -423,7 +396,7 @@ impl SettingsPanel {
         self.bind_choices(window);
     }
 
-    fn shown(&self) -> Option<SettingsWindow> {
+    fn shown(&self) -> Option<AppWindow> {
         self.window.borrow().as_ref().and_then(Weak::upgrade)
     }
 

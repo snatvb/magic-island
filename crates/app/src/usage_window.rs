@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -12,19 +11,17 @@ use magic_island_core::session::Provider;
 use magic_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::NORMAL_WINDOW;
 use crate::bridge::{LOW_LEFT, bar_kind, format_reset, provider_key, shown_left};
 use crate::data::DataEvent;
-use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::{
-    ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry, UsageLimit,
-    UsageState, UsageType, UsageWindow,
+    AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry,
+    UsageLimit, UsageState, UsageType,
 };
 
 mod curve;
 use curve::outline;
 
-fn state(window: &UsageWindow) -> UsageState<'_> {
+fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
 }
 
@@ -42,7 +39,7 @@ pub(crate) struct Palette {
 
 #[derive(Default)]
 pub struct UsageShared {
-    window: Option<slint::Weak<UsageWindow>>,
+    window: Option<slint::Weak<AppWindow>>,
     report: Option<UsageReport>,
     limits: Vec<UsageLimit>,
 }
@@ -88,42 +85,17 @@ impl UsagePanel {
         }
     }
 
-    pub fn open(self: &Rc<Self>, slot: &RefCell<Option<UsageWindow>>) {
-        if slot.borrow().is_none() {
-            NORMAL_WINDOW.store(true, Ordering::Relaxed);
-            let created = new_usage_window();
-            NORMAL_WINDOW.store(false, Ordering::Relaxed);
-            match created {
-                Ok(window) => {
-                    self.attach(&window);
-                    let theme = window.global::<Theme>();
-                    paint_title_bar_once_created(
-                        &window,
-                        theme.get_ground(),
-                        theme.get_label(),
-                        theme.get_separator(),
-                    );
-                    *slot.borrow_mut() = Some(window);
-                }
-                Err(error) => {
-                    eprintln!("usage: {error}");
-                    return;
-                }
-            }
-        }
-        if let Some(window) = slot.borrow().as_ref() {
-            show_in_front(window.window());
-            let limits = {
-                let mut shared = self.handle.lock().unwrap();
-                shared.window = Some(window.as_weak());
-                shared.limits.clone()
-            };
-            state(window).set_limits(model(limits));
-            self.request(window);
-        }
+    pub fn open(&self, window: &AppWindow) {
+        let limits = {
+            let mut shared = self.handle.lock().unwrap();
+            shared.window = Some(window.as_weak());
+            shared.limits.clone()
+        };
+        state(window).set_limits(model(limits));
+        self.request(window);
     }
 
-    fn attach(self: &Rc<Self>, window: &UsageWindow) {
+    pub fn attach(self: &Rc<Self>, window: &AppWindow) {
         let for_period = Rc::clone(self);
         state(window).on_period_chosen(move |index| {
             let Some(window) = for_period.window() else {
@@ -167,7 +139,7 @@ impl UsagePanel {
         });
     }
 
-    fn window(&self) -> Option<UsageWindow> {
+    fn window(&self) -> Option<AppWindow> {
         self.handle
             .lock()
             .unwrap()
@@ -176,7 +148,7 @@ impl UsagePanel {
             .and_then(slint::Weak::upgrade)
     }
 
-    fn request(&self, window: &UsageWindow) {
+    fn request(&self, window: &AppWindow) {
         state(window).set_requested_period(state(window).get_period());
         state(window).set_loading(true);
         state(window).set_hovered(false);
@@ -188,14 +160,14 @@ impl UsagePanel {
         }
     }
 
-    fn render_current(&self, window: &UsageWindow) {
+    fn render_current(&self, window: &AppWindow) {
         let report = self.handle.lock().unwrap().report.clone();
         if let Some(report) = report {
             render(window, &report);
         }
     }
 
-    fn hover(&self, window: &UsageWindow, share: f64) {
+    fn hover(&self, window: &AppWindow, share: f64) {
         let shared = self.handle.lock().unwrap();
         let Some(report) = shared.report.as_ref() else {
             return;
@@ -270,8 +242,8 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     render(&window, &report);
 }
 
-pub(crate) fn new_usage_window() -> Result<UsageWindow, slint::PlatformError> {
-    let window = UsageWindow::new()?;
+pub(crate) fn new_usage_window() -> Result<AppWindow, slint::PlatformError> {
+    let window = AppWindow::new()?;
     let view = chart_view(&window);
     state(&window).on_draw_plot(move |width, height, line, layers| {
         plot_image(
@@ -287,7 +259,7 @@ pub(crate) fn new_usage_window() -> Result<UsageWindow, slint::PlatformError> {
     Ok(window)
 }
 
-fn render(window: &UsageWindow, report: &UsageReport) {
+fn render(window: &AppWindow, report: &UsageReport) {
     let tokens = state(window).get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
     let amount = if tokens {
@@ -382,7 +354,7 @@ fn provider_colour(palette: &Palette, provider: Provider) -> slint::Color {
     }
 }
 
-fn palette(window: &UsageWindow) -> Palette {
+fn palette(window: &AppWindow) -> Palette {
     let theme = window.global::<Theme>();
     Palette {
         claude: theme.get_claude(),
@@ -553,7 +525,7 @@ pub(crate) struct ChartView {
     height: f64,
 }
 
-fn chart_view(window: &UsageWindow) -> ChartView {
+fn chart_view(window: &AppWindow) -> ChartView {
     let geometry = window.global::<ChartGeometry>();
     ChartView {
         width: f64::from(geometry.get_view_width()),

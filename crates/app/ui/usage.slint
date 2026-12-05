@@ -1,5 +1,5 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, AgentIcon, RefreshIcon } from "common.slint";
-import { Palette, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType, ChartLayer, ChartTipRow, ChartTick, UsageLimit } from "usage_state.slint";
 
 component Cell inherits Rectangle {
@@ -366,16 +366,7 @@ component LimitStripItem inherits Rectangle {
     }
 }
 
-export component UsageWindow inherits Window {
-    title: "Usage";
-    icon: @image-url("assets/tray.png");
-    default-font-family: "Bahnschrift";
-    background: Theme.ground;
-    preferred-width: 712px;
-    preferred-height: 620px;
-    min-width: 560px;
-    min-height: 420px;
-
+export component UsagePage inherits Rectangle {
     property <length> margin: 20px;
     out property <length> chart-x: for-chart.absolute-position.x;
     out property <length> chart-y: for-chart.absolute-position.y;
@@ -405,10 +396,9 @@ export component UsageWindow inherits Window {
     out property <length> totals-width: totals-row.width;
     out property <length> totals-height: totals-row.height;
 
-    init => {
-        Palette.color-scheme = ColorScheme.dark;
-    }
     VerticalLayout {
+        width: 100%;
+        height: 100%;
         padding-top: root.margin;
         padding-bottom: root.margin;
         padding-left: root.margin;

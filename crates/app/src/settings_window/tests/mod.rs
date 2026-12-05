@@ -1,4 +1,5 @@
 use super::*;
+use crate::app_window::Page;
 use crate::data::SpeedWindowSwitches;
 use chrono::{DateTime, Utc};
 use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
@@ -12,6 +13,9 @@ use magic_island_core::settings::{
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::path::Path;
+use std::sync::atomic::Ordering;
+
+const SIDEBAR_WIDTH: u32 = 160;
 use std::sync::mpsc;
 
 mod autosave;
@@ -202,7 +206,7 @@ fn hand_edit(path: &Path, from: &str, to: &str) {
     std::fs::write(path, text.replace(from, to)).unwrap();
 }
 
-fn click(window: &SettingsWindow, x: f32, y: f32) {
+fn click(window: &AppWindow, x: f32, y: f32) {
     let position = slint::LogicalPosition::new(x, y);
     window
         .window()
@@ -224,7 +228,7 @@ fn segment_x(x: f32, width: f32, segments: f32, index: f32) -> f32 {
     x + width * (index + 0.5) / segments
 }
 
-fn speed_mode_segment_x(window: &SettingsWindow, index: f32) -> f32 {
+fn speed_mode_segment_x(window: &AppWindow, index: f32) -> f32 {
     segment_x(
         window.get_speed_mode_control_x(),
         window.get_speed_mode_control_width(),

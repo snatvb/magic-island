@@ -4,8 +4,9 @@ import { Odometer, OdometerGlyph } from "odometer.slint";
 import { Ring } from "ring.slint";
 export { Theme } from "common.slint";
 export { OdometerGlyph, OdometerProbe } from "odometer.slint";
-export { UsageWindow, ChartGeometry } from "usage.slint";
-export { SettingsWindow, PriceRowView } from "settings.slint";
+export { ChartGeometry } from "usage.slint";
+export { AppWindow } from "app_window.slint";
+export { PriceRowView } from "settings.slint";
 export { UsageState } from "usage_state.slint";
 export { SettingsState } from "settings_state.slint";
 export { RingPalette } from "ring.slint";
@@ -859,37 +860,5 @@ export component IslandTray inherits SystemTrayIcon {
                 root.quit();
             }
         }
-    }
-}
-
-export component AboutWindow inherits Window {
-    title: "About Magic Island";
-    icon: @image-url("assets/tray.png");
-    default-font-family: "Bahnschrift";
-    background: Theme.ground;
-    in property <string> version;
-    preferred-width: 340px;
-    preferred-height: 220px;
-    init => {
-        Palette.color-scheme = ColorScheme.dark;
-    }
-    VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
-        alignment: center;
-        Text {
-            text: "Magic Island";
-            color: Theme.label;
-            horizontal-alignment: center;
-            font-size: 16px;
-            font-weight: 600;
-        }
-        Text {
-            text: "Version " + root.version;
-            color: Theme.secondary;
-            horizontal-alignment: center;
-            font-size: 12px;
-        }
-        AboutSlint { }
     }
 }

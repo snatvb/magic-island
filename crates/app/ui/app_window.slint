@@ -1,0 +1,157 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "common.slint";
+import { UsagePage } from "usage.slint";
+import { SettingsPage } from "settings.slint";
+import { AboutPage } from "about.slint";
+
+component SidebarItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 32px;
+    border-radius: 8px;
+    background: root.selected ? Theme.card : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.label : Theme.secondary;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component AppearancePage inherits Rectangle {
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 24px;
+        padding-top: 16px;
+        Text {
+            text: "Appearance";
+            color: Theme.label;
+            font-size: 26px;
+            font-weight: 700;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Magic Island";
+    icon: @image-url("assets/tray.png");
+    default-font-family: "Bahnschrift";
+    background: Theme.ground;
+    preferred-width: 880px;
+    preferred-height: 660px;
+    min-width: 720px;
+    min-height: 420px;
+
+    in-out property <int> page: 0;
+    callback page-chosen(int);
+    in property <string> version;
+    property <length> sidebar-width: 160px;
+
+    out property <length> chart-x: usage-page.chart-x;
+    out property <length> chart-y: usage-page.chart-y;
+    out property <length> chart-width: usage-page.chart-width;
+    out property <length> line-x: usage-page.line-x;
+    out property <length> card-x: usage-page.card-x;
+    out property <length> card-y: usage-page.card-y;
+    out property <length> card-width: usage-page.card-width;
+    out property <length> card-height: usage-page.card-height;
+    out property <length> content-x: usage-page.content-x;
+    out property <length> content-right: usage-page.content-right;
+    out property <length> scroll-right: usage-page.scroll-right;
+    out property <length> scrolled-by: usage-page.scrolled-by;
+    out property <length> period-switch-right: usage-page.period-switch-right;
+    out property <length> refresh-x: usage-page.refresh-x;
+    out property <length> refresh-y: usage-page.refresh-y;
+    out property <length> refresh-width: usage-page.refresh-width;
+    out property <length> refresh-height: usage-page.refresh-height;
+    out property <length> refresh-right: usage-page.refresh-right;
+    out property <MouseCursor> refresh-cursor: usage-page.refresh-cursor;
+    out property <length> types-x: usage-page.types-x;
+    out property <length> types-y: usage-page.types-y;
+    out property <length> types-width: usage-page.types-width;
+    out property <length> legend-y: usage-page.legend-y;
+    out property <length> totals-x: usage-page.totals-x;
+    out property <length> totals-y: usage-page.totals-y;
+    out property <length> totals-width: usage-page.totals-width;
+    out property <length> totals-height: usage-page.totals-height;
+    out property <length> period-control-x: settings-page.period-control-x;
+    out property <length> period-control-width: settings-page.period-control-width;
+    out property <length> outer-control-x: settings-page.outer-control-x;
+    out property <length> outer-control-width: settings-page.outer-control-width;
+    out property <length> speed-mode-control-x: settings-page.speed-mode-control-x;
+    out property <length> speed-mode-control-width: settings-page.speed-mode-control-width;
+    out property <length> island-window-control-x: settings-page.island-window-control-x;
+    out property <length> island-window-control-width: settings-page.island-window-control-width;
+    out property <MouseCursor> period-segment-cursor: settings-page.period-segment-cursor;
+    out property <MouseCursor> add-cursor: settings-page.add-cursor;
+    out property <MouseCursor> reset-cursor: settings-page.reset-cursor;
+
+    init => {
+        Palette.color-scheme = ColorScheme.dark;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.sidebar-width;
+        height: root.height;
+        VerticalLayout {
+            width: 100%;
+            height: 100%;
+            padding: 12px;
+            spacing: 4px;
+            alignment: start;
+            for name[index] in ["Usage", "Settings", "Appearance", "About"] : SidebarItem {
+                label: name;
+                selected: root.page == index;
+                clicked => {
+                    root.page = index;
+                    root.page-chosen(index);
+                }
+            }
+        }
+    }
+    usage-page := UsagePage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        visible: root.page == 0;
+    }
+    settings-page := SettingsPage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        visible: root.page == 1;
+    }
+    AppearancePage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        visible: root.page == 2;
+    }
+    about-page := AboutPage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        version: root.version;
+        visible: root.page == 3;
+    }
+}

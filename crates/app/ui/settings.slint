@@ -1,19 +1,11 @@
-import { Palette, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { PriceRowView, IosInput, PriceRow } from "settings_prices.slint";
 import { SettingsState } from "settings_state.slint";
 export { PriceRowView } from "settings_prices.slint";
 
-export component SettingsWindow inherits Window {
-    title: "Magic Island — Settings";
-    icon: @image-url("assets/tray.png");
-    default-font-family: "Bahnschrift";
-    background: Theme.ground;
-    preferred-width: 720px;
-    preferred-height: 640px;
-    min-width: 560px;
-    min-height: 360px;
+export component SettingsPage inherits Rectangle {
     out property <length> period-control-x: for-period.absolute-position.x;
     out property <length> period-control-width: for-period.width;
     out property <length> outer-control-x: island-card.outer-control-x;
@@ -25,10 +17,9 @@ export component SettingsWindow inherits Window {
     out property <MouseCursor> period-segment-cursor: for-period.segment-cursor;
     out property <MouseCursor> add-cursor: add-touch.mouse-cursor;
     out property <MouseCursor> reset-cursor: reset-touch.mouse-cursor;
-    init => {
-        Palette.color-scheme = ColorScheme.dark;
-    }
     scroll := ScrollView {
+        width: 100%;
+        height: 100%;
         VerticalLayout {
             width: scroll.visible-width;
             alignment: start;

@@ -9,7 +9,7 @@ use magic_island_core::settings::{
 use slint::{ModelRc, SharedString, VecModel};
 
 use super::{SettingsPanel, ShareRingsHandle, state};
-use crate::SettingsWindow;
+use crate::AppWindow;
 use crate::config;
 use crate::data::DataEvent;
 use crate::island_size;
@@ -22,7 +22,7 @@ pub(super) fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
 }
 
 impl SettingsPanel {
-    pub(super) fn bind_choices(self: &Rc<Self>, window: &SettingsWindow) {
+    pub(super) fn bind_choices(self: &Rc<Self>, window: &AppWindow) {
         self.bind_choice(
             window,
             &SHARE_RINGS,
@@ -102,11 +102,11 @@ impl SettingsPanel {
 
     fn bind_choice<C: Choice>(
         self: &Rc<Self>,
-        window: &SettingsWindow,
+        window: &AppWindow,
         stored: &'static Stored<C>,
-        set_selected: fn(&SettingsWindow, i32),
-        set_options: fn(&SettingsWindow, ModelRc<SharedString>),
-        register: impl FnOnce(&SettingsWindow, Box<dyn FnMut(i32)>),
+        set_selected: fn(&AppWindow, i32),
+        set_options: fn(&AppWindow, ModelRc<SharedString>),
+        register: impl FnOnce(&AppWindow, Box<dyn FnMut(i32)>),
         on_choice: fn(&SettingsPanel, C),
     ) {
         set_options(window, options_model(labels::<C>()));
@@ -126,7 +126,7 @@ impl SettingsPanel {
         );
     }
 
-    fn bind_island_size(self: &Rc<Self>, window: &SettingsWindow) {
+    fn bind_island_size(self: &Rc<Self>, window: &AppWindow) {
         state(window).set_island_size_options(options_model(island_size_labels()));
         if let Some(index) =
             offered_index(island_size::resolved(self.settings.borrow().island_size))
@@ -293,7 +293,7 @@ impl SettingsPanel {
         self.redraw_rings();
     }
 
-    fn repaint_speed_dimming(&self, window: &SettingsWindow) {
+    fn repaint_speed_dimming(&self, window: &AppWindow) {
         let (mode_dimmed, island_dimmed, row_dimmed) = speed_dimming(&self.settings.borrow());
         state(window).set_island_speed_mode_dimmed(mode_dimmed);
         state(window).set_island_window_dimmed(island_dimmed);

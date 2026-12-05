@@ -73,7 +73,8 @@ fn the_speed_control_starts_at_the_saved_choice() {
         let scratch = Scratch::new("k10-speed-start");
         let path = scratch.file(text);
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-        let window = SettingsWindow::new().expect("settings window on the software platform");
+        let window = AppWindow::new().expect("settings window on the software platform");
+        window.set_page(Page::Settings as i32);
         panel.attach(&window);
         assert_eq!(state(&window).get_show_speed(), chosen, "{text:?}");
     }
@@ -129,7 +130,8 @@ fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
     );
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     panel.attach(&window);
     state(&window).invoke_show_speed_changed(1);
     assert!(panel.settings.borrow().show_speed);
@@ -249,7 +251,8 @@ fn arrow_cursor() -> MouseCursorInner {
 #[test]
 fn an_active_segment_shows_the_pointer_and_a_dimmed_one_the_arrow() {
     crate::test_platform::install();
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     assert_eq!(window.get_period_segment_cursor(), pointer_cursor());
     state(&window).set_share_period_dimmed(true);
     assert_eq!(window.get_period_segment_cursor(), arrow_cursor());
@@ -258,13 +261,15 @@ fn an_active_segment_shows_the_pointer_and_a_dimmed_one_the_arrow() {
 #[test]
 fn the_add_action_shows_the_pointer_cursor() {
     crate::test_platform::install();
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     assert_eq!(window.get_add_cursor(), pointer_cursor());
 }
 
 #[test]
 fn the_reset_action_shows_the_pointer_cursor() {
     crate::test_platform::install();
-    let window = SettingsWindow::new().expect("settings window on the software platform");
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings as i32);
     assert_eq!(window.get_reset_cursor(), pointer_cursor());
 }

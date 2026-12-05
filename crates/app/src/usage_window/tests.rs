@@ -1,5 +1,6 @@
 use super::*;
 use crate::IslandWindow;
+use crate::app_window::Page;
 use crate::bridge;
 use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRings};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
@@ -11,6 +12,8 @@ use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInn
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::sync::mpsc;
+
+const SIDEBAR: usize = 160;
 
 fn utc(instant: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(instant)
@@ -114,12 +117,14 @@ fn report() -> UsageReport {
     }
 }
 
-fn fresh_window() -> UsageWindow {
+fn fresh_window() -> AppWindow {
     crate::test_platform::install();
-    new_usage_window().expect("usage window on the software platform")
+    let window = new_usage_window().expect("usage window on the software platform");
+    window.set_page(Page::Usage as i32);
+    window
 }
 
-fn open_window() -> UsageWindow {
+fn open_window() -> AppWindow {
     let window = fresh_window();
     window
         .show()
@@ -127,7 +132,7 @@ fn open_window() -> UsageWindow {
     window
 }
 
-fn shown(report: UsageReport) -> UsageWindow {
+fn shown(report: UsageReport) -> AppWindow {
     let window = fresh_window();
     state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
@@ -487,7 +492,7 @@ fn the_axis_labels_and_tooltip_follow_the_local_start_of_a_point() {
 fn the_chart_fills_its_column_and_the_last_point_is_drawn_at_its_edge() {
     let window = shown(report());
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let chart_x = window.get_chart_x();
     let chart_width = window.get_chart_width();
     assert!(
@@ -499,7 +504,7 @@ fn the_chart_fills_its_column_and_the_last_point_is_drawn_at_its_edge() {
     let chart_y = window.get_chart_y().round() as usize;
     let right = (chart_x + chart_width.round() as usize) - 2;
     let drawn_at_the_edge = ((chart_y + 2)..(chart_y + 148)).any(|y| {
-        let pixel = &buffer[y * 712 + right];
+        let pixel = &buffer[y * (712 + SIDEBAR) + right];
         pixel.r.max(pixel.g).max(pixel.b) > 60
     });
     assert!(
@@ -768,7 +773,7 @@ fn every_dollar_amount_in_the_window_groups_thousands() {
 
 #[test]
 fn the_totals_row_is_six_even_columns_in_one_line_at_the_wide_size() {
-    let (window, buffer) = window_at(&report(), 712, 760);
+    let (window, buffer) = window_at(&report(), 712 + SIDEBAR, 760);
     let x0 = window.get_totals_x().round() as usize;
     let y0 = window.get_totals_y().round() as usize;
     let width = window.get_totals_width().round() as usize;
@@ -778,7 +783,7 @@ fn the_totals_row_is_six_even_columns_in_one_line_at_the_wide_size() {
         "the totals row wraps at 712 px: {height} px tall"
     );
     let lit = |x: usize, y: usize| {
-        let pixel = &buffer[y * 712 + x];
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
         pixel.r.max(pixel.g).max(pixel.b) > 60
     };
     let column = width / 6;
@@ -809,7 +814,7 @@ fn the_totals_row_is_six_even_columns_in_one_line_at_the_wide_size() {
 
 #[test]
 fn the_totals_row_wraps_into_two_rows_of_three_at_the_minimum_width() {
-    let (window, buffer) = window_at(&report(), 560, 760);
+    let (window, buffer) = window_at(&report(), 560 + SIDEBAR, 760);
     let x0 = window.get_totals_x().round() as usize;
     let y0 = window.get_totals_y().round() as usize;
     let width = window.get_totals_width().round() as usize;
@@ -819,7 +824,7 @@ fn the_totals_row_wraps_into_two_rows_of_three_at_the_minimum_width() {
         "the totals row is not two rows of three at 560 px: {height} px tall"
     );
     let lit = |x: usize, y: usize| {
-        let pixel = &buffer[y * 560 + x];
+        let pixel = &buffer[y * (560 + SIDEBAR) + x];
         pixel.r.max(pixel.g).max(pixel.b) > 60
     };
     let column = width / 3;
@@ -993,14 +998,14 @@ fn runs(
 fn the_total_is_drawn_whole_inside_the_scroll_area() {
     let window = shown(report());
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let white = |x: usize, y: usize| {
-        let p = &buffer[y * 712 + x];
+        let p = &buffer[y * (712 + SIDEBAR) + x];
         p.r > 200 && p.g > 200 && p.b > 200
     };
-    let stray = (185..212).any(|y| (0..20).any(|x| white(x, y)));
+    let stray = (185..212).any(|y| (SIDEBAR..SIDEBAR + 20).any(|x| white(x, y)));
     assert!(!stray, "text is painted inside the left padding");
-    let first = runs(185, 212, 20, 260, white)
+    let first = runs(185, 212, SIDEBAR + 20, SIDEBAR + 260, white)
         .into_iter()
         .next()
         .expect("nothing is drawn in the total row");
@@ -1015,14 +1020,14 @@ fn the_total_is_drawn_whole_inside_the_scroll_area() {
 fn the_agent_rows_carry_a_dot_in_their_colour() {
     let window = shown(report());
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let orange = |x: usize, y: usize| {
-        let p = &buffer[y * 712 + x];
+        let p = &buffer[y * (712 + SIDEBAR) + x];
         p.r > 150 && p.g > 60 && p.g < 180 && p.b < 140
     };
-    let stray = (220..310).any(|y| (0..20).any(|x| orange(x, y)));
+    let stray = (220..310).any(|y| (SIDEBAR..SIDEBAR + 20).any(|x| orange(x, y)));
     assert!(!stray, "the dot is painted inside the left padding");
-    let dot = runs(220, 310, 20, 36, orange);
+    let dot = runs(220, 310, SIDEBAR + 20, SIDEBAR + 36, orange);
     assert!(
         !dot.is_empty(),
         "no orange dot left of the agent name in rows 220..310"
@@ -1030,10 +1035,10 @@ fn the_agent_rows_carry_a_dot_in_their_colour() {
     let report_with_models = report();
     state(&window).set_breakdown_choice(1);
     render(&window, &report_with_models);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let has_dot = (420..620).any(|y| {
-        (20..30).any(|x| {
-            let p = &buffer[y * 712 + x];
+        (SIDEBAR + 20..SIDEBAR + 30).any(|x| {
+            let p = &buffer[y * (712 + SIDEBAR) + x];
             (p.r > 150 && p.g > 60 && p.g < 180 && p.b < 140)
                 || (p.b > 150 && p.b as i16 - p.r as i16 > 100)
         })
@@ -1045,12 +1050,12 @@ fn the_agent_rows_carry_a_dot_in_their_colour() {
 fn agent_names_are_drawn_not_elided_at_the_real_window_size() {
     let window = shown(report());
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let white = |x: usize, y: usize| {
-        let pixel = &buffer[y * 712 + x];
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
         pixel.r > 200 && pixel.g > 200 && pixel.b > 200
     };
-    let longest = runs(180, 360, 38, 100, white)
+    let longest = runs(180, 360, SIDEBAR + 38, SIDEBAR + 100, white)
         .into_iter()
         .map(|(from, to)| to - from)
         .max()
@@ -1069,11 +1074,12 @@ fn the_agents_list_stays_packed_under_the_total_in_a_tall_window() {
     state(&window).set_loading(false);
     state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 1100);
-    let bands: Vec<(usize, usize)> = lit_bands(&buffer, 712, 1100, 58, 78)
-        .into_iter()
-        .filter(|band| band.0 >= 180)
-        .collect();
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 1100);
+    let bands: Vec<(usize, usize)> =
+        lit_bands(&buffer, 712 + SIDEBAR, 1100, SIDEBAR + 58, SIDEBAR + 78)
+            .into_iter()
+            .filter(|band| band.0 >= 180)
+            .collect();
     assert!(
         bands.len() >= 3,
         "only {} text bands cross the agent-name column below the top bar",
@@ -1099,20 +1105,20 @@ fn the_dominant_layers_line_is_drawn_in_its_own_colour() {
     report.points[2].providers = Some(vec![used(Provider::Claude, 5200.00, 300_000_000)]);
     let window = shown(report);
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let chart_x = window.get_chart_x().round() as usize;
     let chart_y = window.get_chart_y().round() as usize;
     let chart_w = window.get_chart_width().round() as usize;
     let x = chart_x + chart_w - 4;
     let top = (chart_y + 2..chart_y + 140)
         .find(|&y| {
-            let pixel = &buffer[y * 712 + x];
+            let pixel = &buffer[y * (712 + SIDEBAR) + x];
             let high = pixel.r.max(pixel.g).max(pixel.b);
             let low = pixel.r.min(pixel.g).min(pixel.b);
             high > 60 && high.saturating_sub(low) > 40
         })
         .expect("the chart stays empty");
-    let pixel = &buffer[top * 712 + x];
+    let pixel = &buffer[top * (712 + SIDEBAR) + x];
     assert!(
         pixel.r > pixel.b,
         "the first lit pixel at x={x} is rgb({}, {}, {}), not the dominant layer's colour",
@@ -1141,9 +1147,9 @@ fn the_last_breakdown_row_is_reachable_by_scrolling() {
     state(&window).set_loading(false);
     state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
-    let before = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let before = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     state(&window).set_scroll_y(400.0);
-    let after = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let after = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     assert_ne!(before, after, "scrolling does not move the content");
     assert!(
         state(&window).get_scroll_y() > 0.0,
@@ -1174,9 +1180,9 @@ fn a_redelivered_report_keeps_the_scroll_and_a_requested_one_goes_to_the_top() {
     let panel = UsagePanel::new(handle.clone());
     panel.refresh();
     deliver(&handle, report.clone());
-    crate::test_platform::render_last_window(712, 620);
+    crate::test_platform::render_last_window((712 + SIDEBAR) as u32, 620);
     state(&window).set_scroll_y(160.0);
-    crate::test_platform::render_last_window(712, 620);
+    crate::test_platform::render_last_window((712 + SIDEBAR) as u32, 620);
     let scrolled = state(&window).get_scroll_y();
     assert!(scrolled > 0.0, "the fixture must scroll");
 
@@ -1272,7 +1278,7 @@ fn a_fresh_reply_ends_the_spinner_and_fills_the_chart() {
     let window = fresh_window();
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
-    let width = 712usize;
+    let width = 712usize + SIDEBAR;
     let lit_in = |buffer: &[slint::Rgb8Pixel], x0: usize, x1: usize, y0: usize, y1: usize| {
         (y0..y1).any(|y| {
             (x0..x1).any(|x| {
@@ -1281,24 +1287,24 @@ fn a_fresh_reply_ends_the_spinner_and_fills_the_chart() {
             })
         })
     };
-    let before = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let before = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     assert!(state(&window).get_loading());
     assert_eq!(state(&window).get_layers().row_count(), 0);
     assert!(
-        lit_in(&before, 640, 700, 70, 110),
+        lit_in(&before, SIDEBAR + 640, SIDEBAR + 700, 70, 110),
         "the spinner area stays dark while loading"
     );
     state(&window).set_requested_period(period_index(UsagePeriod::Days7));
     deliver(&handle, report());
     assert!(!state(&window).get_loading());
     assert_eq!(state(&window).get_layers().row_count(), 2);
-    let after = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let after = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     assert!(
-        !lit_in(&after, 640, 700, 70, 110),
+        !lit_in(&after, SIDEBAR + 640, SIDEBAR + 700, 70, 110),
         "the spinner still shows after the report arrived"
     );
     assert!(
-        lit_in(&after, 120, 620, 240, 400),
+        lit_in(&after, SIDEBAR + 120, SIDEBAR + 620, 240, 400),
         "the chart area stays empty after the report"
     );
 }
@@ -1325,15 +1331,15 @@ fn number_columns_of_the_breakdown_share_one_right_edge() {
     state(&window).set_loading(false);
     state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 760);
-    let width = 712usize;
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 760);
+    let width = 712usize + SIDEBAR;
     let height = 760usize;
     let lit = |x: usize, y: usize| {
         let pixel = &buffer[y * width + x];
         pixel.r.max(pixel.g).max(pixel.b) > 60
     };
     let rows: Vec<usize> = (0..height)
-        .filter(|&y| (0..width).any(|x| lit(x, y)))
+        .filter(|&y| (SIDEBAR..width).any(|x| lit(x, y)))
         .collect();
     let mut bands: Vec<(usize, usize)> = Vec::new();
     for row in rows {
@@ -1346,7 +1352,7 @@ fn number_columns_of_the_breakdown_share_one_right_edge() {
     let second_last = bands[bands.len() - 2];
     let last = bands[bands.len() - 1];
     let right_edge = |band: (usize, usize)| -> usize {
-        (0..676)
+        (SIDEBAR..SIDEBAR + 676)
             .rev()
             .find(|&x| (band.0..=band.1).any(|y| lit(x, y)))
             .unwrap_or(0)
@@ -1391,7 +1397,7 @@ fn limit_bars() -> Vec<LimitBar> {
     ]
 }
 
-fn window_with_limits(bars: &[LimitBar]) -> (UsageWindow, UsageHandle) {
+fn window_with_limits(bars: &[LimitBar]) -> (AppWindow, UsageHandle) {
     let window = fresh_window();
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
@@ -1437,10 +1443,10 @@ fn the_strip_names_the_limits_as_not_known_yet() {
     let (window, _) = window_with_limits(&[]);
     assert_eq!(state(&window).get_limits().row_count(), 0);
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let ink = (130..170).any(|y| {
-        (20..160).any(|x| {
-            let pixel = &buffer[y * 712 + x];
+        (SIDEBAR + 20..SIDEBAR + 160).any(|x| {
+            let pixel = &buffer[y * (712 + SIDEBAR) + x];
             pixel.r.max(pixel.g).max(pixel.b) > 60
         })
     });
@@ -1454,18 +1460,18 @@ fn the_strip_is_visible_above_the_content_at_the_real_size() {
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     push_limits(&handle, &limit_bars(), clock());
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let orange = |x: usize, y: usize| {
-        let pixel = &buffer[y * 712 + x];
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
         pixel.r > 200 && pixel.g > 100 && pixel.g < 200 && pixel.b < 90
     };
-    let strip = (124..168).any(|y| (20..250).any(|x| orange(x, y)));
+    let strip = (124..168).any(|y| (SIDEBAR + 20..SIDEBAR + 250).any(|x| orange(x, y)));
     assert!(strip, "the 5 h limit bar is not drawn in the strip");
     let white = |x: usize, y: usize| {
-        let pixel = &buffer[y * 712 + x];
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
         pixel.r > 200 && pixel.g > 200 && pixel.b > 200
     };
-    let content = (190..230).any(|y| (20..200).any(|x| white(x, y)));
+    let content = (190..230).any(|y| (SIDEBAR + 20..SIDEBAR + 200).any(|x| white(x, y)));
     assert!(content, "the report content does not start below the strip");
 }
 
@@ -1499,7 +1505,7 @@ fn window_at(
     report: &UsageReport,
     width: usize,
     height: usize,
-) -> (UsageWindow, Vec<slint::Rgb8Pixel>) {
+) -> (AppWindow, Vec<slint::Rgb8Pixel>) {
     let window = fresh_window();
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
@@ -1518,7 +1524,7 @@ fn brightness(pixel: &slint::Rgb8Pixel) -> u8 {
 #[test]
 fn the_chart_grows_with_the_window_and_is_drawn_to_its_right_edge() {
     let mut widths = Vec::new();
-    for width in [712usize, 1060] {
+    for width in [(712usize + SIDEBAR), (1060 + SIDEBAR)] {
         let (window, buffer) = window_at(&month_report(), width, 700);
         let chart_x = window.get_chart_x().round() as usize;
         let chart_y = window.get_chart_y().round() as usize;
@@ -1544,13 +1550,13 @@ fn the_chart_grows_with_the_window_and_is_drawn_to_its_right_edge() {
 
 #[test]
 fn opencode_lies_on_the_baseline_where_it_spent_nothing() {
-    let (window, buffer) = window_at(&month_report(), 712, 700);
+    let (window, buffer) = window_at(&month_report(), 712 + SIDEBAR, 700);
     let chart_x = window.get_chart_x().round() as usize;
     let chart_y = window.get_chart_y().round() as usize;
     let chart_width = window.get_chart_width().round() as usize;
     let blue = |pixel: &slint::Rgb8Pixel| pixel.b > 150 && pixel.b as i16 - pixel.r as i16 > 100;
     let columns = (chart_x + 10..chart_x + chart_width / 2)
-        .filter(|&x| (chart_y + 140..chart_y + 150).any(|y| blue(&buffer[y * 712 + x])))
+        .filter(|&x| (chart_y + 140..chart_y + 150).any(|y| blue(&buffer[y * (712 + SIDEBAR) + x])))
         .count();
     assert!(
         columns >= chart_width / 2 - 20,
@@ -1560,32 +1566,32 @@ fn opencode_lies_on_the_baseline_where_it_spent_nothing() {
 
 #[test]
 fn the_type_strip_is_one_bar_without_gaps_and_with_round_ends() {
-    let (window, buffer) = window_at(&month_report(), 712, 700);
+    let (window, buffer) = window_at(&month_report(), 712 + SIDEBAR, 700);
     let x0 = window.get_types_x().round() as usize;
     let y0 = window.get_types_y().round() as usize;
     let width = window.get_types_width().round() as usize;
     let middle = y0 + 5;
     let dark: Vec<usize> = (x0 + 6..x0 + width - 6)
-        .filter(|&x| brightness(&buffer[middle * 712 + x]) <= 60)
+        .filter(|&x| brightness(&buffer[middle * (712 + SIDEBAR) + x]) <= 60)
         .collect();
     assert!(dark.is_empty(), "the bar has dark gaps at x={dark:?}");
     assert!(
-        brightness(&buffer[y0 * 712 + x0]) <= 40,
+        brightness(&buffer[y0 * (712 + SIDEBAR) + x0]) <= 40,
         "the left end of the bar is square"
     );
     assert!(
-        brightness(&buffer[y0 * 712 + x0 + width - 1]) <= 40,
+        brightness(&buffer[y0 * (712 + SIDEBAR) + x0 + width - 1]) <= 40,
         "the right end of the bar is square"
     );
 }
 
 #[test]
 fn each_legend_amount_sits_next_to_its_label() {
-    let (window, buffer) = window_at(&month_report(), 712, 700);
+    let (window, buffer) = window_at(&month_report(), 712 + SIDEBAR, 700);
     let x0 = window.get_types_x().round() as usize;
     let y0 = window.get_legend_y().round() as usize;
     let lit: Vec<usize> = (x0..x0 + 160)
-        .filter(|&x| (y0..y0 + 20).any(|y| brightness(&buffer[y * 712 + x]) > 60))
+        .filter(|&x| (y0..y0 + 20).any(|y| brightness(&buffer[y * (712 + SIDEBAR) + x]) > 60))
         .collect();
     let mut groups: Vec<(usize, usize)> = Vec::new();
     for x in lit {
@@ -1608,7 +1614,7 @@ fn each_legend_amount_sits_next_to_its_label() {
 #[test]
 fn nothing_is_drawn_under_the_scroll_bar_at_any_width() {
     let fluent_scroll_bar = 14.0;
-    for width in [560usize, 712, 1060] {
+    for width in [(560usize + SIDEBAR), 712 + SIDEBAR, (1060 + SIDEBAR)] {
         let (window, buffer) = window_at(&month_report(), width, 700);
         let bar_left = window.get_scroll_right() - fluent_scroll_bar;
         for (part, right) in [
@@ -1632,10 +1638,10 @@ fn nothing_is_drawn_under_the_scroll_bar_at_any_width() {
 
 #[test]
 fn the_tab_switch_offers_only_cost_and_tokens() {
-    let (_, buffer) = window_at(&month_report(), 712, 700);
+    let (_, buffer) = window_at(&month_report(), 712 + SIDEBAR, 700);
     let lit: Vec<(usize, usize)> = (70..102)
-        .flat_map(|y| (205..320).map(move |x| (x, y)))
-        .filter(|(x, y)| brightness(&buffer[y * 712 + x]) > 60)
+        .flat_map(|y| (SIDEBAR + 205..SIDEBAR + 320).map(move |x| (x, y)))
+        .filter(|(x, y)| brightness(&buffer[y * (712 + SIDEBAR) + x]) > 60)
         .collect();
     assert!(
         lit.is_empty(),
@@ -1663,17 +1669,17 @@ fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
         "Week · Fable"
     );
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(560, 700);
+    let buffer = crate::test_platform::render_last_window_to_buffer((560 + SIDEBAR) as u32, 700);
     let five_hour_bar = (110..180)
         .find(|&y| {
-            let pixel = &buffer[y * 560 + 24];
+            let pixel = &buffer[y * (560 + SIDEBAR) + SIDEBAR + 24];
             pixel.r > 200 && pixel.g > 100 && pixel.b < 90
         })
         .expect("no 5 h bar in the strip");
     let row = five_hour_bar + 2;
     let mut bars: Vec<(usize, usize)> = Vec::new();
-    for x in 0..560 {
-        if brightness(&buffer[row * 560 + x]) <= 30 {
+    for x in SIDEBAR..(560 + SIDEBAR) {
+        if brightness(&buffer[row * (560 + SIDEBAR) + x]) <= 30 {
             continue;
         }
         match bars.last_mut() {
@@ -1706,7 +1712,7 @@ fn a_lone_point_is_drawn_in_its_own_agents_colour_whole_at_the_edge() {
         "M984.0,0.0 L1000.0,0.0",
         "the lone point at the right edge is cut in half"
     );
-    let (window, buffer) = window_at(&lone, 712, 700);
+    let (window, buffer) = window_at(&lone, 712 + SIDEBAR, 700);
     let chart_x = window.get_chart_x().round() as usize;
     let chart_y = window.get_chart_y().round() as usize;
     let chart_width = window.get_chart_width().round() as usize;
@@ -1715,10 +1721,10 @@ fn a_lone_point_is_drawn_in_its_own_agents_colour_whole_at_the_edge() {
     let right = chart_x + chart_width;
     let near_top: Vec<&slint::Rgb8Pixel> = (chart_y..chart_y + 4)
         .flat_map(|y| (right - 10..right).map(move |x| (x, y)))
-        .map(|(x, y)| &buffer[y * 712 + x])
+        .map(|(x, y)| &buffer[y * (712 + SIDEBAR) + x])
         .collect();
     let orange_columns = (right - 10..right)
-        .filter(|&x| (chart_y..chart_y + 4).any(|y| orange(&buffer[y * 712 + x])))
+        .filter(|&x| (chart_y..chart_y + 4).any(|y| orange(&buffer[y * (712 + SIDEBAR) + x])))
         .count();
     assert!(
         orange_columns >= 5,
@@ -1763,15 +1769,17 @@ fn the_breakdown_headers_follow_the_tab() {
 
 #[test]
 fn the_spent_part_of_a_healthy_limit_is_a_plain_dim_track() {
-    let (_, buffer) = window_at(&month_report(), 712, 700);
+    let (_, buffer) = window_at(&month_report(), 712 + SIDEBAR, 700);
     let five_hour_bar = (110..180)
         .find(|&y| {
-            let pixel = &buffer[y * 712 + 24];
+            let pixel = &buffer[y * (712 + SIDEBAR) + SIDEBAR + 24];
             pixel.r > 200 && pixel.g > 100 && pixel.b < 90
         })
         .expect("no 5 h bar in the strip");
     let row = five_hour_bar + 2;
-    let spent: Vec<&slint::Rgb8Pixel> = (210..224).map(|x| &buffer[row * 712 + x]).collect();
+    let spent: Vec<&slint::Rgb8Pixel> = (SIDEBAR + 210..SIDEBAR + 224)
+        .map(|x| &buffer[row * (712 + SIDEBAR) + x])
+        .collect();
     assert!(
         spent
             .iter()
@@ -1814,11 +1822,11 @@ fn the_tokens_chart_scales_each_line_to_its_own_daily_tokens() {
     }
 }
 
-const SCREEN_WIDTH: u32 = 712;
+const SCREEN_WIDTH: u32 = (712 + SIDEBAR) as u32;
 const SCREEN_HEIGHT: u32 = 620;
 const CHART_HEIGHT: f32 = 150.0;
 
-fn attached(report: &UsageReport, tab: i32) -> (UsageWindow, Rc<UsagePanel>) {
+fn attached(report: &UsageReport, tab: i32) -> (AppWindow, Rc<UsagePanel>) {
     let window = open_window();
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
@@ -1831,14 +1839,14 @@ fn attached(report: &UsageReport, tab: i32) -> (UsageWindow, Rc<UsagePanel>) {
     (window, panel)
 }
 
-fn pointer_to(window: &UsageWindow, (x, y): (f32, f32)) {
+fn pointer_to(window: &AppWindow, (x, y): (f32, f32)) {
     let position = slint::LogicalPosition::new(x, y);
     window
         .window()
         .dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
 }
 
-fn over_point(window: &UsageWindow, index: usize, count: usize) -> (f32, f32) {
+fn over_point(window: &AppWindow, index: usize, count: usize) -> (f32, f32) {
     let share = index as f32 / (count - 1) as f32;
     let width = window.get_chart_width();
     (
@@ -1877,7 +1885,7 @@ fn full_render_scrolled(
 }
 
 struct ReusedScreen {
-    window: UsageWindow,
+    window: AppWindow,
     panel: Rc<UsagePanel>,
     screen: Rc<slint::platform::software_renderer::MinimalSoftwareWindow>,
     pixels: Vec<slint::Rgb8Pixel>,
@@ -2078,7 +2086,7 @@ fn hovering_without_a_press_shows_the_card() {
 fn the_card_stays_inside_the_chart_at_both_edges() {
     let report = month_report();
     let last = report.points.len() - 1;
-    for width in [560u32, 712, 1060] {
+    for width in [560u32, 712, 1060].map(|page| page + SIDEBAR as u32) {
         let (window, _panel) = attached(&report, 1);
         crate::test_platform::render_last_window(width, 700);
         let chart_width = window.get_chart_width();
@@ -2116,7 +2124,7 @@ fn the_card_stays_inside_the_chart_at_both_edges() {
 fn the_card_never_covers_the_hover_line_and_stays_in_the_content() {
     let report = month_report();
     let count = report.points.len();
-    for width in [560u32, 712, 1060] {
+    for width in [560u32, 712, 1060].map(|page| page + SIDEBAR as u32) {
         let (window, _panel) = attached(&report, 1);
         crate::test_platform::render_last_window(width, 700);
         for index in 0..count {
@@ -2203,34 +2211,6 @@ fn the_island_footer_shows_a_blue_details_link() {
 }
 
 #[test]
-fn invoking_the_details_callback_opens_the_usage_window() {
-    let island = expanded_island();
-    let handle = usage_handle();
-    let panel = UsagePanel::new(handle.clone());
-    let slot: Rc<RefCell<Option<UsageWindow>>> = Rc::new(RefCell::new(None));
-    let open: Rc<dyn Fn()> = {
-        let panel = Rc::clone(&panel);
-        let slot = Rc::clone(&slot);
-        Rc::new(move || panel.open(&slot))
-    };
-    let open_for_island = Rc::clone(&open);
-    island.on_open_details(move || {
-        open_for_island();
-    });
-    island.invoke_open_details();
-    assert!(
-        slot.borrow().is_some(),
-        "the details link does not open the Usage window"
-    );
-    open();
-    assert_eq!(
-        slot.borrow().iter().count(),
-        1,
-        "a second open made a second window"
-    );
-}
-
-#[test]
 fn refresh_wakes_the_limits_once_and_requests_data_and_the_open_period() {
     let window = open_window();
     state(&window).set_period(0);
@@ -2289,13 +2269,10 @@ fn refresh_after_the_window_was_closed_requests_no_usage() {
     let panel = UsagePanel::new(usage_handle());
     let (events, seen) = mpsc::channel();
     panel.attach_sender(events);
-    let slot: RefCell<Option<UsageWindow>> = RefCell::new(None);
-    panel.open(&slot);
-    slot.borrow()
-        .as_ref()
-        .expect("the window opened")
-        .hide()
-        .expect("the window hides");
+    let window = new_usage_window().expect("usage window on the software platform");
+    panel.attach(&window);
+    panel.open(&window);
+    window.hide().expect("the window hides");
     while seen.try_recv().is_ok() {}
     panel.refresh();
     assert_eq!(seen.try_recv(), Ok(DataEvent::OpenCodeChanged));
@@ -2334,7 +2311,7 @@ fn refresh_without_a_running_limits_thread_only_skips_the_wake() {
 fn the_refresh_button_is_drawn_right_of_the_period_switch() {
     let window = fresh_window();
     state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
+    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     assert!(
         window.get_refresh_x() >= window.get_period_switch_right(),
         "the refresh button starts at {} while the period switch ends at {}",
@@ -2355,7 +2332,7 @@ fn the_refresh_button_is_drawn_right_of_the_period_switch() {
     let y0 = window.get_refresh_y().round() as usize;
     let y1 = (window.get_refresh_y() + window.get_refresh_height()).round() as usize;
     let glyph_ink = |x: usize, y: usize| {
-        let pixel = &buffer[y * 712 + x];
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
         pixel.r.max(pixel.g).max(pixel.b) > 60
     };
     let glyph = (y0..y1)
@@ -2372,7 +2349,7 @@ fn the_refresh_button_is_drawn_right_of_the_period_switch() {
 fn a_pointer_click_on_the_usage_refresh_button_refreshes() {
     let window = fresh_window();
     state(&window).set_loading(false);
-    crate::test_platform::render_last_window(712, 620);
+    crate::test_platform::render_last_window((712 + SIDEBAR) as u32, 620);
     let refreshed = Rc::new(Cell::new(0));
     let counter = Rc::clone(&refreshed);
     state(&window).on_refresh(move || counter.set(counter.get() + 1));

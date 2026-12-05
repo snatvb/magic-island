@@ -2,6 +2,7 @@
 
 slint::include_modules!();
 
+mod app_window;
 mod bridge;
 mod cli;
 mod config;
@@ -32,6 +33,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use app_window::{AppWindowSlot, Page};
 use chrono::Local;
 use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
@@ -234,7 +236,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let island_tray = IslandTray::new()?;
     island_tray.set_can_refresh(real_limits_running);
     island_tray.set_autostart(tray::read_autostart());
-    let about: Rc<RefCell<Option<AboutWindow>>> = Rc::new(RefCell::new(None));
     let settings_panel = settings_window::SettingsPanel::new(
         island.as_weak(),
         placed.clone(),
@@ -248,10 +249,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             odometers: odometers.clone(),
         },
     );
-    let settings_slot: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
-    let open_panel = Rc::clone(&settings_panel);
-    let open_slot = Rc::clone(&settings_slot);
-    let open_settings = Rc::new(move || open_panel.open(&open_slot));
     usage_panel.attach_sender(data_events.clone());
     if real_limits_running {
         usage_panel.attach_wake(wake_sender.clone());
@@ -260,12 +257,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.on_refresh(move || {
         refresh_panel.refresh();
     });
-    let usage_slot: Rc<RefCell<Option<UsageWindow>>> = Rc::new(RefCell::new(None));
-    let open_usage = {
-        let panel = Rc::clone(&usage_panel);
-        let slot = Rc::clone(&usage_slot);
-        Rc::new(move || panel.open(&slot))
-    };
+    let app_windows = Rc::new(AppWindowSlot::new(
+        Rc::clone(&usage_panel),
+        Rc::clone(&settings_panel),
+    ));
+    let open_settings = app_windows.opener(Page::Settings);
+    let open_usage = app_windows.opener(Page::Usage);
+    let open_about = app_windows.opener(Page::About);
     let open_for_details = Rc::clone(&open_usage) as Rc<dyn Fn()>;
     island.on_open_details(move || {
         open_for_details();
@@ -275,7 +273,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         placed.clone(),
         user_hidden,
         wake_sender,
-        about,
+        open_about,
         open_settings,
         open_usage,
     );
