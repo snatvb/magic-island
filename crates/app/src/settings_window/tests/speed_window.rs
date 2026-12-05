@@ -232,7 +232,7 @@ fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
 fn assert_woken(events: &mpsc::Receiver<DataEvent>) {
     let sent = events.try_iter().collect::<Vec<_>>();
     assert!(
-        sent.contains(&DataEvent::SpeedChanged),
+        sent.contains(&DataEvent::ViewChanged),
         "a click on a speed control did not wake the data loop: {sent:?}"
     );
 }

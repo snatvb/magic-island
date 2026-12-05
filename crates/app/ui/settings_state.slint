@@ -5,6 +5,8 @@ export global SettingsState {
     in property <string> status;
     in property <bool> status-ok: true;
     in-out property <string> new-model;
+    in property <int> period: 0;
+    in property <[string]> period-options;
     in property <int> share-rings: 1;
     in property <[string]> share-rings-options;
     in property <int> share-period: 1;
@@ -53,6 +55,7 @@ export global SettingsState {
     callback add-model(string);
     callback model-removed(int);
     callback share-rings-changed(int);
+    callback period-changed(int);
     callback share-period-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);

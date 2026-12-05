@@ -501,7 +501,7 @@ pub enum DataEvent {
     OpenCodeChanged,
     Limits(Vec<LimitWindow>),
     Prices(BTreeMap<String, ModelPrice>),
-    SpeedChanged,
+    ViewChanged,
     UsageRequested(UsagePeriod),
 }
 
@@ -2096,7 +2096,7 @@ mod tests {
         assert_eq!(first.live_tokens_per_second, None);
 
         speed.set_island(SpeedWindow::M1);
-        events.send(DataEvent::SpeedChanged).unwrap();
+        events.send(DataEvent::ViewChanged).unwrap();
         let started = Instant::now();
         let lit = next_snapshot(&snapshots, Duration::from_secs(12));
         let waited = started.elapsed();

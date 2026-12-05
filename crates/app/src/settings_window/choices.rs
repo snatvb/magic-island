@@ -1,10 +1,11 @@
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
+use magic_island_core::period::Period;
 use magic_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
-    LimitRingMode, OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
-    SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
+    LimitRingMode, OUTER_RING, OuterRing, PERIOD, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS,
+    Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -24,6 +25,14 @@ pub(super) fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
 
 impl SettingsPanel {
     pub(super) fn bind_choices(self: &Rc<Self>, window: &AppWindow) {
+        self.bind_choice(
+            window,
+            &PERIOD,
+            |window, value| state(window).set_period(value),
+            |window, options| state(window).set_period_options(options),
+            |window, callback| state(window).on_period_changed(callback),
+            SettingsPanel::set_period,
+        );
         self.bind_choice(
             window,
             &SHARE_RINGS,
@@ -370,6 +379,16 @@ impl SettingsPanel {
         self.redraw_collapsed();
     }
 
+    fn set_period(&self, period: Period) {
+        self.choose(&PERIOD, period, |rings, period| {
+            rings.switches.speed.set_period(period);
+        });
+        if let Some(window) = self.shown() {
+            state(&window).set_period(i32::from(self.rings.switches.speed.period().index()));
+        }
+        self.wake_data_loop();
+    }
+
     fn set_island_speed_window(&self, speed: SpeedWindow) {
         self.choose(&ISLAND_SPEED_WINDOW, speed, |rings, speed| {
             rings.switches.speed.set_island(speed);
@@ -391,7 +410,7 @@ impl SettingsPanel {
     }
 
     fn wake_data_loop(&self) {
-        let _ = self.data_events.send(DataEvent::SpeedChanged);
+        let _ = self.data_events.send(DataEvent::ViewChanged);
     }
 
     fn save_show_speed_choice(&self) {

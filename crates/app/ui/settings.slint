@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
+import { Dropdown } from "dropdown.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { SettingsState } from "settings_state.slint";
 export { PriceRowView } from "settings_prices.slint";
@@ -102,6 +103,32 @@ export component SettingsPage inherits Rectangle {
                         spacing: 12px;
                         Text {
                             horizontal-stretch: 1;
+                            text: "Period";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        Dropdown {
+                            width: 240px;
+                            options: SettingsState.period-options;
+                            selected: SettingsState.period;
+                            chosen(index) => {
+                                SettingsState.period-changed(index);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
                             text: "Rings in the expanded panel";
                             color: Theme.label;
                             font-size: 14px;
@@ -129,7 +156,7 @@ export component SettingsPage inherits Rectangle {
                         spacing: 12px;
                         Text {
                             horizontal-stretch: 1;
-                            text: "Period";
+                            text: "Rings period";
                             color: Theme.label;
                             font-size: 14px;
                             vertical-alignment: center;
