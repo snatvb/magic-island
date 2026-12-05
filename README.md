@@ -1,39 +1,49 @@
-# Magic Island
+# Magic Island — a Dynamic Island for your AI coding agents
 
-[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+**See what Claude Code, OpenCode and T3 Code are doing, how fast, how much they cost and how much of your Claude
+limits is left — in a small island at the top of the screen. macOS and Windows.**
 
-A Dynamic Island for Windows 11 that shows what your AI coding agents are doing.
+![Magic Island demo](docs/images/demo.gif)
 
-A small pill sits at the top of the screen, above all windows. At a glance it shows whether your agents are working,
-how fast they are going, how much they have spent today and how much of your limits is left. Hover over it for the
-details. It has no frame, no taskbar button, and it never steals keyboard focus.
+## Why
 
-## Features
+You run several coding agents at once. Is one still working? How much did today cost? Are you about to hit the
+5-hour limit? Magic Island answers all three without switching windows: a pill under the notch (or at the top of the
+screen) that never takes focus and gets out of the way over full-screen apps.
 
-- **Live activity.** Every running agent across Claude Code, OpenCode and T3 Code, subagents included. The pill
-  shows how many are working (`×N`) and their combined speed in tokens per second.
-- **Money.** Cost of the running sessions, today and this month, by model and by session type. Prices are built in;
-  you can set your own price for any model, including a long-context tier.
-- **Limits.** Claude 5-hour and weekly limits as a ring around the pill. An optional time mark shows whether you are
-  spending faster than time passes.
-- **Usage window.** History for 24 hours, 7 days or 30 days: a cost chart with hover details, per-agent lines, totals,
-  tokens processed and cache savings.
-- **Stays out of the way.** Hides over full-screen apps. Ctrl+drag moves it, and it snaps to screen edges and
-  corners. Tray icon to show, hide, refresh, open settings and start with Windows.
+## What it shows
+
+| | |
+|---|---|
+| ![Island while agents run](docs/images/02-running.png) | **Live.** How many agents are working (`×3`), their speed in tokens per second, cost and the Claude 5-hour and weekly limit rings. |
+| ![Expanded panel](docs/images/03-panel.png) | **Hover for details.** Every session with its cost, limit bars with reset times, shares by model and agent, totals for today, 7 days and 30 days. |
+| ![Usage window](docs/images/04-usage.png) | **Usage history.** 24 hours, 7 days or 30 days: daily cost chart, Claude vs OpenCode, tokens, cache savings, cost by type and by model. |
+
+- **Agents:** Claude Code (with subagents), OpenCode, T3 Code.
+- **Money:** built-in model prices, or your own per model (long-context tier too). Choose the period the island sums:
+  today, last 24 hours, 7 days or 30 days.
+- **Limits:** Claude 5-hour and weekly limits as rings, with an optional time mark that turns the ring green while
+  you spend slower than time passes and yellow when faster.
+- **Looks:** island size, any system font, ring colours.
+- **Updates:** checks GitHub for a new release at start and every 3 hours; installs a signed update in one click.
 
 ## Install
 
-1. Build `magic-island.exe` (see below) or take it from a release.
-2. Put it anywhere, for example `%LOCALAPPDATA%\Programs\magic-island\`, and run it.
-3. To start it with Windows, tick **Start with Windows** in the tray menu.
+Download the latest file from [Releases](https://github.com/snatvb/magic-island/releases).
 
-Settings live in `%APPDATA%\magic-island\settings.toml`. The settings window edits the same file.
+- **macOS (Apple silicon):** unzip `Magic-Island-X.Y.Z-mac.zip`, move **Magic Island** to Applications and open it.
+  The app is not notarized, so the first time macOS blocks it: open **System Settings › Privacy & Security** and press
+  **Open Anyway**. Settings: `~/Library/Application Support/magic-island/settings.toml`.
+- **Windows 10/11:** run `magic-island-X.Y.Z-win.exe`. SmartScreen may warn about an unknown publisher: **More info ›
+  Run anyway**. To start it with Windows, tick **Start with Windows** in the tray menu. Settings:
+  `%APPDATA%\magic-island\settings.toml`.
 
 ## Privacy
 
-- Everything stays on your machine. Magic Island reads the agents' local session logs and databases, and nothing
-  from them leaves your computer.
+- Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
+  is sent anywhere.
 - Limits come from the `claude` CLI itself. Magic Island never reads tokens, credentials or cookies.
+- The only network requests: the public model price table, and the GitHub releases of this repository (update check).
 
 ## Build
 
@@ -94,3 +104,5 @@ minisign -Vm Magic-Island-X.Y.Z-mac.zip -p packaging/minisign.pub
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
