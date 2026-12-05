@@ -2415,6 +2415,7 @@ dependencies = [
  "magic-island-mac",
  "magic-island-win",
  "notify",
+ "png",
  "rusqlite",
  "slint",
  "slint-build",

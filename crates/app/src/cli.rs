@@ -19,6 +19,7 @@ pub struct Options {
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
+    pub render_marketing: Option<PathBuf>,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -71,6 +72,12 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--log-file" => {
                 let path = arguments.next().ok_or("--log-file needs a path")?;
                 options.log_file = Some(PathBuf::from(path));
+            }
+            "--render-marketing" => {
+                let path = arguments
+                    .next()
+                    .ok_or("--render-marketing needs a directory")?;
+                options.render_marketing = Some(PathBuf::from(path));
             }
             "--ledger" => {
                 let path = arguments.next().ok_or("--ledger needs a path")?;
@@ -126,6 +133,20 @@ mod tests {
     fn logs_dir_takes_a_path() {
         let options = parse_strs(&["--logs-dir", "D:\\logs"]).unwrap();
         assert_eq!(options.logs_dir, Some(PathBuf::from("D:\\logs")));
+    }
+
+    #[test]
+    fn render_marketing_takes_a_directory() {
+        let options = parse_strs(&["--render-marketing", "D:\\marketing"]).unwrap();
+        assert_eq!(
+            options.render_marketing,
+            Some(PathBuf::from("D:\\marketing"))
+        );
+    }
+
+    #[test]
+    fn render_marketing_without_value_fails() {
+        assert!(parse_strs(&["--render-marketing"]).is_err());
     }
 
     #[test]
@@ -238,6 +259,7 @@ mod tests {
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
                 log_file: None,
+                render_marketing: None,
             }
         );
     }

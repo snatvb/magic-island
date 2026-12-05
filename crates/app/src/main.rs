@@ -24,7 +24,9 @@ mod hover_driver;
 mod island_expansion_tests;
 mod island_size;
 mod limits;
+mod marketing;
 mod odometer;
+mod offscreen;
 mod opencode_source;
 #[cfg(test)]
 mod pill_centre_tests;
@@ -70,6 +72,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
     if options.dump_snapshot {
         return dump_snapshot(&options);
+    }
+    if let Some(dir) = &options.render_marketing {
+        return marketing::render_stills(dir);
     }
     select_backend()?;
     let _instance = match platform::instance::claim_instance(&config::instance_name(

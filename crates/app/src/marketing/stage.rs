@@ -1,0 +1,122 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Utc};
+use magic_island_core::island::IslandSnapshot;
+use magic_island_core::motion::{LogicalSize, frame_size};
+use magic_island_core::spring::SpringValue;
+use slint::ComponentHandle;
+use slint::platform::WindowEvent;
+use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
+
+use super::canvas::Canvas;
+use super::invented;
+use crate::bridge::{DisplaySwitches, IslandOdometers};
+use crate::data::SpeedWindowSwitches;
+use crate::presence_driver::presence_target;
+use crate::{IslandWindow, font, offscreen, ring_palette};
+
+const COLLAPSED_HEIGHT: f32 = 36.0;
+const MEASURE_SIDE: f32 = 1000.0;
+
+pub struct Stage {
+    island: IslandWindow,
+    window: Rc<MinimalSoftwareWindow>,
+    odometers: IslandOdometers,
+    switches: DisplaySwitches,
+    scale: f32,
+    origin: Instant,
+    running_presence: RefCell<SpringValue>,
+    speed_presence: RefCell<SpringValue>,
+}
+
+impl Stage {
+    pub fn new(scale: f32) -> Stage {
+        let island = IslandWindow::new().expect("island on the offscreen platform");
+        island
+            .window()
+            .dispatch_event(WindowEvent::ScaleFactorChanged {
+                scale_factor: scale,
+            });
+        let settings = invented::settings();
+        font::apply_saved(&island, None);
+        ring_palette::apply(&island, &ring_palette::for_settings(&settings));
+        let window = offscreen::last_window().expect("island window adapter");
+        let speed = SpeedWindowSwitches::from_settings(&settings);
+        Stage {
+            island,
+            window,
+            odometers: IslandOdometers::default(),
+            switches: DisplaySwitches::from_settings(&settings, speed),
+            scale,
+            origin: Instant::now(),
+            running_presence: RefCell::new(SpringValue::new(0.0)),
+            speed_presence: RefCell::new(SpringValue::new(0.0)),
+        }
+    }
+
+    pub fn present(
+        &self,
+        snapshot: &IslandSnapshot,
+        now: DateTime<Utc>,
+        expansion: f32,
+        clock: Duration,
+    ) {
+        offscreen::set_virtual_time(clock);
+        let (collapsed, expanded) = self.switches.views(snapshot, now);
+        self.odometers.show_collapsed(&self.island, &collapsed);
+        self.odometers.show_expanded(&self.island, &expanded);
+        self.island.set_expansion(expansion);
+        self.drive_presence(clock);
+        slint::platform::update_timers_and_animations();
+    }
+
+    fn drive_presence(&self, clock: Duration) {
+        let at = self.origin + clock;
+        let running = self.island.get_running();
+        let speed_shown = !self.island.get_speed().is_empty();
+        let running_value = {
+            let mut motion = self.running_presence.borrow_mut();
+            motion.retarget(presence_target(running), at);
+            motion.advance(at)
+        };
+        let speed_value = {
+            let mut motion = self.speed_presence.borrow_mut();
+            motion.retarget(presence_target(speed_shown), at);
+            motion.advance(at)
+        };
+        self.island.set_running_presence(running_value);
+        self.island.set_speed_presence(speed_value);
+    }
+
+    pub fn frame_size(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> LogicalSize {
+        self.present(snapshot, now, 1.0, Duration::ZERO);
+        self.render(LogicalSize {
+            width: MEASURE_SIDE,
+            height: MEASURE_SIDE,
+        });
+        let expanded = LogicalSize {
+            width: self.island.get_expanded_width(),
+            height: self.island.get_expanded_height(),
+        };
+        frame_size(COLLAPSED_HEIGHT, expanded, None)
+    }
+
+    pub fn render(&self, frame: LogicalSize) -> Canvas {
+        let width = even_physical(frame.width * self.scale);
+        let height = (frame.height * self.scale).ceil() as u32;
+        let mut pixels = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
+        offscreen::redraw_into(&self.window, &mut pixels, width, height);
+        Canvas {
+            width,
+            height,
+            pixels,
+        }
+    }
+}
+
+fn even_physical(value: f32) -> u32 {
+    let rounded = value.ceil() as u32;
+    rounded + rounded % 2
+}
