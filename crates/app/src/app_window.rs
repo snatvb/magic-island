@@ -16,6 +16,7 @@ use crate::usage_window::{UsagePanel, new_usage_window};
 pub enum Page {
     Usage,
     Settings,
+    Prices,
     Appearance,
     About,
 }
@@ -25,8 +26,9 @@ impl Page {
         match index {
             0 => Some(Page::Usage),
             1 => Some(Page::Settings),
-            2 => Some(Page::Appearance),
-            3 => Some(Page::About),
+            2 => Some(Page::Prices),
+            3 => Some(Page::Appearance),
+            4 => Some(Page::About),
             _ => None,
         }
     }
@@ -123,7 +125,7 @@ impl AppWindowSlot {
 fn became_visible(window: &AppWindow, page: Page, usage: &UsagePanel, settings: &SettingsPanel) {
     match page {
         Page::Usage => usage.open(window),
-        Page::Settings => settings.open(),
+        Page::Settings | Page::Prices => settings.open(),
         Page::About => window.set_version(env!("CARGO_PKG_VERSION").into()),
         Page::Appearance => {}
     }

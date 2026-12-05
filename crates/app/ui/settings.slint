@@ -1,7 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
 import { IslandSettingsCard } from "settings_island.slint";
-import { PriceRowView, IosInput, PriceRow } from "settings_prices.slint";
 import { SettingsState } from "settings_state.slint";
 export { PriceRowView } from "settings_prices.slint";
 
@@ -15,7 +14,6 @@ export component SettingsPage inherits Rectangle {
     out property <length> island-window-control-x: island-card.island-window-control-x;
     out property <length> island-window-control-width: island-card.island-window-control-width;
     out property <MouseCursor> period-segment-cursor: for-period.segment-cursor;
-    out property <MouseCursor> add-cursor: add-touch.mouse-cursor;
     out property <MouseCursor> reset-cursor: reset-touch.mouse-cursor;
     scroll := ScrollView {
         width: 100%;
@@ -151,121 +149,6 @@ export component SettingsPage inherits Rectangle {
                         color: Theme.secondary;
                         font-size: 13px;
                         wrap: word-wrap;
-                    }
-                }
-            }
-            Rectangle { height: 24px; }
-            HorizontalLayout {
-                padding-left: 16px;
-                SectionHeader {
-                    text: "PRICES";
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: SettingsState.status;
-                    color: SettingsState.status-ok ? Theme.green : Theme.red;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-            }
-            VerticalLayout {
-                padding-left: 16px;
-                padding-top: 6px;
-                Text {
-                    text: "Dollars per 1 million tokens. Turn on My price to use your own price instead of the built-in one. Changes are saved automatically.";
-                    color: Theme.secondary;
-                    font-size: 13px;
-                    wrap: word-wrap;
-                }
-            }
-            Rectangle { height: 6px; }
-            Rectangle {
-                background: Theme.card;
-                border-radius: 10px;
-                clip: true;
-                VerticalLayout {
-                    alignment: start;
-                    for row-view[index] in SettingsState.rows : VerticalLayout {
-                        PriceRow {
-                            view: row-view;
-                            index: index;
-                            field-edited(row, field, text) => {
-                                SettingsState.field-edited(row, field, text);
-                            }
-                            custom-toggled(row, on) => {
-                                SettingsState.custom-toggled(row, on);
-                            }
-                            tier-toggled(row, on) => {
-                                SettingsState.tier-toggled(row, on);
-                            }
-                            tier-field-edited(row, field, text) => {
-                                SettingsState.tier-field-edited(row, field, text);
-                            }
-                            model-removed(row) => {
-                                SettingsState.model-removed(row);
-                            }
-                        }
-                        if index < SettingsState.rows.length - 1 : HorizontalLayout {
-                            padding-left: 16px;
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                height: 1px;
-                                background: Theme.separator;
-                            }
-                        }
-                    }
-                    if SettingsState.rows.length == 0 : VerticalLayout {
-                        padding-top: 12px;
-                        padding-bottom: 12px;
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        Text {
-                            text: "No models in this week's logs yet.";
-                            color: Theme.secondary;
-                            font-size: 14px;
-                        }
-                    }
-                    if SettingsState.rows.length > 0 : HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            height: 1px;
-                            background: Theme.separator;
-                        }
-                    }
-                    HorizontalLayout {
-                        padding-top: 12px;
-                        padding-bottom: 12px;
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 12px;
-                        add-input := IosInput {
-                            horizontal-stretch: 1;
-                            placeholder: "provider/model";
-                            value: SettingsState.new-model;
-                            edited(text) => {
-                                SettingsState.new-model = text;
-                            }
-                            accepted(text) => {
-                                SettingsState.add-model(text);
-                            }
-                        }
-                        Text {
-                            text: "Add";
-                            color: Theme.blue;
-                            font-size: 14px;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                            opacity: add-touch.pressed ? 0.6 : 1;
-                            animate opacity { duration: 100ms; easing: ease-out; }
-                            add-touch := TouchArea {
-                                mouse-cursor: MouseCursor.pointer;
-                                clicked => {
-                                    SettingsState.add-model(SettingsState.new-model);
-                                }
-                            }
-                        }
                     }
                 }
             }

@@ -2,6 +2,7 @@ import { Palette } from "std-widgets.slint";
 import { Theme } from "common.slint";
 import { UsagePage } from "usage.slint";
 import { SettingsPage } from "settings.slint";
+import { PricesPage } from "prices.slint";
 import { AboutPage } from "about.slint";
 import { AppearancePage } from "appearance.slint";
 import { AppFont } from "font.slint";
@@ -84,7 +85,7 @@ export component AppWindow inherits Window {
     out property <length> island-window-control-x: settings-page.island-window-control-x;
     out property <length> island-window-control-width: settings-page.island-window-control-width;
     out property <MouseCursor> period-segment-cursor: settings-page.period-segment-cursor;
-    out property <MouseCursor> add-cursor: settings-page.add-cursor;
+    out property <MouseCursor> add-cursor: prices-page.add-cursor;
     out property <MouseCursor> reset-cursor: settings-page.reset-cursor;
 
     init => {
@@ -102,7 +103,7 @@ export component AppWindow inherits Window {
             padding: 12px;
             spacing: 4px;
             alignment: start;
-            for name[index] in ["Usage", "Settings", "Appearance", "About"] : SidebarItem {
+            for name[index] in ["Usage", "Settings", "Prices", "Appearance", "About"] : SidebarItem {
                 label: name;
                 selected: root.page == index;
                 clicked => {
@@ -126,12 +127,19 @@ export component AppWindow inherits Window {
         height: root.height;
         visible: root.page == 1;
     }
-    AppearancePage {
+    prices-page := PricesPage {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
         height: root.height;
         visible: root.page == 2;
+    }
+    AppearancePage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        visible: root.page == 3;
     }
     about-page := AboutPage {
         x: root.sidebar-width;
@@ -139,6 +147,6 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-width;
         height: root.height;
         version: root.version;
-        visible: root.page == 3;
+        visible: root.page == 4;
     }
 }

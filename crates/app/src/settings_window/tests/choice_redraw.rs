@@ -262,7 +262,7 @@ fn an_active_segment_shows_the_pointer_and_a_dimmed_one_the_arrow() {
 fn the_add_action_shows_the_pointer_cursor() {
     crate::test_platform::install();
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Prices as i32);
     assert_eq!(window.get_add_cursor(), pointer_cursor());
 }
 

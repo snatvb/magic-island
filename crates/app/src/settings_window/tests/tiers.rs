@@ -281,7 +281,7 @@ fn the_window_tier_callbacks_reach_the_panel_and_the_view() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Prices as i32);
     panel.attach(&window);
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");

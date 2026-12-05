@@ -101,6 +101,24 @@ fn the_sidebar_settings_click_flushes_a_pending_edit() {
 }
 
 #[test]
+fn the_sidebar_prices_click_flushes_a_pending_edit() {
+    let scratch = Scratch::new("sidebar-prices-flush");
+    let slot = slot_with_settings(&scratch.path);
+    slot.open(Page::Settings);
+    let shown = slot.window.borrow();
+    let window = shown.as_ref().expect("the settings page opened a window");
+    window
+        .global::<SettingsState>()
+        .invoke_field_edited(0, 0, "6".into());
+    window.invoke_page_chosen(Page::Prices as i32);
+    let saved = Settings::from_toml(&std::fs::read_to_string(&scratch.path).unwrap()).unwrap();
+    assert_eq!(
+        saved.prices["claude-opus-5"].input, 6.0,
+        "the prices click did not flush the pending edit"
+    );
+}
+
+#[test]
 fn closing_empties_the_slot_on_the_next_event_loop_turn() {
     let scratch = Scratch::new("close-empty");
     let slot = slot_with_settings(&scratch.path);
