@@ -11,11 +11,14 @@ mod invented;
 mod png;
 mod stage;
 mod stills;
+mod timeline;
 mod usage_page;
+mod video;
 
-pub fn render_stills(dir: &Path) -> Result<(), Box<dyn Error>> {
+pub fn render(dir: &Path) -> Result<(), Box<dyn Error>> {
     offscreen::install(new_buffer);
-    stills::render(dir)
+    stills::render(dir)?;
+    video::render(dir)
 }
 
 fn new_buffer() -> RepaintBufferType {

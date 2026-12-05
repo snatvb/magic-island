@@ -5,15 +5,19 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
 
-use super::backdrop::{backdrop, centred_left, under_notch};
+use super::backdrop::{
+    SCENE_HEIGHT, SCENE_WIDTH, USAGE_SCENE_HEIGHT, USAGE_SCENE_WIDTH, backdrop, centred_left,
+    under_notch,
+};
 use super::canvas::Canvas;
 use super::invented::{self, STILL_AGENTS, STILL_NOW, VIDEO_START, at};
 use super::png::{write_rgb, write_rgba};
 use super::stage::Stage;
 use super::usage_page::UsagePage;
 
-const SCALE: f32 = 2.0;
-const USAGE_TOP_LOGICAL: f32 = 136.0;
+const SCALE: f32 = 10.0 / 3.0;
+const USAGE_SCALE: f32 = 2.5;
+const USAGE_TOP_LOGICAL: f32 = 104.0;
 const SETTLE_AFTER: Duration = Duration::from_secs(5);
 const SCENE_SPACING: Duration = Duration::from_secs(10);
 
@@ -38,15 +42,31 @@ pub fn render(dir: &Path) -> Result<(), Box<dyn Error>> {
         let island = stage.render(frame);
         write_scene(dir, name, &island)?;
     }
-    let usage = UsagePage::new(SCALE);
-    let report = invented::usage_page(running_now, &STILL_AGENTS, &prices);
-    usage.show(&running, running_now, report);
-    settle(&stage, &running, running_now, 0.0, usage_clock);
+    render_usage(dir, &running, running_now, &prices, usage_clock)
+}
+
+fn render_usage(
+    dir: &Path,
+    running: &IslandSnapshot,
+    now: DateTime<Utc>,
+    prices: &magic_island_core::pricing::PriceTable,
+    clock: Duration,
+) -> Result<(), Box<dyn Error>> {
+    let stage = Stage::new(USAGE_SCALE);
+    let frame = stage.frame_size(running, now);
+    settle(&stage, running, now, 0.0, clock);
     let island = stage.render(frame);
+    let usage = UsagePage::new(USAGE_SCALE);
+    usage.show(
+        running,
+        now,
+        invented::usage_page(now, &STILL_AGENTS, prices),
+    );
     let window = usage.render();
-    let mut background = composed(&island);
+    let mut background = backdrop(USAGE_SCENE_WIDTH, USAGE_SCENE_HEIGHT, USAGE_SCALE);
+    under_notch(&mut background, &island, USAGE_SCALE);
     let left = centred_left(background.width, window.width);
-    let top = (USAGE_TOP_LOGICAL * SCALE).round() as u32;
+    let top = (USAGE_TOP_LOGICAL * USAGE_SCALE).round() as u32;
     background.place(&window, left, top);
     write_rgb(&dir.join("04-usage.png"), &background)?;
     write_rgba(&dir.join("alpha").join("04-usage.png"), &window)?;
@@ -65,7 +85,7 @@ fn settle(
 }
 
 fn composed(island: &Canvas) -> Canvas {
-    let mut background = backdrop(SCALE);
+    let mut background = backdrop(SCENE_WIDTH, SCENE_HEIGHT, SCALE);
     under_notch(&mut background, island, SCALE);
     background
 }

@@ -2,8 +2,10 @@ use slint::platform::software_renderer::PremultipliedRgbaColor;
 
 use super::canvas::Canvas;
 
-pub const LOGICAL_WIDTH: f32 = 1600.0;
-pub const LOGICAL_HEIGHT: f32 = 900.0;
+pub const SCENE_WIDTH: f32 = 960.0;
+pub const SCENE_HEIGHT: f32 = 540.0;
+pub const USAGE_SCENE_WIDTH: f32 = 1280.0;
+pub const USAGE_SCENE_HEIGHT: f32 = 880.0;
 pub const MENU_BAR_HEIGHT: f32 = 24.0;
 pub const NOTCH_WIDTH: f32 = 180.0;
 pub const NOTCH_HEIGHT: f32 = 32.0;
@@ -41,26 +43,17 @@ impl Disc {
     }
 }
 
-pub fn physical_size(scale: f32) -> (u32, u32) {
-    (
-        (LOGICAL_WIDTH * scale).round() as u32,
-        (LOGICAL_HEIGHT * scale).round() as u32,
-    )
-}
-
-pub fn notch_left() -> f32 {
-    (LOGICAL_WIDTH - NOTCH_WIDTH) / 2.0
-}
-
-pub fn backdrop(scale: f32) -> Canvas {
-    let (width, height) = physical_size(scale);
+pub fn backdrop(logical_width: f32, logical_height: f32, scale: f32) -> Canvas {
+    let width = (logical_width * scale).round() as u32;
+    let height = (logical_height * scale).round() as u32;
     let mut canvas = Canvas::transparent(width, height);
     for y in 0..height {
         for x in 0..width {
             let logical_x = (x as f32 + 0.5) / scale;
             let logical_y = (y as f32 + 0.5) / scale;
             let colour = gradient(x, y, width, height);
-            canvas.set_pixel(x, y, opaque(paint_chrome(logical_x, logical_y, colour)));
+            let chrome = paint_chrome(logical_x, logical_y, colour, logical_width);
+            canvas.set_pixel(x, y, opaque(chrome));
         }
     }
     canvas
@@ -73,11 +66,11 @@ fn gradient(x: u32, y: u32, width: u32, height: u32) -> [f32; 3] {
     })
 }
 
-fn paint_chrome(x: f32, y: f32, colour: [f32; 3]) -> [f32; 3] {
-    if notch_covers(x, y) {
+fn paint_chrome(x: f32, y: f32, colour: [f32; 3], logical_width: f32) -> [f32; 3] {
+    if notch_covers(x, y, logical_width) {
         return [0.0; 3];
     }
-    if y < MENU_BAR_HEIGHT && menu_bar_ink(x, y) {
+    if y < MENU_BAR_HEIGHT && menu_bar_ink(x, y, logical_width) {
         return INK;
     }
     if y < MENU_BAR_HEIGHT {
@@ -86,8 +79,8 @@ fn paint_chrome(x: f32, y: f32, colour: [f32; 3]) -> [f32; 3] {
     colour
 }
 
-fn menu_bar_ink(x: f32, y: f32) -> bool {
-    let right = LOGICAL_WIDTH;
+fn menu_bar_ink(x: f32, y: f32, logical_width: f32) -> bool {
+    let right = logical_width;
     let battery = Rect {
         left: right - 64.0,
         top: 8.5,
@@ -138,8 +131,12 @@ fn menu_bar_ink(x: f32, y: f32) -> bool {
         || signal_bars.iter().any(|bar| bar.contains(x, y))
 }
 
-fn notch_covers(x: f32, y: f32) -> bool {
-    let left = notch_left();
+fn notch_left(logical_width: f32) -> f32 {
+    (logical_width - NOTCH_WIDTH) / 2.0
+}
+
+fn notch_covers(x: f32, y: f32, logical_width: f32) -> bool {
+    let left = notch_left(logical_width);
     let right = left + NOTCH_WIDTH;
     if !(left..right).contains(&x) || !(0.0..NOTCH_HEIGHT).contains(&y) {
         return false;
@@ -195,7 +192,7 @@ mod tests {
 
     #[test]
     fn island_centre_lands_on_the_image_centre() {
-        let mut background = backdrop(1.0);
+        let mut background = backdrop(SCENE_WIDTH, SCENE_HEIGHT, 1.0);
         let island_width = 200;
         let mut island = Canvas::transparent(island_width, 40);
         let marker = PremultipliedRgbaColor {

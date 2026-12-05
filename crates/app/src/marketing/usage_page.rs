@@ -15,7 +15,7 @@ use crate::usage_window::{
 };
 
 const WINDOW_LOGICAL_WIDTH: f32 = 880.0;
-const WINDOW_LOGICAL_HEIGHT: f32 = 660.0;
+const WINDOW_LOGICAL_HEIGHT: f32 = 720.0;
 
 pub struct UsagePage {
     _window: AppWindow,

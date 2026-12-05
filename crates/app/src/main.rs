@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return dump_snapshot(&options);
     }
     if let Some(dir) = &options.render_marketing {
-        return marketing::render_stills(dir);
+        return marketing::render(dir);
     }
     select_backend()?;
     let _instance = match platform::instance::claim_instance(&config::instance_name(
