@@ -92,13 +92,29 @@ fn ring_colors_read_from_the_file_and_round_trip() {
 }
 
 #[test]
-fn ring_colors_with_an_invalid_hex_or_a_missing_key_read_as_none() {
+fn ring_colors_read_each_slot_on_its_own_and_a_bad_one_takes_its_default() {
     let cases = [
-        "ring_colors = { outer_on_pace = \"#11223\", outer_over_pace = \"#445566\", inner_on_pace = \"#778899\", inner_over_pace = \"#AABBCC\" }\n",
-        "ring_colors = { outer_on_pace = \"#112233\", outer_over_pace = \"#445566\", inner_on_pace = \"#778899\" }\n",
+        (
+            "ring_colors = { outer_on_pace = \"#11223\", outer_over_pace = \"#445566\", inner_on_pace = \"#778899\", inner_over_pace = \"#AABBCC\" }\n",
+            RingColors {
+                outer_on_pace: DEFAULT_RING_COLORS.outer_on_pace,
+                outer_over_pace: hex("#445566"),
+                inner_on_pace: hex("#778899"),
+                inner_over_pace: hex("#AABBCC"),
+            },
+        ),
+        (
+            "ring_colors = { outer_on_pace = \"#112233\", outer_over_pace = \"#445566\", inner_on_pace = \"#778899\" }\n",
+            RingColors {
+                outer_on_pace: hex("#112233"),
+                outer_over_pace: hex("#445566"),
+                inner_on_pace: hex("#778899"),
+                inner_over_pace: DEFAULT_RING_COLORS.inner_over_pace,
+            },
+        ),
     ];
-    for text in cases {
+    for (text, expected) in cases {
         let settings = Settings::from_toml(text).unwrap();
-        assert_eq!(settings.ring_colors, None, "{text}");
+        assert_eq!(settings.ring_colors, Some(expected), "{text}");
     }
 }

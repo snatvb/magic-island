@@ -105,8 +105,29 @@ fn custom_palette(colors: &RingColors) -> RingPaletteColors {
 
 impl RingColors {
     pub(super) fn read(value: Option<&toml::Value>) -> Option<Self> {
-        value.and_then(|value| value.clone().try_into().ok())
+        let table = value?.as_table()?;
+        Some(Self {
+            outer_on_pace: read_slot(table, "outer_on_pace", DEFAULT_RING_COLORS.outer_on_pace),
+            outer_over_pace: read_slot(
+                table,
+                "outer_over_pace",
+                DEFAULT_RING_COLORS.outer_over_pace,
+            ),
+            inner_on_pace: read_slot(table, "inner_on_pace", DEFAULT_RING_COLORS.inner_on_pace),
+            inner_over_pace: read_slot(
+                table,
+                "inner_over_pace",
+                DEFAULT_RING_COLORS.inner_over_pace,
+            ),
+        })
     }
+}
+
+fn read_slot(table: &toml::Table, key: &str, default: Rgb) -> Rgb {
+    table
+        .get(key)
+        .and_then(|value| value.clone().try_into().ok())
+        .unwrap_or(default)
 }
 
 pub fn with_rings(text: &str, style: RingStyle, colors: Option<&RingColors>) -> Option<String> {
