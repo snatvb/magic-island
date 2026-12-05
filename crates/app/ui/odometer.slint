@@ -5,6 +5,10 @@ export struct OdometerGlyph {
     text: string,
 }
 
+export component CapCentredText inherits Text {
+    out property <length> cap-offset: (self.font-metrics.ascent + self.font-metrics.descent - self.font-metrics.cap-height) / 2;
+}
+
 component OdometerCell inherits Rectangle {
     in property <int> digit;
     in property <string> text;
@@ -14,13 +18,14 @@ component OdometerCell inherits Rectangle {
     in property <color> ink;
     in property <length> digit-width;
     in property <length> digit-height;
+    in property <length> cap-offset;
     width: root.digit >= 0 ? root.digit-width : glyph-ink.preferred-width;
     height: root.digit-height;
     clip: root.digit >= 0;
 
     glyph-ink := Text {
         x: 0px;
-        y: (parent.height - self.height) / 2;
+        y: (parent.height - self.height) / 2 - root.cap-offset;
         text: root.digit >= 0 ? "" : root.text;
         color: root.ink;
         font-family: root.font-family;
@@ -30,7 +35,7 @@ component OdometerCell inherits Rectangle {
 
     strip := Rectangle {
         x: 0px;
-        y: -root.digit * root.digit-height;
+        y: -root.digit * root.digit-height - root.cap-offset;
         width: 100%;
         height: 10 * root.digit-height;
         visible: root.digit >= 0;
@@ -61,8 +66,17 @@ export component Odometer inherits Rectangle {
     in property <color> ink: Theme.label;
     out property <length> digit-width: probe.preferred-width;
     out property <length> digit-height: probe.preferred-height / 10;
+    out property <length> cap-offset: probe-cap.cap-offset;
     width: row.preferred-width;
     height: root.digit-height;
+
+    probe-cap := CapCentredText {
+        visible: false;
+        text: "0";
+        font-family: root.font-family;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+    }
 
     probe := VerticalLayout {
         x: 0px;
@@ -87,6 +101,7 @@ export component Odometer inherits Rectangle {
             text: glyph.text;
             digit-width: root.digit-width;
             digit-height: root.digit-height;
+            cap-offset: root.cap-offset;
             font-family: root.font-family;
             font-size: root.font-size;
             font-weight: root.font-weight;

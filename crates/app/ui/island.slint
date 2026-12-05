@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Spinner, AgentIcon } from "common.slint";
-import { Odometer, OdometerGlyph } from "odometer.slint";
+import { Odometer, OdometerGlyph, CapCentredText } from "odometer.slint";
 import { Ring } from "ring.slint";
 import { AppFont } from "font.slint";
 export { Theme } from "common.slint";
@@ -87,7 +87,6 @@ export component IslandWindow inherits Window {
     callback speed-changed();
     callback snapshot-arrived();
     default-font-family: AppFont.family;
-    property <length> text-drop: 1px;
     property <length> panel-padding: 14px;
     property <length> separator-height: 1px;
     property <bool> details-below: root.v-align < 0.5;
@@ -190,7 +189,6 @@ export component IslandWindow inherits Window {
             }
             amount-slot := VerticalLayout {
                 alignment: center;
-                padding-top: root.text-drop * 2;
                 amount-digits := Odometer {
                     glyphs: root.amount-glyphs;
                     font-family: root.default-font-family;
@@ -207,8 +205,9 @@ export component IslandWindow inherits Window {
                     x: 0;
                     width: self.preferred-width;
                     padding-left: 8px;
-                    padding-top: root.text-drop * 2;
-                    Text {
+                    padding-top: max(0px, -2 * tally-text.cap-offset);
+                    padding-bottom: max(0px, 2 * tally-text.cap-offset);
+                    tally-text := CapCentredText {
                         text: "×\{root.count}";
                         color: Theme.secondary;
                         font-size: 13px;
@@ -223,7 +222,6 @@ export component IslandWindow inherits Window {
                 speed-slot := HorizontalLayout {
                     x: 0;
                     width: self.preferred-width;
-                    padding-top: root.text-drop * 2;
                     Rectangle {
                         width: root.speed-number-width;
                         speed-digits := Odometer {

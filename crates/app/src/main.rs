@@ -28,6 +28,8 @@ mod odometer;
 mod opencode_source;
 mod placement;
 mod platform;
+#[cfg(test)]
+mod pill_centre_tests;
 mod position;
 mod presence_driver;
 mod ring_palette;
