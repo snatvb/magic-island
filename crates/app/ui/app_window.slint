@@ -3,6 +3,7 @@ import { Theme } from "common.slint";
 import { UsagePage } from "usage.slint";
 import { SettingsPage } from "settings.slint";
 import { AboutPage } from "about.slint";
+import { AppearancePage } from "appearance.slint";
 
 component SidebarItem inherits Rectangle {
     in property <string> label;
@@ -27,21 +28,6 @@ component SidebarItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
-        }
-    }
-}
-
-component AppearancePage inherits Rectangle {
-    VerticalLayout {
-        width: 100%;
-        height: 100%;
-        padding-left: 24px;
-        padding-top: 16px;
-        Text {
-            text: "Appearance";
-            color: Theme.label;
-            font-size: 26px;
-            font-weight: 700;
         }
     }
 }
