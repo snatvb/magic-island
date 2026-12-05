@@ -248,6 +248,7 @@ fn rgb(color: slint::Color) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_platform::island_in_bundled_font;
 
     #[test]
     fn the_notch_gap_is_the_camera_width_in_island_px() {
@@ -257,6 +258,54 @@ mod tests {
             right: 1912,
             bottom: 64,
         };
-        assert_eq!(notch_gap(camera, 2.0), 185.0);
+        for (scale, expected_px) in [(2.0, 185.0), (66.0 / 36.0, 370.0 * 36.0 / 66.0)] {
+            assert_eq!(
+                notch_gap(camera, scale),
+                expected_px as f32,
+                "scale {scale}"
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn dummy_handle() -> WindowHandle {
+        WindowHandle::from_ns_view(std::ptr::NonNull::dangling())
+    }
+
+    #[cfg(windows)]
+    fn dummy_handle() -> WindowHandle {
+        WindowHandle::from_raw(std::num::NonZeroIsize::MIN)
+    }
+
+    #[test]
+    fn place_at_drops_the_flat_top_and_the_gap() {
+        let island = island_in_bundled_font();
+        island.set_top_edge(true);
+        island.set_notch_gap(185.0);
+        let spot = Spot {
+            x: 500,
+            y: 100,
+            horizontal: HorizontalAnchor::Center,
+            vertical: VerticalAnchor::Top,
+        };
+        let work_area = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1000,
+            bottom: 1000,
+        };
+        let placed = Cell::new(Some(Placed {
+            handle: dummy_handle(),
+            scale: 2.0,
+            frame: LogicalSize {
+                width: 300.0,
+                height: 100.0,
+            },
+            spot,
+            work_area,
+        }));
+        place_at(&island, &placed, spot, work_area, 2.0);
+        assert!(!island.get_top_edge());
+        assert_eq!(island.get_notch_gap(), 0.0);
     }
 }
