@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use magic_island_core::update::{HttpReply, require_https};
 use windows::Win32::Networking::WinHttp::{
-    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_FLAG_SECURE,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WinHttpSetTimeouts,
+    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ADDREQ_FLAG_REPLACE,
+    WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+    WinHttpSendRequest, WinHttpSetTimeouts,
 };
 use windows::core::{PCWSTR, w};
 
@@ -59,8 +59,14 @@ pub fn http_get(
     )?;
     for (name, value) in headers {
         let line: Vec<u16> = format!("{name}: {value}").encode_utf16().collect();
-        unsafe { WinHttpAddRequestHeaders(request.0, &line, WINHTTP_ADDREQ_FLAG_REPLACE) }
-            .map_err(|error| format!("WinHttpAddRequestHeaders: {error}"))?;
+        unsafe {
+            WinHttpAddRequestHeaders(
+                request.0,
+                &line,
+                WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE,
+            )
+        }
+        .map_err(|error| format!("WinHttpAddRequestHeaders: {error}"))?;
     }
     unsafe { WinHttpSendRequest(request.0, None, None, 0, 0, 0) }
         .map_err(|error| format!("WinHttpSendRequest: {error}"))?;
