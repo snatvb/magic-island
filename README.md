@@ -3,13 +3,16 @@
 **See what Claude Code, OpenCode and T3 Code are doing, how fast, how much they cost and how much of your Claude
 limits is left — in a small island at the top of the screen. macOS and Windows.**
 
+[![macOS, Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-000000?style=for-the-badge&logo=apple&logoColor=white)](#install) [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xIDMuNWw5LTEuMnY5SDF6TTExIDIuMkwyMyAuNXYxMC44SDExek0xIDEyLjdoOXY5TDEgMjAuNXpNMTEgMTIuN2gxMnYxMC44bC0xMi0xLjd6Ii8+PC9zdmc+)](#install)
+
 ![Magic Island demo](docs/images/demo.gif)
 
 ## Why
 
 You run several coding agents at once. Is one still working? How much did today cost? Are you about to hit the
-5-hour limit? Magic Island answers all three without switching windows: a pill under the notch (or at the top of the
-screen) that never takes focus and gets out of the way over full-screen apps.
+5-hour limit? Magic Island answers all three without switching windows: a pill at the top of the screen (on a Mac
+it can sit in the menu bar, around the camera notch) that never takes focus and gets out of the way over full-screen
+apps.
 
 ## What it shows
 
@@ -25,6 +28,8 @@ screen) that never takes focus and gets out of the way over full-screen apps.
 - **Limits:** Claude 5-hour and weekly limits as rings, with an optional time mark that turns the ring green while
   you spend slower than time passes and yellow when faster.
 - **Looks:** island size, any system font, ring colours.
+- **Move it:** hold **Ctrl** (on a Mac **Ctrl** or **⌘**) and drag the island. It snaps to the corners and edges
+  of any monitor. On a Mac, **Settings › Island position** can put it in the menu bar instead.
 - **Updates:** checks GitHub for a new release at start and every 3 hours; installs a signed update in one click.
 
 ## Install
