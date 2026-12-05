@@ -3,6 +3,21 @@ use slint::{ComponentHandle, LogicalPosition};
 
 use crate::IslandWindow;
 
+pub trait PointerTarget {
+    fn dispatch(&self, event: WindowEvent);
+    fn wants_pointer(&self) -> bool;
+}
+
+impl PointerTarget for IslandWindow {
+    fn dispatch(&self, event: WindowEvent) {
+        self.window().dispatch_event(event);
+    }
+
+    fn wants_pointer(&self) -> bool {
+        self.get_wants_pointer()
+    }
+}
+
 pub fn window_local(window_origin: (i32, i32), scale: f64, cursor: (i32, i32)) -> LogicalPosition {
     let x = f64::from(cursor.0 - window_origin.0) / scale;
     let y = f64::from(cursor.1 - window_origin.1) / scale;
@@ -18,7 +33,7 @@ pub struct PointerFeed {
 impl PointerFeed {
     pub fn feed(
         &mut self,
-        island: &IslandWindow,
+        target: &impl PointerTarget,
         position: Option<LogicalPosition>,
     ) -> Option<bool> {
         if position == self.last {
@@ -29,8 +44,8 @@ impl PointerFeed {
             Some(position) => WindowEvent::PointerMoved { position },
             None => WindowEvent::PointerExited,
         };
-        island.window().dispatch_event(event);
-        let pointing = island.get_wants_pointer();
+        target.dispatch(event);
+        let pointing = target.wants_pointer();
         if pointing == self.pointing {
             return None;
         }
@@ -41,7 +56,57 @@ impl PointerFeed {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use super::*;
+
+    #[derive(Default)]
+    struct RecordingTarget {
+        events: RefCell<Vec<WindowEvent>>,
+    }
+
+    impl PointerTarget for RecordingTarget {
+        fn dispatch(&self, event: WindowEvent) {
+            self.events.borrow_mut().push(event);
+        }
+
+        fn wants_pointer(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_position_is_dispatched_once_until_it_changes() {
+        let target = RecordingTarget::default();
+        let mut feed = PointerFeed::default();
+        let at = LogicalPosition::new(10.0, 12.0);
+
+        feed.feed(&target, Some(at));
+        feed.feed(&target, Some(at));
+
+        assert_eq!(
+            *target.events.borrow(),
+            vec![WindowEvent::PointerMoved { position: at }]
+        );
+    }
+
+    #[test]
+    fn leaving_the_island_dispatches_an_exit_not_a_move() {
+        let target = RecordingTarget::default();
+        let mut feed = PointerFeed::default();
+        let at = LogicalPosition::new(10.0, 12.0);
+
+        feed.feed(&target, Some(at));
+        feed.feed(&target, None);
+
+        assert_eq!(
+            *target.events.borrow(),
+            vec![
+                WindowEvent::PointerMoved { position: at },
+                WindowEvent::PointerExited,
+            ]
+        );
+    }
 
     #[test]
     fn window_local_turns_screen_pixels_into_window_logical_points() {
