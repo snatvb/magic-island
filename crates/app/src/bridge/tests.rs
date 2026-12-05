@@ -2018,7 +2018,7 @@ fn mark_peak_diff(used: f64, time_left: f64, tone: i32, has_inner: bool, scale: 
 #[test]
 fn the_time_mark_stays_visible_wherever_it_sits_on_the_track() {
     for scale in [1.0f32, 1.25, 1.5] {
-        for tone in [0, 1, 2] {
+        for tone in [1, 2, 3, 4] {
             for has_inner in [false, true] {
                 for &(used, time_left) in &[
                     (80.0, 10.0),
@@ -2041,7 +2041,7 @@ fn the_time_mark_stays_visible_wherever_it_sits_on_the_track() {
                 ] {
                     let peak = mark_peak_diff(used, time_left, tone, has_inner, scale);
                     assert!(
-                        peak >= 35,
+                        peak >= 100,
                         "the mark over used {used} time left {time_left} at tone {tone} \
                          on the {} ring at scale {scale} differs from what is under it \
                          by only {peak} levels",
