@@ -20,6 +20,7 @@ use std::sync::mpsc;
 
 mod autosave;
 mod choice_redraw;
+mod font;
 mod hand_edits;
 mod island_redraw;
 mod island_size;

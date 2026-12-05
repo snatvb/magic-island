@@ -6,15 +6,16 @@ use magic_island_core::settings::{
     LimitRingMode, OUTER_RING, OuterRing, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
     SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
 };
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{SettingsPanel, ShareRingsHandle, state};
-use crate::AppWindow;
 use crate::config;
 use crate::data::DataEvent;
+use crate::font;
 use crate::island_size;
 use crate::placement::replace_from_settings;
-use crate::platform::ISLAND_SIZES;
+use crate::platform::{ISLAND_SIZES, font_families};
+use crate::{AppFont, AppWindow};
 
 pub(super) fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
     let off = !settings.show_speed;
@@ -98,6 +99,7 @@ impl SettingsPanel {
             SettingsPanel::set_row_speed_window,
         );
         self.bind_island_size(window);
+        self.bind_font(window);
     }
 
     fn bind_choice<C: Choice>(
@@ -139,6 +141,61 @@ impl SettingsPanel {
                 for_size.set_island_size(size);
             }
         });
+    }
+
+    fn bind_font(self: &Rc<Self>, window: &AppWindow) {
+        let installed = font_families();
+        state(window).set_font_options(options_model(font::option_labels(&installed)));
+        state(window).set_font_index(font::selected_index(
+            self.settings.borrow().font.as_deref(),
+            &installed,
+        ));
+        let weak = window.as_weak();
+        let for_font = Rc::clone(self);
+        state(window).on_font_chosen(move |index| {
+            if let Some(window) = weak.upgrade() {
+                for_font.choose_font(&window, index);
+            }
+        });
+    }
+
+    fn choose_font(&self, window: &AppWindow, index: i32) {
+        let options = font_options(window);
+        let Some(saved) = font::saved_for_choice(index, &options) else {
+            return;
+        };
+        let family = font::resolved(saved.as_deref(), font::installed(&options));
+        self.settings.borrow_mut().font = saved.clone();
+        self.save_font_choice(saved.as_deref());
+        self.set_font_family(window, family.as_deref());
+    }
+
+    fn set_font_family(&self, window: &AppWindow, family: Option<&str>) {
+        let text = font::slint_text(family);
+        window.global::<AppFont>().set_family(text.clone());
+        if let Some(island) = self.island.upgrade() {
+            island.global::<AppFont>().set_family(text);
+        }
+    }
+
+    pub(crate) fn apply_font_to_window(&self, window: &AppWindow) {
+        let Some(island) = self.island.upgrade() else {
+            return;
+        };
+        window
+            .global::<AppFont>()
+            .set_family(island.global::<AppFont>().get_family());
+    }
+
+    fn save_font_choice(&self, family: Option<&str>) {
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_font(path, family));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
     }
 
     fn set_island_size(&self, size: IslandSize) {
@@ -366,6 +423,14 @@ fn options_model(labels: Vec<String>) -> ModelRc<SharedString> {
             .map(SharedString::from)
             .collect::<Vec<SharedString>>(),
     )))
+}
+
+fn font_options(window: &AppWindow) -> Vec<String> {
+    state(window)
+        .get_font_options()
+        .iter()
+        .map(|option| option.to_string())
+        .collect()
 }
 
 fn island_size_labels() -> Vec<String> {

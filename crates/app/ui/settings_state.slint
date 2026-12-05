@@ -30,6 +30,8 @@ export global SettingsState {
     in property <bool> row-window-dimmed: true;
     in property <int> island-size;
     in property <[string]> island-size-options;
+    in property <[string]> font-options;
+    in-out property <int> font-index;
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback tier-toggled(int, bool);
@@ -47,4 +49,5 @@ export global SettingsState {
     callback island-window-changed(int);
     callback row-window-changed(int);
     callback island-size-changed(int);
+    callback font-chosen(int);
 }

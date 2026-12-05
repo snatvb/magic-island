@@ -81,6 +81,7 @@ impl AppWindowSlot {
         };
         self.usage.attach(&window);
         self.settings.attach(&window);
+        self.settings.apply_font_to_window(&window);
         let theme = window.global::<Theme>();
         paint_title_bar_once_created(
             &window,

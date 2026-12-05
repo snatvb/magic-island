@@ -2,6 +2,7 @@ import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme, Spinner, AgentIcon, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { Ring } from "ring.slint";
+import { AppFont } from "font.slint";
 export { Theme } from "common.slint";
 export { OdometerGlyph, OdometerProbe } from "odometer.slint";
 export { ChartGeometry } from "usage.slint";
@@ -407,7 +408,7 @@ export component IslandWindow inherits Window {
     out property <length> ring-x: collapsed-ring.absolute-position.x;
     callback speed-changed();
     callback snapshot-arrived();
-    default-font-family: "Bahnschrift";
+    default-font-family: AppFont.family;
     property <length> text-drop: 1px;
     property <length> panel-padding: 14px;
     out property <length> footer-width: footer.preferred-width;

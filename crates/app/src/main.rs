@@ -12,6 +12,7 @@ mod data;
 mod display_watch;
 mod drag;
 mod dump;
+mod font;
 mod hover_driver;
 mod island_size;
 mod limits;
@@ -80,6 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = config::source_from_options(&options, &loaded.settings)?;
     let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
+    font::apply_saved(&island, loaded.settings.font.as_deref());
     let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;

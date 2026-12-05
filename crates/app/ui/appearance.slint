@@ -1,16 +1,56 @@
-import { Theme } from "common.slint";
+import { ComboBox } from "std-widgets.slint";
+import { Theme, SectionHeader } from "common.slint";
+import { SettingsState } from "settings_state.slint";
 
 export component AppearancePage inherits Rectangle {
     VerticalLayout {
         width: 100%;
         height: 100%;
         padding-left: 24px;
+        padding-right: 24px;
         padding-top: 16px;
         Text {
             text: "Appearance";
             color: Theme.label;
             font-size: 26px;
             font-weight: 700;
+        }
+        Rectangle { height: 20px; }
+        HorizontalLayout {
+            padding-left: 16px;
+            SectionHeader {
+                text: "FONT";
+            }
+        }
+        Rectangle { height: 6px; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 10px;
+            clip: true;
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Font";
+                        color: Theme.label;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    font-combo := ComboBox {
+                        width: 240px;
+                        model: SettingsState.font-options;
+                        current-index: SettingsState.font-index;
+                        selected(value) => {
+                            SettingsState.font-chosen(font-combo.current-index);
+                        }
+                    }
+                }
+            }
         }
     }
 }
