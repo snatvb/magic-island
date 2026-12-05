@@ -13,7 +13,9 @@ use magic_island_core::screen::ScreenRect;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Monitor {
     pub name: String,
+    pub frame: ScreenRect,
     pub work_area: ScreenRect,
+    pub camera: Option<ScreenRect>,
     pub primary: bool,
 }
 
@@ -32,20 +34,7 @@ pub fn monitor_at(x: i32, y: i32) -> Option<Monitor> {
 }
 
 pub fn monitor_bounds_at(x: i32, y: i32) -> Option<ScreenRect> {
-    let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    if !unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool() {
-        return None;
-    }
-    Some(ScreenRect {
-        left: info.rcMonitor.left,
-        top: info.rcMonitor.top,
-        right: info.rcMonitor.right,
-        bottom: info.rcMonitor.bottom,
-    })
+    monitor_at(x, y).map(|monitor| monitor.frame)
 }
 
 unsafe extern "system" fn collect_monitor(
@@ -74,14 +63,20 @@ fn monitor_info(monitor: HMONITOR) -> Option<Monitor> {
     }
     Some(Monitor {
         name: device_name(&info.szDevice),
-        work_area: ScreenRect {
-            left: info.monitorInfo.rcWork.left,
-            top: info.monitorInfo.rcWork.top,
-            right: info.monitorInfo.rcWork.right,
-            bottom: info.monitorInfo.rcWork.bottom,
-        },
+        frame: screen_rect(info.monitorInfo.rcMonitor),
+        work_area: screen_rect(info.monitorInfo.rcWork),
+        camera: None,
         primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
     })
+}
+
+fn screen_rect(rect: RECT) -> ScreenRect {
+    ScreenRect {
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+    }
 }
 
 fn device_name(raw: &[u16; 32]) -> String {

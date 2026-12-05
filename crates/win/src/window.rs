@@ -37,6 +37,8 @@ pub fn make_non_activating(window: WindowHandle) {
     }
 }
 
+pub fn set_over_menu_bar(_window: WindowHandle, _over: bool) {}
+
 pub fn make_layered(window: WindowHandle) {
     unsafe {
         let extended_style = GetWindowLongPtrW(window.0, GWL_EXSTYLE);

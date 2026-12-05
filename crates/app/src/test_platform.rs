@@ -5,6 +5,9 @@ use slint::ComponentHandle;
 use slint::fontique_012::fontique;
 use slint::platform::software_renderer::RepaintBufferType;
 
+use magic_island_core::screen::ScreenRect;
+
+use crate::platform::Monitor;
 use crate::{AppFont, IslandWindow};
 
 pub use crate::offscreen::{last_window, redraw_into};
@@ -47,6 +50,16 @@ pub fn island_in_bundled_font() -> IslandWindow {
 
 pub fn reuse_the_buffer_of_the_next_window() {
     NEXT_REPAINT.with(|next| next.set(RepaintBufferType::ReusedBuffer));
+}
+
+pub fn monitor(name: &str, area: ScreenRect, primary: bool) -> Monitor {
+    Monitor {
+        name: name.to_string(),
+        frame: area,
+        work_area: area,
+        camera: None,
+        primary,
+    }
 }
 
 pub fn render_last_window(width: u32, height: u32) {

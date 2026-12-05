@@ -9,11 +9,14 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSColor,
-    NSFloatingWindowLevel, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSFloatingWindowLevel, NSScreen, NSStatusWindowLevel, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowLevel,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::coords::Desktop;
+
+const OVER_MENU_BAR_LEVEL: NSWindowLevel = NSStatusWindowLevel + 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct WindowHandle(NonNull<c_void>);
@@ -34,12 +37,35 @@ pub fn make_non_activating(window: WindowHandle) {
     };
     panel::become_panel(&ns_window);
     ns_window.setHidesOnDeactivate(false);
-    ns_window.setLevel(NSFloatingWindowLevel);
-    ns_window.setCollectionBehavior(
-        NSWindowCollectionBehavior::CanJoinAllSpaces
-            | NSWindowCollectionBehavior::Stationary
-            | NSWindowCollectionBehavior::IgnoresCycle,
-    );
+    apply_level(&ns_window, false);
+}
+
+pub fn set_over_menu_bar(window: WindowHandle, over: bool) {
+    let Some(ns_window) = ns_window(window) else {
+        return;
+    };
+    apply_level(&ns_window, over);
+}
+
+fn apply_level(ns_window: &NSWindow, over: bool) {
+    let level = if over {
+        OVER_MENU_BAR_LEVEL
+    } else {
+        NSFloatingWindowLevel
+    };
+    ns_window.setLevel(level);
+    ns_window.setCollectionBehavior(collection_behavior(over));
+}
+
+fn collection_behavior(over: bool) -> NSWindowCollectionBehavior {
+    let base = NSWindowCollectionBehavior::CanJoinAllSpaces
+        | NSWindowCollectionBehavior::Stationary
+        | NSWindowCollectionBehavior::IgnoresCycle;
+    if over {
+        base | NSWindowCollectionBehavior::FullScreenAuxiliary
+    } else {
+        base
+    }
 }
 
 pub fn make_layered(window: WindowHandle) {
