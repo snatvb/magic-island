@@ -121,6 +121,20 @@ fn with_word(text: &str, key: &str, retired: &[&str], word: &str) -> Option<Stri
     toml::to_string(&table).ok()
 }
 
+pub fn with_font(text: &str, family: Option<&str>) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    match family {
+        Some(family) => {
+            table.insert("font".to_string(), toml::Value::String(family.to_string()));
+        }
+        None => {
+            table.remove("font");
+        }
+    }
+    toml::to_string(&table).ok()
+}
+
 pub fn with_price_changes(
     text: &str,
     changes: &BTreeMap<String, Option<ModelPrice>>,

@@ -86,6 +86,8 @@ pub struct Settings {
         serialize_with = "serialize_optional_choice"
     )]
     pub island_size: Option<IslandSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -118,6 +120,15 @@ struct RawSettings {
     row_speed_window: Option<toml::Value>,
     #[serde(default)]
     island_size: Option<toml::Value>,
+    #[serde(default)]
+    font: Option<toml::Value>,
+}
+
+fn font_name(value: Option<&toml::Value>) -> Option<String> {
+    value
+        .and_then(toml::Value::as_str)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
 }
 
 fn show_speed_flag(value: Option<&toml::Value>) -> bool {
@@ -161,6 +172,7 @@ impl From<RawSettings> for Settings {
             row_speed_window: SpeedWindow::read(raw.row_speed_window.as_ref())
                 .unwrap_or(ROW_SPEED_DEFAULT),
             island_size: IslandSize::read(raw.island_size.as_ref()),
+            font: font_name(raw.font.as_ref()),
         }
     }
 }
@@ -196,6 +208,7 @@ impl Default for Settings {
             island_speed_window: ISLAND_SPEED_DEFAULT,
             row_speed_window: ROW_SPEED_DEFAULT,
             island_size: None,
+            font: None,
         }
     }
 }

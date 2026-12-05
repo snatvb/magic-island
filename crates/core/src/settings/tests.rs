@@ -1,4 +1,5 @@
 mod choices;
+mod font;
 mod island_size;
 mod prices;
 mod shares;
@@ -64,6 +65,7 @@ fn sample() -> Settings {
         island_speed_window: SpeedWindow::M1,
         row_speed_window: SpeedWindow::M5,
         island_size: None,
+        font: None,
     }
 }
 
@@ -248,6 +250,7 @@ fn rich_settings_round_trip() {
         island_speed_window: SpeedWindow::S30,
         row_speed_window: SpeedWindow::M2,
         island_size: Some(IslandSize::P125),
+        font: None,
     };
     let text = settings.to_toml();
     assert_eq!(Settings::from_toml(&text).unwrap(), settings);
