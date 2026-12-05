@@ -1,0 +1,86 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+
+use magic_island_core::settings::{
+    Choice, ISLAND_SPEED_DEFAULT, IslandSpeedMode, ROW_SPEED_DEFAULT, Settings, SpeedWindow,
+    SpeedWindows,
+};
+
+#[derive(Clone, Debug)]
+pub struct SpeedWindowSwitches {
+    island: Arc<AtomicU8>,
+    row: Arc<AtomicU8>,
+    mode: Arc<AtomicU8>,
+    shown: Arc<AtomicBool>,
+}
+
+impl SpeedWindowSwitches {
+    pub fn new(island: SpeedWindow, row: SpeedWindow) -> SpeedWindowSwitches {
+        SpeedWindowSwitches {
+            island: Arc::new(AtomicU8::new(island.index())),
+            row: Arc::new(AtomicU8::new(row.index())),
+            mode: Arc::new(AtomicU8::new(IslandSpeedMode::default().index())),
+            shown: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn from_settings(settings: &Settings) -> SpeedWindowSwitches {
+        SpeedWindowSwitches {
+            island: Arc::new(AtomicU8::new(settings.island_speed_window.index())),
+            row: Arc::new(AtomicU8::new(settings.row_speed_window.index())),
+            mode: Arc::new(AtomicU8::new(settings.island_speed_mode.index())),
+            shown: Arc::new(AtomicBool::new(settings.show_speed)),
+        }
+    }
+
+    pub fn island(&self) -> SpeedWindow {
+        SpeedWindow::from_index_or(self.island.load(Ordering::Relaxed), ISLAND_SPEED_DEFAULT)
+    }
+
+    pub fn row(&self) -> SpeedWindow {
+        SpeedWindow::from_index_or(self.row.load(Ordering::Relaxed), ROW_SPEED_DEFAULT)
+    }
+
+    pub fn mode(&self) -> IslandSpeedMode {
+        IslandSpeedMode::from_index(self.mode.load(Ordering::Relaxed))
+    }
+
+    pub fn set_mode(&self, mode: IslandSpeedMode) {
+        self.mode.store(mode.index(), Ordering::Relaxed);
+    }
+
+    pub fn set_island(&self, window: SpeedWindow) {
+        self.island.store(window.index(), Ordering::Relaxed);
+    }
+
+    pub fn set_row(&self, window: SpeedWindow) {
+        self.row.store(window.index(), Ordering::Relaxed);
+    }
+
+    pub fn shown(&self) -> bool {
+        self.shown.load(Ordering::Relaxed)
+    }
+
+    pub fn set_shown(&self, shown: bool) {
+        self.shown.store(shown, Ordering::Relaxed);
+    }
+
+    pub fn windows(&self) -> SpeedWindows {
+        SpeedWindows {
+            island: self.island(),
+            row: self.row(),
+        }
+    }
+}
+
+impl From<SpeedWindows> for SpeedWindowSwitches {
+    fn from(windows: SpeedWindows) -> SpeedWindowSwitches {
+        SpeedWindowSwitches::new(windows.island, windows.row)
+    }
+}
+
+impl Default for SpeedWindowSwitches {
+    fn default() -> SpeedWindowSwitches {
+        SpeedWindowSwitches::from(SpeedWindows::default())
+    }
+}
