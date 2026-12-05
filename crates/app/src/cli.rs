@@ -18,6 +18,7 @@ pub struct Options {
     pub opencode_db: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
+    pub log_file: Option<PathBuf>,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -66,6 +67,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--fake-limits" => {
                 let path = arguments.next().ok_or("--fake-limits needs a path")?;
                 options.fake_limits = Some(PathBuf::from(path));
+            }
+            "--log-file" => {
+                let path = arguments.next().ok_or("--log-file needs a path")?;
+                options.log_file = Some(PathBuf::from(path));
             }
             "--ledger" => {
                 let path = arguments.next().ok_or("--ledger needs a path")?;
@@ -132,6 +137,18 @@ mod tests {
     #[test]
     fn ledger_without_value_fails() {
         assert!(parse_strs(&["--ledger"]).is_err());
+    }
+
+    #[test]
+    fn log_file_takes_a_path() {
+        let options = parse_strs(&["--log-file", "D:\\run.log"]).unwrap();
+        assert_eq!(options.log_file, Some(PathBuf::from("D:\\run.log")));
+    }
+
+    #[test]
+    fn log_file_without_value_fails() {
+        let error = parse_strs(&["--log-file"]).unwrap_err();
+        assert_eq!(error, "--log-file needs a path");
     }
 
     #[test]
@@ -220,6 +237,7 @@ mod tests {
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
+                log_file: None,
             }
         );
     }

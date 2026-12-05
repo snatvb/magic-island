@@ -58,11 +58,9 @@ pub(crate) static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     log::install_panic_hook();
-    if let Some(path) = config::log_file(|name| std::env::var_os(name)) {
-        log::start(&path);
-    }
-    log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
     let options = cli::parse(std::env::args().skip(1))?;
+    start_log(&options);
+    log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
     if options.dump_snapshot {
         return dump_snapshot(&options);
     }
@@ -315,6 +313,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(island_tray);
     drop(data_events);
     Ok(())
+}
+
+fn start_log(options: &cli::Options) {
+    let path = options
+        .log_file
+        .clone()
+        .or_else(|| config::log_file(|name| std::env::var_os(name)));
+    if let Some(path) = path {
+        log::start(&path);
+    }
 }
 
 fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
