@@ -5,6 +5,7 @@ use magic_island_core::settings::IslandSize;
 mod autostart;
 mod fonts;
 mod fullscreen;
+mod http;
 mod input;
 pub mod instance;
 pub mod job;
@@ -18,6 +19,7 @@ pub use autostart::{
 };
 pub use fonts::font_families;
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
+pub use http::http_get;
 pub use input::{cursor_position, double_click_time, drag_modifier_pressed};
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
 pub use shell::{copy_text, open_url, os_version, reveal_file};
