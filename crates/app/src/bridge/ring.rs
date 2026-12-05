@@ -44,7 +44,7 @@ pub fn ring_marked(ring: &LimitRing) -> RingView {
     let mark_percent = shown_mark(ring.time_left_percent);
     RingView {
         tone: match base.tone {
-            RingTone::Calm => pace_tone(shown_left(ring.used_percent), mark_percent),
+            RingTone::Calm => pace_tone(base.left_percent, mark_percent),
             low_limit => low_limit,
         },
         mark_percent,
@@ -110,6 +110,40 @@ mod tests {
                 "used {used_percent}%, time left {time_left_percent}%",
             );
         }
+    }
+
+    #[test]
+    fn the_pace_tone_agrees_with_the_drawn_arc_and_mark() {
+        let cases = [
+            (69.4, 30.9),
+            (39.4, 60.9),
+            (39.6, 60.5),
+            (50.0, 50.0),
+            (0.0, 99.9),
+            (100.0, 0.0),
+        ];
+        let mut disagreements = Vec::new();
+        for (used_percent, time_left_percent) in cases {
+            let view = ring_marked(&limit_ring(used_percent, time_left_percent));
+            let Some(mark) = view.mark_percent else {
+                continue;
+            };
+            let pace_tone = matches!(view.tone, RingTone::OnPace | RingTone::OverPace);
+            if !pace_tone {
+                continue;
+            }
+            let arc_reaches_mark = view.left_percent >= mark;
+            if arc_reaches_mark != (view.tone == RingTone::OnPace) {
+                disagreements.push((
+                    used_percent,
+                    time_left_percent,
+                    view.left_percent,
+                    mark,
+                    view.tone,
+                ));
+            }
+        }
+        assert!(disagreements.is_empty(), "{disagreements:?}");
     }
 
     #[test]
