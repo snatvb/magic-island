@@ -28,14 +28,18 @@ impl slint::platform::Platform for OffscreenPlatform {
     }
 
     fn duration_since_start(&self) -> Duration {
-        VIRTUAL_NOW
-            .with(Cell::get)
-            .unwrap_or_else(|| STARTED.get_or_init(Instant::now).elapsed())
+        now()
     }
 }
 
 pub fn install(repaint: RepaintSource) -> bool {
     slint::platform::set_platform(Box::new(OffscreenPlatform { repaint })).is_ok()
+}
+
+pub fn now() -> Duration {
+    VIRTUAL_NOW
+        .with(Cell::get)
+        .unwrap_or_else(|| STARTED.get_or_init(Instant::now).elapsed())
 }
 
 pub fn set_virtual_time(elapsed: Duration) {

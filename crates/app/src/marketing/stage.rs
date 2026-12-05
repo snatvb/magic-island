@@ -26,6 +26,7 @@ pub struct Stage {
     odometers: IslandOdometers,
     switches: DisplaySwitches,
     scale: f32,
+    epoch: Duration,
     origin: Instant,
     running_presence: RefCell<SpringValue>,
     speed_presence: RefCell<SpringValue>,
@@ -50,6 +51,7 @@ impl Stage {
             odometers: IslandOdometers::default(),
             switches: DisplaySwitches::from_settings(&settings, speed),
             scale,
+            epoch: offscreen::now(),
             origin: Instant::now(),
             running_presence: RefCell::new(SpringValue::new(0.0)),
             speed_presence: RefCell::new(SpringValue::new(0.0)),
@@ -63,7 +65,7 @@ impl Stage {
         expansion: f32,
         clock: Duration,
     ) {
-        offscreen::set_virtual_time(clock);
+        offscreen::set_virtual_time(self.epoch + clock);
         let (collapsed, expanded) = self.switches.views(snapshot, now);
         self.odometers.show_collapsed(&self.island, &collapsed);
         self.odometers.show_expanded(&self.island, &expanded);
@@ -119,4 +121,48 @@ impl Stage {
 fn even_physical(value: f32) -> u32 {
     let rounded = value.ceil() as u32;
     rounded + rounded % 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::marketing::invented::{VIDEO_START, at, prices, snapshot};
+    use magic_island_core::island::Collapsed;
+
+    const EARLIER_STAGE_CLOCK: Duration = Duration::from_secs(40);
+    const SETTLED: Duration = Duration::from_secs(5);
+
+    fn idle(usd: f64) -> IslandSnapshot {
+        IslandSnapshot {
+            collapsed: Collapsed::Idle { usd: Some(usd) },
+            ..snapshot(at(VIDEO_START), &[], &prices())
+        }
+    }
+
+    fn channels(canvas: &Canvas) -> Vec<[u8; 4]> {
+        canvas
+            .pixels
+            .iter()
+            .map(|pixel| [pixel.red, pixel.green, pixel.blue, pixel.alpha])
+            .collect()
+    }
+
+    #[test]
+    fn a_later_stage_lands_the_amount_on_the_new_value() {
+        crate::test_platform::install();
+        let now = at(VIDEO_START);
+        let earlier = Stage::new(1.0);
+        earlier.present(&idle(13.96), now, 0.0, EARLIER_STAGE_CLOCK);
+        let stage = Stage::new(1.0);
+        let frame = stage.frame_size(&idle(13.96), now);
+        stage.present(&idle(13.96), now, 0.0, Duration::ZERO);
+        let before = channels(&stage.render(frame));
+        stage.present(&idle(0.42), now, 0.0, SETTLED);
+        let after = channels(&stage.render(frame));
+        let reference = Stage::new(1.0);
+        reference.present(&idle(0.42), now, 0.0, Duration::ZERO);
+        let target = channels(&reference.render(frame));
+        assert_ne!(before, target, "$13.96 and $0.42 must not render alike");
+        assert_eq!(after, target, "the amount did not land on $0.42");
+    }
 }
