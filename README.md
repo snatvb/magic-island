@@ -34,9 +34,11 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 - **macOS (Apple silicon):** unzip `Magic-Island-X.Y.Z-mac.zip`, move **Magic Island** to Applications and open it.
   The app is not notarized, so the first time macOS blocks it: open **System Settings › Privacy & Security** and press
   **Open Anyway**. Settings: `~/Library/Application Support/magic-island/settings.toml`.
-- **Windows 10/11:** run `magic-island-X.Y.Z-win.exe`. SmartScreen may warn about an unknown publisher: **More info ›
-  Run anyway**. To start it with Windows, tick **Start with Windows** in the tray menu. Settings:
-  `%APPDATA%\magic-island\settings.toml`.
+- **Windows 10/11:** run `Magic-Island-X.Y.Z-win-setup.exe`. It installs for your user only, adds a Start menu entry
+  and offers **Start with Windows**. SmartScreen may warn about an unknown publisher: **More info › Run anyway**.
+  Settings: `%APPDATA%\magic-island\settings.toml`.
+- **Windows portable:** run `magic-island-X.Y.Z-win.exe` without installing. To start it with Windows, tick **Start with
+  Windows** in the tray menu.
 
 ## Privacy
 
