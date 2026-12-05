@@ -1447,12 +1447,12 @@ mod tests {
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
     use std::time::UNIX_EPOCH;
 
-    struct TempRoot {
-        path: PathBuf,
+    pub(super) struct TempRoot {
+        pub(super) path: PathBuf,
     }
 
     impl TempRoot {
-        fn new(name: &str) -> TempRoot {
+        pub(super) fn new(name: &str) -> TempRoot {
             let path = std::env::temp_dir()
                 .join(format!("magic-island-data-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
@@ -1460,14 +1460,14 @@ mod tests {
             TempRoot { path }
         }
 
-        fn missing(name: &str) -> TempRoot {
+        pub(super) fn missing(name: &str) -> TempRoot {
             let path = std::env::temp_dir()
                 .join(format!("magic-island-data-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             TempRoot { path }
         }
 
-        fn write(&self, relative: &str, content: &str, modified: Option<SystemTime>) {
+        pub(super) fn write(&self, relative: &str, content: &str, modified: Option<SystemTime>) {
             let path = self.path.join(relative);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, format!("{content}\n")).unwrap();
@@ -1513,13 +1513,13 @@ mod tests {
         (seconds, clock)
     }
 
-    fn prompt(seconds: &str) -> String {
+    pub(super) fn prompt(seconds: &str) -> String {
         format!(
             r#"{{"type":"user","timestamp":"{seconds}","message":{{"role":"user","content":"Go"}}}}"#
         )
     }
 
-    fn assistant(
+    pub(super) fn assistant(
         seconds: &str,
         message_id: &str,
         model: &str,

@@ -319,6 +319,12 @@ impl SessionStore {
         self.sessions.values()
     }
 
+    pub fn take_session(&mut self, session_id: &str) -> Option<Session> {
+        self.files
+            .retain(|_, tracked| tracked.session_id != session_id);
+        self.sessions.remove(session_id)
+    }
+
     pub fn stats(&self) -> IngestStats {
         self.stats
     }

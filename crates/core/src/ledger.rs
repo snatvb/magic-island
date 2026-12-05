@@ -44,44 +44,68 @@ pub fn day_bounds<Tz: TimeZone>(date: NaiveDate, tz: &Tz) -> (DateTime<Utc>, Dat
     (local_midnight(tz, date), local_midnight(tz, next_day(date)))
 }
 
+pub struct DayTotals {
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    rows: BTreeMap<(Provider, String, Speed, bool), LedgerRow>,
+}
+
+impl DayTotals {
+    pub fn new(start: DateTime<Utc>, end: DateTime<Utc>) -> DayTotals {
+        DayTotals {
+            start,
+            end,
+            rows: BTreeMap::new(),
+        }
+    }
+
+    pub fn add<'a>(&mut self, sessions: impl Iterator<Item = &'a Session>, prices: &PriceTable) {
+        for session in sessions {
+            for answer in session.answers_between(self.start, self.end) {
+                let long_context = prices.long_context(answer.model, answer.usage);
+                let key = (
+                    answer.provider,
+                    answer.model.to_string(),
+                    answer.speed,
+                    long_context,
+                );
+                let row = self.rows.entry(key).or_insert_with(|| LedgerRow {
+                    provider: answer.provider,
+                    model: answer.model.to_string(),
+                    speed: answer.speed,
+                    long_context,
+                    tokens: TokenUsage::default(),
+                    unreported: TokenUsage::default(),
+                    reported_usd: 0.0,
+                });
+                row.tokens = sum_tokens(row.tokens, *answer.usage);
+                match answer.reported {
+                    Some(reported) => row.reported_usd += reported,
+                    None => row.unreported = sum_tokens(row.unreported, *answer.usage),
+                }
+            }
+        }
+    }
+
+    pub fn finish(self) -> LedgerDay {
+        LedgerDay {
+            start: self.start,
+            end: self.end,
+            rows: self.rows.into_values().collect(),
+            claude_absent: false,
+        }
+    }
+}
+
 pub fn summarize_day<'a>(
     sessions: impl Iterator<Item = &'a Session>,
     prices: &PriceTable,
     start: DateTime<Utc>,
     end: DateTime<Utc>,
 ) -> LedgerDay {
-    let mut rows: BTreeMap<(Provider, String, Speed, bool), LedgerRow> = BTreeMap::new();
-    for session in sessions {
-        for answer in session.answers_between(start, end) {
-            let long_context = prices.long_context(answer.model, answer.usage);
-            let key = (
-                answer.provider,
-                answer.model.to_string(),
-                answer.speed,
-                long_context,
-            );
-            let row = rows.entry(key).or_insert_with(|| LedgerRow {
-                provider: answer.provider,
-                model: answer.model.to_string(),
-                speed: answer.speed,
-                long_context,
-                tokens: TokenUsage::default(),
-                unreported: TokenUsage::default(),
-                reported_usd: 0.0,
-            });
-            row.tokens = sum_tokens(row.tokens, *answer.usage);
-            match answer.reported {
-                Some(reported) => row.reported_usd += reported,
-                None => row.unreported = sum_tokens(row.unreported, *answer.usage),
-            }
-        }
-    }
-    LedgerDay {
-        start,
-        end,
-        rows: rows.into_values().collect(),
-        claude_absent: false,
-    }
+    let mut totals = DayTotals::new(start, end);
+    totals.add(sessions, prices);
+    totals.finish()
 }
 
 fn sum_tokens(left: TokenUsage, right: TokenUsage) -> TokenUsage {

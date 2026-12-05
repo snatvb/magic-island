@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -82,6 +82,57 @@ pub fn ingest_order(root: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Ve
         }
     }
     mains.into_iter().chain(others).collect()
+}
+
+pub struct SessionPaths {
+    pub session_id: String,
+    pub paths: Vec<PathBuf>,
+}
+
+struct SessionGroup {
+    session_id: String,
+    mains: Vec<PathBuf>,
+    others: Vec<PathBuf>,
+}
+
+impl SessionGroup {
+    fn finish(self) -> SessionPaths {
+        SessionPaths {
+            session_id: self.session_id,
+            paths: self.mains.into_iter().chain(self.others).collect(),
+        }
+    }
+}
+
+pub fn group_by_session(root: &Path, paths: Vec<PathBuf>) -> Vec<SessionPaths> {
+    let mut groups: Vec<SessionGroup> = Vec::new();
+    let mut position_by_session: HashMap<String, usize> = HashMap::new();
+    for path in paths {
+        let LogFile::Session {
+            session_id, stream, ..
+        } = classify_path(root, &path, &[])
+        else {
+            continue;
+        };
+        let position = match position_by_session.get(&session_id) {
+            Some(position) => *position,
+            None => {
+                position_by_session.insert(session_id.clone(), groups.len());
+                groups.push(SessionGroup {
+                    session_id,
+                    mains: Vec::new(),
+                    others: Vec::new(),
+                });
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[position];
+        match stream {
+            Stream::Main => group.mains.push(path),
+            Stream::Subagent(_) => group.others.push(path),
+        }
+    }
+    groups.into_iter().map(SessionGroup::finish).collect()
 }
 
 #[cfg(test)]
@@ -369,5 +420,69 @@ mod tests {
         root.write("locked/b.jsonl", at(0));
         let _denied = DenyRead::new(&root.path.join("locked"));
         assert_eq!(root.relative(&root.scan(at(0)).unwrap()), ["p/a.jsonl"]);
+    }
+
+    fn grouped(names: &[&str]) -> Vec<(String, Vec<String>)> {
+        let root = PathBuf::from("R");
+        let paths: Vec<PathBuf> = names.iter().map(|name| root.join(name)).collect();
+        group_by_session(&root, paths)
+            .into_iter()
+            .map(|group| {
+                let relative = group
+                    .paths
+                    .iter()
+                    .map(|path| {
+                        path.strip_prefix(&root)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/")
+                    })
+                    .collect();
+                (group.session_id, relative)
+            })
+            .collect()
+    }
+
+    fn group(session_id: &str, paths: &[&str]) -> (String, Vec<String>) {
+        (
+            session_id.to_string(),
+            paths.iter().map(|path| path.to_string()).collect(),
+        )
+    }
+
+    #[test]
+    fn a_subagent_listed_before_its_main_follows_the_main_in_one_group() {
+        assert_eq!(
+            grouped(&["p/s1/subagents/x.jsonl", "p/s1.jsonl"]),
+            [group("s1", &["p/s1.jsonl", "p/s1/subagents/x.jsonl"])]
+        );
+    }
+
+    #[test]
+    fn interleaved_sessions_form_groups_ordered_by_first_appearance() {
+        assert_eq!(
+            grouped(&[
+                "p/s2.jsonl",
+                "p/s1/subagents/a.jsonl",
+                "p/s1.jsonl",
+                "p/s2/subagents/b.jsonl",
+            ]),
+            [
+                group("s2", &["p/s2.jsonl", "p/s2/subagents/b.jsonl"]),
+                group("s1", &["p/s1.jsonl", "p/s1/subagents/a.jsonl"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn paths_that_are_not_session_logs_are_dropped() {
+        assert_eq!(
+            grouped(&[
+                "other/place/notes.jsonl",
+                "p/s1/subagents/a.meta.json",
+                "p/s1.jsonl",
+            ]),
+            [group("s1", &["p/s1.jsonl"])]
+        );
     }
 }
