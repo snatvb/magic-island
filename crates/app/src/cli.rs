@@ -14,6 +14,7 @@ pub struct Options {
     pub fake_limits: Option<PathBuf>,
     pub expanded: bool,
     pub demo_width: bool,
+    pub no_tray: bool,
     pub opencode_db: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
@@ -53,6 +54,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--no-limits" => options.no_limits = true,
             "--expanded" => options.expanded = true,
             "--demo-width" => options.demo_width = true,
+            "--no-tray" => options.no_tray = true,
             "--opencode-db" => {
                 let path = arguments.next().ok_or("--opencode-db needs a path")?;
                 options.opencode_db = Some(PathBuf::from(path));
@@ -214,6 +216,7 @@ mod tests {
                 fake_limits: None,
                 expanded: false,
                 demo_width: false,
+                no_tray: false,
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
@@ -272,27 +275,32 @@ mod tests {
     }
 
     #[test]
-    fn demo_width_is_a_valueless_flag() {
-        assert_eq!(
-            parse_strs(&["--demo-width"]).unwrap(),
-            Options {
-                demo_width: true,
-                ..Options::default()
-            }
-        );
-    }
-
-    #[test]
-    fn expanded_is_a_valueless_flag() {
-        let options = parse_strs(&["--expanded"]).unwrap();
-        assert!(options.expanded);
-        assert_eq!(
-            Options {
-                expanded: true,
-                ..Options::default()
-            },
-            options
-        );
-        assert!(!parse_strs(&[]).unwrap().expanded);
+    fn valueless_flags_set_only_their_option() {
+        let cases = [
+            (
+                "--demo-width",
+                Options {
+                    demo_width: true,
+                    ..Options::default()
+                },
+            ),
+            (
+                "--expanded",
+                Options {
+                    expanded: true,
+                    ..Options::default()
+                },
+            ),
+            (
+                "--no-tray",
+                Options {
+                    no_tray: true,
+                    ..Options::default()
+                },
+            ),
+        ];
+        for (flag, expected) in cases {
+            assert_eq!(parse_strs(&[flag]), Ok(expected), "{flag}");
+        }
     }
 }

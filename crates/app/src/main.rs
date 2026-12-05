@@ -249,9 +249,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let island_tray = IslandTray::new()?;
-    island_tray.set_can_refresh(real_limits_running);
-    island_tray.set_autostart(tray::read_autostart());
+    let island_tray = if options.no_tray {
+        None
+    } else {
+        Some(IslandTray::new()?)
+    };
+    if let Some(island_tray) = &island_tray {
+        island_tray.set_can_refresh(real_limits_running);
+        island_tray.set_autostart(tray::read_autostart());
+    }
     let settings_panel = settings_window::SettingsPanel::new(
         island.as_weak(),
         placed.clone(),
@@ -284,15 +290,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.on_open_details(move || {
         open_for_details();
     });
-    tray::wire_tray(
-        &island_tray,
-        placed.clone(),
-        user_hidden,
-        wake_sender,
-        open_about,
-        open_settings,
-        open_usage,
-    );
+    if let Some(island_tray) = &island_tray {
+        tray::wire_tray(
+            island_tray,
+            placed.clone(),
+            user_hidden,
+            wake_sender,
+            open_about,
+            open_settings,
+            open_usage,
+        );
+    }
 
     if let Some(delay) = options.exit_after {
         Timer::single_shot(delay, || {
