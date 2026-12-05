@@ -235,7 +235,7 @@ fn every_period_round_trips_as_a_word_through_its_stored_key() {
 #[test]
 fn with_choice_refuses_a_valid_toml_that_is_not_settings() {
     assert_eq!(
-        with_choice("position = 5\n", &LIMIT_RING, LimitRingMode::Week),
+        with_choice("session_filters = 5\n", &LIMIT_RING, LimitRingMode::Week),
         None
     );
 }

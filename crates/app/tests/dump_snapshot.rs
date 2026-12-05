@@ -128,7 +128,7 @@ fn price_overrides_apply() {
 fn invalid_settings_fall_back_to_defaults() {
     let fixture = Fixture::new("invalid-settings");
     fixture.write_all_logs();
-    let settings = fixture.write("settings.toml", "position = 5\n");
+    let settings = fixture.write("settings.toml", "session_filters = 5\n");
 
     let (stdout, stderr, code) = fixture.dump(&default_logs(&fixture.root), &settings);
 

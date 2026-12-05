@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn an_unparsable_file_warns_and_uses_defaults() {
         let dir = TempDir::new("bad-settings");
-        let path = dir.write("settings.toml", "position = 5");
+        let path = dir.write("settings.toml", "session_filters = 5");
         let loaded = load_settings(Some(&path));
         assert_eq!(loaded.settings, Settings::default());
         let warning = loaded.warning.expect("a warning was produced");
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn settings_from_options_warns_on_a_broken_file_and_uses_defaults() {
         let dir = TempDir::new("options-broken");
-        let path = dir.write("settings.toml", "position = 5");
+        let path = dir.write("settings.toml", "session_filters = 5");
         let options = Options {
             settings: Some(path.clone()),
             ..Options::default()
