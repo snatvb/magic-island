@@ -164,6 +164,8 @@ mod tests {
             ("30d158", Some(MINT)),
             (" #30d158 ", Some(MINT)),
             ("#30D15", None),
+            ("#30D1580", None),
+            ("30D1580", None),
             ("#GG0000", None),
             ("", None),
             ("#fff", None),
