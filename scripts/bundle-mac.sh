@@ -39,4 +39,11 @@ sed "s/__VERSION__/$version/g" "$packaging_dir/Info.plist.template" > "$contents
 iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 
 codesign --force --deep --sign - "$app"
+dsym="$repo_root/target/release/magic-island.dSYM"
+uuid="$(dwarfdump --uuid "$contents/MacOS/magic-island" | awk '{ print $2; exit }')"
+archive="$repo_root/target/dsym/$version-$uuid.dSYM"
+mkdir -p "$repo_root/target/dsym"
+rm -rf "$archive"
+cp -R "$dsym" "$archive"
 echo "$app"
+echo "$archive"
