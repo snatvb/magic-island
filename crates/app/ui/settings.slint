@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { SettingsState } from "settings_state.slint";
+import { IosSwitch } from "settings_prices.slint";
 export { PriceRowView } from "settings_prices.slint";
 
 export component SettingsPage inherits Rectangle {
@@ -169,29 +170,52 @@ export component SettingsPage inherits Rectangle {
                 background: Theme.card;
                 border-radius: 10px;
                 clip: true;
-                HorizontalLayout {
+                VerticalLayout {
                     padding-top: 12px;
                     padding-bottom: 12px;
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: "Put the island back at the top center of the main monitor";
-                        color: Theme.label;
-                        font-size: 14px;
+                    if SettingsState.notch-available : HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Place the island in the camera notch";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        IosSwitch {
+                            checked: SettingsState.notch-on;
+                            toggled(on) => {
+                                SettingsState.notch-toggled(on);
+                            }
+                        }
                     }
-                    Text {
-                        text: "Reset";
-                        color: Theme.blue;
-                        font-size: 14px;
-                        font-weight: 600;
-                        opacity: reset-touch.pressed ? 0.6 : 1;
-                        animate opacity { duration: 100ms; easing: ease-out; }
-                        reset-touch := TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => {
-                                SettingsState.reset-position();
+                    if SettingsState.notch-available : Rectangle {
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Put the island back at the top center of the main monitor";
+                            color: Theme.label;
+                            font-size: 14px;
+                        }
+                        Text {
+                            text: "Reset";
+                            color: Theme.blue;
+                            font-size: 14px;
+                            font-weight: 600;
+                            opacity: reset-touch.pressed ? 0.6 : 1;
+                            animate opacity { duration: 100ms; easing: ease-out; }
+                            reset-touch := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => {
+                                    SettingsState.reset-position();
+                                }
                             }
                         }
                     }

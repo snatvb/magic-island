@@ -24,6 +24,7 @@ mod font;
 mod hand_edits;
 mod island_redraw;
 mod island_size;
+mod notch;
 mod opencode_add;
 mod period;
 mod prices;

@@ -361,6 +361,7 @@ impl SettingsPanel {
         self.flush_pending();
         self.set_status("", true);
         self.rebuild();
+        self.refresh_notch_switch();
     }
 
     pub fn attach(self: &Rc<SettingsPanel>, window: &AppWindow) {
