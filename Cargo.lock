@@ -2435,6 +2435,7 @@ dependencies = [
 name = "magic-island-mac"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
  "libc",
  "magic-island-core",
  "objc2 0.6.5",
