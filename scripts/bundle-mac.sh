@@ -44,6 +44,11 @@ uuid="$(dwarfdump --uuid "$contents/MacOS/magic-island" | awk '{ print $2; exit 
 archive="$repo_root/target/dsym/$version-$uuid.dSYM"
 mkdir -p "$repo_root/target/dsym"
 rm -rf "$archive"
-cp -R "$dsym" "$archive"
+cp -RL "$dsym" "$archive"
+archived_uuid="$(dwarfdump --uuid "$archive" | awk '{ print $2; exit }')"
+if [ "$archived_uuid" != "$uuid" ]; then
+  echo "dSYM UUID '$archived_uuid' does not match the binary UUID '$uuid'" >&2
+  exit 1
+fi
 echo "$app"
 echo "$archive"
