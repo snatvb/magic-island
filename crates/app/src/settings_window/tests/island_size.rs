@@ -7,7 +7,7 @@ fn the_island_size_control_starts_at_the_os_default_and_saves_a_click() {
     let path = scratch.file("show_speed = true\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Appearance as i32);
+    window.set_page(Page::Appearance);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_island_size(),

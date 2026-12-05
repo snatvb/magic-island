@@ -8,6 +8,19 @@ import { AppearancePage } from "appearance.slint";
 import { AppFont } from "font.slint";
 import { SettingsState } from "settings_state.slint";
 
+export enum AppPage {
+    usage,
+    settings,
+    prices,
+    appearance,
+    about,
+}
+
+struct SidebarEntry {
+    label: string,
+    page: AppPage,
+}
+
 component SidebarItem inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
@@ -45,12 +58,19 @@ export component AppWindow inherits Window {
     min-width: 720px;
     min-height: 420px;
 
-    in-out property <int> page: 0;
-    callback page-chosen(int);
+    in-out property <AppPage> page: AppPage.usage;
+    callback page-chosen(AppPage);
+    out property <[SidebarEntry]> sidebar: [
+        { label: "Usage", page: AppPage.usage },
+        { label: "Settings", page: AppPage.settings },
+        { label: "Prices", page: AppPage.prices },
+        { label: "Appearance", page: AppPage.appearance },
+        { label: "About", page: AppPage.about },
+    ];
     in property <string> version;
     property <length> sidebar-width: 160px;
     property <length> status-height: 28px;
-    property <bool> shows-status: root.page == 1 || root.page == 2 || root.page == 3;
+    property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance;
     property <length> page-height: root.shows-status ? root.height - root.status-height : root.height;
 
     out property <length> chart-x: usage-page.chart-x;
@@ -96,6 +116,11 @@ export component AppWindow inherits Window {
         Palette.color-scheme = ColorScheme.dark;
     }
 
+    public function choose-page(index: int) {
+        root.page = root.sidebar[index].page;
+        root.page-chosen(root.page);
+    }
+
     Rectangle {
         x: 0px;
         y: 0px;
@@ -107,12 +132,11 @@ export component AppWindow inherits Window {
             padding: 12px;
             spacing: 4px;
             alignment: start;
-            for name[index] in ["Usage", "Settings", "Prices", "Appearance", "About"] : SidebarItem {
-                label: name;
-                selected: root.page == index;
+            for entry[index] in root.sidebar : SidebarItem {
+                label: entry.label;
+                selected: root.page == entry.page;
                 clicked => {
-                    root.page = index;
-                    root.page-chosen(index);
+                    root.choose-page(index);
                 }
             }
         }
@@ -122,28 +146,28 @@ export component AppWindow inherits Window {
         y: 0px;
         width: root.width - root.sidebar-width;
         height: root.height;
-        visible: root.page == 0;
+        visible: root.page == AppPage.usage;
     }
     settings-page := SettingsPage {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
         height: root.page-height;
-        visible: root.page == 1;
+        visible: root.page == AppPage.settings;
     }
     prices-page := PricesPage {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
         height: root.page-height;
-        visible: root.page == 2;
+        visible: root.page == AppPage.prices;
     }
     AppearancePage {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
         height: root.page-height;
-        visible: root.page == 3;
+        visible: root.page == AppPage.appearance;
     }
     Rectangle {
         x: root.sidebar-width;
@@ -169,6 +193,6 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-width;
         height: root.height;
         version: root.version;
-        visible: root.page == 4;
+        visible: root.page == AppPage.about;
     }
 }

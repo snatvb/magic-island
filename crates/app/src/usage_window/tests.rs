@@ -120,7 +120,7 @@ fn report() -> UsageReport {
 fn fresh_window() -> AppWindow {
     crate::test_platform::install();
     let window = new_usage_window().expect("usage window on the software platform");
-    window.set_page(Page::Usage as i32);
+    window.set_page(Page::Usage);
     window
 }
 

@@ -7,7 +7,7 @@ fn the_segmented_control_follows_the_choice_at_once() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_share_rings(),
@@ -35,7 +35,7 @@ fn each_segment_selects_its_mode_and_the_control_starts_at_the_saved_one() {
     let path = scratch.file("share_rings = \"off\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_share_rings(),
@@ -79,7 +79,7 @@ fn the_period_control_offers_thirty_days_and_saves_that_choice() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_share_period(),
@@ -118,7 +118,7 @@ fn the_period_control_goes_dim_while_the_rings_are_off() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert!(
         !state(&window).get_share_period_dimmed(),
@@ -209,7 +209,7 @@ fn the_controls_start_at_the_values_an_old_file_migrates_to() {
         let path = scratch.file(text);
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = AppWindow::new().expect("settings window on the software platform");
-        window.set_page(Page::Settings as i32);
+        window.set_page(Page::Settings);
         panel.attach(&window);
         assert_eq!(
             (
@@ -230,7 +230,7 @@ fn a_click_on_the_dimmed_period_control_changes_nothing() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     crate::test_platform::render_last_window(720, 800);
     let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
@@ -270,7 +270,7 @@ fn a_click_on_the_dimmed_outer_ring_control_changes_nothing() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     crate::test_platform::render_last_window(720, 640);
     let y = outer_row_y(&window, &panel).expect("a click reaches the Outer ring control");
@@ -333,7 +333,7 @@ fn the_speed_window_controls_offer_the_five_second_choice_first() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     let expected = vec!["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
     assert_eq!(
@@ -353,7 +353,7 @@ fn the_island_window_row_fits_the_minimum_width_and_a_click_on_the_five_second_s
     let path = scratch.file("show_speed = true\nsession_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     crate::test_platform::render_last_window(SIDEBAR_WIDTH + 560, 620);
     let y = island_window_row_y_at(&window, &panel, island_window_segment_x(&window, 5.0))
@@ -383,7 +383,7 @@ fn a_click_on_a_dimmed_speed_window_control_changes_nothing() {
     let path = scratch.file("show_speed = true\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     crate::test_platform::render_last_window(720, 640);
     let y =

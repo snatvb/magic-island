@@ -5,34 +5,13 @@ use std::time::Duration;
 
 use slint::{CloseRequestResponse, ComponentHandle, Timer};
 
+pub use crate::AppPage as Page;
 use crate::AppWindow;
 use crate::NORMAL_WINDOW;
 use crate::Theme;
 use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::settings_window::SettingsPanel;
 use crate::usage_window::{UsagePanel, new_usage_window};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    Usage,
-    Settings,
-    Prices,
-    Appearance,
-    About,
-}
-
-impl Page {
-    pub fn from_index(index: i32) -> Option<Page> {
-        match index {
-            0 => Some(Page::Usage),
-            1 => Some(Page::Settings),
-            2 => Some(Page::Prices),
-            3 => Some(Page::Appearance),
-            4 => Some(Page::About),
-            _ => None,
-        }
-    }
-}
 
 pub struct AppWindowSlot {
     window: Rc<RefCell<Option<AppWindow>>>,
@@ -60,7 +39,7 @@ impl AppWindowSlot {
         let Some(window) = shown.as_ref() else {
             return;
         };
-        window.set_page(page as i32);
+        window.set_page(page);
         show_in_front(window.window());
         became_visible(window, page, &self.usage, &self.settings);
     }
@@ -100,8 +79,8 @@ impl AppWindowSlot {
         let weak = window.as_weak();
         let usage = Rc::clone(&self.usage);
         let settings = Rc::clone(&self.settings);
-        window.on_page_chosen(move |index| {
-            let (Some(window), Some(page)) = (weak.upgrade(), Page::from_index(index)) else {
+        window.on_page_chosen(move |page| {
+            let Some(window) = weak.upgrade() else {
                 return;
             };
             became_visible(&window, page, &usage, &settings);

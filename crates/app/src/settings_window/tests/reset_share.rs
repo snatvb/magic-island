@@ -85,7 +85,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
     let path = scratch.file("session_filters = []\nlimit_ring = \"week\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_limit_ring(),
@@ -131,7 +131,7 @@ fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
     let path = scratch.file("outer_ring = \"week\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
         state(&window).get_outer_ring(),
@@ -164,7 +164,7 @@ fn the_outer_ring_control_goes_dim_while_the_island_shows_one_ring() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings as i32);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     assert!(
         !state(&window).get_outer_ring_dimmed(),

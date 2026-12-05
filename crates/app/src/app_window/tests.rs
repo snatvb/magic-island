@@ -7,6 +7,7 @@ use crate::usage_window::usage_handle;
 use crate::{IslandWindow, SettingsState};
 use chrono::Utc;
 use magic_island_core::settings::Settings;
+use slint::Model;
 use slint::platform::{WindowAdapter, WindowEvent};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -59,7 +60,7 @@ fn usage_handle_panel() -> Rc<UsagePanel> {
     UsagePanel::new(usage_handle())
 }
 
-fn shown_page(slot: &AppWindowSlot) -> Option<i32> {
+fn shown_page(slot: &AppWindowSlot) -> Option<Page> {
     slot.window.borrow().as_ref().map(AppWindow::get_page)
 }
 
@@ -79,7 +80,7 @@ fn opening_settings_after_usage_reuses_the_one_window() {
     slot.open(Page::Settings);
     let second = last_shown_window(&slot).expect("the settings page keeps the window");
     assert!(Rc::ptr_eq(&first, &second), "a second window was created");
-    assert_eq!(shown_page(&slot), Some(Page::Settings as i32));
+    assert_eq!(shown_page(&slot), Some(Page::Settings));
 }
 
 #[test]
@@ -92,7 +93,7 @@ fn the_sidebar_settings_click_flushes_a_pending_edit() {
     window
         .global::<SettingsState>()
         .invoke_field_edited(0, 0, "6".into());
-    window.invoke_page_chosen(Page::Settings as i32);
+    window.invoke_page_chosen(Page::Settings);
     let saved = Settings::from_toml(&std::fs::read_to_string(&scratch.path).unwrap()).unwrap();
     assert_eq!(
         saved.prices["claude-opus-5"].input, 6.0,
@@ -110,7 +111,7 @@ fn the_sidebar_prices_click_flushes_a_pending_edit() {
     window
         .global::<SettingsState>()
         .invoke_field_edited(0, 0, "6".into());
-    window.invoke_page_chosen(Page::Prices as i32);
+    window.invoke_page_chosen(Page::Prices);
     let saved = Settings::from_toml(&std::fs::read_to_string(&scratch.path).unwrap()).unwrap();
     assert_eq!(
         saved.prices["claude-opus-5"].input, 6.0,
@@ -168,7 +169,7 @@ fn the_details_link_opens_the_usage_page() {
         open();
     });
     island.invoke_open_details();
-    assert_eq!(shown_page(&slot), Some(Page::Usage as i32));
+    assert_eq!(shown_page(&slot), Some(Page::Usage));
 }
 
 #[test]
@@ -194,5 +195,35 @@ fn the_save_status_shows_on_settings_prices_and_appearance_only() {
         state.set_status_ok(false);
         let with = crate::test_platform::render_last_window_to_buffer(880, 660);
         assert_eq!(without != with, shown, "the status line on {page:?}");
+    }
+}
+
+fn sidebar_label(window: &AppWindow, index: usize) -> String {
+    window
+        .get_sidebar()
+        .row_data(index)
+        .expect("the sidebar has this entry")
+        .label
+        .to_string()
+}
+
+#[test]
+fn each_sidebar_entry_opens_the_page_its_label_names() {
+    let scratch = Scratch::new("sidebar-labels");
+    let slot = slot_with_settings(&scratch.path);
+    slot.open(Page::Usage);
+    let shown = slot.window.borrow();
+    let window = shown.as_ref().expect("the usage page opened a window");
+    let entries = [
+        ("Usage", Page::Usage),
+        ("Settings", Page::Settings),
+        ("Prices", Page::Prices),
+        ("Appearance", Page::Appearance),
+        ("About", Page::About),
+    ];
+    for (index, (label, page)) in entries.into_iter().enumerate() {
+        assert_eq!(sidebar_label(window, index), label, "sidebar entry {index}");
+        window.invoke_choose_page(index as i32);
+        assert_eq!(window.get_page(), page, "sidebar entry {index} ({label})");
     }
 }
