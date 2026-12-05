@@ -31,6 +31,7 @@ pub enum Anchor {
 pub enum Placement {
     Snapped { anchor: Anchor },
     Free { x: i32, y: i32 },
+    Notch,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

@@ -48,5 +48,17 @@ pub(super) fn snapped(anchor: Anchor) -> Placement {
 }
 
 pub(super) fn resolved(spot: Spot, work_area: ScreenRect) -> Resolved {
-    Resolved { spot, work_area }
+    Resolved {
+        spot,
+        work_area,
+        over_menu_bar: false,
+    }
+}
+
+pub(super) fn notched(name: &str, primary: bool) -> Monitor {
+    Monitor {
+        frame: work(0, 0, 3456, 2234),
+        camera: Some(work(1542, 0, 1912, 64)),
+        ..monitor(name, work(0, 66, 3456, 2234), primary)
+    }
 }

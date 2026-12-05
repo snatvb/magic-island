@@ -145,6 +145,15 @@ fn free_placement_parses() {
 }
 
 #[test]
+fn notch_placement_parses_and_round_trips() {
+    let settings = Settings::from_toml("[position.placement]\nmode = \"notch\"").unwrap();
+    assert_eq!(settings.position.placement, Placement::Notch);
+    let written = settings.to_toml();
+    assert!(written.contains("mode = \"notch\""), "{written}");
+    assert_eq!(Settings::from_toml(&written).unwrap(), settings);
+}
+
+#[test]
 fn partial_file_takes_defaults() {
     let settings = Settings::from_toml(
         r#"[position]
