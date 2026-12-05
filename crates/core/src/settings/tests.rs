@@ -145,11 +145,16 @@ fn free_placement_parses() {
 }
 
 #[test]
-fn notch_placement_parses_and_round_trips() {
-    let settings = Settings::from_toml("[position.placement]\nmode = \"notch\"").unwrap();
-    assert_eq!(settings.position.placement, Placement::Notch);
+fn the_menu_bar_placement_reads_both_mode_words_and_saves_as_menu_bar() {
+    for mode in ["notch", "menu-bar"] {
+        let text = format!("[position.placement]\nmode = \"{mode}\"");
+        let settings = Settings::from_toml(&text).unwrap();
+        assert_eq!(settings.position.placement, Placement::MenuBar, "{mode}");
+    }
+    let mut settings = Settings::default();
+    settings.position.placement = Placement::MenuBar;
     let written = settings.to_toml();
-    assert!(written.contains("mode = \"notch\""), "{written}");
+    assert!(written.contains("mode = \"menu-bar\""), "{written}");
     assert_eq!(Settings::from_toml(&written).unwrap(), settings);
 }
 

@@ -54,8 +54,8 @@ export global SettingsState {
     callback tier-toggled(int, bool);
     callback tier-field-edited(int, int, string);
     in property <bool> menu-bar-available;
-    in property <bool> notch-on;
-    callback notch-toggled(bool);
+    in property <bool> menu-bar-on;
+    callback menu-bar-toggled(bool);
     callback reset-position();
     callback add-model(string);
     callback model-removed(int);

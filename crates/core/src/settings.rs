@@ -29,9 +29,15 @@ pub enum Anchor {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case")]
 pub enum Placement {
-    Snapped { anchor: Anchor },
-    Free { x: i32, y: i32 },
-    Notch,
+    Snapped {
+        anchor: Anchor,
+    },
+    Free {
+        x: i32,
+        y: i32,
+    },
+    #[serde(alias = "notch")]
+    MenuBar,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

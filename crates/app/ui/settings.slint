@@ -188,9 +188,9 @@ export component SettingsPage inherits Rectangle {
                                 vertical-alignment: center;
                             }
                             IosSwitch {
-                                checked: SettingsState.notch-on;
+                                checked: SettingsState.menu-bar-on;
                                 toggled(on) => {
-                                    SettingsState.notch-toggled(on);
+                                    SettingsState.menu-bar-toggled(on);
                                 }
                             }
                         }

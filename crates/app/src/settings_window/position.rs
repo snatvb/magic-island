@@ -16,18 +16,18 @@ impl SettingsPanel {
         state(window).on_reset_position(move || {
             for_position.reset_position();
         });
-        let for_notch = Rc::clone(self);
-        state(window).on_notch_toggled(move |on| {
-            for_notch.set_notch(on);
+        let for_menu_bar = Rc::clone(self);
+        state(window).on_menu_bar_toggled(move |on| {
+            for_menu_bar.set_menu_bar(on);
         });
         state(window).set_menu_bar_available(HAS_MENU_BAR);
-        self.refresh_notch_switch();
+        self.refresh_menu_bar_switch();
     }
 
-    pub(super) fn refresh_notch_switch(&self) {
+    pub(super) fn refresh_menu_bar_switch(&self) {
         if let Some(window) = self.shown() {
-            let in_notch = self.settings.borrow().position.placement == Placement::Notch;
-            state(&window).set_notch_on(in_notch);
+            let in_menu_bar = self.settings.borrow().position.placement == Placement::MenuBar;
+            state(&window).set_menu_bar_on(in_menu_bar);
         }
     }
 
@@ -42,14 +42,14 @@ impl SettingsPanel {
         }
     }
 
-    fn set_notch(&self, on: bool) {
+    fn set_menu_bar(&self, on: bool) {
         if !on {
             self.reset_position();
             return;
         }
         let position = Position {
             monitor: None,
-            placement: Placement::Notch,
+            placement: Placement::MenuBar,
         };
         let saved = self.apply_position(&position);
         match saved {
@@ -67,7 +67,7 @@ impl SettingsPanel {
             let scale = island.window().scale_factor() as f64;
             replace_from_settings(&island, &self.placed, position, scale);
         }
-        self.refresh_notch_switch();
+        self.refresh_menu_bar_switch();
         self.settings_file
             .as_deref()
             .map(|path| config::save_position(path, position))

@@ -25,13 +25,13 @@ pub fn resolve(
     menu_bar: bool,
 ) -> Option<Resolved> {
     match &position.placement {
-        Placement::Notch => resolve_notch(monitors, menu_bar)
-            .or_else(|| resolve_on(None, &Placement::Notch, monitors, margin)),
+        Placement::MenuBar => resolve_menu_bar(monitors, menu_bar)
+            .or_else(|| resolve_on(None, &Placement::MenuBar, monitors, margin)),
         placement => resolve_on(position.monitor.as_deref(), placement, monitors, margin),
     }
 }
 
-fn resolve_notch(monitors: &[Monitor], menu_bar: bool) -> Option<Resolved> {
+fn resolve_menu_bar(monitors: &[Monitor], menu_bar: bool) -> Option<Resolved> {
     match monitors
         .iter()
         .find_map(|monitor| Some((monitor, monitor.camera?)))
@@ -93,7 +93,7 @@ fn placement_spot(placement: &Placement, work_area: ScreenRect, margin: i32) -> 
         Placement::Free { x, y } => {
             spot_from_point(work_area.left + x, work_area.top + y, work_area)
         }
-        Placement::Notch => top_center_spot(work_area, margin),
+        Placement::MenuBar => top_center_spot(work_area, margin),
     }
 }
 
@@ -246,8 +246,8 @@ mod tests {
     }
 
     #[test]
-    fn notch_sits_over_the_camera_centre_on_the_full_frame() {
-        let position = position(None, Placement::Notch);
+    fn menu_bar_sits_over_the_camera_centre_on_the_full_frame() {
+        let position = position(None, Placement::MenuBar);
         assert_eq!(
             resolve(&position, &[notched("\\\\.\\BUILTIN", true)], MARGIN, false),
             Some(Resolved {
@@ -261,8 +261,8 @@ mod tests {
     }
 
     #[test]
-    fn notch_takes_the_camera_screen_even_when_another_is_named() {
-        let position = position(Some("\\\\.\\DISPLAY1"), Placement::Notch);
+    fn menu_bar_takes_the_camera_screen_even_when_another_is_named() {
+        let position = position(Some("\\\\.\\DISPLAY1"), Placement::MenuBar);
         assert_eq!(
             resolve(
                 &position,
@@ -281,8 +281,8 @@ mod tests {
     }
 
     #[test]
-    fn notch_without_a_camera_follows_the_menu_bar_fact() {
-        let position = position(Some("\\\\.\\DISPLAY2"), Placement::Notch);
+    fn menu_bar_without_a_camera_follows_the_menu_bar_fact() {
+        let position = position(Some("\\\\.\\DISPLAY2"), Placement::MenuBar);
         for (menu_bar, expected) in [
             (
                 true,
