@@ -4,6 +4,7 @@ use magic_island_core::settings::IslandSize;
 
 mod autostart;
 pub mod coords;
+mod fonts;
 mod fullscreen;
 mod input;
 pub mod instance;
@@ -13,6 +14,7 @@ mod thread;
 mod window;
 
 pub use autostart::*;
+pub use fonts::*;
 pub use fullscreen::*;
 pub use input::*;
 pub use monitor::*;
@@ -28,4 +30,5 @@ pub const ISLAND_SIZES: &[IslandSize] = &[
     IslandSize::P150,
 ];
 pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::MenuBar;
+pub const DEFAULT_FONT_FAMILY: Option<&str> = None;
 pub const HOME_VAR: &str = "HOME";
