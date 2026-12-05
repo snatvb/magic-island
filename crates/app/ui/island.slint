@@ -375,6 +375,8 @@ export component IslandTray inherits SystemTrayIcon {
     in-out property <bool> island-shown: true;
     in-out property <bool> autostart;
     in-out property <bool> can-refresh;
+    in-out property <bool> update-available;
+    in-out property <string> update-version;
     callback toggle-island(bool);
     callback refresh-limits();
     callback open-settings();
@@ -422,6 +424,12 @@ export component IslandTray inherits SystemTrayIcon {
             checked <=> root.autostart;
             activated => {
                 root.toggle-autostart(self.checked);
+            }
+        }
+        if root.update-available : MenuItem {
+            title: "Update to " + root.update-version + "…";
+            activated => {
+                root.open-about();
             }
         }
         MenuItem {

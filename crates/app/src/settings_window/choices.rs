@@ -1,3 +1,5 @@
+mod update_check;
+
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
@@ -110,6 +112,7 @@ impl SettingsPanel {
         self.bind_island_size(window);
         self.bind_font(window);
         self.bind_rings(window);
+        self.bind_update_check(window);
     }
 
     fn bind_choice<C: Choice>(

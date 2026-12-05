@@ -57,6 +57,7 @@ fn slot_with_settings(path: &std::path::Path) -> Rc<AppWindowSlot> {
         usage_handle_panel(),
         settings_panel,
         None,
+        UpdateHub::new(),
     ))
 }
 

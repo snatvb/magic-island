@@ -13,6 +13,7 @@ use crate::Theme;
 use crate::about;
 use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::settings_window::SettingsPanel;
+use crate::update::UpdateHub;
 use crate::usage_window::{UsagePanel, new_usage_window};
 
 pub struct AppWindowSlot {
@@ -20,6 +21,7 @@ pub struct AppWindowSlot {
     usage: Rc<UsagePanel>,
     settings: Rc<SettingsPanel>,
     log_file: Option<PathBuf>,
+    updates: UpdateHub,
 }
 
 impl AppWindowSlot {
@@ -27,12 +29,14 @@ impl AppWindowSlot {
         usage: Rc<UsagePanel>,
         settings: Rc<SettingsPanel>,
         log_file: Option<PathBuf>,
+        updates: UpdateHub,
     ) -> AppWindowSlot {
         AppWindowSlot {
             window: Rc::new(RefCell::new(None)),
             usage,
             settings,
             log_file,
+            updates,
         }
     }
 
@@ -79,6 +83,7 @@ impl AppWindowSlot {
             theme.get_separator(),
         );
         about::attach(&window, self.log_file.clone());
+        self.updates.attach_about(&window);
         self.wire_page_chosen(&window);
         self.wire_close(&window);
         Some(window)

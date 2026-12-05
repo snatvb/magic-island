@@ -3,8 +3,8 @@ import { Theme } from "common.slint";
 import { UsagePage } from "usage.slint";
 import { SettingsPage } from "settings.slint";
 import { PricesPage } from "prices.slint";
-import { AboutPage, AboutLink } from "about.slint";
-export { AboutLink } from "about.slint";
+import { AboutPage, AboutLink, UpdateState } from "about.slint";
+export { AboutLink, UpdateState } from "about.slint";
 import { AppearancePage } from "appearance.slint";
 import { AppFont } from "font.slint";
 import { SettingsState } from "settings_state.slint";
@@ -71,9 +71,12 @@ export component AppWindow inherits Window {
     in property <string> version-line;
     in property <bool> has-log-file;
     in property <bool> version-copied;
+    in property <UpdateState> update-state;
+    in property <string> update-version;
     callback open-link(AboutLink);
     callback show-log();
     callback copy-version();
+    callback open-release-notes();
     property <length> sidebar-width: 160px;
     property <length> status-height: 28px;
     property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance;
@@ -201,6 +204,11 @@ export component AppWindow inherits Window {
         version-line: root.version-line;
         has-log-file: root.has-log-file;
         version-copied: root.version-copied;
+        update-state: root.update-state;
+        update-version: root.update-version;
+        open-release-notes() => {
+            root.open-release-notes();
+        }
         open-link(link) => {
             root.open-link(link);
         }

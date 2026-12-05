@@ -38,6 +38,7 @@ mod t3_source;
 #[cfg(test)]
 mod test_platform;
 mod tray;
+mod update;
 mod usage_window;
 
 use std::cell::{Cell, RefCell};
@@ -253,6 +254,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    let updates = update::UpdateHub::new();
+    let _update_timer = update::start_ticks(&updates, settings.clone());
     let island_tray = if options.no_tray {
         None
     } else {
@@ -261,6 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(island_tray) = &island_tray {
         island_tray.set_can_refresh(real_limits_running);
         island_tray.set_autostart(tray::read_autostart());
+        updates.attach_tray(island_tray);
     }
     let settings_panel = settings_window::SettingsPanel::new(
         island.as_weak(),
@@ -287,6 +291,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Rc::clone(&usage_panel),
         Rc::clone(&settings_panel),
         log_path(&options),
+        updates,
     ));
     let open_settings = app_windows.opener(Page::Settings);
     let open_usage = app_windows.opener(Page::Usage);

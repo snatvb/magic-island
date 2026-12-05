@@ -1,0 +1,188 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use magic_island_core::settings::{Settings, UpdateCheck};
+use magic_island_core::update::{
+    CheckError, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_latest, judge,
+};
+use slint::{ComponentHandle, SharedString, Timer, TimerMode};
+
+use crate::platform;
+use crate::{AppWindow, IslandTray, UpdateState};
+
+#[cfg(test)]
+mod tests;
+
+const TICK_EVERY: Duration = Duration::from_secs(1);
+const PACKAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Clone)]
+pub struct UpdateHub {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    state: Mutex<HubState>,
+    checking: AtomicBool,
+}
+
+struct HubState {
+    schedule: CheckSchedule,
+    status: Option<UpdateStatus>,
+    failures: FailureLog,
+    about: Vec<slint::Weak<AppWindow>>,
+    tray: Option<slint::Weak<IslandTray>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum UpdateView {
+    Unknown,
+    UpToDate,
+    Available(String),
+}
+
+pub fn update_view(status: Option<&UpdateStatus>) -> UpdateView {
+    match status {
+        None => UpdateView::Unknown,
+        Some(UpdateStatus::UpToDate) => UpdateView::UpToDate,
+        Some(UpdateStatus::Available(release)) => {
+            UpdateView::Available(release.version.to_string())
+        }
+    }
+}
+
+impl UpdateHub {
+    pub fn new() -> UpdateHub {
+        UpdateHub {
+            shared: Arc::new(Shared {
+                state: Mutex::new(HubState {
+                    schedule: CheckSchedule::new(Instant::now()),
+                    status: None,
+                    failures: FailureLog::default(),
+                    about: Vec::new(),
+                    tray: None,
+                }),
+                checking: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    pub fn attach_tray(&self, tray: &IslandTray) {
+        let mut state = lock_state(&self.shared);
+        state.tray = Some(tray.as_weak());
+        publish_tray(&state);
+    }
+
+    pub fn attach_about(&self, window: &AppWindow) {
+        let hub = self.clone();
+        window.on_open_release_notes(move || hub.open_release_notes());
+        let mut state = lock_state(&self.shared);
+        state.about.retain(|weak| weak.upgrade().is_some());
+        state.about.push(window.as_weak());
+        apply_about(window, &update_view(state.status.as_ref()));
+    }
+
+    fn open_release_notes(&self) {
+        let url = lock_state(&self.shared)
+            .status
+            .as_ref()
+            .and_then(UpdateStatus::offered)
+            .map(|release| release.html_url.clone());
+        let Some(url) = url else {
+            return;
+        };
+        if let Err(error) = platform::open_url(&url) {
+            log_line!("update: {error}");
+        }
+    }
+
+    fn tick(&self, now: Instant, enabled: bool) {
+        let due = lock_state(&self.shared).schedule.check_due(now, enabled);
+        if due && !self.shared.checking.swap(true, Ordering::Relaxed) {
+            self.start_fetch();
+        }
+    }
+
+    fn start_fetch(&self) {
+        let shared = Arc::clone(&self.shared);
+        let spawned = std::thread::Builder::new()
+            .name("update-check".to_string())
+            .spawn(move || {
+                let outcome = fetch_latest(platform::http_get);
+                let _ = slint::invoke_from_event_loop(move || finish(&shared, outcome));
+            });
+        if let Err(error) = spawned {
+            log_line!("update check cannot start: {error}");
+            self.shared.checking.store(false, Ordering::Relaxed);
+        }
+    }
+}
+
+pub fn start_ticks(hub: &UpdateHub, settings: Rc<RefCell<Settings>>) -> Timer {
+    let timer = Timer::default();
+    let hub = hub.clone();
+    timer.start(TimerMode::Repeated, TICK_EVERY, move || {
+        let enabled = settings.borrow().check_updates == UpdateCheck::On;
+        hub.tick(Instant::now(), enabled);
+    });
+    timer
+}
+
+fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {
+    shared.checking.store(false, Ordering::Relaxed);
+    let mut state = lock_state(shared);
+    match outcome {
+        Ok(latest) => {
+            state.status = Some(judge(current_version(), latest));
+            publish_about(&mut state);
+            publish_tray(&state);
+        }
+        Err(error) => {
+            if state.failures.is_new_kind(&error) {
+                log_line!("update check failed: {error}");
+            }
+        }
+    }
+}
+
+fn lock_state(shared: &Shared) -> MutexGuard<'_, HubState> {
+    shared.state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn publish_about(state: &mut HubState) {
+    state.about.retain(|weak| weak.upgrade().is_some());
+    let view = update_view(state.status.as_ref());
+    for window in state.about.iter().filter_map(|weak| weak.upgrade()) {
+        apply_about(&window, &view);
+    }
+}
+
+fn publish_tray(state: &HubState) {
+    let Some(tray) = state.tray.as_ref().and_then(|weak| weak.upgrade()) else {
+        return;
+    };
+    let view = update_view(state.status.as_ref());
+    let (available, version) = match view {
+        UpdateView::Available(version) => (true, version),
+        UpdateView::Unknown | UpdateView::UpToDate => (false, String::new()),
+    };
+    tray.set_update_available(available);
+    tray.set_update_version(SharedString::from(version));
+}
+
+fn apply_about(window: &AppWindow, view: &UpdateView) {
+    let (state, version) = match view {
+        UpdateView::Unknown => (UpdateState::Unknown, String::new()),
+        UpdateView::UpToDate => (UpdateState::UpToDate, String::new()),
+        UpdateView::Available(version) => (UpdateState::Available, version.clone()),
+    };
+    window.set_update_state(state);
+    window.set_update_version(SharedString::from(version));
+}
+
+fn current_version() -> Version {
+    Version::parse(PACKAGE_VERSION).expect("the package version is X.Y.Z")
+}

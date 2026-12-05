@@ -19,6 +19,8 @@ export global SettingsState {
     in property <bool> outer-ring-dimmed: true;
     in property <int> time-mark: 0;
     in property <[string]> time-mark-options;
+    in property <int> check-updates: 1;
+    in property <[string]> check-updates-options;
     in property <int> show-speed: 0;
     out property <[string]> show-speed-options: ["Off", "On"];
     in property <int> island-speed-mode: 0;
@@ -60,6 +62,7 @@ export global SettingsState {
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback time-mark-changed(int);
+    callback check-updates-changed(int);
     callback show-speed-changed(int);
     callback island-speed-mode-changed(int);
     callback island-window-changed(int);
