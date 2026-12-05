@@ -41,14 +41,19 @@ pub fn apply(island: &IslandWindow, settings: &Settings) -> Option<f64> {
         menu_bar_px(settings),
         f64::from(island.get_collapsed_height()),
     );
-    if (f64::from(island.window().scale_factor()) - scale).abs() > SCALE_EPSILON {
-        island
-            .window()
-            .dispatch_event(WindowEvent::ScaleFactorChanged {
-                scale_factor: scale as f32,
-            });
-    }
+    rescale(island.window(), scale);
     Some(scale)
+}
+
+fn rescale(window: &slint::Window, scale: f64) {
+    if (f64::from(window.scale_factor()) - scale).abs() <= SCALE_EPSILON {
+        return;
+    }
+    let scale_factor = scale as f32;
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+    window.dispatch_event(WindowEvent::Resized {
+        size: window.size().to_logical(scale_factor),
+    });
 }
 
 fn menu_bar_px(settings: &Settings) -> Option<f64> {
@@ -63,6 +68,41 @@ fn menu_bar_px(settings: &Settings) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn draw_into_the_window_buffer(window: &slint::Window) {
+        let size = window.size();
+        let mut buffer = vec![slint::Rgb8Pixel::default(); (size.width * size.height) as usize];
+        let adapter = crate::test_platform::last_window().expect("a shown island");
+        slint::platform::WindowAdapter::request_redraw(&*adapter);
+        adapter.draw_if_needed(|renderer| {
+            renderer.render(&mut buffer, size.width as usize);
+        });
+    }
+
+    #[test]
+    fn a_rescaled_island_always_fits_the_buffer_of_its_current_window_size() {
+        crate::test_platform::install();
+        let cases = [
+            (2.0, 2.0 * 4.0 / 3.0),
+            (2.0, 1.0),
+            (2.0, 2.0),
+            (2.0, 2.0 + SCALE_EPSILON / 2.0),
+            (1.0, 1.5),
+        ];
+        for (from, to) in cases {
+            let island = IslandWindow::new().expect("island on the software platform");
+            island.show().expect("shown island");
+            rescale(island.window(), from);
+            island.window().set_size(slint::PhysicalSize::new(640, 702));
+            rescale(island.window(), to);
+            draw_into_the_window_buffer(island.window());
+            assert_eq!(
+                island.window().size(),
+                slint::PhysicalSize::new(640, 702),
+                "{from} -> {to}"
+            );
+        }
+    }
 
     #[test]
     fn the_island_scale_is_the_window_scale_times_the_size_factor_or_fits_the_menu_bar() {
