@@ -7,35 +7,54 @@ use super::anchor_alignment;
 use crate::platform::Monitor;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Resolved {
-    pub spot: Spot,
-    pub work_area: ScreenRect,
+pub struct TopEdge {
     pub camera: Option<ScreenRect>,
 }
 
-pub fn resolve(position: &Position, monitors: &[Monitor], margin: i32) -> Option<Resolved> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub spot: Spot,
+    pub work_area: ScreenRect,
+    pub top_edge: Option<TopEdge>,
+}
+
+pub fn resolve(
+    position: &Position,
+    monitors: &[Monitor],
+    margin: i32,
+    menu_bar: bool,
+) -> Option<Resolved> {
     match &position.placement {
-        Placement::Notch => resolve_notch(monitors)
+        Placement::Notch => resolve_notch(monitors, menu_bar)
             .or_else(|| resolve_on(None, &Placement::Notch, monitors, margin)),
         placement => resolve_on(position.monitor.as_deref(), placement, monitors, margin),
     }
 }
 
-fn resolve_notch(monitors: &[Monitor]) -> Option<Resolved> {
-    let (monitor, camera) = monitors
+fn resolve_notch(monitors: &[Monitor], menu_bar: bool) -> Option<Resolved> {
+    match monitors
         .iter()
-        .find_map(|monitor| Some((monitor, monitor.camera?)))?;
+        .find_map(|monitor| Some((monitor, monitor.camera?)))
+    {
+        Some((monitor, camera)) => Some(top_edge_on(monitor, Some(camera))),
+        None if menu_bar => Some(top_edge_on(primary_monitor(monitors)?, None)),
+        None => None,
+    }
+}
+
+fn top_edge_on(monitor: &Monitor, camera: Option<ScreenRect>) -> Resolved {
+    let centred_on = camera.unwrap_or(monitor.frame);
     let spot = Spot {
-        x: (camera.left + camera.right).div_euclid(2),
+        x: (centred_on.left + centred_on.right).div_euclid(2),
         y: monitor.frame.top,
         horizontal: HorizontalAnchor::Center,
         vertical: VerticalAnchor::Top,
     };
-    Some(Resolved {
+    Resolved {
         spot,
         work_area: monitor.frame,
-        camera: Some(camera),
-    })
+        top_edge: Some(TopEdge { camera }),
+    }
 }
 
 fn resolve_on(
@@ -61,7 +80,7 @@ fn resolve_on(
     Some(Resolved {
         spot,
         work_area,
-        camera: None,
+        top_edge: None,
     })
 }
 
@@ -104,7 +123,7 @@ mod tests {
     fn an_unnamed_monitor_resolves_on_the_primary_with_the_placement() {
         let position = position(None, snapped(Anchor::TopCenter));
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
                 first().work_area
@@ -116,7 +135,7 @@ mod tests {
     fn a_named_monitor_snaps_on_its_own_work_area() {
         let position = position(Some("\\\\.\\DISPLAY2"), snapped(Anchor::BottomRight));
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(4472, 1392, HorizontalAnchor::Right, VerticalAnchor::Bottom),
                 second().work_area
@@ -128,7 +147,7 @@ mod tests {
     fn a_named_monitor_places_a_free_point_relative_to_its_work_area() {
         let position = position(Some("\\\\.\\DISPLAY2"), Placement::Free { x: 100, y: 600 });
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(2020, 600, HorizontalAnchor::Left, VerticalAnchor::Top),
                 second().work_area
@@ -140,7 +159,7 @@ mod tests {
     fn a_free_point_on_the_primary_keeps_its_edges() {
         let position = position(None, Placement::Free { x: 1500, y: 900 });
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(1500, 900, HorizontalAnchor::Right, VerticalAnchor::Bottom),
                 first().work_area
@@ -152,7 +171,7 @@ mod tests {
     fn an_unplugged_monitor_falls_back_to_the_primary_top_center() {
         let position = position(Some("\\\\.\\DISPLAY3"), snapped(Anchor::BottomLeft));
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
                 first().work_area
@@ -164,7 +183,7 @@ mod tests {
     fn an_unplugged_monitor_ignores_a_free_placement() {
         let position = position(Some("\\\\.\\DISPLAY3"), Placement::Free { x: 5, y: 5 });
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
                 first().work_area
@@ -176,7 +195,7 @@ mod tests {
     fn a_monitor_name_must_match_exactly() {
         let position = position(Some("\\\\.\\display2"), snapped(Anchor::TopLeft));
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
                 first().work_area
@@ -188,7 +207,7 @@ mod tests {
     fn the_primary_is_found_by_flag_not_by_order() {
         let position = position(None, snapped(Anchor::TopLeft));
         assert_eq!(
-            resolve(&position, &[second(), first()], MARGIN),
+            resolve(&position, &[second(), first()], MARGIN, false),
             Some(resolved(
                 spot(8, 8, HorizontalAnchor::Left, VerticalAnchor::Top),
                 first().work_area
@@ -200,7 +219,7 @@ mod tests {
     fn the_first_monitor_is_used_when_none_is_primary() {
         let position = position(None, snapped(Anchor::TopCenter));
         assert_eq!(
-            resolve(&position, &[second()], MARGIN),
+            resolve(&position, &[second()], MARGIN, false),
             Some(resolved(
                 spot(3200, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
                 second().work_area
@@ -211,14 +230,14 @@ mod tests {
     #[test]
     fn no_monitors_resolves_to_none() {
         let position = position(None, snapped(Anchor::TopCenter));
-        assert_eq!(resolve(&position, &[], MARGIN), None);
+        assert_eq!(resolve(&position, &[], MARGIN, false), None);
     }
 
     #[test]
     fn the_named_primary_snaps_where_the_placement_says() {
         let position = position(Some("\\\\.\\DISPLAY1"), snapped(Anchor::BottomCenter));
         assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
+            resolve(&position, &[first(), second()], MARGIN, false),
             Some(resolved(
                 spot(960, 1032, HorizontalAnchor::Center, VerticalAnchor::Bottom),
                 first().work_area
@@ -230,11 +249,13 @@ mod tests {
     fn notch_sits_over_the_camera_centre_on_the_full_frame() {
         let position = position(None, Placement::Notch);
         assert_eq!(
-            resolve(&position, &[notched("\\\\.\\BUILTIN", true)], MARGIN),
+            resolve(&position, &[notched("\\\\.\\BUILTIN", true)], MARGIN, false),
             Some(Resolved {
                 spot: spot(1727, 0, HorizontalAnchor::Center, VerticalAnchor::Top),
                 work_area: work(0, 0, 3456, 2234),
-                camera: Some(work(1542, 0, 1912, 64)),
+                top_edge: Some(TopEdge {
+                    camera: Some(work(1542, 0, 1912, 64)),
+                }),
             })
         );
     }
@@ -246,25 +267,44 @@ mod tests {
             resolve(
                 &position,
                 &[first(), notched("\\\\.\\BUILTIN", false)],
-                MARGIN
+                MARGIN,
+                false,
             ),
             Some(Resolved {
                 spot: spot(1727, 0, HorizontalAnchor::Center, VerticalAnchor::Top),
                 work_area: work(0, 0, 3456, 2234),
-                camera: Some(work(1542, 0, 1912, 64)),
+                top_edge: Some(TopEdge {
+                    camera: Some(work(1542, 0, 1912, 64)),
+                }),
             })
         );
     }
 
     #[test]
-    fn notch_without_a_camera_is_the_primary_top_center() {
+    fn notch_without_a_camera_follows_the_menu_bar_fact() {
         let position = position(Some("\\\\.\\DISPLAY2"), Placement::Notch);
-        assert_eq!(
-            resolve(&position, &[first(), second()], MARGIN),
-            Some(resolved(
-                spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
-                first().work_area
-            ))
-        );
+        for (menu_bar, expected) in [
+            (
+                true,
+                Resolved {
+                    spot: spot(960, 0, HorizontalAnchor::Center, VerticalAnchor::Top),
+                    work_area: first().work_area,
+                    top_edge: Some(TopEdge { camera: None }),
+                },
+            ),
+            (
+                false,
+                resolved(
+                    spot(960, 8, HorizontalAnchor::Center, VerticalAnchor::Top),
+                    first().work_area,
+                ),
+            ),
+        ] {
+            assert_eq!(
+                resolve(&position, &[first(), second()], MARGIN, menu_bar),
+                Some(expected),
+                "menu bar {menu_bar}"
+            );
+        }
     }
 }

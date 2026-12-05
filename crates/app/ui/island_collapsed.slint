@@ -15,7 +15,6 @@ export component CollapsedRow inherits Rectangle {
     in property <float> h-align;
     in property <float> v-align;
     in property <length> row-height;
-    in property <bool> notch;
     in property <length> notch-gap;
     in property <bool> ring-visible;
     in property <bool> ring-known;
@@ -48,6 +47,7 @@ export component CollapsedRow inherits Rectangle {
     out property <length> speed-slot-width: speed-number-width * max(speed-presence, 0);
     out property <float> speed-slot-opacity: clamp(speed-presence, 0, 1);
     property <length> ear-width: max(left-items.preferred-width, right-items.preferred-width);
+    property <bool> ears-split: root.notch-gap > 0px;
     row := HorizontalLayout {
         x: (parent.width - self.preferred-width) * root.h-align;
         y: (parent.height - root.row-height) * root.v-align;
@@ -55,7 +55,7 @@ export component CollapsedRow inherits Rectangle {
         height: root.row-height;
         alignment: start;
         left-ear := Rectangle {
-            preferred-width: root.notch ? root.ear-width : left-items.preferred-width;
+            preferred-width: root.ears-split ? root.ear-width : left-items.preferred-width;
             left-items := HorizontalLayout {
                 width: parent.width;
                 height: parent.height;
@@ -96,11 +96,11 @@ export component CollapsedRow inherits Rectangle {
                 }
             }
         }
-        if root.notch : Rectangle {
+        if root.ears-split : Rectangle {
             width: root.notch-gap;
         }
         right-ear := Rectangle {
-            preferred-width: root.notch ? root.ear-width : right-items.preferred-width;
+            preferred-width: root.ears-split ? root.ear-width : right-items.preferred-width;
             right-items := HorizontalLayout {
                 width: parent.width;
                 height: parent.height;

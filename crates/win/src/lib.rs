@@ -40,6 +40,7 @@ pub const ISLAND_SIZES: &[IslandSize] = &[
     IslandSize::P150,
 ];
 pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::P100;
+pub const HAS_MENU_BAR: bool = false;
 pub const DEFAULT_FONT_FAMILY: Option<&str> = Some("Bahnschrift");
 pub const HOME_VAR: &str = "USERPROFILE";
 

@@ -12,10 +12,11 @@ use slint::winit_030::WinitWindowAccessor;
 use crate::IslandWindow;
 use crate::island_size;
 use crate::platform::{
-    WindowHandle, colorref, make_layered, make_non_activating, monitors, paint_title_bar,
-    primary_work_area, set_click_through, set_over_menu_bar, set_window_rect, window_handle,
+    HAS_MENU_BAR, WindowHandle, colorref, make_layered, make_non_activating, monitors,
+    paint_title_bar, primary_work_area, set_click_through, set_over_menu_bar, set_window_rect,
+    window_handle,
 };
-use crate::position::{Resolved, horizontal_align, resolve, vertical_align};
+use crate::position::{Resolved, TopEdge, horizontal_align, resolve, vertical_align};
 
 pub const SNAP_MARGIN: f64 = 8.0;
 
@@ -78,8 +79,7 @@ pub fn place_at(
     };
     island.set_h_align(horizontal_align(spot.horizontal));
     island.set_v_align(vertical_align(spot.vertical));
-    set_over_menu_bar(previous.handle, false);
-    island.set_notch(false);
+    apply_top_edge(island, previous.handle, scale, None);
     place_frame(previous.handle, scale, previous.frame, spot, work_area);
     placed.set(Some(Placed {
         handle: previous.handle,
@@ -149,7 +149,7 @@ fn frame_of(island: &IslandWindow, previous: Option<LogicalSize>) -> LogicalSize
 
 fn resolve_position(position: &Position, scale: f64) -> Resolved {
     let margin = (SNAP_MARGIN * scale).round() as i32;
-    resolve(position, &monitors(), margin).unwrap_or_else(|| {
+    resolve(position, &monitors(), margin, HAS_MENU_BAR).unwrap_or_else(|| {
         let work_area = primary_work_area();
         let spot = snap_spot(
             HorizontalAnchor::Center,
@@ -160,7 +160,7 @@ fn resolve_position(position: &Position, scale: f64) -> Resolved {
         Resolved {
             spot,
             work_area,
-            camera: None,
+            top_edge: None,
         }
     })
 }
@@ -172,13 +172,23 @@ fn place_resolved(
     frame: LogicalSize,
     resolved: Resolved,
 ) {
-    let notch = resolved.camera.is_some();
-    set_over_menu_bar(handle, notch);
-    island.set_notch(notch);
-    if let Some(camera) = resolved.camera {
-        island.set_notch_gap(notch_gap(camera, scale));
-    }
+    apply_top_edge(island, handle, scale, resolved.top_edge);
     place_frame(handle, scale, frame, resolved.spot, resolved.work_area);
+}
+
+fn apply_top_edge(
+    island: &IslandWindow,
+    handle: WindowHandle,
+    scale: f64,
+    top_edge: Option<TopEdge>,
+) {
+    let over_menu_bar = top_edge.is_some();
+    set_over_menu_bar(handle, over_menu_bar);
+    island.set_top_edge(over_menu_bar);
+    let gap = top_edge
+        .and_then(|edge| edge.camera)
+        .map_or(0.0, |camera| notch_gap(camera, scale));
+    island.set_notch_gap(gap);
 }
 
 fn notch_gap(camera: ScreenRect, scale: f64) -> f32 {

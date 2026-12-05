@@ -469,7 +469,7 @@ mod tests {
         for (island, monitor) in drops {
             let moved = free_spot(island, monitor.work_area);
             let (landed, saved) = dropped(island, &monitor, MARGIN, THRESHOLD, moved);
-            let placed = resolve(&saved, &monitors, MARGIN).expect("two monitors");
+            let placed = resolve(&saved, &monitors, MARGIN, false).expect("two monitors");
             assert_eq!(placed.spot, landed, "island {island:?} on {}", monitor.name);
             assert_eq!(placed.work_area, monitor.work_area);
         }
@@ -607,7 +607,7 @@ mod tests {
     ) -> Position {
         let margin = (8.0 * scale).round() as i32;
         let threshold = (32.0 * scale).round() as i32;
-        let resolved = resolve(position, monitors, margin).expect("a monitor");
+        let resolved = resolve(position, monitors, margin, false).expect("a monitor");
         let collapsed = collapsed_island_on_screen(
             resolved.spot,
             resolved.work_area,

@@ -1,36 +1,4 @@
 use super::*;
-use crate::platform::Monitor;
-use crate::settings_window::position::notch_available;
-use crate::test_platform::monitor;
-use magic_island_core::screen::ScreenRect;
-
-#[test]
-fn the_notch_is_offered_only_when_some_screen_has_a_camera() {
-    let area = ScreenRect {
-        left: 0,
-        top: 0,
-        right: 1728,
-        bottom: 1117,
-    };
-    let camera = ScreenRect {
-        left: 771,
-        top: 0,
-        right: 956,
-        bottom: 32,
-    };
-    let notched = Monitor {
-        camera: Some(camera),
-        ..monitor("Built-in", area, true)
-    };
-    let plain = monitor("External", area, false);
-    for (monitors, offered) in [
-        (vec![notched.clone(), plain.clone()], true),
-        (vec![plain], false),
-        (vec![], false),
-    ] {
-        assert_eq!(notch_available(&monitors), offered, "{monitors:?}");
-    }
-}
 
 #[test]
 fn the_notch_switch_moves_the_island_into_the_notch_and_back_to_the_top_center() {
