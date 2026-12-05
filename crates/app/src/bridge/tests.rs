@@ -1837,6 +1837,10 @@ fn angle_distance(from: f32, to: f32) -> f32 {
     (from - to).abs().min(360.0 - (from - to).abs())
 }
 
+fn is_soft_white_mark(pixel: slint::Rgb8Pixel) -> bool {
+    pixel.r.abs_diff(0xd1) <= 8 && pixel.g.abs_diff(0xd1) <= 8 && pixel.b.abs_diff(0xd6) <= 8
+}
+
 fn mark_render_view(mode: LimitRingMode) -> CollapsedView {
     let mut five = ring(60.0);
     five.time_left_percent = 25.0;
@@ -1888,18 +1892,18 @@ fn a_time_mark_inside_a_white_remaining_arc_cuts_a_dark_notch_into_it() {
             .filter(|point| point.radius >= 6.5 && point.radius < 8.5)
             .collect();
         let lit = |pixel: slint::Rgb8Pixel| pixel.r.max(pixel.g) > 150;
-        let notch = band
+        let mark_drawn = band
             .iter()
             .filter(|point| angle_distance(point.angle, 270.0) <= 4.0)
-            .any(|point| !lit(sample.at(point)));
+            .any(|point| is_soft_white_mark(sample.at(point)));
         let arc_around = [250.0, 290.0].iter().all(|angle| {
             band.iter()
                 .filter(|point| angle_distance(point.angle, *angle) <= 3.0)
                 .any(|point| lit(sample.at(point)))
         });
         assert!(
-            notch && arc_around,
-            "at an under pace the mark must cut the arc at 270 degrees (scale {scale}): notch {notch}, arc {arc_around}"
+            mark_drawn && arc_around,
+            "at an under pace the soft white mark must sit on the arc at 270 degrees (scale {scale}): mark {mark_drawn}, arc {arc_around}"
         );
     }
 }
@@ -1927,18 +1931,15 @@ fn a_time_mark_on_the_round_cap_of_a_white_arc_still_cuts_a_notch() {
     );
     for scale in [1.0f32, 1.5] {
         let sample = ring_sample(&island, &view, scale, 0);
-        let notch = sample
+        let mark_drawn = sample
             .points()
             .iter()
             .filter(|point| point.radius >= 6.5 && point.radius < 8.5)
             .filter(|point| angle_distance(point.angle, 68.4) <= 4.0)
-            .any(|point| {
-                let pixel = sample.at(point);
-                pixel.r.max(pixel.g).max(pixel.b) < 20
-            });
+            .any(|point| is_soft_white_mark(sample.at(point)));
         assert!(
-            notch,
-            "a mark just past the end of the white arc sits on its round cap and must cut it (scale {scale})"
+            mark_drawn,
+            "a mark just past the end of the white arc sits on its round cap and must be drawn soft white (scale {scale})"
         );
     }
 }
@@ -2025,7 +2026,7 @@ fn the_time_mark_stays_visible_wherever_it_sits_on_the_track() {
                 ] {
                     let peak = mark_peak_diff(used, time_left, tone, has_inner, scale);
                     assert!(
-                        peak >= 100,
+                        peak >= 35,
                         "the mark over used {used} time left {time_left} at tone {tone} \
                          on the {} ring at scale {scale} differs from what is under it \
                          by only {peak} levels",
@@ -2133,7 +2134,7 @@ fn the_ring_view_carries_the_time_mark_and_hides_it_when_time_is_unknown() {
         ring_marked(&five),
         RingView {
             left_percent: 40.0,
-            tone: RingTone::Calm,
+            tone: RingTone::OverPace,
             mark_percent: Some(62.5),
         }
     );

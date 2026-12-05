@@ -3,6 +3,8 @@ use magic_island_core::island::LimitRing;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingTone {
     Calm,
+    OnPace,
+    OverPace,
     Warning,
     Danger,
 }
@@ -38,9 +40,23 @@ pub fn ring_view(used_percent: f64) -> RingView {
 }
 
 pub fn ring_marked(ring: &LimitRing) -> RingView {
+    let base = ring_view(ring.used_percent);
+    let mark_percent = shown_mark(ring.time_left_percent);
     RingView {
-        mark_percent: shown_mark(ring.time_left_percent),
-        ..ring_view(ring.used_percent)
+        tone: match base.tone {
+            RingTone::Calm => pace_tone(shown_left(ring.used_percent), mark_percent),
+            low_limit => low_limit,
+        },
+        mark_percent,
+        ..base
+    }
+}
+
+fn pace_tone(left: f64, mark_percent: Option<f64>) -> RingTone {
+    match mark_percent {
+        Some(mark) if left >= mark => RingTone::OnPace,
+        Some(_) => RingTone::OverPace,
+        None => RingTone::Calm,
     }
 }
 
@@ -55,5 +71,58 @@ pub(super) fn tone_index(tone: RingTone) -> i32 {
         RingTone::Calm => 0,
         RingTone::Warning => 1,
         RingTone::Danger => 2,
+        RingTone::OnPace => 3,
+        RingTone::OverPace => 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magic_island_core::limits::LimitKind;
+
+    fn limit_ring(used_percent: f64, time_left_percent: f64) -> LimitRing {
+        LimitRing {
+            kind: LimitKind::FiveHour,
+            used_percent,
+            time_left_percent,
+        }
+    }
+
+    #[test]
+    fn ring_marked_picks_the_tone_from_the_limit_then_the_pace() {
+        let cases = [
+            (91.0, 50.0, RingTone::Danger),
+            (90.0, 5.0, RingTone::Danger),
+            (89.0, 50.0, RingTone::Warning),
+            (70.0, 50.0, RingTone::Warning),
+            (69.0, 31.0, RingTone::OnPace),
+            (69.0, 32.0, RingTone::OverPace),
+            (40.0, 50.0, RingTone::OnPace),
+            (40.0, 100.0, RingTone::Calm),
+            (40.0, 0.0, RingTone::OnPace),
+            (40.0, -1.0, RingTone::Calm),
+        ];
+        for (used_percent, time_left_percent, tone) in cases {
+            assert_eq!(
+                ring_marked(&limit_ring(used_percent, time_left_percent)).tone,
+                tone,
+                "used {used_percent}%, time left {time_left_percent}%",
+            );
+        }
+    }
+
+    #[test]
+    fn tone_index_numbers_the_five_tones_for_the_slint_ring() {
+        let cases = [
+            (RingTone::Calm, 0),
+            (RingTone::Warning, 1),
+            (RingTone::Danger, 2),
+            (RingTone::OnPace, 3),
+            (RingTone::OverPace, 4),
+        ];
+        for (tone, index) in cases {
+            assert_eq!(tone_index(tone), index, "{tone:?}");
+        }
     }
 }
