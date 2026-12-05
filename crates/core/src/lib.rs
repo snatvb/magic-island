@@ -20,4 +20,5 @@ pub mod tail;
 #[cfg(test)]
 mod test_zone;
 pub mod turn;
+pub mod update;
 pub mod usage;

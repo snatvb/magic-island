@@ -184,6 +184,25 @@ impl Choice for TimeMark {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum UpdateCheck {
+    Off,
+    #[default]
+    On,
+}
+
+impl Choice for UpdateCheck {
+    const ALL: &'static [Self] = &[UpdateCheck::Off, UpdateCheck::On];
+    const LABELS: &'static [&'static str] = &["Off", "On"];
+
+    fn word(self) -> &'static str {
+        match self {
+            UpdateCheck::Off => "off",
+            UpdateCheck::On => "on",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IslandSpeedMode {
     #[default]

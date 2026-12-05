@@ -5,6 +5,7 @@ mod prices;
 mod rings;
 mod shares;
 mod speed;
+mod updates;
 
 use super::*;
 use crate::pricing::Tier;
@@ -67,6 +68,7 @@ fn sample() -> Settings {
         island_speed_window: SpeedWindow::M1,
         row_speed_window: SpeedWindow::M5,
         island_size: None,
+        check_updates: UpdateCheck::On,
         font: None,
         ring_style: None,
         ring_colors: None,
@@ -256,6 +258,7 @@ fn rich_settings_round_trip() {
         island_speed_window: SpeedWindow::S30,
         row_speed_window: SpeedWindow::M2,
         island_size: Some(IslandSize::P125),
+        check_updates: UpdateCheck::Off,
         font: None,
         ring_style: None,
         ring_colors: None,

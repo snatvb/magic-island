@@ -56,6 +56,14 @@ pub const TIME_MARK: Stored<TimeMark> = Stored {
     default: TimeMark::On,
 };
 
+pub const CHECK_UPDATES: Stored<UpdateCheck> = Stored {
+    key: "check_updates",
+    retired: &[],
+    not_saved: "the update check was not saved",
+    field: |settings| &mut settings.check_updates,
+    default: UpdateCheck::On,
+};
+
 pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
     key: "island_speed_mode",
     retired: &[],
