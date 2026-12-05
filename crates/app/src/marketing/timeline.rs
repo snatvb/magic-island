@@ -25,8 +25,7 @@ pub fn frame_time(index: u32) -> Duration {
 
 pub fn moment_at(elapsed: Duration) -> Moment {
     Moment {
-        wall: at(super::invented::VIDEO_START)
-            + TimeDelta::from_std(elapsed).expect("video time fits"),
+        wall: at(super::invented::VIDEO_START) + TimeDelta::seconds(elapsed.as_secs() as i64),
         expansion: expansion_at(elapsed),
     }
 }
@@ -99,5 +98,20 @@ mod tests {
             Collapsed::Idle { .. } => 0.0,
         };
         assert!(running_total(4.0) < running_total(10.0));
+    }
+
+    fn running_speed(seconds: f64) -> Option<f64> {
+        snapshot(
+            moment_at(Duration::from_secs_f64(seconds)).wall,
+            &VIDEO_AGENTS,
+            &prices(),
+        )
+        .live_tokens_per_second
+    }
+
+    #[test]
+    fn running_speed_holds_within_a_second() {
+        assert_eq!(running_speed(7.2), running_speed(7.7));
+        assert_ne!(running_speed(7.7), running_speed(8.2));
     }
 }
