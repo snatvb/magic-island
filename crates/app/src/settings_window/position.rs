@@ -20,7 +20,7 @@ impl SettingsPanel {
         state(window).on_menu_bar_toggled(move |on| {
             for_menu_bar.set_menu_bar(on);
         });
-        state(window).set_menu_bar_available(HAS_MENU_BAR);
+        state(window).set_menu_bar_available(menu_bar_switch_available(HAS_MENU_BAR));
         self.refresh_menu_bar_switch();
     }
 
@@ -71,5 +71,25 @@ impl SettingsPanel {
         self.settings_file
             .as_deref()
             .map(|path| config::save_position(path, position))
+    }
+}
+
+fn menu_bar_switch_available(has_menu_bar: bool) -> bool {
+    has_menu_bar
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_bar_switch_is_offered_only_where_the_platform_has_a_menu_bar() {
+        for (has_menu_bar, offered) in [(true, true), (false, false)] {
+            assert_eq!(
+                menu_bar_switch_available(has_menu_bar),
+                offered,
+                "has_menu_bar {has_menu_bar}"
+            );
+        }
     }
 }
