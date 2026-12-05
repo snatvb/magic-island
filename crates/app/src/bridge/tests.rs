@@ -1864,7 +1864,7 @@ fn mark_render_view(mode: LimitRingMode) -> CollapsedView {
 }
 
 #[test]
-fn a_time_mark_inside_a_white_remaining_arc_cuts_a_dark_notch_into_it() {
+fn a_time_mark_inside_a_white_remaining_arc_is_drawn_in_soft_white() {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let mut five = ring(20.0);
@@ -1909,7 +1909,7 @@ fn a_time_mark_inside_a_white_remaining_arc_cuts_a_dark_notch_into_it() {
 }
 
 #[test]
-fn a_time_mark_on_the_round_cap_of_a_white_arc_still_cuts_a_notch() {
+fn a_time_mark_on_the_round_cap_of_a_white_arc_is_drawn_in_soft_white() {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let mut five = ring(20.0);
