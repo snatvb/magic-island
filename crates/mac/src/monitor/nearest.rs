@@ -52,10 +52,16 @@ mod tests {
         right: 300,
         bottom: 100,
     };
+    const AFTER_RIGHT: ScreenRect = ScreenRect {
+        left: 300,
+        top: 0,
+        right: 400,
+        bottom: 100,
+    };
 
     #[test]
     fn the_monitor_holding_the_point_else_the_nearest_one_is_chosen() {
-        let frames = [LEFT, RIGHT];
+        let frames = [LEFT, RIGHT, AFTER_RIGHT];
         let cases = [
             (50, 50, Some(0)),
             (99, 99, Some(0)),
@@ -63,6 +69,7 @@ mod tests {
             (150, 50, Some(1)),
             (-40, 50, Some(0)),
             (150, 200, Some(1)),
+            (300, 50, Some(2)),
         ];
         for (x, y, expected) in cases {
             assert_eq!(nearest_index(&frames, x, y), expected, "point ({x}, {y})");
