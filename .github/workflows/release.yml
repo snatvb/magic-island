@@ -38,7 +38,7 @@ jobs:
 
   mac:
     needs: version
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       VER: ${{ needs.version.outputs.version }}
     steps:
