@@ -4,9 +4,7 @@ use slint::platform::WindowEvent;
 use slint::winit_030::WinitWindowAccessor;
 
 use crate::IslandWindow;
-use crate::platform::{
-    DEFAULT_ISLAND_SIZE, ISLAND_SIZES, monitor_bounds_at, monitors, primary_work_area,
-};
+use crate::platform::{DEFAULT_ISLAND_SIZE, ISLAND_SIZES, monitor_at, monitors, primary_work_area};
 use crate::position::resolve;
 
 const SCALE_EPSILON: f64 = 1e-6;
@@ -69,8 +67,8 @@ fn menu_bar_px(settings: &Settings) -> Option<f64> {
         .map_or_else(primary_work_area, |resolved| resolved.work_area);
     let center_x = (work_area.left + work_area.right).div_euclid(2);
     let center_y = (work_area.top + work_area.bottom).div_euclid(2);
-    let bounds = monitor_bounds_at(center_x, center_y)?;
-    Some(f64::from(work_area.top - bounds.top))
+    let monitor = monitor_at(center_x, center_y)?;
+    Some(f64::from(monitor.work_area.top - monitor.frame.top))
 }
 
 #[cfg(test)]
