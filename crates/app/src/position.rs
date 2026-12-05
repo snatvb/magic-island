@@ -178,11 +178,7 @@ mod tests {
     }
 
     fn monitor(name: &str, area: ScreenRect, primary: bool) -> Monitor {
-        Monitor {
-            name: name.to_string(),
-            work_area: area,
-            primary,
-        }
+        crate::test_platform::monitor(name, area, primary)
     }
 
     fn first() -> Monitor {

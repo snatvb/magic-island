@@ -1,6 +1,5 @@
 use std::ptr::NonNull;
 
-use magic_island_core::screen::ScreenRect;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_core_foundation::{CFRetained, CFUUID};
@@ -8,19 +7,15 @@ use objc2_core_graphics::CGDirectDisplayID;
 use objc2_foundation::{NSNumber, NSString};
 
 use super::Monitor;
+use super::camera::camera_housing;
 use crate::coords::Desktop;
-
-pub struct Screen {
-    pub monitor: Monitor,
-    pub frame: ScreenRect,
-}
 
 #[link(name = "ColorSync", kind = "framework")]
 unsafe extern "C-unwind" {
     fn CGDisplayCreateUUIDFromDisplayID(display: CGDirectDisplayID) -> Option<NonNull<CFUUID>>;
 }
 
-pub fn all() -> Vec<Screen> {
+pub fn all() -> Vec<Monitor> {
     let Some(main_thread) = MainThreadMarker::new() else {
         return Vec::new();
     };
@@ -35,14 +30,20 @@ pub fn all() -> Vec<Screen> {
         .collect()
 }
 
-fn screen_facts(screen: &NSScreen, primary: bool, desktop: &Desktop) -> Screen {
-    Screen {
-        monitor: Monitor {
-            name: display_name(screen),
-            work_area: desktop.screen_rect(screen.visibleFrame()),
-            primary,
-        },
-        frame: desktop.screen_rect(screen.frame()),
+fn screen_facts(screen: &NSScreen, primary: bool, desktop: &Desktop) -> Monitor {
+    let frame = screen.frame();
+    let camera = camera_housing(
+        frame,
+        screen.safeAreaInsets().top,
+        screen.auxiliaryTopLeftArea(),
+        screen.auxiliaryTopRightArea(),
+    );
+    Monitor {
+        name: display_name(screen),
+        frame: desktop.screen_rect(frame),
+        work_area: desktop.screen_rect(screen.visibleFrame()),
+        camera: camera.map(|camera| desktop.screen_rect(camera)),
+        primary,
     }
 }
 

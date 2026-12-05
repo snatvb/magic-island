@@ -28,8 +28,8 @@ pub use shell::{copy_text, open_url, os_version, reveal_file};
 pub use thread::run_in_background_mode;
 pub use window::{
     WindowHandle, colorref, make_layered, make_non_activating, move_window, paint_title_bar,
-    primary_top_center_anchor, primary_work_area, set_click_through, set_window_rect,
-    set_window_shown, window_origin, window_shown,
+    primary_top_center_anchor, primary_work_area, set_click_through, set_over_menu_bar,
+    set_window_rect, set_window_shown, window_origin, window_shown,
 };
 
 pub const ISLAND_SIZES: &[IslandSize] = &[

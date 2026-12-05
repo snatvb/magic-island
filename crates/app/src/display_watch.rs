@@ -93,11 +93,7 @@ mod tests {
     }
 
     fn monitor(name: &str, work_area: ScreenRect) -> Monitor {
-        Monitor {
-            name: name.to_string(),
-            work_area,
-            primary: true,
-        }
+        crate::test_platform::monitor(name, work_area, true)
     }
 
     fn first() -> Monitor {
@@ -109,11 +105,7 @@ mod tests {
     }
 
     fn second() -> Monitor {
-        Monitor {
-            name: "\\\\.\\DISPLAY2".to_string(),
-            work_area: rect(1920, 0, 4480, 1400),
-            primary: false,
-        }
+        crate::test_platform::monitor("\\\\.\\DISPLAY2", rect(1920, 0, 4480, 1400), false)
     }
 
     #[test]
