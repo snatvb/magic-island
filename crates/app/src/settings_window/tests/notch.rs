@@ -26,3 +26,21 @@ fn the_menu_bar_switch_moves_the_island_into_the_menu_bar_and_back_to_the_top_ce
     assert_eq!(back.position, Position::default());
     assert!(!state(&window).get_menu_bar_on());
 }
+
+#[test]
+fn the_menu_bar_switch_follows_the_settings_when_the_window_opens() {
+    crate::test_platform::install();
+    let scratch = Scratch::new("menu-bar-open");
+    let path = scratch.file("show_speed = true\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+    let window = AppWindow::new().expect("settings window on the software platform");
+    panel.attach(&window);
+    assert!(!state(&window).get_menu_bar_on());
+
+    panel.settings.borrow_mut().position = Position {
+        monitor: None,
+        placement: Placement::MenuBar,
+    };
+    panel.open();
+    assert!(state(&window).get_menu_bar_on());
+}

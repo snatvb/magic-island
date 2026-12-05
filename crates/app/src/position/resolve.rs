@@ -287,8 +287,13 @@ mod tests {
             (
                 true,
                 Resolved {
-                    spot: spot(960, 0, HorizontalAnchor::Center, VerticalAnchor::Top),
-                    work_area: first().work_area,
+                    spot: spot(
+                        960,
+                        first().frame.top,
+                        HorizontalAnchor::Center,
+                        VerticalAnchor::Top,
+                    ),
+                    work_area: first().frame,
                     top_edge: Some(TopEdge { camera: None }),
                 },
             ),

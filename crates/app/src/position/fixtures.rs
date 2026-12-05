@@ -15,8 +15,17 @@ pub(super) fn work(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
     }
 }
 
+const MENU_BAR_PX: i32 = 25;
+
 pub(super) fn monitor(name: &str, area: ScreenRect, primary: bool) -> Monitor {
-    crate::test_platform::monitor(name, area, primary)
+    let frame = ScreenRect {
+        top: area.top - MENU_BAR_PX,
+        ..area
+    };
+    Monitor {
+        frame,
+        ..crate::test_platform::monitor(name, area, primary)
+    }
 }
 
 pub(super) fn first() -> Monitor {
