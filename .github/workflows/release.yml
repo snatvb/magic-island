@@ -103,6 +103,26 @@ jobs:
           } else {
             Compress-Archive -Path $pdbs.FullName -DestinationPath "dist/magic-island-${env:VER}-win-pdb.zip"
           }
+      - name: Install Inno Setup if the image lacks it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --version=6.7.1 --no-progress -y
+            if ($LASTEXITCODE -ne 0) {
+              throw "choco install innosetup failed with $LASTEXITCODE"
+            }
+          }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          & $iscc "/DAppVersion=${env:VER}" packaging/windows/magic-island.iss
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with $LASTEXITCODE"
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: win-build
@@ -149,7 +169,7 @@ jobs:
           trap 'rm -f "$key_file"' EXIT
           chmod 600 "$key_file"
           printf '%s\n' "$MINISIGN_KEY" > "$key_file"
-          for file in dist/*-mac.zip dist/*-win.exe; do
+          for file in dist/*-mac.zip dist/*-win.exe dist/*-win-setup.exe; do
             minisign -S -s "$key_file" -m "$file"
             minisign -Vm "$file" -p packaging/minisign.pub
           done
