@@ -1,0 +1,123 @@
+import { Theme } from "common.slint";
+import { LegendEntry, ShareSlice } from "island_types.slint";
+
+component ShareRing inherits Rectangle {
+    in property <[ShareSlice]> slices;
+    width: 40px;
+    height: 40px;
+    for slice in root.slices : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 40;
+        viewbox-height: 40;
+        commands: slice.commands;
+        fill: slice.colour;
+    }
+}
+
+component ShareLegend inherits HorizontalLayout {
+    in property <[LegendEntry]> entries;
+    out property <length> names-width: names.width;
+    out property <length> names-preferred: names.preferred-width;
+    out property <length> amounts-width: amounts.width;
+    out property <length> amounts-preferred: amounts.preferred-width;
+    spacing: 6px;
+    markers := VerticalLayout {
+        alignment: center;
+        width: 7px;
+        for entry in root.entries : Rectangle {
+            height: 15px;
+            Rectangle {
+                width: 7px;
+                height: 7px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 2px;
+                background: entry.colour;
+            }
+        }
+    }
+    names := VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        for entry in root.entries : Text {
+            text: entry.label;
+            color: Theme.secondary;
+            font-size: 11px;
+            height: 15px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    amounts := VerticalLayout {
+        alignment: center;
+        width: self.preferred-width;
+        for entry in root.entries : Text {
+            text: entry.amount;
+            color: Theme.secondary;
+            font-size: 11px;
+            height: 15px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    percents := VerticalLayout {
+        alignment: center;
+        width: self.preferred-width;
+        for entry in root.entries : Text {
+            text: entry.percent;
+            color: Theme.tertiary;
+            font-size: 11px;
+            height: 15px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SharePair inherits HorizontalLayout {
+    in property <[ShareSlice]> slices;
+    in property <[LegendEntry]> entries;
+    out property <length> names-width: legend.names-width;
+    out property <length> names-preferred: legend.names-preferred;
+    out property <length> amounts-width: legend.amounts-width;
+    out property <length> amounts-preferred: legend.amounts-preferred;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        ring := ShareRing {
+            slices: root.slices;
+        }
+    }
+    legend := ShareLegend {
+        horizontal-stretch: 1;
+        entries: root.entries;
+    }
+}
+
+export component SharesRow inherits HorizontalLayout {
+    in property <[ShareSlice]> model-slices;
+    in property <[ShareSlice]> agent-slices;
+    in property <[LegendEntry]> model-entries;
+    in property <[LegendEntry]> agent-entries;
+    out property <length> pair-width: (root.width - root.spacing) / 2;
+    out property <length> model-pair-width: model-pair.width;
+    out property <length> agent-pair-width: agent-pair.width;
+    out property <length> model-names-width: model-pair.names-width;
+    out property <length> model-names-preferred: model-pair.names-preferred;
+    out property <length> agent-names-width: agent-pair.names-width;
+    out property <length> agent-names-preferred: agent-pair.names-preferred;
+    out property <length> model-amounts-width: model-pair.amounts-width;
+    out property <length> model-amounts-preferred: model-pair.amounts-preferred;
+    out property <length> agent-amounts-width: agent-pair.amounts-width;
+    out property <length> agent-amounts-preferred: agent-pair.amounts-preferred;
+    model-pair := SharePair {
+        width: root.pair-width;
+        slices: root.model-slices;
+        entries: root.model-entries;
+    }
+    agent-pair := SharePair {
+        width: root.pair-width;
+        slices: root.agent-slices;
+        entries: root.agent-entries;
+    }
+}

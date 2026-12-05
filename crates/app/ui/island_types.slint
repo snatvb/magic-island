@@ -1,0 +1,37 @@
+import { OdometerGlyph } from "odometer.slint";
+
+export struct RowView {
+    id: string,
+    name: string,
+    model: string,
+    cost: string,
+    speed: string,
+    timer: string,
+    running: bool,
+    provider: string,
+    sub: bool,
+    cost-glyphs: [OdometerGlyph],
+    speed-glyphs: [OdometerGlyph],
+}
+
+export struct BarView {
+    label: string,
+    left: string,
+    kind: int,
+    low: bool,
+    remaining: float,
+    time-left: float,
+    resets: string,
+}
+
+export struct ShareSlice {
+    commands: string,
+    colour: color,
+}
+
+export struct LegendEntry {
+    label: string,
+    amount: string,
+    percent: string,
+    colour: color,
+}
