@@ -1,0 +1,171 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the Cargo version and check the tag
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          version="$(awk '/^\[/ { section = $0 } section == "[workspace.package]" && /^version = / { gsub(/"/, "", $3); print $3; exit }' Cargo.toml)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::workspace version '$version' in Cargo.toml is not X.Y.Z" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::tag '$REF_NAME' does not match Cargo.toml version 'v$version'" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: version
+    runs-on: macos-14
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.96.0
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --no-self-update
+          rustup default 1.96.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install librsvg
+        run: brew install librsvg
+      - name: Bundle the app
+        run: ./scripts/bundle-mac.sh
+      - name: Package the app and its dSYM
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dsyms=(target/dsym/*.dSYM)
+          if [ "${#dsyms[@]}" -ne 1 ]; then
+            echo "::error::expected one dSYM in target/dsym, found ${#dsyms[@]}" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          ditto -c -k --keepParent "target/release/bundle/Magic Island.app" "dist/Magic-Island-$VER-mac.zip"
+          ditto -c -k --keepParent "${dsyms[0]}" "dist/Magic-Island-$VER-mac-dSYM.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  win:
+    needs: version
+    runs-on: windows-latest
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.96.0
+        shell: bash
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --no-self-update
+          rustup default 1.96.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        shell: bash
+        run: cargo build --release -p magic-island
+      - name: Package the exe and its pdb
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/magic-island.exe "dist/magic-island-${env:VER}-win.exe"
+          $pdbs = @(Get-ChildItem target/release -Recurse -File -Filter 'magic_island*.pdb')
+          if ($pdbs.Count -eq 0) {
+            Write-Warning 'no magic_island*.pdb produced, no symbol zip'
+          } else {
+            Compress-Archive -Path $pdbs.FullName -DestinationPath "dist/magic-island-${env:VER}-win-pdb.zip"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: win-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [version, mac, win]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-build"
+          merge-multiple: true
+          path: dist
+      - name: Install minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - name: Sign the app and the exe
+        env:
+          MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          if [ -z "$MINISIGN_KEY" ]; then
+            if [ "$EVENT_NAME" = "push" ]; then
+              echo "::error::MINISIGN_KEY secret is empty, a tag release cannot ship unsigned" >&2
+              exit 1
+            fi
+            echo "::warning::MINISIGN_KEY secret is empty, dry run ships unsigned files"
+            exit 0
+          fi
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          chmod 600 "$key_file"
+          printf '%s\n' "$MINISIGN_KEY" > "$key_file"
+          for file in dist/*-mac.zip dist/*-win.exe; do
+            minisign -S -s "$key_file" -m "$file"
+            minisign -Vm "$file" -p packaging/minisign.pub
+          done
+      - name: Create the draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --draft --generate-notes --title "Magic Island $VER" dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
