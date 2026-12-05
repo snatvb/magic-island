@@ -3,9 +3,11 @@ use std::collections::BTreeMap;
 use crate::pricing::ModelPrice;
 
 mod choice;
+mod rings;
 mod stored;
 
 pub use choice::*;
+pub use rings::*;
 pub use stored::*;
 
 pub const DEFAULT_SESSION_FILTERS: [&str; 1] = ["-t3code-claude-title-"];
@@ -88,6 +90,14 @@ pub struct Settings {
     pub island_size: Option<IslandSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_choice"
+    )]
+    pub ring_style: Option<RingStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_colors: Option<RingColors>,
 }
 
 #[derive(serde::Deserialize)]
@@ -122,6 +132,10 @@ struct RawSettings {
     island_size: Option<toml::Value>,
     #[serde(default)]
     font: Option<toml::Value>,
+    #[serde(default)]
+    ring_style: Option<toml::Value>,
+    #[serde(default)]
+    ring_colors: Option<toml::Value>,
 }
 
 fn font_name(value: Option<&toml::Value>) -> Option<String> {
@@ -173,6 +187,8 @@ impl From<RawSettings> for Settings {
                 .unwrap_or(ROW_SPEED_DEFAULT),
             island_size: IslandSize::read(raw.island_size.as_ref()),
             font: font_name(raw.font.as_ref()),
+            ring_style: RingStyle::read(raw.ring_style.as_ref()),
+            ring_colors: RingColors::read(raw.ring_colors.as_ref()),
         }
     }
 }
@@ -209,6 +225,8 @@ impl Default for Settings {
             row_speed_window: ROW_SPEED_DEFAULT,
             island_size: None,
             font: None,
+            ring_style: None,
+            ring_colors: None,
         }
     }
 }

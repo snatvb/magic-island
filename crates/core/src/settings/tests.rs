@@ -2,6 +2,7 @@ mod choices;
 mod font;
 mod island_size;
 mod prices;
+mod rings;
 mod shares;
 mod speed;
 
@@ -66,6 +67,8 @@ fn sample() -> Settings {
         row_speed_window: SpeedWindow::M5,
         island_size: None,
         font: None,
+        ring_style: None,
+        ring_colors: None,
     }
 }
 
@@ -251,6 +254,8 @@ fn rich_settings_round_trip() {
         row_speed_window: SpeedWindow::M2,
         island_size: Some(IslandSize::P125),
         font: None,
+        ring_style: None,
+        ring_colors: None,
     };
     let text = settings.to_toml();
     assert_eq!(Settings::from_toml(&text).unwrap(), settings);
