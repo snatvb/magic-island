@@ -99,6 +99,7 @@ fn fill_month_ignores_days_outside_the_month_window() {
         end: utc("2020-01-02T00:00:00Z"),
         rows: vec![LedgerRow {
             provider: Provider::Claude,
+            session: "s1".to_string(),
             model: OPUS.to_string(),
             speed: Speed::Standard,
             long_context: false,
@@ -107,6 +108,7 @@ fn fill_month_ignores_days_outside_the_month_window() {
             reported_usd: 0.0,
         }],
         claude_absent: false,
+        sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-02T12:00:00Z").date_naive(), outside.clone());
     ledger.insert(utc("2026-12-01T12:00:00Z").date_naive(), outside.clone());
@@ -273,6 +275,7 @@ fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
         end: utc("2026-11-25T00:00:00Z"),
         rows: vec![LedgerRow {
             provider: Provider::Claude,
+            session: "s1".to_string(),
             model: OPUS.to_string(),
             speed: Speed::Standard,
             long_context: false,
@@ -281,6 +284,7 @@ fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
             reported_usd: 0.0,
         }],
         claude_absent: false,
+        sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-24T12:00:00Z").date_naive(), stored_day);
     fill_month(

@@ -538,15 +538,7 @@ fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::Naive
     while date < floor_day {
         if date != skip {
             let (start, end) = day_bounds(date, &chrono::Local);
-            ledger.insert(
-                date,
-                LedgerDay {
-                    start,
-                    end,
-                    rows: vec![],
-                    claude_absent: false,
-                },
-            );
+            ledger.insert(date, LedgerDay::empty(start, end));
         }
         date = date
             .checked_add_signed(chrono::TimeDelta::days(1))

@@ -140,12 +140,7 @@ fn finishing_a_backfill_reports_whether_it_stored_a_new_day() {
     let root = TempRoot::new("finish-stored");
     let now = utc("2026-12-02T12:00:00Z");
     let (start, end) = day_bounds(far_day(), &Utc);
-    let day = LedgerDay {
-        start,
-        end,
-        rows: Vec::new(),
-        claude_absent: false,
-    };
+    let day = LedgerDay::empty(start, end);
     let (_, clock) = movable_clock(now);
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,

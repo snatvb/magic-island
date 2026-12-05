@@ -160,8 +160,8 @@ mod tests {
     }
 
     #[test]
-    fn two_sessions_with_one_model_on_a_day_give_one_summed_row() {
-        let root = TempRoot::new("backfill-one-row");
+    fn two_sessions_with_one_model_on_a_day_give_a_row_each() {
+        let root = TempRoot::new("backfill-row-each");
         root.write(
             "p1/s1.jsonl",
             &assistant(DAY_START, "msg_1", OPUS, "end_turn", 1000, 0),
@@ -173,9 +173,38 @@ mod tests {
             None,
         );
         let days = backfill(&root);
-        assert_eq!(days[0].1.rows.len(), 1);
-        assert_eq!(days[0].1.rows[0].tokens.input, 3000);
-        assert_eq!(days[0].1.rows[0].unreported.input, 3000);
+        let keyed: Vec<(&str, u64)> = days[0]
+            .1
+            .rows
+            .iter()
+            .map(|row| (row.session.as_str(), row.tokens.input))
+            .collect();
+        assert_eq!(keyed, vec![("s1", 1000), ("s2", 2000)]);
+        assert_eq!(days[0].1.rows[0].unreported.input, 1000);
+    }
+
+    #[test]
+    fn the_backfilled_day_lists_each_session_in_its_table() {
+        let root = TempRoot::new("backfill-session-table");
+        root.write(
+            "p1/s1.jsonl",
+            &assistant(DAY_START, "msg_1", OPUS, "end_turn", 1000, 0),
+            None,
+        );
+        root.write(
+            "p2/s2.jsonl",
+            &assistant(DAY_START, "msg_2", OPUS, "end_turn", 2000, 0),
+            None,
+        );
+        let days = backfill(&root);
+        let ids: Vec<&str> = days[0]
+            .1
+            .sessions
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["s1", "s2"]);
+        assert!(days[1].1.sessions.is_empty());
     }
 
     #[test]

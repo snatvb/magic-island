@@ -13,6 +13,7 @@ fn old_rows(input: u64) -> Vec<magic_island_core::ledger::LedgerRow> {
     };
     vec![magic_island_core::ledger::LedgerRow {
         provider: Provider::Claude,
+        session: "old-session".to_string(),
         model: OLD_MODEL.to_string(),
         speed: magic_island_core::pricing::Speed::Standard,
         long_context: false,
@@ -41,6 +42,7 @@ fn outdated_ledger_file_with(root: &TempRoot, mut old: Ledger, days: &[(&str, u6
                 end,
                 rows: old_rows(input),
                 claude_absent: false,
+                sessions: Vec::new(),
             },
         );
     }

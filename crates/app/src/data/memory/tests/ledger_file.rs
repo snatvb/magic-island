@@ -206,3 +206,23 @@ fn a_source_without_a_ledger_keeps_the_month_unknown() {
     let source = root.source(clock);
     assert_eq!(source.snapshot().month_usd, None);
 }
+
+const VERSION_2_LEDGER: &str = r#"{"version":2,"tiers":{},"filters":[],"days":{"2026-11-30":{"start":"2026-11-30T00:00:00Z","end":"2026-12-01T00:00:00Z","rows":[{"provider":"claude","model":"claude-opus-5-5","speed":"standard","long_context":false,"tokens":{"input":1,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"unreported":{"input":1,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"reported_usd":0.0}]}}}"#;
+
+#[test]
+fn a_ledger_saved_by_version_2_is_rebuilt_from_its_first_day() {
+    let root = TempRoot::new("ledger-version-2");
+    root.write("old-days.json", VERSION_2_LEDGER, None);
+    let prices = magic_island_core::pricing::PriceTable::embedded();
+    let path = ledger_file(&root, "old");
+    let ledger = crate::config::load_ledger(&path, &prices, &[]);
+    assert_eq!(
+        ledger.missing(
+            day_of("2026-11-30T00:00:00Z"),
+            day_of("2026-12-01T00:00:00Z"),
+            &Utc
+        ),
+        vec![day_of("2026-11-30T00:00:00Z")]
+    );
+    assert!(crate::config::load_provisional_ledger(&path, &prices, &[]).is_none());
+}

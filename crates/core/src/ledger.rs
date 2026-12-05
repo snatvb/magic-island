@@ -3,14 +3,16 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::island::short_model;
 use crate::pricing::{PriceTable, Speed, TokenUsage};
-use crate::session::{Provider, Session};
+use crate::session::{Answer, Provider, Session};
 
-pub const LEDGER_VERSION: u32 = 2;
+pub const LEDGER_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LedgerRow {
     pub provider: Provider,
+    pub session: String,
     pub model: String,
     pub speed: Speed,
     pub long_context: bool,
@@ -20,12 +22,36 @@ pub struct LedgerRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LedgerSession {
+    pub provider: Provider,
+    pub id: String,
+    pub name: String,
+    pub model: Option<String>,
+    pub last_activity: Option<DateTime<Utc>>,
+    pub hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LedgerDay {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub rows: Vec<LedgerRow>,
     #[serde(default, skip_serializing_if = "kept_on_disk")]
     pub claude_absent: bool,
+    #[serde(default)]
+    pub sessions: Vec<LedgerSession>,
+}
+
+impl LedgerDay {
+    pub fn empty(start: DateTime<Utc>, end: DateTime<Utc>) -> LedgerDay {
+        LedgerDay {
+            start,
+            end,
+            rows: Vec::new(),
+            claude_absent: false,
+            sessions: Vec::new(),
+        }
+    }
 }
 
 fn kept_on_disk(absent: &bool) -> bool {
@@ -44,10 +70,13 @@ pub fn day_bounds<Tz: TimeZone>(date: NaiveDate, tz: &Tz) -> (DateTime<Utc>, Dat
     (local_midnight(tz, date), local_midnight(tz, next_day(date)))
 }
 
+type RowKey = (Provider, String, String, Speed, bool);
+
 pub struct DayTotals {
     start: DateTime<Utc>,
     end: DateTime<Utc>,
-    rows: BTreeMap<(Provider, String, Speed, bool), LedgerRow>,
+    rows: BTreeMap<RowKey, LedgerRow>,
+    sessions: BTreeMap<(Provider, String), LedgerSession>,
 }
 
 impl DayTotals {
@@ -56,34 +85,59 @@ impl DayTotals {
             start,
             end,
             rows: BTreeMap::new(),
+            sessions: BTreeMap::new(),
         }
     }
 
     pub fn add<'a>(&mut self, sessions: impl Iterator<Item = &'a Session>, prices: &PriceTable) {
         for session in sessions {
-            for answer in session.answers_between(self.start, self.end) {
-                let long_context = prices.long_context(answer.model, answer.usage);
-                let key = (
-                    answer.provider,
-                    answer.model.to_string(),
-                    answer.speed,
-                    long_context,
-                );
-                let row = self.rows.entry(key).or_insert_with(|| LedgerRow {
-                    provider: answer.provider,
-                    model: answer.model.to_string(),
-                    speed: answer.speed,
-                    long_context,
-                    tokens: TokenUsage::default(),
-                    unreported: TokenUsage::default(),
-                    reported_usd: 0.0,
-                });
-                row.tokens = sum_tokens(row.tokens, *answer.usage);
-                match answer.reported {
-                    Some(reported) => row.reported_usd += reported,
-                    None => row.unreported = sum_tokens(row.unreported, *answer.usage),
-                }
+            let mut answers = session.answers_between(self.start, self.end).peekable();
+            if answers.peek().is_none() {
+                continue;
             }
+            self.remember_session(session, prices);
+            for answer in answers {
+                self.fold(session.id(), &answer, prices);
+            }
+        }
+    }
+
+    fn remember_session(&mut self, session: &Session, prices: &PriceTable) {
+        self.sessions
+            .entry((session.provider(), session.id().to_string()))
+            .or_insert_with(|| LedgerSession {
+                provider: session.provider(),
+                id: session.id().to_string(),
+                name: session.name(),
+                model: session.model().map(|model| short_model(prices, model)),
+                last_activity: session.last_activity(),
+                hidden: session.hidden(),
+            });
+    }
+
+    fn fold(&mut self, session_id: &str, answer: &Answer<'_>, prices: &PriceTable) {
+        let long_context = prices.long_context(answer.model, answer.usage);
+        let key = (
+            answer.provider,
+            session_id.to_string(),
+            answer.model.to_string(),
+            answer.speed,
+            long_context,
+        );
+        let row = self.rows.entry(key).or_insert_with(|| LedgerRow {
+            provider: answer.provider,
+            session: session_id.to_string(),
+            model: answer.model.to_string(),
+            speed: answer.speed,
+            long_context,
+            tokens: TokenUsage::default(),
+            unreported: TokenUsage::default(),
+            reported_usd: 0.0,
+        });
+        row.tokens = sum_tokens(row.tokens, *answer.usage);
+        match answer.reported {
+            Some(reported) => row.reported_usd += reported,
+            None => row.unreported = sum_tokens(row.unreported, *answer.usage),
         }
     }
 
@@ -93,6 +147,7 @@ impl DayTotals {
             end: self.end,
             rows: self.rows.into_values().collect(),
             claude_absent: false,
+            sessions: self.sessions.into_values().collect(),
         }
     }
 }

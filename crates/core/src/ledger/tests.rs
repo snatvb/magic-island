@@ -14,6 +14,8 @@ mod json;
 
 use json::json_ledger;
 
+mod sessions;
+
 fn utc(instant: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(instant)
         .expect("valid timestamp")
@@ -487,12 +489,7 @@ fn prune_before_drops_the_older_days() {
     let mut ledger = json_ledger();
     ledger.insert(
         naive(2026, 11, 29),
-        LedgerDay {
-            start: utc("2026-11-29T00:00:00Z"),
-            end: utc("2026-11-30T00:00:00Z"),
-            rows: Vec::new(),
-            claude_absent: false,
-        },
+        LedgerDay::empty(utc("2026-11-29T00:00:00Z"), utc("2026-11-30T00:00:00Z")),
     );
     ledger.prune_before(naive(2026, 11, 30));
     assert!(
@@ -523,10 +520,8 @@ fn tiers_lists_the_built_in_long_context_thresholds() {
 fn absent_day() -> LedgerDay {
     let (start, end) = day_bounds(naive(2026, 12, 2), &tz(0));
     LedgerDay {
-        start,
-        end,
-        rows: Vec::new(),
         claude_absent: true,
+        ..LedgerDay::empty(start, end)
     }
 }
 

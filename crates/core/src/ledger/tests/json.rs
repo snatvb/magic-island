@@ -1,21 +1,21 @@
 use super::*;
 
 const LEDGER_JSON: &str = concat!(
-    r#"{"version":2,"tiers":{"claude-haiku-5-5":100000},"filters":["proj-a"],"days":{"#,
+    r#"{"version":3,"tiers":{"claude-haiku-5-5":100000},"filters":["proj-a"],"days":{"#,
     r#""2026-11-30":{"start":"2026-11-30T00:00:00Z","end":"2026-12-01T00:00:00Z","rows":["#,
-    r#"{"provider":"claude","model":"claude-opus-5-5","speed":"standard","long_context":false,"#,
+    r#"{"provider":"claude","session":"s1","model":"claude-opus-5-5","speed":"standard","long_context":false,"#,
     r#""tokens":{"input":1000000,"output":10000,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"#,
     r#""unreported":{"input":1000000,"output":10000,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"#,
     r#""reported_usd":0.0},"#,
-    r#"{"provider":"claude","model":"claude-haiku-5-5","speed":"standard","long_context":true,"#,
+    r#"{"provider":"claude","session":"s1","model":"claude-haiku-5-5","speed":"standard","long_context":true,"#,
     r#""tokens":{"input":120000,"output":1000,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"#,
     r#""unreported":{"input":120000,"output":1000,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"#,
-    r#""reported_usd":0.0}]},"#,
+    r#""reported_usd":0.0}],"sessions":[]},"#,
     r#""2026-12-01":{"start":"2026-12-01T00:00:00Z","end":"2026-12-02T00:00:00Z","rows":["#,
-    r#"{"provider":"opencode","model":"gateway/qwen3.8-flash-next","speed":"fast","long_context":false,"#,
+    r#"{"provider":"opencode","session":"oc1","model":"gateway/qwen3.8-flash-next","speed":"fast","long_context":false,"#,
     r#""tokens":{"input":3000,"output":900,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"#,
     r#""unreported":{"input":0,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"#,
-    r#""reported_usd":0.03}]}}}"#,
+    r#""reported_usd":0.03}],"sessions":[]}}}"#,
 );
 
 #[test]
@@ -23,7 +23,7 @@ fn a_ledger_saved_under_the_old_filtered_meaning_does_not_fit() {
     let prices = PriceTable::embedded();
     let saved = json_ledger()
         .to_json()
-        .replace("\"version\":2", "\"version\":1");
+        .replace(&format!("\"version\":{LEDGER_VERSION}"), "\"version\":1");
     let old = Ledger::from_json(&saved).expect("the old json still parses");
     assert!(!old.fits(&prices.tiers(), &["proj-a".to_string()]));
 }
@@ -56,6 +56,7 @@ pub(super) fn json_ledger() -> Ledger {
             rows: vec![
                 LedgerRow {
                     provider: Provider::Claude,
+                    session: "s1".to_string(),
                     model: OPUS.to_string(),
                     speed: Speed::Standard,
                     long_context: false,
@@ -65,6 +66,7 @@ pub(super) fn json_ledger() -> Ledger {
                 },
                 LedgerRow {
                     provider: Provider::Claude,
+                    session: "s1".to_string(),
                     model: HAIKU.to_string(),
                     speed: Speed::Standard,
                     long_context: true,
@@ -74,6 +76,7 @@ pub(super) fn json_ledger() -> Ledger {
                 },
             ],
             claude_absent: false,
+            sessions: Vec::new(),
         },
     );
     ledger.insert(
@@ -83,6 +86,7 @@ pub(super) fn json_ledger() -> Ledger {
             end: utc("2026-12-02T00:00:00Z"),
             rows: vec![LedgerRow {
                 provider: Provider::OpenCode,
+                session: "oc1".to_string(),
                 model: QWEN.to_string(),
                 speed: Speed::Fast,
                 long_context: false,
@@ -91,6 +95,7 @@ pub(super) fn json_ledger() -> Ledger {
                 reported_usd: 0.03,
             }],
             claude_absent: false,
+            sessions: Vec::new(),
         },
     );
     ledger

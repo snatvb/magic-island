@@ -1007,7 +1007,10 @@ mod tests {
         let filters = vec!["p/**/*.jsonl".to_string()];
         let saved = ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone()))
             .to_json()
-            .replace("\"version\":2", "\"version\":1");
+            .replace(
+                &format!("\"version\":{}", magic_island_core::ledger::LEDGER_VERSION),
+                "\"version\":1",
+            );
         let old = dir.write("old.json", &saved);
         assert!(
             load_ledger(&old, &prices, &filters).is_empty(),
@@ -1044,15 +1047,7 @@ mod tests {
         use magic_island_core::ledger::{LedgerDay, day_bounds};
         let today = Utc::now().date_naive();
         let (start, end) = day_bounds(today, &Utc);
-        ledger.insert(
-            today,
-            LedgerDay {
-                start,
-                end,
-                rows: Vec::new(),
-                claude_absent: false,
-            },
-        );
+        ledger.insert(today, LedgerDay::empty(start, end));
         ledger
     }
 }

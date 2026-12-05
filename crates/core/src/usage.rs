@@ -535,6 +535,7 @@ mod tests {
     ) -> LedgerRow {
         LedgerRow {
             provider,
+            session: "usage-session".to_string(),
             model: model.to_string(),
             speed: Speed::Standard,
             long_context,
@@ -549,10 +550,8 @@ mod tests {
         ledger.insert(
             date,
             LedgerDay {
-                start,
-                end,
                 rows,
-                claude_absent: false,
+                ..LedgerDay::empty(start, end)
             },
         );
     }

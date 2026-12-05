@@ -137,15 +137,7 @@ fn the_plan_does_not_backfill_sunday_on_monday_before_the_grace() {
     let mut date = naive(2026, 11, 1);
     while date < naive(2026, 11, 29) {
         let (start, end) = day_bounds(date, &tz(0));
-        ledger.insert(
-            date,
-            LedgerDay {
-                start,
-                end,
-                rows: Vec::new(),
-                claude_absent: false,
-            },
-        );
+        ledger.insert(date, LedgerDay::empty(start, end));
         date = add_days(date, 1);
     }
     let plan = ledger_sync_plan(now, &tz(0), &ledger, floor, floor, &[], true);
@@ -165,15 +157,7 @@ fn closed_days_of_the_seven_day_window_are_captured_as_the_brief_says() {
     let mut date = naive(2026, 11, 1);
     while date < naive(2026, 11, 26) {
         let (start, end) = day_bounds(date, &tz(0));
-        ledger.insert(
-            date,
-            LedgerDay {
-                start,
-                end,
-                rows: Vec::new(),
-                claude_absent: false,
-            },
-        );
+        ledger.insert(date, LedgerDay::empty(start, end));
         date = add_days(date, 1);
     }
     let plan = ledger_sync_plan(now, &tz(0), &ledger, floor, floor, &[], true);
@@ -199,15 +183,7 @@ fn sync_plan_holds_a_closed_day_while_a_turn_started_before_the_day_ended() {
     let mut date = naive(2026, 11, 1);
     while date < naive(2026, 11, 30) {
         let (start, end) = day_bounds(date, &tz(0));
-        ledger.insert(
-            date,
-            LedgerDay {
-                start,
-                end,
-                rows: Vec::new(),
-                claude_absent: false,
-            },
-        );
+        ledger.insert(date, LedgerDay::empty(start, end));
         date = add_days(date, 1);
     }
     let blocked = utc("2026-11-30T23:50:00Z");
@@ -232,15 +208,7 @@ fn sync_plan_holds_closed_days_while_the_memory_is_not_whole() {
     let mut date = naive(2026, 11, 1);
     while date < naive(2026, 11, 30) {
         let (start, end) = day_bounds(date, &tz(0));
-        ledger.insert(
-            date,
-            LedgerDay {
-                start,
-                end,
-                rows: Vec::new(),
-                claude_absent: false,
-            },
-        );
+        ledger.insert(date, LedgerDay::empty(start, end));
         date = add_days(date, 1);
     }
     let plan = ledger_sync_plan(now, &tz(0), &ledger, floor, floor, &[], false);

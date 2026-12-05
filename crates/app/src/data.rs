@@ -5008,15 +5008,7 @@ mod tests {
         while date < floor_day {
             if !skip.contains(&date) {
                 let (start, end) = day_bounds(date, &Utc);
-                ledger.insert(
-                    date,
-                    LedgerDay {
-                        start,
-                        end,
-                        rows: Vec::new(),
-                        claude_absent: false,
-                    },
-                );
+                ledger.insert(date, LedgerDay::empty(start, end));
             }
             date = date
                 .checked_add_days(Days::new(1))
@@ -5063,15 +5055,7 @@ mod tests {
         while date < to {
             if !skip.contains(&date) {
                 let (start, end) = day_bounds(date, tz);
-                ledger.insert(
-                    date,
-                    LedgerDay {
-                        start,
-                        end,
-                        rows: Vec::new(),
-                        claude_absent: false,
-                    },
-                );
+                ledger.insert(date, LedgerDay::empty(start, end));
             }
             date = date.succ_opt().expect("a next day");
         }
