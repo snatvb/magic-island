@@ -8,6 +8,9 @@ use crate::pricing::{ModelPrice, Speed, TokenUsage};
 use crate::session::{Stream, SubagentMeta};
 use chrono::FixedOffset;
 
+mod ledgered;
+pub(crate) use ledgered::{ledgered_in, month_snapshot};
+
 pub(crate) const OPUS: &str = "claude-opus-5-5";
 
 pub(crate) fn utc(instant: &str) -> DateTime<Utc> {
@@ -140,6 +143,8 @@ pub(crate) fn snapshot_with_windows(
             tz: &tz(offset),
             windows,
             period: Period::default(),
+            ledger: None,
+            memory: Memory::empty(),
         },
     )
 }
@@ -249,6 +254,8 @@ pub(crate) fn linked_in(
             tz: &tz(0),
             windows: SpeedWindows::default(),
             period,
+            ledger: None,
+            memory: Memory::empty(),
         },
     )
 }
@@ -365,6 +372,8 @@ pub(crate) fn share_snapshot(sessions: &[Session], now: &str) -> IslandSnapshot 
             tz: &tz(0),
             windows: SpeedWindows::default(),
             period: Period::default(),
+            ledger: None,
+            memory: Memory::empty(),
         },
     )
 }

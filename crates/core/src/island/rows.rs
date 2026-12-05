@@ -3,15 +3,17 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 
+use crate::ledger::LedgerSession;
+use crate::model_name::short_model;
 use crate::period::PeriodWindow;
 use crate::pricing::PriceTable;
 use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::SpeedWindow;
 
 use super::SessionRow;
+use super::month::MonthScan;
 use super::speed::{running_speed, window_delta};
 use super::threads::session_key;
-use crate::model_name::short_model;
 
 #[cfg(test)]
 mod tests;
@@ -19,11 +21,26 @@ mod tests;
 pub const MAX_ROWS: usize = 8;
 
 #[derive(Clone, Copy)]
+pub(super) enum RowCost<'a> {
+    Window(PeriodWindow),
+    Month(&'a MonthScan),
+}
+
+impl RowCost<'_> {
+    fn of(self, session: &Session, prices: &PriceTable) -> f64 {
+        match self {
+            Self::Window(window) => session.cost_between(prices, window.start, window.end),
+            Self::Month(month) => month.cost_of(session.provider(), session.id()),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct RowContext<'a> {
     pub(super) prices: &'a PriceTable,
     pub(super) now: DateTime<Utc>,
     pub(super) speed: SpeedWindow,
-    pub(super) cost: PeriodWindow,
+    pub(super) cost: RowCost<'a>,
 }
 
 pub(super) struct Candidate {
@@ -91,10 +108,7 @@ pub(super) fn thread_candidate(
             model: root
                 .model()
                 .map_or_else(String::new, |model| short_model(prices, model)),
-            cost_usd: members
-                .iter()
-                .map(|member| member.cost_between(prices, cost.start, cost.end))
-                .sum(),
+            cost_usd: members.iter().map(|member| cost.of(member, prices)).sum(),
             tokens_per_second: running_since.and(thread_speed.tokens_per_second()),
             running_since,
             last_activity: members
@@ -202,6 +216,25 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
         running_since: member.running_since(context.now),
         last_activity: member.last_activity(),
         children: Vec::new(),
+    }
+}
+
+pub(super) fn cold_candidate(session: &LedgerSession, cost_usd: f64) -> Candidate {
+    Candidate {
+        row: SessionRow {
+            id: session.id.clone(),
+            provider: session.provider,
+            name: session.name.clone(),
+            model: session.model.clone().unwrap_or_default(),
+            cost_usd,
+            tokens_per_second: None,
+            running_since: None,
+            last_activity: session.last_activity,
+            children: Vec::new(),
+        },
+        running: false,
+        running_agents: 0,
+        running_providers: BTreeSet::new(),
     }
 }
 

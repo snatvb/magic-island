@@ -1,0 +1,38 @@
+use crate::island::*;
+use crate::ledger::Ledger;
+use crate::period::Period;
+use crate::settings::SpeedWindows;
+
+use super::{share_prices, tz, utc};
+
+pub(crate) fn ledgered_in(
+    sessions: &[Session],
+    ledger: Option<&Ledger>,
+    memory: Memory,
+    now: &str,
+    period: Period,
+) -> IslandSnapshot {
+    build_snapshot(
+        sessions,
+        SnapshotInput {
+            links: &[],
+            prices: &share_prices(),
+            limits: &[],
+            now: utc(now),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period,
+            ledger,
+            memory,
+        },
+    )
+}
+
+pub(crate) fn month_snapshot(
+    sessions: &[Session],
+    ledger: Option<&Ledger>,
+    memory: Memory,
+    now: &str,
+) -> IslandSnapshot {
+    ledgered_in(sessions, ledger, memory, now, Period::Days30)
+}

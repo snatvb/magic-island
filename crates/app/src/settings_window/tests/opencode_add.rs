@@ -1,5 +1,5 @@
 use super::*;
-use magic_island_core::island::SnapshotInput;
+use magic_island_core::island::{Memory, SnapshotInput};
 use magic_island_core::period::Period;
 
 fn panel_now() -> DateTime<Utc> {
@@ -40,6 +40,8 @@ fn island_snapshot(answers: &[OpenCodeAnswer], file: &Path) -> IslandSnapshot {
             tz: &Utc,
             windows: SpeedWindows::default(),
             period: Period::default(),
+            ledger: None,
+            memory: Memory::empty(),
         },
     )
 }

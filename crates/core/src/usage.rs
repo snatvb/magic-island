@@ -409,7 +409,7 @@ fn hour_buckets<Tz: TimeZone>(
 mod tests {
     use super::*;
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-    use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, build_snapshot, fill_month};
+    use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, build_snapshot};
     use crate::ledger::LedgerDay;
     use crate::opencode::OpenCodeAnswer;
     use crate::period::Period;
@@ -819,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn the_thirty_day_report_totals_what_fill_month_computes() {
+    fn the_thirty_day_report_totals_what_the_island_month_computes() {
         let now = utc("2026-12-02T18:00:00Z");
         let mut daily = daily_session(now, 30);
         for offset in 30..32 {
@@ -841,7 +841,7 @@ mod tests {
             now,
             &tz(0),
         );
-        let mut snapshot = build_snapshot(
+        let snapshot = build_snapshot(
             [&daily].iter().copied(),
             SnapshotInput {
                 links: &[],
@@ -851,16 +851,9 @@ mod tests {
                 tz: &tz(0),
                 windows: SpeedWindows::default(),
                 period: Period::default(),
+                ledger: Some(&ledger),
+                memory,
             },
-        );
-        fill_month(
-            &mut snapshot,
-            [&daily].iter().copied(),
-            &ledger,
-            &flat_prices(),
-            memory,
-            now,
-            &tz(0),
         );
         let month = snapshot
             .month_usd

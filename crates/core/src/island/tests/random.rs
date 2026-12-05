@@ -111,6 +111,8 @@ fn random_session_sets_keep_shares_and_totals_in_both_windows() {
                 tz: &tz(hours),
                 windows: SpeedWindows::default(),
                 period: Period::default(),
+                ledger: None,
+                memory: Memory::empty(),
             },
         );
         let what = format!("round {round}");

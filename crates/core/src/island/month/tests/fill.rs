@@ -1,6 +1,6 @@
 use crate::island::fixtures::{
-    OPUS, assistant, dollars, finished, full_ledger, labels, month_sessions, push, share_prices,
-    share_snapshot, share_sum, snapshot, token_sum, tokens, tz, usage, utc, within,
+    OPUS, assistant, dollars, finished, full_ledger, labels, month_sessions, month_snapshot, push,
+    share_prices, share_sum, snapshot, token_sum, tokens, tz, usage, utc, within,
 };
 use crate::island::month::*;
 use crate::island::*;
@@ -10,19 +10,15 @@ use crate::pricing::{Speed, TokenUsage};
 #[test]
 fn fill_month_adds_complete_ledger_days_to_the_week_money() {
     let sessions = month_sessions();
-    let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
     let ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
-    fill_month(
-        &mut snapshot,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let snapshot = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: true,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     let expected = snapshot.week_usd
         + ledger.cost(
@@ -45,19 +41,15 @@ fn fill_month_adds_complete_ledger_days_to_the_week_money() {
 #[test]
 fn fill_month_merges_week_model_labels_with_ledger_model_labels() {
     let sessions = month_sessions();
-    let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
     let ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
-    fill_month(
-        &mut snapshot,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let snapshot = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: true,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     let mut labels_of_month = labels(&snapshot.month_models);
     labels_of_month.sort_unstable();
@@ -69,20 +61,16 @@ fn fill_month_merges_week_model_labels_with_ledger_model_labels() {
 #[test]
 fn fill_month_clears_the_month_when_one_day_is_missing() {
     let sessions = month_sessions();
-    let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
     let mut ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
     ledger.remove(utc("2026-11-24T12:00:00Z").date_naive());
-    fill_month(
-        &mut snapshot,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let snapshot = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: true,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     assert_eq!(snapshot.month_usd, None);
     assert!(snapshot.month_models.is_empty());
@@ -92,7 +80,6 @@ fn fill_month_clears_the_month_when_one_day_is_missing() {
 #[test]
 fn fill_month_ignores_days_outside_the_month_window() {
     let sessions = month_sessions();
-    let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
     let mut ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
     let outside = LedgerDay {
         start: utc("2020-01-01T00:00:00Z"),
@@ -112,17 +99,14 @@ fn fill_month_ignores_days_outside_the_month_window() {
     };
     ledger.insert(utc("2026-11-02T12:00:00Z").date_naive(), outside.clone());
     ledger.insert(utc("2026-12-01T12:00:00Z").date_naive(), outside.clone());
-    fill_month(
-        &mut snapshot,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let snapshot = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: true,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     let expected = snapshot.week_usd
         + ledger.cost(
@@ -138,32 +122,24 @@ fn fill_month_dashes_the_month_while_the_memory_is_not_whole() {
     let sessions = month_sessions();
     let mut ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
     ledger.remove(utc("2026-11-30T12:00:00Z").date_naive());
-    let mut whole = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
-    fill_month(
-        &mut whole,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let whole = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: true,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     assert!(whole.month_usd.is_some());
-    let mut partial = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
-    fill_month(
-        &mut partial,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let partial = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: false,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     assert_eq!(partial.month_usd, None);
     assert!(partial.month_models.is_empty());
@@ -204,20 +180,16 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
         );
     }
     let sessions = vec![daily];
-    let mut snapshot = share_snapshot(&sessions, "2026-12-02T18:00:00Z");
     let ledger = Ledger::new(share_prices().tiers(), Vec::new());
     let window_start = day_bounds(add_days(today, -(LEDGER_MONTH_DAYS - 1)), &tz(0)).0;
-    fill_month(
-        &mut snapshot,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let snapshot = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: window_start,
             whole: true,
         },
-        now,
-        &tz(0),
+        "2026-12-02T18:00:00Z",
     );
     let month = snapshot.month_usd.expect("memory holds the whole month");
     assert!(
@@ -227,30 +199,26 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
 }
 
 #[test]
-fn fill_month_stops_pricing_days_it_will_discard() {
+fn the_scan_does_not_price_days_it_will_discard() {
     let sessions = month_sessions();
     let ledger = Ledger::new(share_prices().tiers(), Vec::new());
     let for_memory = |whole: bool| {
         SUMMARIZE_CALLS.with(|calls| calls.set(0));
-        let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
-        fill_month(
-            &mut snapshot,
-            sessions.iter(),
-            &ledger,
-            &share_prices(),
+        month_snapshot(
+            &sessions,
+            Some(&ledger),
             Memory {
                 since: utc("2026-11-03T00:00:00Z"),
                 whole,
             },
-            utc("2026-12-02T12:00:00Z"),
-            &tz(0),
+            "2026-12-02T12:00:00Z",
         );
         SUMMARIZE_CALLS.with(|calls| calls.get())
     };
     assert_eq!(
         for_memory(false),
         1,
-        "the scan must stop at the first day it cannot price"
+        "only today may be priced without a whole memory"
     );
     assert_eq!(for_memory(true), LEDGER_MONTH_DAYS as usize);
 }
@@ -268,7 +236,6 @@ fn the_month_stays_unknown_until_the_ledger_is_filled() {
 #[test]
 fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
     let sessions = month_sessions();
-    let mut snapshot = share_snapshot(&sessions, "2026-12-02T12:00:00Z");
     let mut ledger = full_ledger(&sessions, "2026-12-02T12:00:00Z");
     let stored_day = LedgerDay {
         start: utc("2026-11-24T00:00:00Z"),
@@ -287,17 +254,14 @@ fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
         sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-24T12:00:00Z").date_naive(), stored_day);
-    fill_month(
-        &mut snapshot,
-        sessions.iter(),
-        &ledger,
-        &share_prices(),
+    let snapshot = month_snapshot(
+        &sessions,
+        Some(&ledger),
         Memory {
             since: utc("2026-11-30T00:00:00Z"),
             whole: true,
         },
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
+        "2026-12-02T12:00:00Z",
     );
     let opus = snapshot
         .month_models

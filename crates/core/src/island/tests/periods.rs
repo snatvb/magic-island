@@ -1,5 +1,8 @@
-use crate::island::fixtures::{OPUS, finished, snapshot_in, utc, within};
+use crate::island::fixtures::{
+    OPUS, finished, month_snapshot, share_prices, snapshot_in, utc, within,
+};
 use crate::island::*;
+use crate::ledger::Ledger;
 use crate::period::Period;
 
 fn idle_usd(snapshot: &IslandSnapshot) -> Option<f64> {
@@ -31,16 +34,20 @@ fn the_idle_pill_sums_the_chosen_period() {
 }
 
 #[test]
-fn the_thirty_day_idle_pill_takes_the_month_total_once_it_is_known() {
+fn the_thirty_day_idle_pill_is_the_month_total_once_the_month_is_known() {
     let sessions = [finished("today", OPUS, utc("2026-12-02T10:00:00Z"), 1)];
-    let mut thirty = snapshot_in(&sessions, "2026-12-02T12:00:00Z", Period::Days30);
-    assert_eq!(idle_usd(&thirty), None);
-    thirty.month_usd = Some(9.0);
-    thirty.apply_month_pill();
-    assert_eq!(idle_usd(&thirty), Some(9.0));
-
-    let mut today = snapshot_in(&sessions, "2026-12-02T12:00:00Z", Period::Today);
-    today.month_usd = Some(9.0);
-    today.apply_month_pill();
-    assert_eq!(idle_usd(&today), Some(1.0));
+    let now = "2026-12-02T12:00:00Z";
+    assert_eq!(idle_usd(&snapshot_in(&sessions, now, Period::Days30)), None);
+    let ledger = Ledger::new(share_prices().tiers(), Vec::new());
+    let known = month_snapshot(
+        &sessions,
+        Some(&ledger),
+        Memory {
+            since: utc("2026-11-03T00:00:00Z"),
+            whole: true,
+        },
+        now,
+    );
+    assert_eq!(idle_usd(&known), Some(1.0));
+    assert_eq!(known.month_usd, Some(1.0));
 }

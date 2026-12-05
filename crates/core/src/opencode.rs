@@ -252,7 +252,7 @@ impl OpenCodeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::island::{SnapshotInput, build_snapshot};
+    use crate::island::{Memory, SnapshotInput, build_snapshot};
     use crate::period::Period;
     use crate::pricing::PriceTable;
     use crate::settings::SpeedWindows;
@@ -937,6 +937,8 @@ mod tests {
                 tz: &Utc,
                 windows: SpeedWindows::default(),
                 period: Period::default(),
+                ledger: None,
+                memory: Memory::empty(),
             },
         );
         assert!(within(snapshot.today_usd, 0.5), "{:?}", snapshot.today_usd);
@@ -1025,6 +1027,8 @@ mod tests {
                 tz: &Utc,
                 windows: SpeedWindows::default(),
                 period: Period::default(),
+                ledger: None,
+                memory: Memory::empty(),
             },
         );
         eprintln!(

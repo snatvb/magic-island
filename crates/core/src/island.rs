@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
+use crate::ledger::Ledger;
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::model_name::short_model;
 use crate::period::{Period, PeriodWindow};
@@ -19,8 +20,9 @@ mod tests;
 mod threads;
 
 pub use month::*;
+use month::{DayRule, MonthScan};
 pub use rows::*;
-use rows::{Candidate, RowContext, ordered_rows, thread_candidate};
+use rows::{Candidate, RowContext, RowCost, ordered_rows, thread_candidate};
 use speed::{member_speeds, window_delta};
 use threads::thread_roots;
 
@@ -117,6 +119,8 @@ pub struct SnapshotInput<'a, Tz: TimeZone> {
     pub tz: &'a Tz,
     pub windows: SpeedWindows,
     pub period: Period,
+    pub ledger: Option<&'a Ledger>,
+    pub memory: Memory,
 }
 
 pub fn build_snapshot<'a, Tz: TimeZone>(
@@ -131,11 +135,12 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         tz,
         windows,
         period,
+        ledger,
+        memory,
     } = input;
     let today_window = Period::Today.window(now, tz);
     let week_window = Period::Days7.window(now, tz);
-    let selected_window = period.window(now, tz);
-    let row_window = row_period(period).window(now, tz);
+    let row_window = period.window(now, tz);
     let mut candidates: Vec<Candidate> = Vec::new();
 
     let mut today_usd = 0.0;
@@ -149,12 +154,27 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut week_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
 
     let all: Vec<&Session> = sessions.into_iter().collect();
+    let month = MonthScan::new(
+        DayRule {
+            sessions: &all,
+            ledger,
+            memory,
+            prices,
+            tz,
+        },
+        now,
+    );
     let visible: Vec<&Session> = all
         .iter()
         .copied()
         .filter(|session| !session.hidden())
         .collect();
-    let roots = thread_roots(&visible, links, week_window.start, now);
+    let roots = thread_roots(
+        &visible,
+        links,
+        week_window.start.min(row_window.start),
+        now,
+    );
     let mut members: Vec<Vec<&Session>> = vec![Vec::new(); visible.len()];
     for session in &all {
         let today_shares =
@@ -187,11 +207,16 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             members[root].push(session);
         }
     }
+    let row_cost = if period == Period::Days30 {
+        RowCost::Month(&month)
+    } else {
+        RowCost::Window(row_window)
+    };
     let context = RowContext {
         prices,
         now,
         speed: windows.row,
-        cost: row_window,
+        cost: row_cost,
     };
     let mut combined: Option<f64> = None;
     for (root, thread) in visible.iter().zip(&members) {
@@ -214,6 +239,13 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         .filter(|candidate| candidate.running)
         .map(|candidate| candidate.running_agents)
         .sum();
+    if period == Period::Days30 {
+        let remembered = all
+            .iter()
+            .map(|session| (session.provider(), session.id().to_string()))
+            .collect();
+        candidates.extend(month.cold_candidates(&remembered, row_window));
+    }
     let collapsed = if running_count > 0 {
         Collapsed::Running {
             providers: candidates
@@ -232,9 +264,12 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         }
     } else {
         Collapsed::Idle {
-            usd: idle_usd(period, today_usd, week_usd, || {
-                window_usd(&all, prices, selected_window)
-            }),
+            usd: match period {
+                Period::Today => Some(today_usd),
+                Period::Days7 => Some(week_usd),
+                Period::Hours24 => Some(window_usd(&all, prices, row_window)),
+                Period::Days30 => month.total_usd(),
+            },
         }
     };
 
@@ -291,48 +326,16 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         period,
         today_usd,
         week_usd,
-        month_usd: None,
+        month_usd: month.total_usd(),
         today_models: sorted_shares(today_by_model),
         today_agents: sorted_shares(today_by_agent),
         week_models: sorted_shares(week_by_model),
         week_agents: sorted_shares(week_by_agent),
-        month_models: Vec::new(),
-        month_agents: Vec::new(),
+        month_models: month.models().to_vec(),
+        month_agents: month.agents().to_vec(),
         unpriced_models,
         models_seen,
         reported_models,
-    }
-}
-
-impl IslandSnapshot {
-    pub fn apply_month_pill(&mut self) {
-        if self.period != Period::Days30 {
-            return;
-        }
-        if let Collapsed::Idle { usd } = &mut self.collapsed {
-            *usd = self.month_usd;
-        }
-    }
-}
-
-fn row_period(period: Period) -> Period {
-    match period {
-        Period::Days30 => Period::Days7,
-        other => other,
-    }
-}
-
-fn idle_usd(
-    period: Period,
-    today_usd: f64,
-    week_usd: f64,
-    selected_usd: impl FnOnce() -> f64,
-) -> Option<f64> {
-    match period {
-        Period::Today => Some(today_usd),
-        Period::Days7 => Some(week_usd),
-        Period::Hours24 => Some(selected_usd()),
-        Period::Days30 => None,
     }
 }
 
