@@ -2,6 +2,7 @@ import { Palette, ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { PriceRowView, IosInput, PriceRow } from "settings_prices.slint";
+import { SettingsState } from "settings_state.slint";
 export { PriceRowView } from "settings_prices.slint";
 
 export component SettingsWindow inherits Window {
@@ -13,35 +14,6 @@ export component SettingsWindow inherits Window {
     preferred-height: 640px;
     min-width: 560px;
     min-height: 360px;
-    in property <[PriceRowView]> rows;
-    in property <string> status;
-    in property <bool> status-ok: true;
-    in-out property <string> new-model;
-    in property <int> share-rings: 1;
-    in property <[string]> share-rings-options;
-    in property <int> share-period: 1;
-    in property <[string]> share-period-options;
-    in property <bool> share-period-dimmed;
-    in property <int> limit-ring: 0;
-    in property <[string]> limit-ring-options;
-    in property <int> outer-ring: 0;
-    in property <[string]> outer-ring-options;
-    in property <bool> outer-ring-dimmed: true;
-    in property <int> time-mark: 0;
-    in property <[string]> time-mark-options;
-    in property <int> show-speed: 0;
-    out property <[string]> show-speed-options: ["Off", "On"];
-    in property <int> island-speed-mode: 0;
-    in property <[string]> island-speed-mode-options;
-    in property <bool> island-speed-mode-dimmed: true;
-    in property <int> island-window: 3;
-    in property <[string]> island-window-options;
-    in property <bool> island-window-dimmed: true;
-    in property <int> row-window: 5;
-    in property <[string]> row-window-options;
-    in property <bool> row-window-dimmed: true;
-    in property <int> island-size;
-    in property <[string]> island-size-options;
     out property <length> period-control-x: for-period.absolute-position.x;
     out property <length> period-control-width: for-period.width;
     out property <length> outer-control-x: island-card.outer-control-x;
@@ -53,23 +25,6 @@ export component SettingsWindow inherits Window {
     out property <MouseCursor> period-segment-cursor: for-period.segment-cursor;
     out property <MouseCursor> add-cursor: add-touch.mouse-cursor;
     out property <MouseCursor> reset-cursor: reset-touch.mouse-cursor;
-    callback field-edited(int, int, string);
-    callback custom-toggled(int, bool);
-    callback tier-toggled(int, bool);
-    callback tier-field-edited(int, int, string);
-    callback reset-position();
-    callback add-model(string);
-    callback model-removed(int);
-    callback share-rings-changed(int);
-    callback share-period-changed(int);
-    callback limit-ring-changed(int);
-    callback outer-ring-changed(int);
-    callback time-mark-changed(int);
-    callback show-speed-changed(int);
-    callback island-speed-mode-changed(int);
-    callback island-window-changed(int);
-    callback row-window-changed(int);
-    callback island-size-changed(int);
     init => {
         Palette.color-scheme = ColorScheme.dark;
     }
@@ -96,49 +51,49 @@ export component SettingsWindow inherits Window {
             }
             Rectangle { height: 6px; }
             island-card := IslandSettingsCard {
-                limit-ring: root.limit-ring;
-                limit-ring-options: root.limit-ring-options;
+                limit-ring: SettingsState.limit-ring;
+                limit-ring-options: SettingsState.limit-ring-options;
                 limit-ring-changed(index) => {
-                    root.limit-ring-changed(index);
+                    SettingsState.limit-ring-changed(index);
                 }
-                outer-ring: root.outer-ring;
-                outer-ring-options: root.outer-ring-options;
-                outer-ring-dimmed: root.outer-ring-dimmed;
+                outer-ring: SettingsState.outer-ring;
+                outer-ring-options: SettingsState.outer-ring-options;
+                outer-ring-dimmed: SettingsState.outer-ring-dimmed;
                 outer-ring-changed(index) => {
-                    root.outer-ring-changed(index);
+                    SettingsState.outer-ring-changed(index);
                 }
-                time-mark: root.time-mark;
-                time-mark-options: root.time-mark-options;
+                time-mark: SettingsState.time-mark;
+                time-mark-options: SettingsState.time-mark-options;
                 time-mark-changed(index) => {
-                    root.time-mark-changed(index);
+                    SettingsState.time-mark-changed(index);
                 }
-                show-speed: root.show-speed;
-                show-speed-options: root.show-speed-options;
+                show-speed: SettingsState.show-speed;
+                show-speed-options: SettingsState.show-speed-options;
                 show-speed-changed(index) => {
-                    root.show-speed-changed(index);
+                    SettingsState.show-speed-changed(index);
                 }
-                island-speed-mode: root.island-speed-mode;
-                island-speed-mode-options: root.island-speed-mode-options;
-                island-speed-mode-dimmed: root.island-speed-mode-dimmed;
+                island-speed-mode: SettingsState.island-speed-mode;
+                island-speed-mode-options: SettingsState.island-speed-mode-options;
+                island-speed-mode-dimmed: SettingsState.island-speed-mode-dimmed;
                 island-speed-mode-changed(index) => {
-                    root.island-speed-mode-changed(index);
+                    SettingsState.island-speed-mode-changed(index);
                 }
-                island-window: root.island-window;
-                island-window-options: root.island-window-options;
-                island-window-dimmed: root.island-window-dimmed;
+                island-window: SettingsState.island-window;
+                island-window-options: SettingsState.island-window-options;
+                island-window-dimmed: SettingsState.island-window-dimmed;
                 island-window-changed(index) => {
-                    root.island-window-changed(index);
+                    SettingsState.island-window-changed(index);
                 }
-                row-window: root.row-window;
-                row-window-options: root.row-window-options;
-                row-window-dimmed: root.row-window-dimmed;
+                row-window: SettingsState.row-window;
+                row-window-options: SettingsState.row-window-options;
+                row-window-dimmed: SettingsState.row-window-dimmed;
                 row-window-changed(index) => {
-                    root.row-window-changed(index);
+                    SettingsState.row-window-changed(index);
                 }
-                island-size: root.island-size;
-                island-size-options: root.island-size-options;
+                island-size: SettingsState.island-size;
+                island-size-options: SettingsState.island-size-options;
                 island-size-changed(index) => {
-                    root.island-size-changed(index);
+                    SettingsState.island-size-changed(index);
                 }
             }
             Rectangle { height: 24px; }
@@ -171,10 +126,10 @@ export component SettingsWindow inherits Window {
                         }
                         SegmentedChoice {
                             width: 240px;
-                            selected: root.share-rings;
-                            options: root.share-rings-options;
+                            selected: SettingsState.share-rings;
+                            options: SettingsState.share-rings-options;
                             chosen(index) => {
-                                root.share-rings-changed(index);
+                                SettingsState.share-rings-changed(index);
                             }
                         }
                     }
@@ -197,11 +152,11 @@ export component SettingsWindow inherits Window {
                         }
                         for-period := SegmentedChoice {
                             width: 240px;
-                            selected: root.share-period;
-                            options: root.share-period-options;
-                            dimmed: root.share-period-dimmed;
+                            selected: SettingsState.share-period;
+                            options: SettingsState.share-period-options;
+                            dimmed: SettingsState.share-period-dimmed;
                             chosen(index) => {
-                                root.share-period-changed(index);
+                                SettingsState.share-period-changed(index);
                             }
                         }
                     }
@@ -221,8 +176,8 @@ export component SettingsWindow inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Text {
-                    text: root.status;
-                    color: root.status-ok ? Theme.green : Theme.red;
+                    text: SettingsState.status;
+                    color: SettingsState.status-ok ? Theme.green : Theme.red;
                     font-size: 12px;
                     vertical-alignment: center;
                 }
@@ -244,27 +199,27 @@ export component SettingsWindow inherits Window {
                 clip: true;
                 VerticalLayout {
                     alignment: start;
-                    for row-view[index] in root.rows : VerticalLayout {
+                    for row-view[index] in SettingsState.rows : VerticalLayout {
                         PriceRow {
                             view: row-view;
                             index: index;
                             field-edited(row, field, text) => {
-                                root.field-edited(row, field, text);
+                                SettingsState.field-edited(row, field, text);
                             }
                             custom-toggled(row, on) => {
-                                root.custom-toggled(row, on);
+                                SettingsState.custom-toggled(row, on);
                             }
                             tier-toggled(row, on) => {
-                                root.tier-toggled(row, on);
+                                SettingsState.tier-toggled(row, on);
                             }
                             tier-field-edited(row, field, text) => {
-                                root.tier-field-edited(row, field, text);
+                                SettingsState.tier-field-edited(row, field, text);
                             }
                             model-removed(row) => {
-                                root.model-removed(row);
+                                SettingsState.model-removed(row);
                             }
                         }
-                        if index < root.rows.length - 1 : HorizontalLayout {
+                        if index < SettingsState.rows.length - 1 : HorizontalLayout {
                             padding-left: 16px;
                             Rectangle {
                                 horizontal-stretch: 1;
@@ -273,7 +228,7 @@ export component SettingsWindow inherits Window {
                             }
                         }
                     }
-                    if root.rows.length == 0 : VerticalLayout {
+                    if SettingsState.rows.length == 0 : VerticalLayout {
                         padding-top: 12px;
                         padding-bottom: 12px;
                         padding-left: 16px;
@@ -284,7 +239,7 @@ export component SettingsWindow inherits Window {
                             font-size: 14px;
                         }
                     }
-                    if root.rows.length > 0 : HorizontalLayout {
+                    if SettingsState.rows.length > 0 : HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 16px;
                         Rectangle {
@@ -302,12 +257,12 @@ export component SettingsWindow inherits Window {
                         add-input := IosInput {
                             horizontal-stretch: 1;
                             placeholder: "provider/model";
-                            value: root.new-model;
+                            value: SettingsState.new-model;
                             edited(text) => {
-                                root.new-model = text;
+                                SettingsState.new-model = text;
                             }
                             accepted(text) => {
-                                root.add-model(text);
+                                SettingsState.add-model(text);
                             }
                         }
                         Text {
@@ -321,7 +276,7 @@ export component SettingsWindow inherits Window {
                             add-touch := TouchArea {
                                 mouse-cursor: MouseCursor.pointer;
                                 clicked => {
-                                    root.add-model(root.new-model);
+                                    SettingsState.add-model(SettingsState.new-model);
                                 }
                             }
                         }
@@ -362,7 +317,7 @@ export component SettingsWindow inherits Window {
                         reset-touch := TouchArea {
                             mouse-cursor: MouseCursor.pointer;
                             clicked => {
-                                root.reset-position();
+                                SettingsState.reset-position();
                             }
                         }
                     }

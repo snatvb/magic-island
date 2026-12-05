@@ -9,14 +9,14 @@ fn the_island_size_control_starts_at_the_os_default_and_saves_a_click() {
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
     assert_eq!(
-        window.get_island_size(),
+        state(&window).get_island_size(),
         offered_index(crate::platform::DEFAULT_ISLAND_SIZE),
         "the file says nothing, so the control starts at the OS default"
     );
-    window.invoke_island_size_changed(offered_index(IslandSize::P75));
+    state(&window).invoke_island_size_changed(offered_index(IslandSize::P75));
     assert_eq!(panel.settings.borrow().island_size, Some(IslandSize::P75));
     assert_eq!(
-        window.get_island_size(),
+        state(&window).get_island_size(),
         offered_index(IslandSize::P75),
         "the control did not keep the clicked size"
     );

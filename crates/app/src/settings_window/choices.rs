@@ -8,7 +8,7 @@ use magic_island_core::settings::{
 };
 use slint::{ModelRc, SharedString, VecModel};
 
-use super::{SettingsPanel, ShareRingsHandle};
+use super::{SettingsPanel, ShareRingsHandle, state};
 use crate::SettingsWindow;
 use crate::config;
 use crate::data::DataEvent;
@@ -26,73 +26,75 @@ impl SettingsPanel {
         self.bind_choice(
             window,
             &SHARE_RINGS,
-            SettingsWindow::set_share_rings,
-            SettingsWindow::set_share_rings_options,
-            |window, callback| window.on_share_rings_changed(callback),
+            |window, value| state(window).set_share_rings(value),
+            |window, options| state(window).set_share_rings_options(options),
+            |window, callback| state(window).on_share_rings_changed(callback),
             SettingsPanel::set_share_rings,
         );
-        window.set_share_period_dimmed(self.settings.borrow().share_rings == ShareRings::Off);
+        state(window)
+            .set_share_period_dimmed(self.settings.borrow().share_rings == ShareRings::Off);
         self.bind_choice(
             window,
             &SHARE_PERIOD,
-            SettingsWindow::set_share_period,
-            SettingsWindow::set_share_period_options,
-            |window, callback| window.on_share_period_changed(callback),
+            |window, value| state(window).set_share_period(value),
+            |window, options| state(window).set_share_period_options(options),
+            |window, callback| state(window).on_share_period_changed(callback),
             SettingsPanel::set_share_period,
         );
         self.bind_choice(
             window,
             &LIMIT_RING,
-            SettingsWindow::set_limit_ring,
-            SettingsWindow::set_limit_ring_options,
-            |window, callback| window.on_limit_ring_changed(callback),
+            |window, value| state(window).set_limit_ring(value),
+            |window, options| state(window).set_limit_ring_options(options),
+            |window, callback| state(window).on_limit_ring_changed(callback),
             SettingsPanel::set_limit_ring,
         );
-        window.set_outer_ring_dimmed(self.settings.borrow().limit_ring != LimitRingMode::Both);
+        state(window)
+            .set_outer_ring_dimmed(self.settings.borrow().limit_ring != LimitRingMode::Both);
         self.bind_choice(
             window,
             &OUTER_RING,
-            SettingsWindow::set_outer_ring,
-            SettingsWindow::set_outer_ring_options,
-            |window, callback| window.on_outer_ring_changed(callback),
+            |window, value| state(window).set_outer_ring(value),
+            |window, options| state(window).set_outer_ring_options(options),
+            |window, callback| state(window).on_outer_ring_changed(callback),
             SettingsPanel::set_outer_ring,
         );
         self.bind_choice(
             window,
             &TIME_MARK,
-            SettingsWindow::set_time_mark,
-            SettingsWindow::set_time_mark_options,
-            |window, callback| window.on_time_mark_changed(callback),
+            |window, value| state(window).set_time_mark(value),
+            |window, options| state(window).set_time_mark_options(options),
+            |window, callback| state(window).on_time_mark_changed(callback),
             SettingsPanel::set_time_mark,
         );
-        window.set_show_speed(i32::from(self.settings.borrow().show_speed));
+        state(window).set_show_speed(i32::from(self.settings.borrow().show_speed));
         let for_speed = Rc::clone(self);
-        window.on_show_speed_changed(move |index| {
+        state(window).on_show_speed_changed(move |index| {
             for_speed.set_show_speed(index != 0);
         });
         self.bind_choice(
             window,
             &ISLAND_SPEED_MODE,
-            SettingsWindow::set_island_speed_mode,
-            SettingsWindow::set_island_speed_mode_options,
-            |window, callback| window.on_island_speed_mode_changed(callback),
+            |window, value| state(window).set_island_speed_mode(value),
+            |window, options| state(window).set_island_speed_mode_options(options),
+            |window, callback| state(window).on_island_speed_mode_changed(callback),
             SettingsPanel::set_island_speed_mode,
         );
         self.repaint_speed_dimming(window);
         self.bind_choice(
             window,
             &ISLAND_SPEED_WINDOW,
-            SettingsWindow::set_island_window,
-            SettingsWindow::set_island_window_options,
-            |window, callback| window.on_island_window_changed(callback),
+            |window, value| state(window).set_island_window(value),
+            |window, options| state(window).set_island_window_options(options),
+            |window, callback| state(window).on_island_window_changed(callback),
             SettingsPanel::set_island_speed_window,
         );
         self.bind_choice(
             window,
             &ROW_SPEED_WINDOW,
-            SettingsWindow::set_row_window,
-            SettingsWindow::set_row_window_options,
-            |window, callback| window.on_row_window_changed(callback),
+            |window, value| state(window).set_row_window(value),
+            |window, options| state(window).set_row_window_options(options),
+            |window, callback| state(window).on_row_window_changed(callback),
             SettingsPanel::set_row_speed_window,
         );
         self.bind_island_size(window);
@@ -125,14 +127,14 @@ impl SettingsPanel {
     }
 
     fn bind_island_size(self: &Rc<Self>, window: &SettingsWindow) {
-        window.set_island_size_options(options_model(island_size_labels()));
+        state(window).set_island_size_options(options_model(island_size_labels()));
         if let Some(index) =
             offered_index(island_size::resolved(self.settings.borrow().island_size))
         {
-            window.set_island_size(index);
+            state(window).set_island_size(index);
         }
         let for_size = Rc::clone(self);
-        window.on_island_size_changed(move |index| {
+        state(window).on_island_size_changed(move |index| {
             if let Some(size) = island_size_at(index) {
                 for_size.set_island_size(size);
             }
@@ -144,7 +146,7 @@ impl SettingsPanel {
         self.save_island_size_choice(size);
         self.apply_island_size();
         if let (Some(window), Some(index)) = (self.shown(), offered_index(size)) {
-            window.set_island_size(index);
+            state(&window).set_island_size(index);
         }
         self.redraw_collapsed();
     }
@@ -179,8 +181,8 @@ impl SettingsPanel {
         self.settings.borrow_mut().share_rings = rings;
         self.save_share_choices();
         if let Some(window) = self.shown() {
-            window.set_share_rings(i32::from(rings.index()));
-            window.set_share_period_dimmed(rings == ShareRings::Off);
+            state(&window).set_share_rings(i32::from(rings.index()));
+            state(&window).set_share_period_dimmed(rings == ShareRings::Off);
         }
         self.redraw_rings();
     }
@@ -193,7 +195,7 @@ impl SettingsPanel {
         self.settings.borrow_mut().share_period = period;
         self.save_share_choices();
         if let Some(window) = self.shown() {
-            window.set_share_period(i32::from(period.index()));
+            state(&window).set_share_period(i32::from(period.index()));
         }
         self.redraw_rings();
     }
@@ -246,8 +248,8 @@ impl SettingsPanel {
                 .store(mode.index(), Ordering::Relaxed);
         });
         if let Some(window) = self.shown() {
-            window.set_limit_ring(i32::from(mode.index()));
-            window.set_outer_ring_dimmed(mode != LimitRingMode::Both);
+            state(&window).set_limit_ring(i32::from(mode.index()));
+            state(&window).set_outer_ring_dimmed(mode != LimitRingMode::Both);
         }
         self.redraw_collapsed();
     }
@@ -260,7 +262,7 @@ impl SettingsPanel {
                 .store(outer.index(), Ordering::Relaxed);
         });
         if let Some(window) = self.shown() {
-            window.set_outer_ring(i32::from(outer.index()));
+            state(&window).set_outer_ring(i32::from(outer.index()));
         }
         self.redraw_collapsed();
     }
@@ -273,7 +275,7 @@ impl SettingsPanel {
                 .store(mark.index(), Ordering::Relaxed);
         });
         if let Some(window) = self.shown() {
-            window.set_time_mark(i32::from(mark.index()));
+            state(&window).set_time_mark(i32::from(mark.index()));
         }
         self.redraw_collapsed();
     }
@@ -283,7 +285,7 @@ impl SettingsPanel {
         self.settings.borrow_mut().show_speed = show_speed;
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
-            window.set_show_speed(i32::from(show_speed));
+            state(&window).set_show_speed(i32::from(show_speed));
             self.repaint_speed_dimming(&window);
         }
         self.wake_data_loop();
@@ -293,9 +295,9 @@ impl SettingsPanel {
 
     fn repaint_speed_dimming(&self, window: &SettingsWindow) {
         let (mode_dimmed, island_dimmed, row_dimmed) = speed_dimming(&self.settings.borrow());
-        window.set_island_speed_mode_dimmed(mode_dimmed);
-        window.set_island_window_dimmed(island_dimmed);
-        window.set_row_window_dimmed(row_dimmed);
+        state(window).set_island_speed_mode_dimmed(mode_dimmed);
+        state(window).set_island_window_dimmed(island_dimmed);
+        state(window).set_row_window_dimmed(row_dimmed);
     }
 
     pub(super) fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
@@ -303,7 +305,7 @@ impl SettingsPanel {
             rings.switches.speed.set_mode(mode);
         });
         if let Some(window) = self.shown() {
-            window.set_island_speed_mode(i32::from(mode.index()));
+            state(&window).set_island_speed_mode(i32::from(mode.index()));
             self.repaint_speed_dimming(&window);
         }
         self.wake_data_loop();
@@ -315,7 +317,7 @@ impl SettingsPanel {
             rings.switches.speed.set_island(speed);
         });
         if let Some(window) = self.shown() {
-            window.set_island_window(i32::from(speed.index()));
+            state(&window).set_island_window(i32::from(speed.index()));
         }
         self.wake_data_loop();
     }
@@ -325,7 +327,7 @@ impl SettingsPanel {
             rings.switches.speed.set_row(speed);
         });
         if let Some(window) = self.shown() {
-            window.set_row_window(i32::from(speed.index()));
+            state(&window).set_row_window(i32::from(speed.index()));
         }
         self.wake_data_loop();
     }

@@ -19,7 +19,7 @@ use crate::bridge;
 use crate::config;
 use crate::data::{Clock, DataEvent};
 use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
-use crate::{IslandWindow, PriceRowView, SettingsWindow, Theme};
+use crate::{IslandWindow, PriceRowView, SettingsState, SettingsWindow, Theme};
 use price_format::{
     PRICED_BY_AGENT, builtin_text, own_price_text, price_texts, price_values, tier_texts,
     untiered_texts,
@@ -27,6 +27,10 @@ use price_format::{
 
 mod choices;
 mod price_format;
+
+fn state(window: &SettingsWindow) -> SettingsState<'_> {
+    window.global::<SettingsState>()
+}
 
 pub const FIELDS: usize = 5;
 pub const SAVE_AFTER: Duration = Duration::from_millis(500);
@@ -387,33 +391,33 @@ impl SettingsPanel {
 
     fn attach(self: &Rc<SettingsPanel>, window: &SettingsWindow) {
         *self.window.borrow_mut() = Some(window.as_weak());
-        window.set_rows(ModelRc::from(self.views.clone()));
+        state(window).set_rows(ModelRc::from(self.views.clone()));
         let for_edit = Rc::clone(self);
-        window.on_field_edited(move |row, field, text| {
+        state(window).on_field_edited(move |row, field, text| {
             for_edit.edit(row, field, text.to_string());
         });
         let for_toggle = Rc::clone(self);
-        window.on_custom_toggled(move |row, on| {
+        state(window).on_custom_toggled(move |row, on| {
             for_toggle.toggle(row, on);
         });
         let for_tier_edit = Rc::clone(self);
-        window.on_tier_field_edited(move |row, field, text| {
+        state(window).on_tier_field_edited(move |row, field, text| {
             for_tier_edit.tier_edit(row, field, text.to_string());
         });
         let for_tier_toggle = Rc::clone(self);
-        window.on_tier_toggled(move |row, on| {
+        state(window).on_tier_toggled(move |row, on| {
             for_tier_toggle.tier_toggle(row, on);
         });
         let for_position = Rc::clone(self);
-        window.on_reset_position(move || {
+        state(window).on_reset_position(move || {
             for_position.reset_position();
         });
         let for_add = Rc::clone(self);
-        window.on_add_model(move |text| {
+        state(window).on_add_model(move |text| {
             for_add.add_model(&text);
         });
         let for_remove = Rc::clone(self);
-        window.on_model_removed(move |row| {
+        state(window).on_model_removed(move |row| {
             for_remove.remove_model(row);
         });
         self.bind_choices(window);
@@ -426,8 +430,8 @@ impl SettingsPanel {
     fn set_status(&self, text: &str, ok: bool) {
         *self.status.borrow_mut() = (text.to_string(), ok);
         if let Some(window) = self.shown() {
-            window.set_status(SharedString::from(text));
-            window.set_status_ok(ok);
+            state(&window).set_status(SharedString::from(text));
+            state(&window).set_status_ok(ok);
         }
     }
 
@@ -593,7 +597,7 @@ impl SettingsPanel {
             self.set_status(&format!("Type the price for {}", row.model), true);
         }
         if let Some(window) = self.shown() {
-            window.set_new_model(SharedString::default());
+            state(&window).set_new_model(SharedString::default());
         }
     }
 

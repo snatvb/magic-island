@@ -284,9 +284,9 @@ fn the_window_tier_callbacks_reach_the_panel_and_the_view() {
     panel.attach(&window);
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    window.invoke_custom_toggled(index as i32, true);
-    window.invoke_tier_toggled(index as i32, true);
-    window.invoke_tier_field_edited(index as i32, 0, "150000".into());
+    state(&window).invoke_custom_toggled(index as i32, true);
+    state(&window).invoke_tier_toggled(index as i32, true);
+    state(&window).invoke_tier_field_edited(index as i32, 0, "150000".into());
     panel.flush_pending();
     assert!(panel.views.row_data(index).unwrap().long_context);
     let saved = prices_on_disk(&path);

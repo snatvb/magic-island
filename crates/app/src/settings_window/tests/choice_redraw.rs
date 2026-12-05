@@ -75,7 +75,7 @@ fn the_speed_control_starts_at_the_saved_choice() {
         let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
         let window = SettingsWindow::new().expect("settings window on the software platform");
         panel.attach(&window);
-        assert_eq!(window.get_show_speed(), chosen, "{text:?}");
+        assert_eq!(state(&window).get_show_speed(), chosen, "{text:?}");
     }
 }
 
@@ -131,7 +131,7 @@ fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
     );
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
-    window.invoke_show_speed_changed(1);
+    state(&window).invoke_show_speed_changed(1);
     assert!(panel.settings.borrow().show_speed);
     assert!(panel.rings.switches.speed.shown());
     assert_eq!(island.get_speed().to_string(), "240 t/s");
@@ -142,7 +142,7 @@ fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("show_speed = true"), "{saved}");
     assert!(saved.contains("session_filters = []"), "{saved}");
-    window.invoke_show_speed_changed(0);
+    state(&window).invoke_show_speed_changed(0);
     assert_eq!(island.get_speed().to_string(), "");
     assert_eq!(island.get_rows().row_data(0).unwrap().speed.to_string(), "");
     let saved = std::fs::read_to_string(&path).unwrap();
@@ -251,7 +251,7 @@ fn an_active_segment_shows_the_pointer_and_a_dimmed_one_the_arrow() {
     crate::test_platform::install();
     let window = SettingsWindow::new().expect("settings window on the software platform");
     assert_eq!(window.get_period_segment_cursor(), pointer_cursor());
-    window.set_share_period_dimmed(true);
+    state(&window).set_share_period_dimmed(true);
     assert_eq!(window.get_period_segment_cursor(), arrow_cursor());
 }
 

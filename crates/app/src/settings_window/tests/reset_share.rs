@@ -87,7 +87,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
     assert_eq!(
-        window.get_limit_ring(),
+        state(&window).get_limit_ring(),
         LimitRingMode::Week.index() as i32,
         "the file says Week and the control starts elsewhere"
     );
@@ -98,7 +98,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
         (3, LimitRingMode::Fuller, "fuller"),
         (4, LimitRingMode::Off, "off"),
     ] {
-        window.invoke_limit_ring_changed(index);
+        state(&window).invoke_limit_ring_changed(index);
         assert_eq!(panel.settings.borrow().limit_ring, mode, "segment {index}");
         assert_eq!(
             LimitRingMode::from_index(panel.rings.switches.limit_ring.load(Ordering::Relaxed)),
@@ -106,7 +106,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
             "segment {index}"
         );
         assert_eq!(
-            window.get_limit_ring(),
+            state(&window).get_limit_ring(),
             index,
             "segment {index} did not move the highlight"
         );
@@ -132,11 +132,11 @@ fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
     assert_eq!(
-        window.get_outer_ring(),
+        state(&window).get_outer_ring(),
         OuterRing::Week.index() as i32,
         "the file says Week and the control starts elsewhere"
     );
-    window.invoke_outer_ring_changed(0);
+    state(&window).invoke_outer_ring_changed(0);
     assert_eq!(panel.settings.borrow().outer_ring, OuterRing::FiveHour);
     assert_eq!(
         OuterRing::from_index(panel.rings.switches.outer_ring.load(Ordering::Relaxed)),
@@ -149,7 +149,7 @@ fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
         "one control wrote the other key: {text}"
     );
     assert_eq!(
-        window.get_outer_ring(),
+        state(&window).get_outer_ring(),
         0,
         "the control did not move the highlight"
     );
@@ -164,17 +164,17 @@ fn the_outer_ring_control_goes_dim_while_the_island_shows_one_ring() {
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
     assert!(
-        !window.get_outer_ring_dimmed(),
+        !state(&window).get_outer_ring_dimmed(),
         "Outer ring starts dim although the island shows both"
     );
-    window.invoke_limit_ring_changed(3);
+    state(&window).invoke_limit_ring_changed(3);
     assert!(
-        window.get_outer_ring_dimmed(),
+        state(&window).get_outer_ring_dimmed(),
         "Outer ring stayed live while the island shows one ring"
     );
-    window.invoke_limit_ring_changed(0);
+    state(&window).invoke_limit_ring_changed(0);
     assert!(
-        !window.get_outer_ring_dimmed(),
+        !state(&window).get_outer_ring_dimmed(),
         "Outer ring stayed dim after the island went back to both"
     );
 }

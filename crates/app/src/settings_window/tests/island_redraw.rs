@@ -131,11 +131,11 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
     let window = SettingsWindow::new().expect("settings window on the software platform");
     panel.attach(&window);
     assert_eq!(
-        window.get_time_mark(),
+        state(&window).get_time_mark(),
         TimeMark::Off.index() as i32,
         "the file says Off and the control starts elsewhere"
     );
-    window.invoke_time_mark_changed(TimeMark::On.index() as i32);
+    state(&window).invoke_time_mark_changed(TimeMark::On.index() as i32);
     assert_eq!(panel.settings.borrow().time_mark, TimeMark::On);
     assert_eq!(
         panel.rings.switches.time_mark.load(Ordering::Relaxed),
@@ -143,7 +143,7 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
     );
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("time_mark = \"on\""), "{saved}");
-    window.invoke_time_mark_changed(TimeMark::Off.index() as i32);
+    state(&window).invoke_time_mark_changed(TimeMark::Off.index() as i32);
     assert_eq!(panel.settings.borrow().time_mark, TimeMark::Off);
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("time_mark = \"off\""), "{saved}");
