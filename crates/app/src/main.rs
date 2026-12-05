@@ -5,6 +5,7 @@ slint::include_modules!();
 #[macro_use]
 mod log;
 
+mod about;
 mod app_window;
 mod bridge;
 mod cli;
@@ -38,6 +39,7 @@ mod tray;
 mod usage_window;
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -282,6 +284,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app_windows = Rc::new(AppWindowSlot::new(
         Rc::clone(&usage_panel),
         Rc::clone(&settings_panel),
+        log_path(&options),
     ));
     let open_settings = app_windows.opener(Page::Settings);
     let open_usage = app_windows.opener(Page::Usage);
@@ -317,12 +320,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn start_log(options: &cli::Options) {
-    let path = options
+fn log_path(options: &cli::Options) -> Option<PathBuf> {
+    options
         .log_file
         .clone()
-        .or_else(|| config::log_file(|name| std::env::var_os(name)));
-    if let Some(path) = path {
+        .or_else(|| config::log_file(|name| std::env::var_os(name)))
+}
+
+fn start_log(options: &cli::Options) {
+    if let Some(path) = log_path(options) {
         log::start(&path);
     }
 }

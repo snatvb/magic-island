@@ -1,31 +1,239 @@
-import { AboutSlint } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "common.slint";
 
-export component AboutPage inherits Rectangle {
-    in property <string> version;
-    VerticalLayout {
+export enum AboutLink {
+    repository,
+    issues,
+    rust,
+    slint,
+}
+
+component AboutButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    horizontal-stretch: 1;
+    height: 32px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.separator : Theme.fill;
+    Text {
         width: 100%;
         height: 100%;
-        padding: 16px;
-        spacing: 8px;
-        alignment: center;
-        Text {
-            text: "Magic Island";
-            color: Theme.label;
-            horizontal-alignment: center;
-            font-size: 16px;
-            font-weight: 600;
+        text: root.label;
+        color: Theme.label;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
         }
+    }
+}
+
+component AboutRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> linked;
+    callback clicked();
+    height: 44px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
         Text {
-            text: "Version " + root.version;
+            text: root.label;
             color: Theme.secondary;
-            horizontal-alignment: center;
-            font-size: 12px;
+            font-size: 13px;
+            vertical-alignment: center;
         }
-        HorizontalLayout {
-            alignment: center;
-            AboutSlint {
-                max-width: 240px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.value;
+            color: root.linked ? Theme.blue : Theme.label;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        enabled: root.linked;
+        mouse-cursor: root.linked ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component AboutPage inherits Rectangle {
+    in property <string> version-line;
+    in property <bool> has-log-file;
+    in property <bool> version-copied;
+    callback open-link(AboutLink);
+    callback show-log();
+    callback copy-version();
+
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        VerticalLayout {
+            width: scroll.visible-width;
+            alignment: start;
+            padding-top: 40px;
+            padding-bottom: 24px;
+            padding-left: 16px;
+            padding-right: 16px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("assets/source/app.svg");
+                    width: 72px;
+                    height: 72px;
+                }
+            }
+            Rectangle { height: 14px; }
+            Text {
+                text: "Magic Island";
+                color: Theme.label;
+                font-size: 20px;
+                font-weight: 600;
+                horizontal-alignment: center;
+            }
+            Rectangle { height: 4px; }
+            Text {
+                text: root.version-line;
+                color: Theme.secondary;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+            Rectangle { height: 14px; }
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    max-width: 320px;
+                    horizontal-stretch: 1;
+                    text: "Cost, speed and limits of your AI coding agents, right under the notch.";
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+            Rectangle { height: 22px; }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    preferred-width: 340px;
+                    max-width: 340px;
+                    horizontal-stretch: 1;
+                    background: Theme.card;
+                    border-radius: 10px;
+                    clip: true;
+                    VerticalLayout {
+                        AboutRow {
+                            label: "Made by";
+                            value: "Andrei Avsenin";
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        AboutRow {
+                            label: "GitHub";
+                            value: "snatvb/magic-island";
+                            linked: true;
+                            clicked => {
+                                root.open-link(AboutLink.repository);
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.separator; }
+                        AboutRow {
+                            label: "License";
+                            value: "MIT";
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 16px; }
+            HorizontalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    preferred-width: 380px;
+                    max-width: 380px;
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    AboutButton {
+                        label: "Report an issue";
+                        clicked => {
+                            root.open-link(AboutLink.issues);
+                        }
+                    }
+                    if root.has-log-file : AboutButton {
+                        label: "Show log file";
+                        clicked => {
+                            root.show-log();
+                        }
+                    }
+                    AboutButton {
+                        label: root.version-copied ? "Copied" : "Copy version info";
+                        clicked => {
+                            root.copy-version();
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 18px; }
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    max-width: 340px;
+                    horizontal-stretch: 1;
+                    text: "Your session logs never leave this computer. The app itself only downloads the public model price table.";
+                    color: Theme.secondary;
+                    font-size: 11.5px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+            Rectangle { height: 22px; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 4px;
+                Text {
+                    text: "Built with";
+                    color: Theme.tertiary;
+                    font-size: 11px;
+                }
+                Text {
+                    text: "Rust";
+                    color: Theme.secondary;
+                    font-size: 11px;
+                    rust-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.open-link(AboutLink.rust);
+                        }
+                    }
+                }
+                Text {
+                    text: "and";
+                    color: Theme.tertiary;
+                    font-size: 11px;
+                }
+                Text {
+                    text: "Slint";
+                    color: Theme.secondary;
+                    font-size: 11px;
+                    slint-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.open-link(AboutLink.slint);
+                        }
+                    }
+                }
             }
         }
     }

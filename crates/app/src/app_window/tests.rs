@@ -53,7 +53,11 @@ fn slot_with_settings(path: &std::path::Path) -> Rc<AppWindowSlot> {
             odometers: Rc::new(IslandOdometers::default()),
         },
     );
-    Rc::new(AppWindowSlot::new(usage_handle_panel(), settings_panel))
+    Rc::new(AppWindowSlot::new(
+        usage_handle_panel(),
+        settings_panel,
+        None,
+    ))
 }
 
 fn usage_handle_panel() -> Rc<UsagePanel> {
@@ -147,16 +151,22 @@ fn opening_after_close_creates_a_new_window() {
 }
 
 #[test]
-fn the_about_page_shows_the_crate_version() {
+fn the_about_page_shows_the_version_line() {
     let scratch = Scratch::new("about");
     let slot = slot_with_settings(&scratch.path);
     slot.open(Page::About);
-    let version = slot
+    let line = slot
         .window
         .borrow()
         .as_ref()
-        .map(|window| window.get_version().to_string());
-    assert_eq!(version.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        .map(|window| window.get_version_line().to_string());
+    assert_eq!(
+        line,
+        Some(crate::about::version_line(
+            env!("CARGO_PKG_VERSION"),
+            option_env!("MAGIC_ISLAND_COMMIT"),
+        ))
+    );
 }
 
 #[test]

@@ -3,7 +3,8 @@ import { Theme } from "common.slint";
 import { UsagePage } from "usage.slint";
 import { SettingsPage } from "settings.slint";
 import { PricesPage } from "prices.slint";
-import { AboutPage } from "about.slint";
+import { AboutPage, AboutLink } from "about.slint";
+export { AboutLink } from "about.slint";
 import { AppearancePage } from "appearance.slint";
 import { AppFont } from "font.slint";
 import { SettingsState } from "settings_state.slint";
@@ -67,7 +68,12 @@ export component AppWindow inherits Window {
         { label: "Appearance", page: AppPage.appearance },
         { label: "About", page: AppPage.about },
     ];
-    in property <string> version;
+    in property <string> version-line;
+    in property <bool> has-log-file;
+    in property <bool> version-copied;
+    callback open-link(AboutLink);
+    callback show-log();
+    callback copy-version();
     property <length> sidebar-width: 160px;
     property <length> status-height: 28px;
     property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance;
@@ -192,7 +198,18 @@ export component AppWindow inherits Window {
         y: 0px;
         width: root.width - root.sidebar-width;
         height: root.height;
-        version: root.version;
+        version-line: root.version-line;
+        has-log-file: root.has-log-file;
+        version-copied: root.version-copied;
+        open-link(link) => {
+            root.open-link(link);
+        }
+        show-log() => {
+            root.show-log();
+        }
+        copy-version() => {
+            root.copy-version();
+        }
         visible: root.page == AppPage.about;
     }
 }

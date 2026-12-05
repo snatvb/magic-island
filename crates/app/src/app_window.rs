@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -9,6 +10,7 @@ pub use crate::AppPage as Page;
 use crate::AppWindow;
 use crate::NORMAL_WINDOW;
 use crate::Theme;
+use crate::about;
 use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::settings_window::SettingsPanel;
 use crate::usage_window::{UsagePanel, new_usage_window};
@@ -17,14 +19,20 @@ pub struct AppWindowSlot {
     window: Rc<RefCell<Option<AppWindow>>>,
     usage: Rc<UsagePanel>,
     settings: Rc<SettingsPanel>,
+    log_file: Option<PathBuf>,
 }
 
 impl AppWindowSlot {
-    pub fn new(usage: Rc<UsagePanel>, settings: Rc<SettingsPanel>) -> AppWindowSlot {
+    pub fn new(
+        usage: Rc<UsagePanel>,
+        settings: Rc<SettingsPanel>,
+        log_file: Option<PathBuf>,
+    ) -> AppWindowSlot {
         AppWindowSlot {
             window: Rc::new(RefCell::new(None)),
             usage,
             settings,
+            log_file,
         }
     }
 
@@ -70,6 +78,7 @@ impl AppWindowSlot {
             theme.get_label(),
             theme.get_separator(),
         );
+        about::attach(&window, self.log_file.clone());
         self.wire_page_chosen(&window);
         self.wire_close(&window);
         Some(window)
@@ -105,8 +114,7 @@ fn became_visible(window: &AppWindow, page: Page, usage: &UsagePanel, settings: 
     match page {
         Page::Usage => usage.open(window),
         Page::Settings | Page::Prices => settings.open(),
-        Page::About => window.set_version(env!("CARGO_PKG_VERSION").into()),
-        Page::Appearance => {}
+        Page::Appearance | Page::About => {}
     }
 }
 
