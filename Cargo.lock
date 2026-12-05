@@ -2408,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "magic-island-core",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "minisign-verify",
@@ -2435,7 +2435,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-mac"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -2449,7 +2449,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-win"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "magic-island-core",
  "windows",
