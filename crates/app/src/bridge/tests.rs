@@ -1298,12 +1298,10 @@ fn amount_cell(island: &IslandWindow, index: usize) -> Vec<u8> {
     region
 }
 
-const EXPANDED_ROWS_TOP_PX: f32 = 51.0;
-
 fn row_cost_band(island: &IslandWindow, index: usize) -> Vec<u8> {
     let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
     let content_right = (island.get_island_x() + island.get_island_width() - 14.0).round() as usize;
-    let top = (island.get_island_y() + EXPANDED_ROWS_TOP_PX + index as f32 * 28.0).round() as usize;
+    let top = (island.get_island_y() + 51.0 + index as f32 * 28.0).round() as usize;
     let mut band = Vec::new();
     for y in top..top + 22 {
         for x in content_right - 64..content_right {

@@ -19,6 +19,8 @@ mod dropdown;
 mod dump;
 mod font;
 mod hover_driver;
+#[cfg(test)]
+mod island_expansion_tests;
 mod island_size;
 mod limits;
 mod odometer;

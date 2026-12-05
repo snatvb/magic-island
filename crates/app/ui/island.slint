@@ -61,9 +61,10 @@ export component IslandWindow inherits Window {
     in property <float> expansion: 0;
     in property <float> h-align: 0.5;
     in property <float> v-align: 0;
-    out property <length> expanded-width: 380px;
+    out property <length> expanded-width: max(380px, collapsed.preferred-width + panel-padding * 2);
     out property <length> collapsed-height: 36px;
-    out property <length> expanded-height: panel.preferred-height;
+    out property <length> expanded-height: root.collapsed-height + root.separator-height + root.panel-height;
+    out property <length> panel-height: panel.preferred-height;
     in property <float> running-presence;
     in property <float> speed-presence;
     property <string> shown-speed;
@@ -89,6 +90,8 @@ export component IslandWindow inherits Window {
     default-font-family: AppFont.family;
     property <length> text-drop: 1px;
     property <length> panel-padding: 14px;
+    property <length> separator-height: 1px;
+    property <bool> details-below: root.v-align < 0.5;
     out property <length> footer-width: panel.footer-width;
     out property <length> refresh-link-x: panel.refresh-link-x;
     out property <length> refresh-link-y: panel.refresh-link-y;
@@ -160,8 +163,6 @@ export component IslandWindow inherits Window {
             y: (parent.height - root.collapsed-height) * root.v-align;
             width: self.preferred-width;
             height: root.collapsed-height;
-            opacity: clamp(1 - root.expansion * 2, 0, 1);
-            visible: root.expansion < 0.5;
             padding-left: 14px;
             padding-right: 10px;
             alignment: start;
@@ -267,12 +268,23 @@ export component IslandWindow inherits Window {
         }
         Rectangle {
             x: (parent.width - root.expanded-width) * root.h-align;
-            y: (parent.height - self.height) * root.v-align;
+            y: root.details-below ? collapsed.y + root.collapsed-height : collapsed.y - self.height;
             width: root.expanded-width;
-            height: panel.preferred-height;
+            height: root.separator-height + root.panel-height;
             visible: root.expansion > 0.3;
             opacity: clamp((root.expansion - 0.3) / 0.7, 0, 1);
+            Rectangle {
+                x: root.panel-padding;
+                y: root.details-below ? 0px : parent.height - self.height;
+                width: parent.width - root.panel-padding * 2;
+                height: root.separator-height;
+                background: Theme.fill;
+            }
             panel := IslandPanel {
+                x: 0px;
+                y: root.details-below ? root.separator-height : 0px;
+                width: parent.width;
+                height: self.preferred-height;
                 padding: root.panel-padding;
                 spacing: 6px;
                 rows: root.rows;
