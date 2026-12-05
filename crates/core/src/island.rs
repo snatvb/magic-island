@@ -71,7 +71,6 @@ pub struct IslandSnapshot {
     pub live_tokens_per_second: Option<f64>,
     pub combined: Option<f64>,
     pub rows: Vec<SessionRow>,
-    pub hidden_rows: usize,
     pub bars: Vec<LimitBar>,
     pub model_bars: Vec<LimitBar>,
     pub rings: LimitRings,
@@ -554,7 +553,6 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             .then_with(|| b.row.last_activity.cmp(&a.row.last_activity))
             .then_with(|| a.row.name.cmp(&b.row.name))
     });
-    let hidden_rows = candidates.len().saturating_sub(MAX_ROWS);
     candidates.truncate(MAX_ROWS);
     let rows: Vec<SessionRow> = candidates
         .into_iter()
@@ -595,7 +593,6 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         live_tokens_per_second,
         combined,
         rows,
-        hidden_rows,
         bars,
         model_bars,
         rings,
@@ -1445,7 +1442,6 @@ mod tests {
             .collect();
         let snapshot = snapshot(&sessions, &[], "2026-12-02T12:00:00Z", 0);
         assert_eq!(snapshot.rows.len(), MAX_ROWS);
-        assert_eq!(snapshot.hidden_rows, 2);
         assert!(
             within(snapshot.combined.unwrap_or_default(), 100.0),
             "ten running sessions at 10 t/s each must add to 100: {:?}",
@@ -1635,7 +1631,6 @@ mod tests {
         let snapshot = snapshot(&[], &[], "2026-11-30T12:00:00Z", 0);
         assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
         assert!(snapshot.rows.is_empty());
-        assert_eq!(snapshot.hidden_rows, 0);
         assert!(snapshot.bars.is_empty());
         assert_eq!(snapshot.rings, LimitRings::default());
         assert!(within(snapshot.today_usd, 0.0));
@@ -2360,7 +2355,7 @@ mod tests {
     }
 
     #[test]
-    fn ten_today_sessions_keep_eight_rows_and_hide_two() {
+    fn ten_today_sessions_keep_eight_rows() {
         let sessions: Vec<Session> = (0..10)
             .map(|n| {
                 finished(
@@ -2373,11 +2368,10 @@ mod tests {
             .collect();
         let snapshot = snapshot(&sessions, &[], "2026-11-30T12:00:00Z", 0);
         assert_eq!(snapshot.rows.len(), MAX_ROWS);
-        assert_eq!(snapshot.hidden_rows, 2);
     }
 
     #[test]
-    fn eight_today_sessions_hide_nothing() {
+    fn eight_today_sessions_all_get_a_row() {
         let sessions: Vec<Session> = (0..8)
             .map(|n| {
                 finished(
@@ -2390,7 +2384,6 @@ mod tests {
             .collect();
         let snapshot = snapshot(&sessions, &[], "2026-11-30T12:00:00Z", 0);
         assert_eq!(snapshot.rows.len(), MAX_ROWS);
-        assert_eq!(snapshot.hidden_rows, 0);
     }
 
     #[test]
@@ -3137,7 +3130,6 @@ mod tests {
         )];
         let snapshot = linked(&sessions, &links, "2026-11-30T12:00:00Z");
         assert_eq!(snapshot.rows.len(), MAX_ROWS);
-        assert_eq!(snapshot.hidden_rows, 0);
         assert_eq!(snapshot.rows[0].name, "s0");
     }
 

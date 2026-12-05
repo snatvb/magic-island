@@ -38,7 +38,6 @@ fn pill(amount: &str) -> CollapsedView {
 fn empty_panel() -> ExpandedView {
     ExpandedView {
         rows: Vec::new(),
-        hidden: 0,
         bars: Vec::new(),
         today: "$0.00".to_string(),
         week: "$0.00".to_string(),

@@ -25,7 +25,6 @@ fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
-        hidden_rows: 0,
         bars: Vec::new(),
         model_bars: Vec::new(),
         rings,
@@ -1168,13 +1167,13 @@ fn twin_rows_keep_their_own_odometers_when_they_swap_places() {
     two.cost_usd = 9.0;
     odometers.show_expanded(
         &island,
-        &expanded(vec![one.clone(), two.clone()], 0, Vec::new()),
+        &expanded(vec![one.clone(), two.clone()], Vec::new()),
     );
     settle_island();
     let one_before = odometers.row_cost_identity(0).expect("the first row");
     let two_before = odometers.row_cost_identity(1).expect("the second row");
     assert_ne!(one_before, two_before, "the twins share one odometer");
-    odometers.show_expanded(&island, &expanded(vec![two, one], 0, Vec::new()));
+    odometers.show_expanded(&island, &expanded(vec![two, one], Vec::new()));
     settle_island();
     assert_eq!(
         odometers.row_cost_identity(0),
@@ -1392,7 +1391,7 @@ fn a_row_keeps_its_odometer_across_snapshots_and_a_new_row_shows_without_rolling
     let island = IslandWindow::new().expect("island on the software platform");
     island.set_expansion(1.0);
     let odometers = IslandOdometers::default();
-    let first = expanded(vec![running_row("keep")], 0, Vec::new());
+    let first = expanded(vec![running_row("keep")], Vec::new());
     odometers.show_expanded(&island, &first);
     settle_island();
     let identity_before = odometers
@@ -2627,13 +2626,12 @@ fn limit_bar(
     }
 }
 
-fn expanded(rows: Vec<SessionRow>, hidden_rows: usize, bars: Vec<LimitBar>) -> ExpandedView {
+fn expanded(rows: Vec<SessionRow>, bars: Vec<LimitBar>) -> ExpandedView {
     let snapshot = IslandSnapshot {
         collapsed: Collapsed::Idle { today_usd: 0.0 },
         live_tokens_per_second: None,
         combined: None,
         rows,
-        hidden_rows,
         bars,
         model_bars: Vec::new(),
         rings: LimitRings::default(),
@@ -2738,7 +2736,7 @@ fn a_running_row_shows_name_model_dollars_and_the_turn_timer() {
         Some(utc("2026-11-25T06:19:58Z")),
     );
     assert_eq!(
-        expanded(vec![running], 0, Vec::new()).rows,
+        expanded(vec![running], Vec::new()).rows,
         vec![RowView {
             id: "magic-island".into(),
             name: "magic-island".into(),
@@ -2764,7 +2762,7 @@ fn a_row_that_stopped_earlier_shows_no_timer_and_no_running_mark() {
         Some(utc("2026-11-25T05:00:00Z")),
     );
     assert_eq!(
-        expanded(vec![idle], 0, Vec::new()).rows,
+        expanded(vec![idle], Vec::new()).rows,
         vec![RowView {
             id: "old".into(),
             name: "old".into(),
@@ -2790,10 +2788,10 @@ fn a_row_view_carries_the_provider_key_of_its_session() {
         Some(utc("2026-11-25T05:00:00Z")),
     );
     opencode.provider = Provider::OpenCode;
-    let rows = expanded(vec![opencode], 0, Vec::new()).rows;
+    let rows = expanded(vec![opencode], Vec::new()).rows;
     assert_eq!(rows[0].provider, "opencode");
     let claude = session_row("cl", "opus", 1.0, None, Some(utc("2026-11-25T05:00:00Z")));
-    let rows = expanded(vec![claude], 0, Vec::new()).rows;
+    let rows = expanded(vec![claude], Vec::new()).rows;
     assert_eq!(rows[0].provider, "claude");
 }
 
@@ -2821,7 +2819,7 @@ fn a_row_with_running_children_emits_sub_rows_after_it() {
         ),
     ];
     assert_eq!(
-        expanded(vec![thread], 0, Vec::new()).rows,
+        expanded(vec![thread], Vec::new()).rows,
         vec![
             RowView {
                 id: "thread".into(),
@@ -2882,7 +2880,7 @@ fn only_the_first_three_children_get_a_sub_row() {
             )
         })
         .collect();
-    let rows = expanded(vec![thread], 0, Vec::new()).rows;
+    let rows = expanded(vec![thread], Vec::new()).rows;
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[0].name, "thread");
     assert!(!rows[0].sub);
@@ -2900,7 +2898,7 @@ fn only_the_first_three_children_get_a_sub_row() {
 
 #[test]
 fn a_row_without_children_emits_one_view_that_is_not_a_sub_row() {
-    let rows = expanded(vec![running_row("thread")], 0, Vec::new()).rows;
+    let rows = expanded(vec![running_row("thread")], Vec::new()).rows;
     assert_eq!(rows.len(), 1);
     assert!(!rows[0].sub);
 }
@@ -2914,7 +2912,7 @@ fn a_row_without_speed_keeps_its_cost_in_the_cost_column_when_another_row_has_a_
     fast.tokens_per_second = Some(131.0);
     let mut quiet = running_row("quiet");
     quiet.cost_usd = 0.17;
-    let view = expanded(vec![fast, quiet], 0, Vec::new());
+    let view = expanded(vec![fast, quiet], Vec::new());
     assert_eq!(view.rows[1].speed, "");
     show_expanded(&island, &view);
     assert!(island.get_rows_speed_column());
@@ -2947,7 +2945,7 @@ fn a_running_row_draws_its_speed_inside_the_panel_next_to_a_long_elided_name() {
     row.model = "claude-opus-5-5".to_string();
     row.cost_usd = 1234.567;
     row.tokens_per_second = Some(98.4);
-    let view = expanded(vec![row], 0, Vec::new());
+    let view = expanded(vec![row], Vec::new());
     assert_eq!(view.rows[0].speed, "98 t/s");
     show_expanded(&island, &view);
     let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
@@ -2972,15 +2970,9 @@ fn a_running_row_draws_its_speed_inside_the_panel_next_to_a_long_elided_name() {
 }
 
 #[test]
-fn hidden_rows_become_the_hidden_count() {
-    assert_eq!(expanded(Vec::new(), 2, Vec::new()).hidden, 2);
-}
-
-#[test]
 fn a_bar_names_its_window_and_when_it_resets() {
     let bars = expanded(
         Vec::new(),
-        0,
         vec![limit_bar(
             LimitKind::FiveHour,
             38.0,
@@ -3007,7 +2999,6 @@ fn a_bar_names_its_window_and_when_it_resets() {
 fn a_seven_day_bar_names_its_window_and_when_it_resets() {
     let bars = expanded(
         Vec::new(),
-        0,
         vec![limit_bar(
             LimitKind::SevenDay,
             77.0,
@@ -3036,7 +3027,6 @@ fn bar_marker_middle_is_dark(time_left: f64) -> bool {
     island.set_expansion(1.0);
     let view = expanded(
         Vec::new(),
-        0,
         vec![limit_bar(
             LimitKind::FiveHour,
             96.0,
@@ -3082,7 +3072,6 @@ fn the_bar_marker_steps_aside_where_the_text_is() {
 fn bar_with_remaining(remaining: f64) -> BarView {
     expanded(
         Vec::new(),
-        0,
         vec![limit_bar(
             LimitKind::FiveHour,
             remaining,
@@ -3130,10 +3119,9 @@ fn each_limit_window_has_its_own_colour_slot() {
 
 #[test]
 fn a_snapshot_without_rows_or_bars_expands_to_nothing() {
-    let view = expanded(Vec::new(), 0, Vec::new());
+    let view = expanded(Vec::new(), Vec::new());
     assert_eq!(view.rows, Vec::new());
     assert_eq!(view.bars, Vec::new());
-    assert_eq!(view.hidden, 0);
 }
 
 #[test]

@@ -243,7 +243,6 @@ impl IslandOdometers {
         self.bind(island);
         self.sync_rows(view);
         island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
-        island.set_hidden(view.hidden);
         island.set_bars(model_of(&view.bars, Clone::clone));
         self.today.update(&view.today);
         self.week.update(&view.week);
@@ -469,7 +468,6 @@ impl DisplaySwitches {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {
     pub rows: Vec<RowView>,
-    pub hidden: i32,
     pub bars: Vec<BarView>,
     pub today: String,
     pub week: String,
@@ -852,7 +850,6 @@ pub fn expanded_view(
     let (agent_slices, agent_legend) = ring(agents, false, measure);
     ExpandedView {
         rows,
-        hidden: snapshot.hidden_rows as i32,
         bars,
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),

@@ -113,7 +113,6 @@ fn snapshot_with(models: &[&str]) -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
-        hidden_rows: 0,
         bars: Vec::new(),
         model_bars: Vec::new(),
         rings: LimitRings::default(),

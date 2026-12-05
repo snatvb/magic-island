@@ -178,7 +178,6 @@ export component IslandPanel inherits VerticalLayout {
     in property <[RowView]> rows;
     in property <bool> rows-speed-column;
     in property <string> font-family;
-    in property <int> hidden;
     in property <[BarView]> bars;
     in property <bool> shares-visible;
     in property <[ShareSlice]> model-slices;
@@ -205,11 +204,6 @@ export component IslandPanel inherits VerticalLayout {
         font-family: root.font-family;
         cost-glyphs: row.cost-glyphs;
         speed-glyphs: row.speed-glyphs;
-    }
-    if root.hidden > 0 : Text {
-        text: "+\{root.hidden} more";
-        color: Theme.secondary;
-        font-size: 12px;
     }
     if root.rows.length == 0 : Text {
         text: "No sessions today";

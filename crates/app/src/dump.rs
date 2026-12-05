@@ -46,7 +46,6 @@ pub fn render_snapshot(
             render_row(&mut text, "  sub", child);
         }
     }
-    let _ = writeln!(text, "hidden {}", snapshot.hidden_rows);
     for bar in &snapshot.bars {
         render_bar(&mut text, bar);
     }
@@ -305,7 +304,6 @@ mod tests {
             live_tokens_per_second: None,
             combined: None,
             rows,
-            hidden_rows: 0,
             bars: Vec::new(),
             model_bars: Vec::new(),
             rings: LimitRings::default(),
@@ -348,7 +346,7 @@ mod tests {
     fn an_empty_snapshot_renders_the_idle_skeleton() {
         assert_eq!(
             dump(&empty_snapshot()),
-            "collapsed idle today=$0.00\nhidden 0\nring -\ntps - window=60s combined=-\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
+            "collapsed idle today=$0.00\nring -\ntps - window=60s combined=-\ntoday $0.00\nweek $0.00\nmonth —\nmodels -\nagents -\nmodel_tokens -\nagent_tokens -\nunpriced -\nseen -\n"
         );
     }
 
@@ -408,13 +406,6 @@ mod tests {
             ),
             "{text}"
         );
-    }
-
-    #[test]
-    fn hidden_rows_report_their_count() {
-        let mut snapshot = empty_snapshot();
-        snapshot.hidden_rows = 3;
-        assert!(dump(&snapshot).contains("hidden 3\n"));
     }
 
     #[test]
@@ -812,7 +803,6 @@ mod tests {
             total_usd: 4.50,
             count: 1,
         };
-        snapshot.hidden_rows = 1;
         snapshot.bars = vec![bar(
             LimitKind::FiveHour,
             40.0,
@@ -834,7 +824,6 @@ mod tests {
             concat!(
                 "collapsed running claude count=1 total=$4.50\n",
                 "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n",
-                "hidden 1\n",
                 "bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n",
                 "ring five-hour used=60.0\n",
                 "tps - window=60s combined=-\n",
