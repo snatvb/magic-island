@@ -40,7 +40,7 @@ pub fn carry_over_old_autostart() {
         AUTOSTART_NAME,
         &autostart_value(&exe),
     ) {
-        eprintln!("autostart carry over: {error}");
+        log_line!("autostart carry over: {error}");
     }
 }
 
@@ -167,7 +167,7 @@ pub fn wire_tray(
             }
         });
         if let Err(error) = outcome {
-            eprintln!("autostart: {error}");
+            log_line!("autostart: {error}");
             if let Some(tray) = tray_for_autostart.upgrade() {
                 tray.set_autostart(read_autostart());
             }

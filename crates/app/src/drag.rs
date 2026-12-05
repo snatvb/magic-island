@@ -112,7 +112,7 @@ pub fn wire_drag(
         if let Some(path) = &save_to
             && let Err(error) = save_position(path, &position)
         {
-            eprintln!("settings {}: {error}", path.display());
+            log_line!("settings {}: {error}", path.display());
         }
     });
 }

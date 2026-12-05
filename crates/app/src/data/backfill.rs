@@ -30,7 +30,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
             Vec::new()
         }
         Err(error) => {
-            eprintln!("ledger backfill: {error}");
+            log_line!("ledger backfill: {error}");
             return Vec::new();
         }
     };
@@ -43,7 +43,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
         .collect();
     for group in group_by_session(root, paths) {
         if let Err(error) = ingest_session(&mut store, &group.paths) {
-            eprintln!("ledger backfill: {error}");
+            log_line!("ledger backfill: {error}");
             return Vec::new();
         }
         if let Some(session) = store.take_session(&group.session_id) {
@@ -64,7 +64,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
                 }
             }
             Err(error) => {
-                eprintln!("ledger backfill: {error}");
+                log_line!("ledger backfill: {error}");
                 return Vec::new();
             }
         }

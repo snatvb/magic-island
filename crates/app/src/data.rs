@@ -342,7 +342,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             Err(error) => {
                 part.unlinked.clear();
                 if !part.warned {
-                    eprintln!("t3: {error}");
+                    log_line!("t3: {error}");
                     part.warned = true;
                 }
             }
@@ -688,7 +688,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         if let Err(error) = crate::config::write_atomically(&path, &ledger.to_json())
             && !self.ledger_warned
         {
-            eprintln!("ledger: {error}");
+            log_line!("ledger: {error}");
             self.ledger_warned = true;
         }
     }
@@ -905,7 +905,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
 fn warn_once(part: &mut OpenCodePart, error: &str) {
     if !part.warned {
-        eprintln!("opencode: {error}");
+        log_line!("opencode: {error}");
         part.warned = true;
     }
 }
@@ -1238,7 +1238,7 @@ pub fn run_loop<Tz>(
             redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
         }
         let snapshot = source.snapshot();
-        eprintln!("{}", update_message(count, started.elapsed()));
+        log_line!("{}", update_message(count, started.elapsed()));
         if snapshot != last {
             on_snapshot(snapshot.clone());
             last = snapshot;
@@ -1266,7 +1266,7 @@ fn attach_watcher(root: &Path, events: Sender<DataEvent>) -> Option<notify::Reco
     match outcome {
         Ok(watcher) => Some(watcher),
         Err(error) => {
-            eprintln!("watching logs failed: {}: {error}", root.display());
+            log_line!("watching logs failed: {}: {error}", root.display());
             None
         }
     }
@@ -1308,7 +1308,7 @@ fn attach_opencode_watcher(
     match outcome {
         Ok(watcher) => Some(watcher),
         Err(error) => {
-            eprintln!("watching opencode db failed: {}: {error}", db.display());
+            log_line!("watching opencode db failed: {}: {error}", db.display());
             None
         }
     }
@@ -1340,7 +1340,7 @@ impl LogsWatch {
 
     fn refresh<Tz: TimeZone>(&mut self, source: &mut DataSource<Tz>) {
         if self.watcher.is_some() && self.gone() {
-            eprintln!("logs folder gone: {}", self.root.display());
+            log_line!("logs folder gone: {}", self.root.display());
             self.watcher = None;
             self.birth = None;
         }
@@ -1348,7 +1348,7 @@ impl LogsWatch {
             self.watcher = attach_watcher(&self.root, self.sender.clone());
             self.birth = self.watcher.as_ref().and_then(|_| folder_birth(&self.root));
             if self.watcher.is_some() {
-                eprintln!("{}", cold_scan_message(&self.root, &source.cold_scan()));
+                log_line!("{}", cold_scan_message(&self.root, &source.cold_scan()));
             }
         }
         self.refresh_opencode();
@@ -1382,7 +1382,7 @@ fn run_data_thread<Tz>(
     let root = source.root().to_path_buf();
     let opencode_db = source.opencode_db().map(PathBuf::from);
     let mut watch = LogsWatch::new(root.clone(), opencode_db, watcher_events);
-    eprintln!("{}", cold_scan_message(&root, &source.cold_scan()));
+    log_line!("{}", cold_scan_message(&root, &source.cold_scan()));
     run_loop(
         source,
         events,

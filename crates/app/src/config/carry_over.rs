@@ -12,7 +12,7 @@ const OLD_DATA_FOLDER: &str = "agent-island";
 pub fn carry_over_old_data(options: &Options) {
     for (base, file) in data_bases_to_carry_over(options, environment) {
         if let Err(error) = carry_over(&base.join(OLD_DATA_FOLDER), &base.join(DATA_FOLDER), file) {
-            eprintln!("carry over {file}: {error}");
+            log_line!("carry over {file}: {error}");
         }
     }
 }

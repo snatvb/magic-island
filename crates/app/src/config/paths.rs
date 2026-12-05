@@ -7,6 +7,7 @@ use crate::platform::HOME_VAR;
 pub(super) const DATA_FOLDER: &str = "magic-island";
 pub(super) const SETTINGS_FILE: &str = "settings.toml";
 pub(super) const LEDGER_FILE: &str = "days.json";
+pub(super) const LOG_FILE: &str = "magic-island.log";
 
 pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if let Some(path) = flag {
@@ -68,6 +69,10 @@ pub fn settings_path(
     Some(base.join(DATA_FOLDER).join(SETTINGS_FILE))
 }
 
+pub fn log_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    data_dirs::log_file(&env)
+}
+
 pub fn settings_file(options: &Options) -> Option<PathBuf> {
     settings_path(options.settings.as_deref(), environment)
 }
@@ -118,9 +123,10 @@ pub(super) mod data_dirs {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::non_empty;
+    use super::{DATA_FOLDER, LOG_FILE, non_empty};
 
     pub const HAS_LEGACY_FOLDER: bool = true;
+    const LOG_FOLDER: &str = "logs";
 
     pub fn settings_base(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         non_empty(env, "APPDATA")
@@ -129,6 +135,11 @@ pub(super) mod data_dirs {
     pub fn ledger_base(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         non_empty(env, "LOCALAPPDATA")
     }
+
+    pub fn log_file(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+        let base = non_empty(env, "LOCALAPPDATA")?;
+        Some(base.join(DATA_FOLDER).join(LOG_FOLDER).join(LOG_FILE))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -136,7 +147,7 @@ pub(super) mod data_dirs {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::non_empty;
+    use super::{DATA_FOLDER, LOG_FILE, non_empty};
     use crate::platform::HOME_VAR;
 
     pub const HAS_LEGACY_FOLDER: bool = false;
@@ -147,6 +158,16 @@ pub(super) mod data_dirs {
 
     pub fn ledger_base(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
         application_support(env)
+    }
+
+    pub fn log_file(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+        let home = non_empty(env, HOME_VAR)?;
+        Some(
+            home.join("Library")
+                .join("Logs")
+                .join(DATA_FOLDER)
+                .join(LOG_FILE),
+        )
     }
 
     fn application_support(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
@@ -300,6 +321,26 @@ mod tests {
     #[test]
     fn t3_db_without_any_environment_is_none() {
         assert_eq!(t3_db(None, None, env(&[])), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_macos_log_sits_under_library_logs() {
+        assert_eq!(
+            log_file(env(&[("HOME", "/h")])),
+            Some(path("/h/Library/Logs/magic-island/magic-island.log"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_log_sits_under_localappdata_logs() {
+        assert_eq!(
+            log_file(env(&[("LOCALAPPDATA", "C:\\Users\\u\\AppData\\Local")])),
+            Some(path(
+                "C:\\Users\\u\\AppData\\Local\\magic-island\\logs\\magic-island.log"
+            ))
+        );
     }
 
     #[test]

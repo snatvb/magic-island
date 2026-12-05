@@ -75,7 +75,7 @@ impl AppWindowSlot {
         let window = match created {
             Ok(window) => window,
             Err(error) => {
-                eprintln!("app window: {error}");
+                log_line!("app window: {error}");
                 return None;
             }
         };

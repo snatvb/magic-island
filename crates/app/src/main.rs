@@ -2,6 +2,9 @@
 
 slint::include_modules!();
 
+#[macro_use]
+mod log;
+
 mod app_window;
 mod bridge;
 mod cli;
@@ -10,9 +13,9 @@ mod color_picker;
 mod config;
 mod data;
 mod display_watch;
+mod drag;
 #[cfg(test)]
 mod dropdown;
-mod drag;
 mod dump;
 mod font;
 mod hover_driver;
@@ -54,6 +57,11 @@ const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
 pub(crate) static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    log::install_panic_hook();
+    if let Some(path) = config::log_file(|name| std::env::var_os(name)) {
+        log::start(&path);
+    }
+    log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
     let options = cli::parse(std::env::args().skip(1))?;
     if options.dump_snapshot {
         return dump_snapshot(&options);
@@ -64,11 +72,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )) {
         Ok(Some(guard)) => Some(guard),
         Ok(None) => {
-            eprintln!("magic-island is already running with this settings file");
+            log_line!("magic-island is already running with this settings file");
             return Ok(());
         }
         Err(error) => {
-            eprintln!("single instance check failed: {error}");
+            log_line!("single instance check failed: {error}");
             None
         }
     };
@@ -79,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let loaded = config::settings_from_options(&options);
     if let Some(warning) = &loaded.warning {
-        eprintln!("{warning}");
+        log_line!("{warning}");
     }
     let source = config::source_from_options(&options, &loaded.settings)?;
     let speed_switches = source.speed_switches();
@@ -218,7 +226,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(windows) => {
                     let _ = data_events.send(DataEvent::Limits(windows));
                 }
-                Err(error) => eprintln!("limits: {error}"),
+                Err(error) => log_line!("limits: {error}"),
             },
             None => {
                 let refreshing_island = island.as_weak();
@@ -304,11 +312,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
     let loaded = config::settings_from_options(options);
     if let Some(warning) = &loaded.warning {
-        eprintln!("{warning}");
+        log_line!("{warning}");
     }
     let mut source = config::source_from_options(options, &loaded.settings)?;
     let report = source.cold_scan();
-    eprintln!("{}", data::cold_scan_message(source.root(), &report));
+    log_line!("{}", data::cold_scan_message(source.root(), &report));
     source.run_ledger_backfill_sync();
     source.capture_ledger_days();
     apply_dump_limits(options, &mut source);
@@ -331,16 +339,16 @@ fn apply_dump_limits(options: &cli::Options, source: &mut DataSource<Local>) {
     if let Some(path) = &options.fake_limits {
         match limits::read_fake_limits(path) {
             Ok(windows) => source.set_limits(windows),
-            Err(error) => eprintln!("limits: {error}"),
+            Err(error) => log_line!("limits: {error}"),
         }
         return;
     }
     match find_claude_from_environment() {
         Some(command) => match limits::fetch_usage(&command, limits::FetchTimings::default()) {
             Ok(windows) => source.set_limits(windows),
-            Err(error) => eprintln!("limits: {error}"),
+            Err(error) => log_line!("limits: {error}"),
         },
-        None => eprintln!("limits: {}", limits::FetchError::NotFound),
+        None => log_line!("limits: {}", limits::FetchError::NotFound),
     }
 }
 

@@ -236,7 +236,7 @@ pub fn spawn_limits_thread(
                 fetching(false);
                 match outcome {
                     Ok(windows) => cache.record_success(now, windows),
-                    Err(error) => eprintln!("limits: {error}"),
+                    Err(error) => log_line!("limits: {error}"),
                 }
                 if sink.send(DataEvent::Limits(cache.current(now))).is_err() {
                     return;
