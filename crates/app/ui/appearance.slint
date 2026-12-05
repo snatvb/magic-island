@@ -64,6 +64,43 @@ export component AppearancePage inherits Rectangle {
         HorizontalLayout {
             padding-left: 16px;
             SectionHeader {
+                text: "ISLAND";
+            }
+        }
+        Rectangle { height: 6px; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 10px;
+            clip: true;
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Island size";
+                        color: Theme.label;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    SegmentedChoice {
+                        width: 420px;
+                        selected: SettingsState.island-size;
+                        options: SettingsState.island-size-options;
+                        chosen(index) => {
+                            SettingsState.island-size-changed(index);
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 20px; }
+        HorizontalLayout {
+            padding-left: 16px;
+            SectionHeader {
                 text: "FONT";
             }
         }
