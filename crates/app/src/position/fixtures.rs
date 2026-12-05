@@ -1,0 +1,52 @@
+use magic_island_core::screen::{HorizontalAnchor, ScreenRect, Spot, VerticalAnchor};
+use magic_island_core::settings::{Anchor, Placement, Position};
+
+use super::Resolved;
+use crate::platform::Monitor;
+
+pub(super) const MARGIN: i32 = 8;
+
+pub(super) fn work(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
+    ScreenRect {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+pub(super) fn monitor(name: &str, area: ScreenRect, primary: bool) -> Monitor {
+    crate::test_platform::monitor(name, area, primary)
+}
+
+pub(super) fn first() -> Monitor {
+    monitor("\\\\.\\DISPLAY1", work(0, 0, 1920, 1040), true)
+}
+
+pub(super) fn second() -> Monitor {
+    monitor("\\\\.\\DISPLAY2", work(1920, 0, 4480, 1400), false)
+}
+
+pub(super) fn spot(x: i32, y: i32, horizontal: HorizontalAnchor, vertical: VerticalAnchor) -> Spot {
+    Spot {
+        x,
+        y,
+        horizontal,
+        vertical,
+    }
+}
+
+pub(super) fn position(monitor: Option<&str>, placement: Placement) -> Position {
+    Position {
+        monitor: monitor.map(str::to_string),
+        placement,
+    }
+}
+
+pub(super) fn snapped(anchor: Anchor) -> Placement {
+    Placement::Snapped { anchor }
+}
+
+pub(super) fn resolved(spot: Spot, work_area: ScreenRect) -> Resolved {
+    Resolved { spot, work_area }
+}
