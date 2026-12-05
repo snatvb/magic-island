@@ -1,5 +1,7 @@
 # Magic Island
 
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
+
 A Dynamic Island for Windows 11 that shows what your AI coding agents are doing.
 
 A small pill sits at the top of the screen, above all windows. At a glance it shows whether your agents are working,
