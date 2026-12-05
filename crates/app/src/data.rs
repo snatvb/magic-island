@@ -32,6 +32,9 @@ use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 use crate::opencode_source::{ChangeStamp, OpenCodeReader, change_stamp, is_opencode_change};
 use crate::t3_source::read_links;
 
+mod backfill;
+use backfill::collect_backfill_days;
+
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -916,65 +919,6 @@ fn speed_rebuild_interval(island_window: SpeedWindow) -> Duration {
     SPEED_REBUILD.min(Duration::from_secs_f64(
         island_window.seconds() as f64 / 2.0,
     ))
-}
-
-fn collect_backfill_days<Tz: TimeZone>(
-    root: &Path,
-    filters: &[String],
-    db: Option<&Path>,
-    prices: &PriceTable,
-    tz: &Tz,
-    since: DateTime<Utc>,
-    dates: &[NaiveDate],
-) -> Vec<(NaiveDate, LedgerDay)> {
-    let mut store = SessionStore::new(root.to_path_buf(), filters.to_vec());
-    let mut claude_absent = false;
-    let paths = match cold_scan_paths(root, SystemTime::from(since)) {
-        Ok(paths) => paths,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            claude_absent = true;
-            Vec::new()
-        }
-        Err(error) => {
-            eprintln!("ledger backfill: {error}");
-            return Vec::new();
-        }
-    };
-    for path in &paths {
-        if let Err(error) = store.ingest(path)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            eprintln!("ledger backfill: {error}");
-            return Vec::new();
-        }
-    }
-    let mut opencode = OpenCodeStore::default();
-    if let Some(db) = db.filter(|db| db.is_file()) {
-        match OpenCodeReader::new(db.to_path_buf(), since).read_week(since) {
-            Ok(rows) => {
-                for row in rows.sessions {
-                    opencode.apply_session(row);
-                }
-                for row in rows.answers {
-                    opencode.apply_answer(row);
-                }
-            }
-            Err(error) => {
-                eprintln!("ledger backfill: {error}");
-                return Vec::new();
-            }
-        }
-    }
-    dates
-        .iter()
-        .map(|date| {
-            let (start, end) = day_bounds(*date, tz);
-            let sessions = store.sessions().chain(opencode.sessions());
-            let mut day = summarize_day(sessions, prices, start, end);
-            day.claude_absent = claude_absent;
-            (*date, day)
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
