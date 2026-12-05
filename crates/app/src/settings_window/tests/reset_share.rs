@@ -64,7 +64,7 @@ fn a_period_choice_shares_the_period_and_saves_both_keys() {
 #[test]
 fn a_broken_file_reports_that_the_share_rings_choice_was_not_saved() {
     let scratch = Scratch::new("share-rings-broken");
-    let path = scratch.file("position = 5\n");
+    let path = scratch.file("session_filters = 5\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     panel.set_share_rings(ShareRings::Off);
     assert_eq!(
@@ -72,7 +72,10 @@ fn a_broken_file_reports_that_the_share_rings_choice_was_not_saved() {
         ShareRings::Off.index()
     );
     assert_eq!(panel.settings.borrow().share_rings, ShareRings::Off);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "position = 5\n");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "session_filters = 5\n"
+    );
     let status = panel.status.borrow();
     assert!(!status.1, "{}", status.0);
     assert!(status.0.starts_with("Not saved: "), "{}", status.0);

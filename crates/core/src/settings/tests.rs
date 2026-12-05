@@ -159,6 +159,17 @@ fn the_menu_bar_placement_reads_both_mode_words_and_saves_as_menu_bar() {
 }
 
 #[test]
+fn an_unknown_placement_mode_falls_back_alone() {
+    let text = format!(
+        "period = \"{}\"\n\n[position.placement]\nmode = \"orbit\"",
+        Period::Days7.word()
+    );
+    let settings = Settings::from_toml(&text).unwrap();
+    assert_eq!(settings.position, Position::default());
+    assert_eq!(settings.period, Period::Days7);
+}
+
+#[test]
 fn partial_file_takes_defaults() {
     let settings = Settings::from_toml(
         r#"[position]
@@ -207,13 +218,9 @@ fn a_long_context_tier_without_a_threshold_is_error() {
 }
 
 #[test]
-fn unknown_placement_mode_is_error() {
-    assert!(Settings::from_toml("[position.placement]\nmode = \"orbit\"").is_err());
-}
-
-#[test]
-fn free_placement_without_y_is_error() {
-    assert!(Settings::from_toml("[position.placement]\nmode = \"free\"\nx = 1").is_err());
+fn free_placement_without_y_falls_back_to_the_default_position() {
+    let settings = Settings::from_toml("[position.placement]\nmode = \"free\"\nx = 1").unwrap();
+    assert_eq!(settings.position, Position::default());
 }
 
 #[test]
@@ -389,6 +396,7 @@ fn with_position_refuses_a_half_typed_file() {
 }
 
 #[test]
-fn with_position_refuses_a_position_of_the_wrong_type() {
-    assert_eq!(with_position("position = 5", &moved()), None);
+fn with_position_replaces_a_position_of_the_wrong_type() {
+    let text = with_position("position = 5", &moved()).unwrap();
+    assert_eq!(Settings::from_toml(&text).unwrap().position, moved());
 }

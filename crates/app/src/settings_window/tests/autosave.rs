@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn reset_after_a_broken_start_still_moves_the_island_and_says_it_was_not_saved() {
     let scratch = Scratch::new("reset-broken");
-    let path = scratch.file("position = 5\n");
+    let path = scratch.file("session_filters = 5\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
     let dragged = Position {
         monitor: None,
@@ -11,7 +11,10 @@ fn reset_after_a_broken_start_still_moves_the_island_and_says_it_was_not_saved()
     };
     panel.settings.borrow_mut().position = dragged;
     panel.reset_position();
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "position = 5\n");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "session_filters = 5\n"
+    );
     assert_eq!(
         panel.settings.borrow().position,
         Position::default(),
@@ -103,7 +106,7 @@ fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
 #[test]
 fn a_file_fixed_by_hand_after_a_broken_start_takes_prices_again() {
     let scratch = Scratch::new("fixed-later");
-    let path = scratch.file("position = 5\n");
+    let path = scratch.file("session_filters = 5\n");
     let loaded = config::load_settings(Some(&path));
     std::fs::write(&path, OPUS_OWN).unwrap();
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);

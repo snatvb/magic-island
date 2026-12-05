@@ -63,6 +63,14 @@ impl Default for Position {
     }
 }
 
+impl Position {
+    fn read(value: Option<&toml::Value>) -> Position {
+        value
+            .and_then(|value| value.clone().try_into().ok())
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(from = "RawSettings")]
 pub struct Settings {
@@ -115,7 +123,7 @@ pub struct Settings {
 #[derive(serde::Deserialize)]
 struct RawSettings {
     #[serde(default)]
-    position: Position,
+    position: Option<toml::Value>,
     #[serde(default)]
     prices: BTreeMap<String, ModelPrice>,
     #[serde(default = "default_session_filters")]
@@ -185,7 +193,7 @@ impl From<RawSettings> for Settings {
         let (share_rings, share_period) =
             rings_and_period(raw.share_rings.as_ref(), raw.share_period.as_ref());
         Settings {
-            position: raw.position,
+            position: Position::read(raw.position.as_ref()),
             prices: raw.prices,
             session_filters: current_filters(raw.session_filters),
             share_rings,

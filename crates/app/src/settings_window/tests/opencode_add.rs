@@ -100,7 +100,7 @@ fn adding_a_model_to_an_unwritable_file_keeps_the_error_in_view() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
     panel.rebuild();
-    std::fs::write(&path, "position = 5\n").unwrap();
+    std::fs::write(&path, "session_filters = 5\n").unwrap();
     panel.add_model("claude-haiku-5-5");
     let status = panel.status.borrow();
     assert!(status.0.starts_with("Not saved"), "{}", status.0);
