@@ -5,6 +5,8 @@ slint::include_modules!();
 mod app_window;
 mod bridge;
 mod cli;
+#[cfg(test)]
+mod color_picker;
 mod config;
 mod data;
 mod display_watch;
