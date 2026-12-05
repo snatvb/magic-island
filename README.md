@@ -65,6 +65,24 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Releases
+
+Pushing a tag `v*` makes GitHub Actions build the macOS (arm64) app and the Windows exe, sign them with minisign and
+create a **draft** release (`.github/workflows/release.yml`). Each file comes with a `.minisig`; the symbol files
+(`-mac-dSYM.zip`, `-win-pdb.zip`) are for crash reports.
+
+To cut a release:
+
+1. Set `version` under `[workspace.package]` in `Cargo.toml` and commit it.
+2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`. The tag must equal the Cargo version.
+3. Open the draft under **Releases** on GitHub, check the files and notes, then publish it.
+
+To verify a download, with [minisign](https://jedisct1.github.io/minisign/) and `packaging/minisign.pub` from this repo:
+
+```
+minisign -Vm Magic-Island-X.Y.Z-mac.zip -p packaging/minisign.pub
+```
+
 ## Project structure
 
 | Crate | Folder | What |
