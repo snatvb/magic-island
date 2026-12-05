@@ -22,6 +22,11 @@ export component AboutPage inherits Rectangle {
             horizontal-alignment: center;
             font-size: 12px;
         }
-        AboutSlint { }
+        HorizontalLayout {
+            alignment: center;
+            AboutSlint {
+                max-width: 240px;
+            }
+        }
     }
 }
