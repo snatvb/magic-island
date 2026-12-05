@@ -1,6 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
-import { Dropdown } from "dropdown.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { SettingsState } from "settings_state.slint";
 export { PriceRowView } from "settings_prices.slint";
@@ -41,6 +40,11 @@ export component SettingsPage inherits Rectangle {
             }
             Rectangle { height: 6px; }
             island-card := IslandSettingsCard {
+                period: SettingsState.period;
+                period-options: SettingsState.period-options;
+                period-changed(index) => {
+                    SettingsState.period-changed(index);
+                }
                 limit-ring: SettingsState.limit-ring;
                 limit-ring-options: SettingsState.limit-ring-options;
                 limit-ring-changed(index) => {
@@ -99,32 +103,6 @@ export component SettingsPage inherits Rectangle {
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: "Period";
-                            color: Theme.label;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                        }
-                        Dropdown {
-                            width: 240px;
-                            options: SettingsState.period-options;
-                            selected: SettingsState.period;
-                            chosen(index) => {
-                                SettingsState.period-changed(index);
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        padding-left: 0px;
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            height: 1px;
-                            background: Theme.separator;
-                        }
-                    }
                     HorizontalLayout {
                         spacing: 12px;
                         Text {

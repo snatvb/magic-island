@@ -1,6 +1,9 @@
 import { Theme, SegmentedChoice } from "common.slint";
+import { Dropdown } from "dropdown.slint";
 
 export component IslandSettingsCard inherits Rectangle {
+    in property <int> period;
+    in property <[string]> period-options;
     in property <int> limit-ring;
     in property <[string]> limit-ring-options;
     in property <int> outer-ring;
@@ -25,6 +28,7 @@ export component IslandSettingsCard inherits Rectangle {
     out property <length> speed-mode-control-width: for-speed-mode.width;
     out property <length> island-window-control-x: for-island-window.absolute-position.x;
     out property <length> island-window-control-width: for-island-window.width;
+    callback period-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback time-mark-changed(int);
@@ -41,6 +45,33 @@ export component IslandSettingsCard inherits Rectangle {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Period of the idle total and the session list";
+                color: Theme.label;
+                font-size: 14px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            Dropdown {
+                width: 240px;
+                options: root.period-options;
+                selected: root.period;
+                chosen(index) => {
+                    root.period-changed(index);
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
         HorizontalLayout {
             spacing: 12px;
             Text {
