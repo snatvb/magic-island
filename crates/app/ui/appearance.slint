@@ -1,7 +1,7 @@
-import { ComboBox } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
 import { SettingsState } from "settings_state.slint";
 import { ColorPicker } from "color_picker.slint";
+import { Dropdown } from "dropdown.slint";
 
 component RingColorRow inherits VerticalLayout {
     in property <int> slot;
@@ -86,12 +86,14 @@ export component AppearancePage inherits Rectangle {
                         font-size: 14px;
                         vertical-alignment: center;
                     }
-                    font-combo := ComboBox {
+                    Dropdown {
                         width: 240px;
-                        model: SettingsState.font-options;
-                        current-index: SettingsState.font-index;
-                        selected(value) => {
-                            SettingsState.font-chosen(font-combo.current-index);
+                        options: SettingsState.font-options;
+                        selected: SettingsState.font-index;
+                        preview-fonts: true;
+                        chosen(index) => {
+                            SettingsState.font-index = index;
+                            SettingsState.font-chosen(index);
                         }
                     }
                 }

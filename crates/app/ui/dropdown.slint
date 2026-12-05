@@ -1,0 +1,167 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "common.slint";
+import { AppFont } from "font.slint";
+
+export component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <bool> preview-fonts: false;
+    callback chosen(int);
+
+    out property <string> shown-text: root.selected >= 0 && root.selected < root.options.length ? root.options[root.selected] : "";
+    out property <bool> open: popup.is-open;
+    out property <int> first-visible-row: round(-root.list-y / root.row-height);
+
+    private property <length> row-height: 28px;
+    private property <length> popup-height: min(root.options.length * root.row-height + 8px, 280px);
+    private property <length> list-height: root.popup-height - 8px;
+    private property <length> max-scroll: max(0px, root.options.length * root.row-height - root.list-height);
+    private property <length> list-y: 0px;
+
+    height: 32px;
+    border-radius: 8px;
+    background: touch.has-hover ? Theme.separator : Theme.fill;
+
+    function show-popup() {
+        root.list-y = -min(max(0px, root.selected * root.row-height), root.max-scroll);
+        popup.show();
+    }
+
+    function pick(index: int) {
+        root.chosen(index);
+        popup.close();
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.show-popup();
+        }
+    }
+
+    Text {
+        x: 12px;
+        width: root.width - 42px;
+        height: root.height;
+        text: root.shown-text;
+        color: Theme.label;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Path {
+        x: root.width - 22px;
+        y: (root.height - 6px) / 2;
+        width: 10px;
+        height: 6px;
+        viewbox-width: 10;
+        viewbox-height: 6;
+        stroke: Theme.secondary;
+        stroke-width: 1.5px;
+        fill: transparent;
+        MoveTo { x: 1; y: 1; }
+        LineTo { x: 5; y: 5; }
+        LineTo { x: 9; y: 1; }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height;
+        width: max(200px, root.width);
+        height: root.popup-height;
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+
+        keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    popup.close();
+                    return accept;
+                }
+                return reject;
+            }
+
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.separator;
+
+                list := ListView {
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    content-y <=> root.list-y;
+
+                    for option[index] in root.options : Rectangle {
+                        height: root.row-height;
+                        width: list.width;
+                        border-radius: 6px;
+                        background: row-touch.has-hover ? Theme.fill : transparent;
+
+                        Text {
+                            x: 8px;
+                            width: parent.width - 36px;
+                            height: parent.height;
+                            text: option;
+                            color: index == root.selected ? Theme.label : Theme.secondary;
+                            font-size: 13px;
+                            font-family: root.preview-fonts && index > 0 ? option : AppFont.family;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        if index == root.selected : Path {
+                            x: parent.width - 18px;
+                            y: (parent.height - 10px) / 2;
+                            width: 10px;
+                            height: 10px;
+                            viewbox-width: 10;
+                            viewbox-height: 10;
+                            stroke: Theme.label;
+                            stroke-width: 1.5px;
+                            fill: transparent;
+                            MoveTo { x: 1; y: 5; }
+                            LineTo { x: 4; y: 8; }
+                            LineTo { x: 9; y: 2; }
+                        }
+
+                        row-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.pick(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DropdownProbe inherits Window {
+    width: 320px;
+    height: 360px;
+    background: Theme.ground;
+    in property <[string]> options;
+    in property <int> selected;
+    callback chosen(int);
+    out property <bool> open: dropdown.open;
+    out property <string> shown-text: dropdown.shown-text;
+    out property <int> first-visible-row: dropdown.first-visible-row;
+
+    dropdown := Dropdown {
+        x: 40px;
+        y: 20px;
+        width: 240px;
+        options: root.options;
+        selected: root.selected;
+        chosen(index) => {
+            root.chosen(index);
+        }
+    }
+}

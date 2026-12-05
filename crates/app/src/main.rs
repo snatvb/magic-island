@@ -10,6 +10,8 @@ mod color_picker;
 mod config;
 mod data;
 mod display_watch;
+#[cfg(test)]
+mod dropdown;
 mod drag;
 mod dump;
 mod font;
