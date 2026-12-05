@@ -90,7 +90,7 @@ fn built_before(name: &str, built: &str) {
             day_of("2026-11-23T00:00:00Z"),
             &[],
         ),
-        memory_since: week_start(built, &Utc),
+        memory_since: memory_floor(built, &Utc),
     });
     let scanned = utc("2026-11-30T00:31:00Z");
     seconds.store(scanned.timestamp(), Ordering::SeqCst);
@@ -150,7 +150,7 @@ fn a_cold_scan_after_monday_midnight_keeps_sunday_money() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(utc("2026-11-30T00:31:00Z"), &[sunday]),
-        memory_since: week_start(built, &Utc),
+        memory_since: memory_floor(built, &Utc),
     });
     seconds.store(utc("2026-11-30T00:00:01Z").timestamp(), Ordering::SeqCst);
     source.cold_scan().expect("scan");

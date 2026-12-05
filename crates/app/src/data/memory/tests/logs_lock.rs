@@ -26,7 +26,7 @@ fn log_lock(name: &str, locked: bool) {
             day_of("2026-11-30T00:00:00Z"),
             &[day_of("2026-11-22T00:00:00Z")],
         ),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     let lock = locked.then(|| {
@@ -110,7 +110,7 @@ fn the_backfill_counts_a_filtered_folders_money() {
     .with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(now, &[far_day()]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     let (tx, rx) = mpsc::channel();
@@ -148,7 +148,7 @@ fn log_locked_at_scan(name: &str, locked: bool) -> (Option<f64>, f64) {
             day_of("2026-11-30T00:00:00Z"),
             &[],
         ),
-        memory_since: week_start(start, &Utc),
+        memory_since: memory_floor(start, &Utc),
     });
     let lock = locked.then(|| {
         fs::OpenOptions::new()
@@ -166,7 +166,7 @@ fn log_locked_at_scan(name: &str, locked: bool) -> (Option<f64>, f64) {
     let mut restarted = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger,
-        memory_since: week_start(later, &Utc),
+        memory_since: memory_floor(later, &Utc),
     });
     restarted.cold_scan().expect("the folder reads");
     restarted.maintain_ledger();

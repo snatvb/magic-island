@@ -85,7 +85,7 @@ pub enum SharePeriod {
 
 impl Choice for SharePeriod {
     const ALL: &'static [Self] = &[SharePeriod::Today, SharePeriod::Week, SharePeriod::Month];
-    const LABELS: &'static [&'static str] = &["Today", "Week", "30 days"];
+    const LABELS: &'static [&'static str] = &["Today", "7 days", "30 days"];
 
     fn word(self) -> &'static str {
         match self {

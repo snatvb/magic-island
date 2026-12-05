@@ -11,11 +11,12 @@ use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use notify::Watcher;
 
 use magic_island_core::island::{
-    IslandSnapshot, LEDGER_MONTH_DAYS, Memory, SessionLink, build_snapshot, fill_month, week_start,
+    IslandSnapshot, LEDGER_MONTH_DAYS, Memory, SessionLink, build_snapshot, fill_month,
 };
 use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds};
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::opencode::OpenCodeStore;
+use magic_island_core::period::memory_floor;
 use magic_island_core::pricing::{ModelPrice, PriceTable};
 use magic_island_core::scan::{cold_scan_paths, ingest_order};
 use magic_island_core::session::{Provider, Session};
@@ -68,7 +69,7 @@ impl T3Part {
 }
 
 enum OpencodeRead {
-    Week(DateTime<Utc>),
+    Window(DateTime<Utc>),
     New,
 }
 
@@ -226,7 +227,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     fn read_t3(&mut self) {
-        let week = week_start((self.clock)(), &self.tz);
+        let floor = memory_floor((self.clock)(), &self.tz);
         let Some(part) = self.t3.as_mut() else {
             return;
         };
@@ -234,7 +235,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             part.links.clear();
             return;
         }
-        match read_links(&part.db, week) {
+        match read_links(&part.db, floor) {
             Ok(links) => {
                 part.links = links;
                 part.forget_linked();
@@ -261,7 +262,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     pub fn cold_scan(&mut self) -> io::Result<ScanReport> {
         let started = Instant::now();
         let window = self.memory_window_start();
-        self.read_opencode(OpencodeRead::Week(window));
+        self.read_opencode(OpencodeRead::Window(window));
         self.read_t3();
         let since = SystemTime::from(window);
         self.scan_whole = false;
@@ -317,14 +318,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
             part.reads += 1;
         }
         let outcome = match mode {
-            OpencodeRead::Week(week_start) => reader.read_week(week_start),
+            OpencodeRead::Window(window_start) => reader.read_since(window_start),
             OpencodeRead::New => reader.read_new(),
         };
         match outcome {
             Ok(rows) => {
                 part.stamp = stamp;
                 part.warned = false;
-                if matches!(mode, OpencodeRead::Week(_)) {
+                if matches!(mode, OpencodeRead::Window(_)) {
                     part.store.clear();
                 }
                 for row in rows.sessions {
@@ -432,7 +433,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             let memory = Memory {
                 since: self
                     .memory_since
-                    .unwrap_or_else(|| week_start(now, &self.tz)),
+                    .unwrap_or_else(|| memory_floor(now, &self.tz)),
                 whole: self.memory_whole(),
             };
             let dates = self.provisional_dates(ledger, memory, now);
@@ -1150,16 +1151,15 @@ mod tests {
     }
 
     #[test]
-    fn a_file_from_before_the_week_is_never_read() {
+    fn a_file_inside_the_seven_days_is_read() {
         let root = TempRoot::new("scan-old");
         let content = opus_line("2026-11-25T06:05:00.000Z", "msg_a", "end_turn");
-        root.write("p/old.jsonl", &content, Some(epoch("2026-11-19T12:00:00Z")));
+        root.write("p/old.jsonl", &content, Some(epoch("2026-11-22T12:00:00Z")));
         let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
         let mut source = root.source(clock);
 
         let report = source.cold_scan().expect("scan succeeds");
-        assert_eq!(report.files, 0);
-        assert!(within(source.snapshot().today_usd, 0.0));
+        assert_eq!(report.files, 1);
     }
 
     #[test]
@@ -2464,7 +2464,7 @@ mod tests {
         handle.join().expect("the loop thread ends");
     }
 
-    fn spawn_usage_loop(
+    pub(super) fn spawn_usage_loop(
         source: DataSource<Utc>,
     ) -> (
         Sender<DataEvent>,
@@ -2492,7 +2492,7 @@ mod tests {
         (events, reports_rx, snapshots_rx, handle)
     }
 
-    fn expect_no_report(rx: &Receiver<UsageReport>, wait: Duration) {
+    pub(super) fn expect_no_report(rx: &Receiver<UsageReport>, wait: Duration) {
         match rx.recv_timeout(wait) {
             Err(RecvTimeoutError::Timeout) => {}
             Ok(report) => panic!("expected no report, got {report:?}"),
@@ -2514,7 +2514,7 @@ mod tests {
         let mut source = root.source(clock).with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[skip]),
-            memory_since: week_start(now, &Utc),
+            memory_since: memory_floor(now, &Utc),
         });
         source.cold_scan().expect("the scan succeeds");
         (root, source)
@@ -2602,7 +2602,7 @@ mod tests {
         let mut source = root.source(clock).with_ledger(LedgerConfig {
             path: None,
             ledger: Ledger::new(PriceTable::embedded().tiers(), Vec::new()),
-            memory_since: week_start(now, &Utc),
+            memory_since: memory_floor(now, &Utc),
         });
         source.cold_scan().expect("the scan succeeds");
         let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
@@ -2711,48 +2711,36 @@ mod tests {
     }
 
     #[test]
-    fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
-        let root = TempRoot::new("usage-backfill-switch");
-        root.write(
-            "p/near.jsonl",
-            &dated_session("2026-11-29", "msg_near"),
-            Some(epoch("2026-11-29T10:01:00Z")),
+    fn maintenance_keeps_a_session_inside_the_seven_days() {
+        let root = TempRoot::new("maintenance-forgets");
+        let old = format!(
+            "{}\n{}",
+            prompt("2026-11-19T12:00:00.000Z"),
+            opus_line("2026-11-19T12:01:00.000Z", "msg_old", "end_turn")
         );
-        let now = utc("2026-12-02T12:00:00Z");
-        let (_, clock) = movable_clock(now);
-        let mut source = root.source(clock).with_ledger(LedgerConfig {
-            path: None,
-            ledger: preseeded_ledger(now, &[day_of("2026-11-29T00:00:00Z")]),
-            memory_since: week_start(now, &Utc),
+        root.write("p/old.jsonl", &old, None);
+        let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
+        let mut source = root.source(clock);
+        source.cold_scan().expect("scan succeeds");
+        let (events, receiver) = mpsc::channel::<DataEvent>();
+        let (left_over, left_over_rx) = mpsc::channel();
+        let handle = thread::spawn(move || {
+            run_loop(
+                source,
+                receiver,
+                loop_timings(20, 50),
+                move |source| {
+                    let _ = left_over.send(source.sessions().count());
+                },
+                |_| {},
+                |_| {},
+            )
         });
-        source.cold_scan().expect("the scan succeeds");
-        let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
-        events
-            .send(DataEvent::UsageRequested(UsagePeriod::Days7))
-            .unwrap();
 
-        let first = reports_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the weekly report arrives");
-        assert_eq!(first.period, UsagePeriod::Days7);
-        assert!(!first.complete, "2026-11-29 is not in the ledger yet");
-
-        events
-            .send(DataEvent::UsageRequested(UsagePeriod::Days30))
-            .unwrap();
-        let second = reports_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the monthly report arrives");
-        assert_eq!(second.period, UsagePeriod::Days30);
-        assert!(!second.complete);
-
-        let third = reports_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the stored day brings a second monthly report");
-        assert_eq!(third.period, UsagePeriod::Days30);
-        assert!(third.complete, "the stored day completes the month");
-        assert!(within(third.usd, 4.0), "{}", third.usd);
-        expect_no_report(&reports_rx, Duration::from_millis(500));
+        let first = left_over_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("maintenance runs");
+        assert_eq!(first, 1, "run_loop keeps the session inside the seven days");
         drop(events);
         handle.join().expect("the loop thread ends");
     }
@@ -2816,41 +2804,6 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    #[test]
-    fn maintenance_forgets_past_week_sessions_before_calling_back() {
-        let root = TempRoot::new("maintenance-forgets");
-        let old = format!(
-            "{}\n{}",
-            prompt("2026-11-20T10:00:00.000Z"),
-            opus_line("2026-11-20T10:01:00.000Z", "msg_old", "end_turn")
-        );
-        root.write("p/old.jsonl", &old, None);
-        let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
-        let mut source = root.source(clock);
-        source.cold_scan().expect("scan succeeds");
-        let (events, receiver) = mpsc::channel::<DataEvent>();
-        let (left_over, left_over_rx) = mpsc::channel();
-        let handle = thread::spawn(move || {
-            run_loop(
-                source,
-                receiver,
-                loop_timings(20, 50),
-                move |source| {
-                    let _ = left_over.send(source.forget_old());
-                },
-                |_| {},
-                |_| {},
-            )
-        });
-
-        let first = left_over_rx
-            .recv_timeout(Duration::from_secs(2))
-            .expect("maintenance runs");
-        assert_eq!(first, 0, "run_loop must forget the old session itself");
-        drop(events);
-        handle.join().expect("the loop thread ends");
     }
 
     #[test]
@@ -3521,7 +3474,7 @@ mod tests {
         connection
             .execute_batch("begin exclusive")
             .expect("the write lock holds");
-        source.read_opencode(OpencodeRead::Week(week_start(
+        source.read_opencode(OpencodeRead::Window(memory_floor(
             utc("2026-11-25T10:05:00Z"),
             &Utc,
         )));
@@ -3801,7 +3754,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_started_before_the_week_and_finished_after_it_is_counted() {
+    fn an_answer_started_on_sunday_and_finished_on_monday_is_counted() {
         let (running_row, restarted_row) = k5d_cross_week("k5d-cross-week", "2026-11-29T23:59:00Z");
         eprintln!(
             "k5d cross-week answer, session row last touched on Sunday: running ${running_row:.2}, after a restart ${restarted_row:.2}"
@@ -3817,7 +3770,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_streaming_over_the_week_start_in_a_session_touched_on_monday_is_counted() {
+    fn an_answer_streaming_over_midnight_in_a_session_touched_after_it_is_counted() {
         let (running_row, restarted_row) =
             k5d_cross_week("k5d-cross-week-touched", "2026-11-30T00:00:10Z");
         eprintln!(
@@ -4044,17 +3997,17 @@ mod tests {
     }
 
     #[test]
-    fn a_forty_thousand_answer_session_since_august_stores_only_this_week_answers() {
+    fn a_forty_thousand_answer_session_since_august_stores_only_the_seven_day_answers() {
         let root = TempRoot::new("opencode-months");
         let db = opencode_db_in(&root);
         months_long_fixture(&db, 40_000, 2_048);
-        let week_answers = {
+        let window_answers = {
             let connection = rusqlite::Connection::open(&db).expect("the fixture opens");
             connection
                 .query_row(
                     "select count(*) from session_message \
                      where type = 'assistant' and time_created >= ?1",
-                    rusqlite::params![ms("2026-11-23T00:00:00Z")],
+                    rusqlite::params![ms("2026-11-19T00:00:00Z")],
                     |row| row.get::<_, i64>(0),
                 )
                 .expect("the count reads")
@@ -4089,8 +4042,8 @@ mod tests {
             "a cold read of the 40 000-answer fixture must not crawl: {cold:?}"
         );
         assert!(
-            stored as i64 == week_answers,
-            "only this week's {week_answers} answers may be stored individually, the session keeps {stored}"
+            stored as i64 == window_answers,
+            "only the seven-day {window_answers} answers may be stored individually, the session keeps {stored}"
         );
         assert!(
             (row.cost_usd - 80.0).abs() < 0.01,
@@ -4302,7 +4255,7 @@ mod tests {
     }
 
     #[test]
-    fn a_link_updated_before_the_week_start_is_not_used() {
+    fn a_link_updated_inside_the_seven_days_is_used() {
         use crate::t3_source::fixtures::{Thread, create_t3_db, insert_link};
         let fixture = linked_fixture("t3-old-link");
         let connection = create_t3_db(&fixture.t3);
@@ -4323,7 +4276,7 @@ mod tests {
         drop(connection);
         let mut source = linked_source(&fixture);
         source.cold_scan().expect("the scan succeeds");
-        assert_eq!(source.snapshot().rows.len(), 2);
+        assert_one_folded_row(&source.snapshot());
     }
 
     fn linked_source_without_the_child(name: &str) -> (LinkedFixture, rusqlite::Connection) {
@@ -5078,12 +5031,12 @@ mod tests {
     pub(super) fn preseeded_ledger(now: DateTime<Utc>, skip: &[NaiveDate]) -> Ledger {
         let prices = PriceTable::embedded();
         let mut ledger = Ledger::new(prices.tiers(), Vec::new());
-        let week_start_day = week_start(now, &Utc).with_timezone(&Utc).date_naive();
+        let floor_day = memory_floor(now, &Utc).with_timezone(&Utc).date_naive();
         let mut date = now
             .date_naive()
             .checked_sub_days(Days::new(LEDGER_MONTH_BACKFILL - 1))
             .expect("test dates stay inside the chrono range");
-        while date < week_start_day {
+        while date < floor_day {
             if !skip.contains(&date) {
                 let (start, end) = day_bounds(date, &Utc);
                 ledger.insert(
@@ -5177,7 +5130,7 @@ mod tests {
         let mut opencode = OpenCodeStore::default();
         if let Some(db) = db {
             let rows = OpenCodeReader::new(db.to_path_buf(), start)
-                .read_week(start)
+                .read_since(start)
                 .expect("the fixture database reads");
             for row in rows.sessions {
                 opencode.apply_session(row);
@@ -5223,7 +5176,7 @@ mod tests {
                 day_of("2026-11-23T00:00:00Z"),
                 &[],
             ),
-            memory_since: week_start(evening, &Utc),
+            memory_since: memory_floor(evening, &Utc),
         });
         source.cold_scan().expect("the scan succeeds");
         let finish = |source: &mut DataSource<Utc>| {

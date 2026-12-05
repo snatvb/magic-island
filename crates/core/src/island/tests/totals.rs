@@ -5,6 +5,7 @@ use crate::island::fixtures::{
 };
 use crate::island::*;
 use crate::opencode::OpenCodeAnswer;
+use crate::period::memory_floor;
 
 #[test]
 fn totals_split_at_local_midnight_within_the_week() {
@@ -81,19 +82,25 @@ fn a_hidden_session_adds_money_without_a_row_and_without_running_state() {
 }
 
 #[test]
-fn unpriced_models_union_over_this_weeks_sessions() {
+fn unpriced_models_union_over_the_last_seven_days() {
     let x = finished("sx", "x", utc("2026-11-30T10:00:00Z"), 1);
     let y = finished("sy", "y", utc("2026-11-30T10:01:00Z"), 1);
     let z = finished("sz", "z", utc("2026-11-29T10:00:00Z"), 1);
-    let snapshot = snapshot(&[x, y, z], &[], "2026-11-30T12:00:00Z", 0);
+    let w = finished("sw", "w", utc("2026-11-23T10:00:00Z"), 1);
+    let snapshot = snapshot(&[x, y, z, w], &[], "2026-11-30T12:00:00Z", 0);
     assert_eq!(
         snapshot.unpriced_models,
-        BTreeSet::from(["x".to_string(), "y".to_string()]),
-        "a model whose only answer is from last week must not be flagged"
+        BTreeSet::from(["x".to_string(), "y".to_string(), "z".to_string()]),
+        "a Sunday answer is inside the seven days; one eight days back must not be flagged"
     );
     assert_eq!(
         snapshot.models_seen,
-        BTreeSet::from(["x".to_string(), "y".to_string(), "z".to_string()])
+        BTreeSet::from([
+            "x".to_string(),
+            "y".to_string(),
+            "z".to_string(),
+            "w".to_string()
+        ])
     );
     assert!(
         snapshot.reported_models.is_empty(),
@@ -136,11 +143,24 @@ fn today_is_the_local_date_when_utc_is_still_yesterday() {
 }
 
 #[test]
-fn a_sunday_message_is_out_of_a_monday_week() {
+fn a_sunday_message_stays_in_the_seven_days_on_a_monday() {
     let sun = finished("sun", OPUS, utc("2026-11-29T23:00:00Z"), 3);
     let snapshot = snapshot(&[sun], &[], "2026-11-30T10:00:00Z", 0);
-    assert!(within(snapshot.week_usd, 0.0), "{:?}", snapshot.week_usd);
+    assert!(within(snapshot.week_usd, 3.0), "{:?}", snapshot.week_usd);
     assert!(snapshot.rows.is_empty());
+}
+
+#[test]
+fn the_seven_day_window_opens_at_local_midnight_six_days_back() {
+    let one_second_early = finished("early", OPUS, utc("2026-11-25T23:59:59Z"), 2);
+    let at_start = finished("start", OPUS, utc("2026-11-26T00:00:00Z"), 4);
+    let snapshot = snapshot(
+        &[one_second_early, at_start],
+        &[],
+        "2026-12-02T12:00:00Z",
+        0,
+    );
+    assert!(within(snapshot.week_usd, 4.0), "{:?}", snapshot.week_usd);
 }
 
 #[test]
@@ -151,48 +171,26 @@ fn a_monday_midnight_message_is_in_the_week() {
 }
 
 #[test]
-fn week_start_is_monday_midnight_for_a_wednesday() {
-    assert_eq!(
-        week_start(utc("2026-11-25T06:20:00Z"), &tz(0)),
-        utc("2026-11-23T00:00:00Z")
-    );
+fn memory_floor_is_local_midnight_six_days_back() {
+    let cases = [
+        ("2026-11-25T06:20:00Z", 0, "2026-11-19T00:00:00Z"),
+        ("2026-11-23T00:00:00Z", 0, "2026-11-17T00:00:00Z"),
+        ("2026-11-29T23:59:59Z", 0, "2026-11-23T00:00:00Z"),
+        ("2026-11-22T22:00:00Z", 3, "2026-11-16T21:00:00Z"),
+        ("2026-11-23T03:00:00Z", -5, "2026-11-16T05:00:00Z"),
+    ];
+    for (now, hours, floor) in cases {
+        assert_eq!(
+            memory_floor(utc(now), &tz(hours)),
+            utc(floor),
+            "{now} in UTC{hours:+}"
+        );
+    }
 }
 
 #[test]
-fn week_start_of_monday_midnight_is_itself() {
-    assert_eq!(
-        week_start(utc("2026-11-23T00:00:00Z"), &tz(0)),
-        utc("2026-11-23T00:00:00Z")
-    );
-}
-
-#[test]
-fn week_start_of_sunday_evening_is_the_same_monday() {
-    assert_eq!(
-        week_start(utc("2026-11-29T23:59:59Z"), &tz(0)),
-        utc("2026-11-23T00:00:00Z")
-    );
-}
-
-#[test]
-fn week_start_follows_the_local_week_ahead_of_utc() {
-    assert_eq!(
-        week_start(utc("2026-11-22T22:00:00Z"), &tz(3)),
-        utc("2026-11-22T21:00:00Z")
-    );
-}
-
-#[test]
-fn week_start_follows_the_local_week_behind_utc() {
-    assert_eq!(
-        week_start(utc("2026-11-23T03:00:00Z"), &tz(-5)),
-        utc("2026-11-16T05:00:00Z")
-    );
-}
-
-#[test]
-fn a_message_exactly_at_the_week_and_day_start_is_counted() {
-    let at_week_start = finished("cl", OPUS, utc("2026-11-30T00:00:00Z"), 2);
+fn a_message_exactly_at_the_seven_day_and_day_start_is_counted() {
+    let at_week_start = finished("cl", OPUS, utc("2026-11-26T00:00:00Z"), 2);
     let at_day_start = finished("cl2", OPUS, utc("2026-12-02T00:00:00Z"), 1);
     let snapshot = build_snapshot(
         &[at_week_start, at_day_start],

@@ -54,7 +54,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
     }
     let mut opencode = OpenCodeStore::default();
     if let Some(db) = db.filter(|db| db.is_file()) {
-        match OpenCodeReader::new(db.to_path_buf(), since).read_week(since) {
+        match OpenCodeReader::new(db.to_path_buf(), since).read_since(since) {
             Ok(rows) => {
                 for row in rows.sessions {
                     opencode.apply_session(row);

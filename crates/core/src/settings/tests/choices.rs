@@ -105,7 +105,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     );
     assert_eq!(
         labels::<SharePeriod>(),
-        ["Today", "Week", "30 days"].map(str::to_string)
+        ["Today", "7 days", "30 days"].map(str::to_string)
     );
     assert_eq!(
         labels::<LimitRingMode>(),

@@ -56,7 +56,7 @@ fn live_read(name: &str, mode: LiveRead, days: i64) -> LiveOutcome {
             day_of("2026-11-30T00:00:00Z"),
             &[],
         ),
-        memory_since: week_start(start, &Utc),
+        memory_since: memory_floor(start, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     seconds.store(utc("2026-12-01T13:00:00Z").timestamp(), Ordering::SeqCst);

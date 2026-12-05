@@ -5,10 +5,9 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
-use magic_island_core::island::{
-    LEDGER_GRACE_SECONDS, LedgerSyncPlan, ledger_sync_plan, week_start,
-};
+use magic_island_core::island::{LEDGER_GRACE_SECONDS, LedgerSyncPlan, ledger_sync_plan};
 use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
+use magic_island_core::period::memory_floor;
 
 use super::DataSource;
 use super::backfill::collect_backfill_days;
@@ -50,7 +49,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub(super) fn memory_window_start(&self) -> DateTime<Utc> {
         let now = (self.clock)();
-        week_start(now - TimeDelta::seconds(LEDGER_GRACE_SECONDS), &self.tz)
+        memory_floor(now - TimeDelta::seconds(LEDGER_GRACE_SECONDS), &self.tz)
     }
 
     pub(super) fn recount_ledger(&mut self) {
@@ -77,7 +76,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     #[cfg(test)]
     pub fn forget_old(&mut self) -> usize {
         let now = (self.clock)();
-        let before = week_start(now, &self.tz);
+        let before = memory_floor(now, &self.tz);
         self.forget_before(before, now)
     }
 
@@ -99,7 +98,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         let cutoff = plan
             .as_ref()
-            .map_or(week_start(now, &self.tz), |plan| plan.memory_forget);
+            .map_or(memory_floor(now, &self.tz), |plan| plan.memory_forget);
         let dropped = self.forget_before(cutoff, now);
         if let Some(plan) = plan.as_ref() {
             self.prune_ledger(plan.ledger_prune_before);
@@ -140,7 +139,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             &self.tz,
             ledger,
             since,
-            week_start(now, &self.tz),
+            memory_floor(now, &self.tz),
             &running_turns,
             self.memory_whole(),
         ))
@@ -278,14 +277,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
             return;
         };
         let now = (self.clock)();
-        let week = week_start(now, &self.tz);
+        let floor = memory_floor(now, &self.tz);
         let running_turns = self.running_turns(now);
         let plan = ledger_sync_plan(
             now,
             &self.tz,
             ledger,
             memory_since,
-            week,
+            floor,
             &running_turns,
             self.memory_whole(),
         );
@@ -329,14 +328,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
             return;
         };
         let now = (self.clock)();
-        let week = week_start(now, &self.tz);
+        let floor = memory_floor(now, &self.tz);
         let running_turns = self.running_turns(now);
         let plan = ledger_sync_plan(
             now,
             &self.tz,
             ledger,
             memory_since,
-            week,
+            floor,
             &running_turns,
             self.memory_whole(),
         );

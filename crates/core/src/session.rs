@@ -550,9 +550,9 @@ impl Session {
             .collect()
     }
 
-    pub fn reported_models(&self, week_start: DateTime<Utc>) -> BTreeSet<String> {
+    pub fn reported_models(&self, memory_floor: DateTime<Utc>) -> BTreeSet<String> {
         self.stored_messages()
-            .filter(|message| message.at >= week_start.timestamp())
+            .filter(|message| message.at >= memory_floor.timestamp())
             .filter(|message| message.cost.agent_priced())
             .map(|message| self.model_ids[message.model as usize].clone())
             .chain(
@@ -566,10 +566,10 @@ impl Session {
     pub fn unpriced_models(
         &self,
         prices: &PriceTable,
-        week_start: DateTime<Utc>,
+        memory_floor: DateTime<Utc>,
     ) -> BTreeSet<String> {
         self.stored_messages()
-            .filter(|message| message.at >= week_start.timestamp())
+            .filter(|message| message.at >= memory_floor.timestamp())
             .filter(|message| {
                 message.reported_cost().is_none()
                     && prices.lookup(&self.model_ids[message.model as usize], &message.usage)

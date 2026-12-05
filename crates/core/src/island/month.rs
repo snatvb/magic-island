@@ -110,7 +110,7 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
     tz: &Tz,
     ledger: &Ledger,
     memory_since: DateTime<Utc>,
-    week_start: DateTime<Utc>,
+    memory_floor: DateTime<Utc>,
     running_turns: &[DateTime<Utc>],
     memory_whole: bool,
 ) -> LedgerSyncPlan {
@@ -137,8 +137,8 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
     }
     LedgerSyncPlan {
         memory_forget: match first_open {
-            Some(date) => day_bounds(date, tz).0.min(week_start),
-            None => week_start,
+            Some(date) => day_bounds(date, tz).0.min(memory_floor),
+            None => memory_floor,
         },
         ledger_prune_before: add_days(today, -LEDGER_RETENTION_DAYS),
         capture_dates,

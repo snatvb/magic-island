@@ -13,8 +13,8 @@ pub use save::*;
 use std::path::Path;
 
 use chrono::{Local, Utc};
-use magic_island_core::island::week_start;
 use magic_island_core::ledger::Ledger;
+use magic_island_core::period::memory_floor;
 use magic_island_core::pricing::PriceTable;
 use magic_island_core::settings::Settings;
 use magic_island_core::store::SessionStore;
@@ -72,7 +72,7 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
-    let memory_since = week_start(
+    let memory_since = memory_floor(
         clock() - chrono::TimeDelta::seconds(magic_island_core::island::LEDGER_GRACE_SECONDS),
         &Local,
     );

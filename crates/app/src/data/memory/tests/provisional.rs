@@ -76,7 +76,7 @@ fn started_source(root: &TempRoot, ledger_path: &Path) -> DataSource<Utc> {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(ledger_path.to_path_buf()),
         ledger: crate::config::load_ledger(ledger_path, &prices, &[]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     if let Some(provisional) = crate::config::load_provisional_ledger(ledger_path, &prices, &[]) {
         source = source.with_provisional_ledger(provisional);
@@ -109,7 +109,10 @@ fn an_outdated_ledger_shows_its_days_until_the_rebuild_lands() {
     assert!(point_usd(&report, "2026-11-22").is_some_and(|usd| within(usd, 8.0)));
     assert!(!report.complete, "old days are only a guess");
     assert!(report.recounting);
-    assert!(source.usage_report(UsagePeriod::Days7).recounting);
+    assert!(
+        !source.usage_report(UsagePeriod::Days7).recounting,
+        "the seven days come from memory, not from the outdated ledger"
+    );
     let hours = source.usage_report(UsagePeriod::Hours24);
     assert!(!hours.recounting);
     assert!(hours.complete);
@@ -221,7 +224,7 @@ fn a_changed_user_tier_recounts_the_stored_days_without_a_restart() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::new(prices.tiers(), Vec::new()),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.set_price_overrides(opus_price(None));
     source.cold_scan().expect("the scan succeeds");
@@ -262,7 +265,7 @@ fn a_backfill_counted_under_the_old_tier_is_dropped_and_retried() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::new(old_prices.tiers(), Vec::new()),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.set_price_overrides(opus_price(None));
     source.cold_scan().expect("the scan succeeds");

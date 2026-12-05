@@ -34,9 +34,9 @@ const GAMMA: &str = concat!(
 );
 
 const DELTA: &str = concat!(
-    r#"{"type":"user","timestamp":"2026-11-19T12:00:00.000Z","cwd":"J:\\proj\\delta","message":{"role":"user","content":"Old"}}"#,
+    r#"{"type":"user","timestamp":"2026-11-18T12:00:00.000Z","cwd":"J:\\proj\\delta","message":{"role":"user","content":"Old"}}"#,
     "\n",
-    r#"{"type":"assistant","timestamp":"2026-11-19T12:00:30.000Z","requestId":"req_d1","message":{"id":"msg_d1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":0,"output_tokens":100000}}}"#,
+    r#"{"type":"assistant","timestamp":"2026-11-18T12:00:30.000Z","requestId":"req_d1","message":{"id":"msg_d1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":0,"output_tokens":100000}}}"#,
     "\n",
 );
 
@@ -89,7 +89,7 @@ impl Fixture {
         self.write("J--proj-demo/dddd4444.jsonl", DELTA);
         self.write("C--x-t3code-claude-title-y/ffff6666.jsonl", SCRATCH);
         let eps = self.write("J--proj-demo/eeee5555.jsonl", EPS);
-        self.set_mtime(&eps, "2026-11-19T12:00:00Z");
+        self.set_mtime(&eps, "2026-11-18T12:00:00Z");
     }
 
     pub fn set_mtime(&self, path: &Path, instant: &str) {

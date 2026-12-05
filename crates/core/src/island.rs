@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
 use crate::ledger::day_bounds;
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
+use crate::period::Period;
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
 use crate::settings::SpeedWindows;
@@ -128,9 +129,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let today = now.with_timezone(tz).date_naive();
     let day_start = day_bounds(today, tz).0;
     let day_end = day_bounds(add_days(today, 1), tz).0;
-    let days_from_monday = i64::from(today.weekday().num_days_from_monday());
-    let week_start = week_start(now, tz);
-    let week_end = day_bounds(add_days(today, 7 - days_from_monday), tz).0;
+    let seven_days = Period::Days7.window(now, tz);
 
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut today_usd = 0.0;
@@ -149,13 +148,13 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         .copied()
         .filter(|session| !session.hidden())
         .collect();
-    let roots = thread_roots(&visible, links, week_start, now);
+    let roots = thread_roots(&visible, links, seven_days.start, now);
     let mut members: Vec<Vec<&Session>> = vec![Vec::new(); visible.len()];
     for session in &all {
         let today_shares = session.cost_by_model_between(prices, day_start, day_end);
-        let week_shares = session.cost_by_model_between(prices, week_start, week_end);
+        let week_shares = session.cost_by_model_between(prices, seven_days.start, seven_days.end);
         let today_tokens = session.tokens_by_model_between(day_start, day_end);
-        let week_tokens = session.tokens_by_model_between(week_start, week_end);
+        let week_tokens = session.tokens_by_model_between(seven_days.start, seven_days.end);
         let today: f64 = today_shares.iter().map(|(_, usd)| usd).sum();
         let week: f64 = week_shares.iter().map(|(_, usd)| usd).sum();
         let today_agent_tokens: u64 = today_tokens.iter().map(|(_, tokens)| tokens).sum();
@@ -172,9 +171,9 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         add_model_shares(&mut week_by_model, prices, &week_shares);
         add_model_tokens(&mut today_by_model, prices, &today_tokens);
         add_model_tokens(&mut week_by_model, prices, &week_tokens);
-        unpriced_models.extend(session.unpriced_models(prices, week_start));
+        unpriced_models.extend(session.unpriced_models(prices, seven_days.start));
         models_seen.extend(session.models_seen());
-        reported_models.extend(session.reported_models(week_start));
+        reported_models.extend(session.reported_models(seven_days.start));
     }
     for (session, root) in visible.iter().zip(roots) {
         if let Some(root) = root {
@@ -365,12 +364,6 @@ where
         .collect();
     shares.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.label.cmp(&b.label)));
     shares
-}
-
-pub fn week_start<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
-    let today = now.with_timezone(tz).date_naive();
-    let days_from_monday = i64::from(today.weekday().num_days_from_monday());
-    day_bounds(add_days(today, -days_from_monday), tz).0
 }
 
 pub(crate) fn add_days(date: NaiveDate, days: i64) -> NaiveDate {

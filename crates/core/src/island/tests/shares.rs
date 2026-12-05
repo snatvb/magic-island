@@ -8,7 +8,7 @@ use crate::opencode::SessionTotals;
 use crate::pricing::{Speed, TokenUsage};
 
 #[test]
-fn model_shares_split_the_week_money_by_model_and_sum_to_the_totals() {
+fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
     let mut session = Session::new(Provider::Claude, "mix".to_string());
     push(
         &mut session,
@@ -52,9 +52,9 @@ fn model_shares_split_the_week_money_by_model_and_sum_to_the_totals() {
     let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
     assert_eq!(
         labels(&snapshot.week_models),
-        ["opus", "sonnet", "qwen3.8-flash-next"]
+        ["haiku", "opus", "sonnet", "qwen3.8-flash-next"]
     );
-    assert!(within(share_sum(&snapshot.week_models), 2.0));
+    assert!(within(share_sum(&snapshot.week_models), 3.0));
     assert!(
         within(share_sum(&snapshot.week_models), snapshot.week_usd),
         "{:?}",
@@ -131,13 +131,13 @@ fn opencode_week_shares_follow_the_model_of_each_answer() {
     session.apply_opencode(&answer(
         "gateway/claude-sonnet-5-5",
         "m2",
-        utc("2026-11-30T10:00:00Z"),
+        utc("2026-11-26T00:00:00Z"),
         1,
     ));
     session.apply_opencode(&answer(
         "gateway/claude-haiku-5-5",
         "m3",
-        utc("2026-11-27T10:00:00Z"),
+        utc("2026-11-25T23:59:59Z"),
         4,
     ));
     let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");

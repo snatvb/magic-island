@@ -2,14 +2,13 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDateTime, TimeDelta, TimeZone, Utc};
 
-use crate::island::{LEDGER_MONTH_DAYS, Memory, add_days, day_rows};
+use crate::island::{Memory, add_days, day_rows};
 use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
-use crate::period::{hour_start, local_hour_floor};
+use crate::period::{Period, hour_start, local_hour_floor};
 use crate::pricing::{PriceLookup, PriceSource, PriceTable, TokenUsage};
 use crate::session::{Provider, Session};
 
 const HOURS: i64 = 24;
-const WEEK_DAYS: i64 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UsagePeriod {
@@ -228,13 +227,11 @@ pub fn usage_report<'a, Tz: TimeZone>(
     let sessions: Vec<&Session> = sessions.collect();
     let buckets = match period {
         UsagePeriod::Hours24 => hour_buckets(&sessions, prices, memory, now, tz),
-        UsagePeriod::Days7 | UsagePeriod::Days30 => {
-            let days = if period == UsagePeriod::Days7 {
-                WEEK_DAYS
-            } else {
-                LEDGER_MONTH_DAYS
-            };
-            day_buckets(&sessions, ledger, prices, memory, days, now, tz)
+        UsagePeriod::Days7 => {
+            day_buckets(&sessions, ledger, prices, memory, Period::Days7, now, tz)
+        }
+        UsagePeriod::Days30 => {
+            day_buckets(&sessions, ledger, prices, memory, Period::Days30, now, tz)
         }
     };
     build_report(prices, period, buckets, tz)
@@ -363,12 +360,13 @@ fn day_buckets<Tz: TimeZone>(
     ledger: &Ledger,
     prices: &PriceTable,
     memory: Memory,
-    days: i64,
+    period: Period,
     now: DateTime<Utc>,
     tz: &Tz,
 ) -> Vec<(DateTime<Utc>, Option<Vec<LedgerRow>>)> {
     let today = now.with_timezone(tz).date_naive();
-    let first = add_days(today, -(days - 1));
+    let first = period.window(now, tz).start.with_timezone(tz).date_naive();
+    let days = (today - first).num_days() + 1;
     (0..days)
         .map(|offset| {
             let date = add_days(first, offset);
@@ -411,7 +409,7 @@ fn hour_buckets<Tz: TimeZone>(
 mod tests {
     use super::*;
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-    use crate::island::{build_snapshot, fill_month};
+    use crate::island::{LEDGER_MONTH_DAYS, build_snapshot, fill_month};
     use crate::ledger::LedgerDay;
     use crate::opencode::OpenCodeAnswer;
     use crate::pricing::{ModelPrice, Speed};

@@ -21,7 +21,7 @@ fn a_dead_backfill_does_not_keep_the_loop_polling() {
         .with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[]),
-            memory_since: week_start(now, &Utc),
+            memory_since: memory_floor(now, &Utc),
         });
     source.backfill_running = true;
     let (events, _snapshots, handle) = spawn_loop(source, LoopTimings::default());
@@ -46,7 +46,7 @@ fn idle_maintenance_does_not_rewrite_the_ledger() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(path.clone()),
         ledger: preseeded_ledger(now, &[]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("scan");
     source.maintain_ledger();
@@ -76,7 +76,7 @@ fn a_save_into_a_blocked_folder_keeps_the_month_in_memory() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(blocker.join("days.json")),
         ledger: preseeded_ledger(now, &[far_day()]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     source.run_ledger_backfill_sync();
@@ -120,7 +120,7 @@ fn two_starts_run_one_backfill() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(now, &[far_day()]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     let (tx, rx) = mpsc::channel();
@@ -150,7 +150,7 @@ fn finishing_a_backfill_reports_whether_it_stored_a_new_day() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(now, &[far_day()]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     assert!(source.finish_ledger_backfill(vec![(far_day(), day.clone())]));
     assert!(!source.finish_ledger_backfill(vec![(far_day(), day)]));
@@ -181,7 +181,7 @@ fn a_finished_backfill_thread_stops_the_polling_and_waits_an_hour() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(now, &[day_of("2026-11-22T00:00:00Z")]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.backfill_running = true;
     source.backfill_join = Some(std::thread::spawn(|| {}));
@@ -219,4 +219,57 @@ fn a_finished_backfill_thread_stops_the_polling_and_waits_an_hour() {
     drop(events);
     handle.join().expect("the loop ends");
     assert!(wakes < 3, "the loop still polls: {wakes}");
+}
+
+#[test]
+fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
+    let root = TempRoot::new("usage-backfill-switch");
+    root.write(
+        "p/near.jsonl",
+        &dated_session("2026-11-27", "msg_near"),
+        Some(epoch("2026-11-27T10:01:00Z")),
+    );
+    let now = utc("2026-12-02T12:00:00Z");
+    let (_, clock) = movable_clock(now);
+    let mut source = root.source(clock).with_ledger(LedgerConfig {
+        path: None,
+        ledger: preseeded_ledger(
+            now,
+            &[
+                day_of("2026-11-25T00:00:00Z"),
+                day_of("2026-11-27T00:00:00Z"),
+            ],
+        ),
+        memory_since: memory_floor(now, &Utc),
+    });
+    source.cold_scan().expect("the scan succeeds");
+    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    events
+        .send(DataEvent::UsageRequested(UsagePeriod::Days7))
+        .unwrap();
+
+    let first = reports_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the weekly report arrives");
+    assert_eq!(first.period, UsagePeriod::Days7);
+    assert!(first.complete, "the seven days come from memory");
+
+    events
+        .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+        .unwrap();
+    let second = reports_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the monthly report arrives");
+    assert_eq!(second.period, UsagePeriod::Days30);
+    assert!(!second.complete);
+
+    let third = reports_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the stored day brings a second monthly report");
+    assert_eq!(third.period, UsagePeriod::Days30);
+    assert!(third.complete, "the stored day completes the month");
+    assert!(within(third.usd, 4.0), "{}", third.usd);
+    expect_no_report(&reports_rx, Duration::from_millis(500));
+    drop(events);
+    handle.join().expect("the loop thread ends");
 }

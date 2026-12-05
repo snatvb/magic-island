@@ -71,7 +71,7 @@ impl<'s> ThreadGraph<'s> {
 pub(super) fn thread_roots<'s>(
     sessions: &'s [&'s Session],
     links: &'s [SessionLink],
-    week_start: DateTime<Utc>,
+    memory_floor: DateTime<Utc>,
     now: DateTime<Utc>,
 ) -> Vec<Option<usize>> {
     let mut graph = ThreadGraph {
@@ -94,7 +94,7 @@ pub(super) fn thread_roots<'s>(
             .iter()
             .map(|session| {
                 session.running_since(now).is_some()
-                    || session.last_activity().is_some_and(|at| at >= week_start)
+                    || session.last_activity().is_some_and(|at| at >= memory_floor)
             })
             .collect(),
         top: HashMap::new(),

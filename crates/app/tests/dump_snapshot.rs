@@ -527,7 +527,7 @@ fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::Naive
 
     let prices = PriceTable::embedded();
     let mut ledger = Ledger::new(prices.tiers(), vec!["**/*.jsonl".to_string()]);
-    let week_start_day = magic_island_core::island::week_start(now, &chrono::Local)
+    let floor_day = magic_island_core::period::memory_floor(now, &chrono::Local)
         .with_timezone(&chrono::Local)
         .date_naive();
     let mut date = now
@@ -535,7 +535,7 @@ fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::Naive
         .date_naive()
         .checked_sub_signed(chrono::TimeDelta::days(29))
         .expect("the test window is inside the chrono range");
-    while date < week_start_day {
+    while date < floor_day {
         if date != skip {
             let (start, end) = day_bounds(date, &chrono::Local);
             ledger.insert(

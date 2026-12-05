@@ -51,8 +51,8 @@ struct FetchedAnswer {
 
 pub struct OpenCodeReader {
     path: PathBuf,
-    week_read: bool,
-    week_start: i64,
+    read_once: bool,
+    since: i64,
     session_updated: Option<i64>,
     answer_updated: Option<i64>,
     newest_created: Option<i64>,
@@ -69,11 +69,11 @@ pub(crate) fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 impl OpenCodeReader {
-    pub fn new(path: PathBuf, week_start: DateTime<Utc>) -> OpenCodeReader {
+    pub fn new(path: PathBuf, since: DateTime<Utc>) -> OpenCodeReader {
         OpenCodeReader {
             path,
-            week_read: false,
-            week_start: week_start.timestamp_millis(),
+            read_once: false,
+            since: since.timestamp_millis(),
             session_updated: None,
             answer_updated: None,
             newest_created: None,
@@ -81,17 +81,17 @@ impl OpenCodeReader {
         }
     }
 
-    pub fn read_week(&mut self, week_start: DateTime<Utc>) -> rusqlite::Result<OpenCodeRows> {
-        self.read_week_from(week_start.timestamp_millis())
+    pub fn read_since(&mut self, since: DateTime<Utc>) -> rusqlite::Result<OpenCodeRows> {
+        self.read_since_from(since.timestamp_millis())
     }
 
     pub fn read_new(&mut self) -> rusqlite::Result<OpenCodeRows> {
-        if !self.week_read {
-            return self.read_week_from(self.week_start);
+        if !self.read_once {
+            return self.read_since_from(self.since);
         }
         let floor = self.floor();
-        let session_from = self.session_updated.unwrap_or(self.week_start);
-        let answer_from = self.answer_updated.unwrap_or(self.week_start);
+        let session_from = self.session_updated.unwrap_or(self.since);
+        let answer_from = self.answer_updated.unwrap_or(self.since);
         let connection = open_read_only(&self.path)?;
         let sessions = fetch_sessions(&connection, session_from)?;
         let answers = fetch_new_answers(&connection, floor, answer_from)?;
@@ -103,14 +103,14 @@ impl OpenCodeReader {
         })
     }
 
-    fn read_week_from(&mut self, from: i64) -> rusqlite::Result<OpenCodeRows> {
+    fn read_since_from(&mut self, from: i64) -> rusqlite::Result<OpenCodeRows> {
         let connection = open_read_only(&self.path)?;
         let sessions = fetch_sessions(&connection, from)?;
         let answers = fetch_week_answers(&connection, from)?;
         drop(connection);
         self.remember(&sessions, &answers);
-        self.week_read = true;
-        self.week_start = from;
+        self.read_once = true;
+        self.since = from;
         Ok(OpenCodeRows {
             sessions: sessions.into_iter().map(|(row, _)| row).collect(),
             answers: answers.into_iter().filter_map(|item| item.answer).collect(),
@@ -149,7 +149,7 @@ impl OpenCodeReader {
 
     fn floor(&self) -> i64 {
         let streaming = self.streaming.values().copied().min();
-        streaming.or(self.newest_created).unwrap_or(self.week_start)
+        streaming.or(self.newest_created).unwrap_or(self.since)
     }
 }
 
@@ -496,7 +496,7 @@ mod tests {
         DateTime::from_timestamp_millis(millis).expect("a timestamp inside the chrono range")
     }
 
-    fn week_start() -> DateTime<Utc> {
+    fn since() -> DateTime<Utc> {
         utc("2026-11-23T00:00:00Z")
     }
 
@@ -586,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn read_week_reads_sessions_with_their_totals_and_only_this_week_answers() {
+    fn read_since_reads_sessions_with_their_totals_and_only_this_week_answers() {
         let dir = TempDir::new("read-week");
         let db = dir.db("opencode");
         let connection = create_fixture_db(&db, true);
@@ -688,8 +688,8 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        let rows = reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        let rows = reader.read_since(since()).expect("the week reads");
 
         assert_eq!(
             rows.sessions,
@@ -761,7 +761,7 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let mut reader = OpenCodeReader::new(db.clone(), since());
         let rows = reader
             .read_new()
             .expect("the first read_new reads the week itself");
@@ -817,8 +817,8 @@ mod tests {
             ),
         );
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         insert_answer(
             &connection,
@@ -893,8 +893,8 @@ mod tests {
             &answer_data(ms("2026-11-25T10:00:00Z"), None, "claude-opus-5-5", 5, 0),
         );
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         connection
             .execute(
@@ -939,8 +939,8 @@ mod tests {
             ms("2026-11-25T10:05:00Z"),
         );
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         connection
             .execute(
@@ -993,8 +993,8 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         let first = reader.read_new().expect("nothing changed");
         let second = reader.read_new().expect("nothing changed");
@@ -1058,8 +1058,8 @@ mod tests {
             ),
         );
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         insert_answer(
             &connection,
@@ -1129,8 +1129,8 @@ mod tests {
                 &answer_data(at, Some(at + 1000), "claude-opus-5-5", 1, 0),
             );
         }
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:29:00Z"));
     }
@@ -1171,8 +1171,8 @@ mod tests {
                 0,
             ),
         );
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
         assert!(reader.streaming.is_empty());
         assert_eq!(reader.floor(), ms("2026-11-25T10:00:00Z"));
     }
@@ -1202,9 +1202,9 @@ mod tests {
         }
         drop(writer);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let mut reader = OpenCodeReader::new(db.clone(), since());
         let rows = reader
-            .read_week(week_start())
+            .read_since(since())
             .expect("odd rows never fail the read");
         let read: Vec<(String, Option<SessionTotals>)> = rows
             .sessions
@@ -1237,8 +1237,8 @@ mod tests {
         );
         drop(connection);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        let rows = reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        let rows = reader.read_since(since()).expect("the week reads");
         assert_eq!(rows.sessions.len(), 1);
     }
 
@@ -1256,10 +1256,10 @@ mod tests {
                  insert into session_v2 (id, time_updated) values ('s9', 1);",
             )
             .expect("the write transaction holds");
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let mut reader = OpenCodeReader::new(db.clone(), since());
 
         let started = Instant::now();
-        let outcome = reader.read_week(week_start());
+        let outcome = reader.read_since(since());
         let elapsed = started.elapsed();
 
         assert!(
@@ -1274,7 +1274,7 @@ mod tests {
     fn read_new_reads_a_database_created_after_the_reader_was_made() {
         let dir = TempDir::new("late-database");
         let db = dir.db("opencode");
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let mut reader = OpenCodeReader::new(db.clone(), since());
 
         let connection = create_fixture_db(&db, true);
         insert_session(
@@ -1339,9 +1339,9 @@ mod tests {
             ),
         );
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let mut reader = OpenCodeReader::new(db.clone(), since());
         assert!(
-            reader.read_week(week_start()).is_err(),
+            reader.read_since(since()).is_err(),
             "a week read during a held write lock must fail"
         );
         writer.execute_batch("commit;").expect("the writer commits");
@@ -1359,8 +1359,8 @@ mod tests {
         let db = dir.db("opencode");
         let writer = create_fixture_db(&db, true);
         insert_session(&writer, "a", base(), None, base() + 100);
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         insert_session(&writer, "b", base(), None, base() + 200);
         reader.read_new().expect("the new session reads");
@@ -1386,8 +1386,8 @@ mod tests {
         let db = dir.db("opencode");
         let writer = create_fixture_db(&db, true);
         insert_session(&writer, "s1", base(), None, base());
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         insert_answer(
             &writer,
@@ -1435,8 +1435,8 @@ mod tests {
         let db = dir.db("opencode");
         let writer = create_fixture_db(&db, true);
         insert_session(&writer, "s1", base(), None, base());
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
 
         insert_answer(
             &writer,
@@ -1475,8 +1475,8 @@ mod tests {
         insert_session(&writer, "s1", base(), None, base());
         drop(writer);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        reader.read_since(since()).expect("the week reads");
         reader.read_new().expect("the new rows read");
 
         fs::remove_file(&db).expect(
@@ -1503,8 +1503,8 @@ mod tests {
         writer.execute_batch("commit;").expect("the batch commits");
         drop(writer);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
-        let week = reader.read_week(week_start()).expect("the week reads");
+        let mut reader = OpenCodeReader::new(db.clone(), since());
+        let week = reader.read_since(since()).expect("the week reads");
         assert_eq!(week, OpenCodeRows::default());
 
         let new = reader.read_new().expect("nothing happened this week");
@@ -1694,10 +1694,10 @@ mod tests {
         connection.execute_batch("commit;").expect("commits");
         drop(connection);
 
-        let mut reader = OpenCodeReader::new(db.clone(), week_start());
+        let mut reader = OpenCodeReader::new(db.clone(), since());
         let started = Instant::now();
         let rows = reader
-            .read_week(week_start())
+            .read_since(since())
             .expect("the cold week read succeeds");
         let elapsed = started.elapsed();
         eprintln!("k5e 40 000-answer fixture cold read: {elapsed:?}");

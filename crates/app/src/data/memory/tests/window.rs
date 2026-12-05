@@ -4,12 +4,17 @@ use magic_island_core::session::Provider;
 use std::sync::atomic::Ordering;
 
 #[test]
-fn forget_old_drops_past_week_sessions_and_keeps_the_current_row() {
+fn forget_old_drops_sessions_past_the_seven_days_and_keeps_the_current_row() {
     let root = TempRoot::new("forget-old");
     let old = format!(
         "{}\n{}",
-        prompt("2026-11-20T10:00:00.000Z"),
-        opus_line("2026-11-20T10:01:00.000Z", "msg_old", "end_turn")
+        prompt("2026-11-18T10:00:00.000Z"),
+        opus_line("2026-11-18T10:01:00.000Z", "msg_old", "end_turn")
+    );
+    let edge = format!(
+        "{}\n{}",
+        prompt("2026-11-19T00:00:00.000Z"),
+        opus_line("2026-11-19T00:01:00.000Z", "msg_edge", "end_turn")
     );
     let current = format!(
         "{}\n{}",
@@ -17,6 +22,7 @@ fn forget_old_drops_past_week_sessions_and_keeps_the_current_row() {
         opus_line("2026-11-25T06:05:00.000Z", "msg_now", "end_turn")
     );
     root.write("p/old.jsonl", &old, None);
+    root.write("p/edge.jsonl", &edge, None);
     root.write("p/current.jsonl", &current, None);
     let (_, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
     let mut source = root.source(clock);
@@ -26,7 +32,11 @@ fn forget_old_drops_past_week_sessions_and_keeps_the_current_row() {
     assert!(within(before.today_usd, 4.0), "{:?}", before.today_usd);
     assert_eq!(before.rows.len(), 1);
 
-    assert_eq!(source.forget_old(), 1);
+    assert_eq!(
+        source.forget_old(),
+        1,
+        "only the session before the seven days goes"
+    );
 
     let after = source.snapshot();
     assert_eq!(after.rows, before.rows);
@@ -117,6 +127,13 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
     crate::opencode_source::fixtures::insert_session(
         &connection,
+        "idle_old",
+        ms("2026-11-23T05:00:00Z"),
+        Some(ms("2026-11-23T05:05:00Z")),
+        ms("2026-11-23T05:05:00Z"),
+    );
+    crate::opencode_source::fixtures::insert_session(
+        &connection,
         "idle",
         ms("2026-11-25T05:00:00Z"),
         Some(ms("2026-11-25T05:05:00Z")),
@@ -137,7 +154,11 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     assert_eq!(before.rows.len(), 2, "{:?}", before.rows);
 
     seconds.store(utc("2026-11-30T12:00:00Z").timestamp(), Ordering::SeqCst);
-    assert_eq!(source.forget_old(), 1);
+    assert_eq!(
+        source.forget_old(),
+        1,
+        "the session idle since Monday 23 November goes; Wednesday 25 stays"
+    );
 
     let after = source.snapshot();
     assert_eq!(after.rows.len(), 1, "{:?}", after.rows);
@@ -149,16 +170,16 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
 }
 
 #[test]
-fn an_unpriced_session_over_the_week_rollover_shows_what_a_restart_shows() {
+fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
     let root = TempRoot::new("rollover-unpriced");
     let db = opencode_db_in(&root);
     let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
     crate::opencode_source::fixtures::insert_session_with_totals(
         &connection,
         "s",
-        ms("2026-11-20T10:00:00Z"),
-        Some(ms("2026-11-20T10:01:00Z")),
-        ms("2026-11-20T10:01:00Z"),
+        ms("2026-11-19T12:00:00Z"),
+        Some(ms("2026-11-19T12:01:00Z")),
+        ms("2026-11-19T12:01:00Z"),
         &crate::opencode_source::fixtures::FixtureTotals {
             cost: 0.0,
             input: 0,
@@ -173,8 +194,8 @@ fn an_unpriced_session_over_the_week_rollover_shows_what_a_restart_shows() {
         &connection,
         "old",
         "s",
-        "2026-11-20T10:00:00Z",
-        "2026-11-20T10:01:00Z",
+        "2026-11-19T12:00:00Z",
+        "2026-11-19T12:01:00Z",
     );
     let (seconds, clock) = movable_clock(utc("2026-11-20T10:05:00Z"));
     let mut running = root.source(clock).with_opencode(db.clone());
@@ -202,7 +223,7 @@ fn an_unpriced_session_over_the_week_rollover_shows_what_a_restart_shows() {
     restarted.cold_scan().expect("the restart reads");
 
     assert!(
-        within(k5d_row_cost(&restarted), 4.0),
+        within(k5d_row_cost(&restarted), 8.0),
         "{:?}",
         k5d_row_cost(&restarted)
     );
@@ -215,7 +236,7 @@ fn an_unpriced_session_over_the_week_rollover_shows_what_a_restart_shows() {
 }
 
 #[test]
-fn a_second_week_read_after_the_rollover_counts_last_week_once() {
+fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
     let root = TempRoot::new("k5d-second-read");
     let db = opencode_db_in(&root);
     let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
@@ -296,8 +317,8 @@ fn a_second_week_read_after_the_rollover_counts_last_week_once() {
         "row after rollover: {after_second_scan:?}"
     );
     assert!(
-        within(week, 4.0),
-        "the week must count only this week's stored answers, last week once: {week:?}"
+        within(week, 8.0),
+        "the seven days hold the Sunday and Monday answers, each once: {week:?}"
     );
 }
 

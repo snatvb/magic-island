@@ -161,25 +161,15 @@ fn a_child_under_two_parents_folds_into_the_last_linked_one() {
 }
 
 #[test]
-fn a_parent_with_only_last_week_activity_lends_nothing_to_the_row() {
-    let sessions = |with_parent: bool| {
-        let mut sessions = vec![opencode_running(
-            "ses_child",
-            utc("2026-12-02T11:58:00Z"),
-            3,
-        )];
-        if with_parent {
-            sessions.push(finished("parent", OPUS, utc("2026-11-29T20:00:00Z"), 50));
-        }
-        sessions
-    };
-    let loaded = linked(&sessions(true), &child_of_parent(), "2026-12-02T12:00:00Z");
-    let forgotten = linked(&sessions(false), &child_of_parent(), "2026-12-02T12:00:00Z");
-    assert_eq!(loaded.rows.len(), 1);
-    assert_eq!(loaded.rows[0].provider, Provider::OpenCode);
-    assert!(within(loaded.rows[0].cost_usd, 3.0));
-    assert_eq!(loaded.rows, forgotten.rows);
-    assert!(within(loaded.week_usd, 3.0));
+fn a_parent_from_the_seven_days_lends_its_row_to_the_child() {
+    let parent = finished("parent", OPUS, utc("2026-11-29T20:00:00Z"), 50);
+    let child = opencode_running("ses_child", utc("2026-12-02T11:58:00Z"), 3);
+    let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+    assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+    assert_eq!(snapshot.rows[0].name, "parent");
+    assert_eq!(snapshot.rows[0].provider, Provider::Claude);
+    assert!(within(snapshot.rows[0].cost_usd, 53.0));
+    assert!(within(snapshot.week_usd, 53.0));
 }
 
 #[test]
@@ -218,10 +208,10 @@ fn a_folded_row_takes_provider_and_model_from_its_root_in_the_middle() {
 }
 
 #[test]
-fn a_chain_whose_top_is_from_last_week_roots_at_the_highest_eligible() {
+fn a_chain_whose_top_is_at_the_seven_day_start_roots_at_it() {
     let leaf = opencode_finished("ses_leaf", utc("2026-12-02T11:20:00Z"), 4);
     let middle = finished("middle", OPUS, utc("2026-12-01T11:00:00Z"), 2);
-    let top = finished("top", OPUS, utc("2026-11-27T11:00:00Z"), 50);
+    let top = finished("top", OPUS, utc("2026-11-26T00:00:00Z"), 50);
     let links = [
         link(
             (Provider::OpenCode, "ses_leaf"),
@@ -231,14 +221,14 @@ fn a_chain_whose_top_is_from_last_week_roots_at_the_highest_eligible() {
     ];
     let snapshot = linked(&[leaf, middle, top], &links, "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
-    assert_eq!(snapshot.rows[0].name, "middle");
-    assert!(within(snapshot.rows[0].cost_usd, 6.0));
-    assert!(within(snapshot.week_usd, 6.0));
+    assert_eq!(snapshot.rows[0].name, "top");
+    assert!(within(snapshot.rows[0].cost_usd, 56.0));
+    assert!(within(snapshot.week_usd, 56.0));
 }
 
 #[test]
-fn a_cycle_with_one_eligible_member_roots_at_it() {
-    let old = finished("aa", OPUS, utc("2026-11-27T11:00:00Z"), 50);
+fn a_cycle_with_both_members_in_the_seven_days_roots_at_the_lowest_key() {
+    let old = finished("aa", OPUS, utc("2026-11-26T00:00:00Z"), 50);
     let fresh = finished("bb", OPUS, utc("2026-12-02T11:00:00Z"), 2);
     let entry = opencode_finished("ses_e", utc("2026-12-02T11:30:00Z"), 4);
     let links = [
@@ -248,12 +238,12 @@ fn a_cycle_with_one_eligible_member_roots_at_it() {
     ];
     let snapshot = linked(&[old, fresh, entry], &links, "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
-    assert_eq!(snapshot.rows[0].name, "bb");
-    assert!(within(snapshot.rows[0].cost_usd, 6.0));
+    assert_eq!(snapshot.rows[0].name, "aa");
+    assert!(within(snapshot.rows[0].cost_usd, 56.0));
 }
 
 #[test]
-fn a_cycle_of_last_week_members_leaves_its_entry_its_own_row() {
+fn a_cycle_of_seven_day_members_takes_its_entry() {
     let a = finished("aa", OPUS, utc("2026-11-27T11:00:00Z"), 50);
     let b = finished("bb", OPUS, utc("2026-11-27T12:00:00Z"), 60);
     let entry = opencode_finished("ses_e", utc("2026-12-02T11:30:00Z"), 4);
@@ -264,12 +254,13 @@ fn a_cycle_of_last_week_members_leaves_its_entry_its_own_row() {
     ];
     let snapshot = linked(&[a, b, entry], &links, "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
-    assert_eq!(snapshot.rows[0].provider, Provider::OpenCode);
-    assert!(within(snapshot.rows[0].cost_usd, 4.0));
+    assert_eq!(snapshot.rows[0].name, "aa");
+    assert_eq!(snapshot.rows[0].provider, Provider::Claude);
+    assert!(within(snapshot.rows[0].cost_usd, 114.0));
 }
 
 #[test]
-fn a_parent_running_across_monday_midnight_stays_the_root() {
+fn a_parent_running_across_midnight_stays_the_root() {
     let parent = running("parent", OPUS, utc("2026-11-29T23:59:30Z"), 2);
     let child = opencode_running("ses_child", utc("2026-11-30T00:00:30Z"), 3);
     let snapshot = linked(&[parent, child], &child_of_parent(), "2026-11-30T00:01:00Z");
@@ -281,8 +272,8 @@ fn a_parent_running_across_monday_midnight_stays_the_root() {
 }
 
 #[test]
-fn a_parent_active_exactly_at_the_week_start_is_a_root() {
-    let parent = finished("parent", OPUS, utc("2026-11-30T00:00:00Z"), 2);
+fn a_parent_active_exactly_at_the_seven_day_start_is_a_root() {
+    let parent = finished("parent", OPUS, utc("2026-11-26T00:00:00Z"), 2);
     let child = opencode_finished("ses_child", utc("2026-12-02T11:00:00Z"), 3);
     let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
@@ -291,13 +282,13 @@ fn a_parent_active_exactly_at_the_week_start_is_a_root() {
 }
 
 #[test]
-fn a_last_week_child_adds_nothing_to_a_today_parent() {
+fn a_child_from_the_seven_day_start_folds_into_a_today_parent() {
     let parent = finished("parent", OPUS, utc("2026-12-02T11:00:00Z"), 2);
-    let child = opencode_finished("ses_child", utc("2026-11-28T11:00:00Z"), 40);
+    let child = opencode_finished("ses_child", utc("2026-11-26T00:00:00Z"), 40);
     let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert!(
-        within(snapshot.rows[0].cost_usd, 2.0),
+        within(snapshot.rows[0].cost_usd, 42.0),
         "{:?}",
         snapshot.rows
     );

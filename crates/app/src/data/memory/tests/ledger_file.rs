@@ -26,7 +26,7 @@ fn the_backfill_thread_fills_the_month_and_writes_the_ledger_file() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(ledger_path.clone()),
         ledger: preseeded_ledger(now, &missing_days),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
@@ -92,7 +92,7 @@ fn a_second_source_shows_the_month_from_the_written_ledger_file() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(ledger_path.clone()),
         ledger: preseeded_ledger(now, &[utc("2026-11-22T00:00:00Z").date_naive()]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     source.run_ledger_backfill_sync();
@@ -103,7 +103,7 @@ fn a_second_source_shows_the_month_from_the_written_ledger_file() {
     let mut reloaded = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::from_json(&written).expect("the file parses"),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     reloaded.cold_scan().expect("the scan succeeds");
     assert!(within(reloaded.snapshot().month_usd.unwrap(), 4.0));
@@ -143,7 +143,7 @@ fn backfill_days_never_overwrite_a_day_the_ledger_already_has() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(now, &[]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     assert!(
@@ -168,7 +168,7 @@ fn the_monday_rollover_keeps_sunday_money_in_the_month() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(ledger_path.clone()),
         ledger: preseeded_ledger(utc("2026-11-30T00:03:00Z"), &[sunday]),
-        memory_since: week_start(evening, &Utc),
+        memory_since: memory_floor(evening, &Utc),
     });
     source
         .cold_scan()

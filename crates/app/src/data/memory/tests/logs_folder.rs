@@ -70,7 +70,7 @@ fn folder_present(name: &str) -> (Option<f64>, f64, f64) {
             day_of("2026-11-30T00:00:00Z"),
             &[],
         ),
-        memory_since: week_start(start - TimeDelta::minutes(30), &Utc),
+        memory_since: memory_floor(start - TimeDelta::minutes(30), &Utc),
     });
     source.cold_scan().expect("the folder reads");
     source.maintain_ledger();
@@ -126,7 +126,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::new(PriceTable::embedded().tiers(), Vec::new()),
-        memory_since: week_start(start, &Utc),
+        memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
     let mut watch = LogsWatch::new(root.path.clone(), None, sender);
@@ -197,7 +197,7 @@ fn a_logs_folder_that_appears_after_this_weeks_days_were_captured_is_not_left_at
             day_of("2026-11-30T00:00:00Z"),
             &[],
         ),
-        memory_since: week_start(start, &Utc),
+        memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
     let mut watch = LogsWatch::new(root.path.clone(), None, sender);
@@ -238,7 +238,7 @@ fn a_logs_folder_that_appears_after_the_backfill_ran_is_not_left_at_zero() {
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::new(PriceTable::embedded().tiers(), Vec::new()),
-        memory_since: week_start(start, &Utc),
+        memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
     let mut watch = LogsWatch::new(root.path.clone(), None, sender);
@@ -322,7 +322,7 @@ fn folder_denied_at_start(name: &str) -> (Option<f64>, f64, f64) {
             day_of("2026-11-30T00:00:00Z"),
             &[],
         ),
-        memory_since: week_start(start - TimeDelta::minutes(30), &Utc),
+        memory_since: memory_floor(start - TimeDelta::minutes(30), &Utc),
     });
     let monday = utc("2026-11-30T00:00:00Z").date_naive();
     let denied = DeniedFolder::new(&root.path);

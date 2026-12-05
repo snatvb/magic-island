@@ -35,7 +35,7 @@ fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
                 day_of("2026-11-23T00:00:00Z"),
                 &[],
             ),
-            memory_since: week_start(evening, &Utc),
+            memory_since: memory_floor(evening, &Utc),
         });
     source.cold_scan().expect("the scan succeeds");
 
@@ -106,7 +106,7 @@ fn opencode_lock(name: &str, locked: bool) {
                 day_of("2026-11-30T00:00:00Z"),
                 &[day_of("2026-11-22T00:00:00Z")],
             ),
-            memory_since: week_start(now, &Utc),
+            memory_since: memory_floor(now, &Utc),
         });
     source.cold_scan().expect("the scan succeeds");
     if locked {
@@ -183,7 +183,7 @@ fn month_with_opencode(root: &TempRoot, db: &Path) -> DataSource<Utc> {
         .with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[far_day()]),
-            memory_since: week_start(now, &Utc),
+            memory_since: memory_floor(now, &Utc),
         });
     source.cold_scan().expect("the scan succeeds");
     source
@@ -258,7 +258,7 @@ fn backfill_month_with_db(name: &str, db: Option<&str>) -> Option<f64> {
     let mut source = source.with_ledger(LedgerConfig {
         path: None,
         ledger: preseeded_ledger(now, &[day_of("2026-11-22T00:00:00Z")]),
-        memory_since: week_start(now, &Utc),
+        memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
     source.run_ledger_backfill_sync();
@@ -318,7 +318,7 @@ fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
                 day_of("2026-11-30T00:00:00Z"),
                 &[],
             ),
-            memory_since: week_start(evening, &Utc),
+            memory_since: memory_floor(evening, &Utc),
         });
     source.cold_scan().expect("the scan succeeds");
     let finish = |at: &str| {
@@ -413,7 +413,7 @@ fn opencode_only(name: &str, ledger: Ledger, days: i64) -> (Option<f64>, f64, us
         .with_ledger(LedgerConfig {
             path: None,
             ledger,
-            memory_since: week_start(start, &Utc),
+            memory_since: memory_floor(start, &Utc),
         });
     let report = source
         .cold_scan()

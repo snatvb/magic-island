@@ -93,7 +93,7 @@ fn the_period_control_offers_thirty_days_and_saves_that_choice() {
             .collect::<Vec<String>>(),
         vec![
             "Today".to_string(),
-            "Week".to_string(),
+            "7 days".to_string(),
             "30 days".to_string()
         ]
     );
