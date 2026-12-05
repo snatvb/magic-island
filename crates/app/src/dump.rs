@@ -36,8 +36,8 @@ pub fn render_snapshot(
                 format_usd(*total_usd)
             );
         }
-        Collapsed::Idle { today_usd } => {
-            let _ = writeln!(text, "collapsed idle today={}", format_usd(*today_usd));
+        Collapsed::Idle { usd } => {
+            let _ = writeln!(text, "collapsed idle today={}", bridge::usd_text(*usd));
         }
     }
     for row in &snapshot.rows {
@@ -300,7 +300,8 @@ mod tests {
 
     fn base(rows: Vec<SessionRow>) -> IslandSnapshot {
         IslandSnapshot {
-            collapsed: Collapsed::Idle { today_usd: 0.0 },
+            collapsed: Collapsed::Idle { usd: Some(0.0) },
+            period: magic_island_core::period::Period::default(),
             live_tokens_per_second: None,
             combined: None,
             rows,

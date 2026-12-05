@@ -1,5 +1,6 @@
 use crate::data::tests::*;
 use crate::data::*;
+use magic_island_core::period::Period;
 use magic_island_core::session::Provider;
 use std::sync::atomic::Ordering;
 
@@ -99,6 +100,7 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
     since_monday.cold_scan().expect("the scan succeeds");
 
     let row_cost = |source: &DataSource<Utc>| {
+        source.speed_switches().set_period(Period::Days7);
         source
             .snapshot()
             .rows
@@ -392,7 +394,7 @@ fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
         "a session from October continued on Wednesday: running ${running_row:.2}, restarted ${restarted_row:.2}"
     );
     assert!(
-        within(restarted_row, 8.0),
-        "the island first seeing the session on Wednesday must show the full session total: {restarted_row:?}"
+        within(restarted_row, 4.0),
+        "the island first seeing the session on Wednesday must show the seven-day answers only, the October one is out: {restarted_row:?}"
     );
 }

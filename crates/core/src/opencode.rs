@@ -252,7 +252,8 @@ impl OpenCodeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::island::build_snapshot;
+    use crate::island::{SnapshotInput, build_snapshot};
+    use crate::period::Period;
     use crate::pricing::PriceTable;
     use crate::settings::SpeedWindows;
     use chrono::Utc;
@@ -928,12 +929,15 @@ mod tests {
         let prices = PriceTable::embedded();
         let snapshot = build_snapshot(
             store.sessions(),
-            &[],
-            &prices,
-            &[],
-            at(10, 5),
-            &Utc,
-            SpeedWindows::default(),
+            SnapshotInput {
+                links: &[],
+                prices: &prices,
+                limits: &[],
+                now: at(10, 5),
+                tz: &Utc,
+                windows: SpeedWindows::default(),
+                period: Period::default(),
+            },
         );
         assert!(within(snapshot.today_usd, 0.5), "{:?}", snapshot.today_usd);
         assert!(
@@ -1013,12 +1017,15 @@ mod tests {
         store.apply_answer(answer("s", "new", "gateway/mixed", usage(0, 10), 0.1));
         let snapshot = build_snapshot(
             store.sessions(),
-            &[],
-            &PriceTable::embedded(),
-            &[],
-            at(10, 2),
-            &Utc,
-            SpeedWindows::default(),
+            SnapshotInput {
+                links: &[],
+                prices: &PriceTable::embedded(),
+                limits: &[],
+                now: at(10, 2),
+                tz: &Utc,
+                windows: SpeedWindows::default(),
+                period: Period::default(),
+            },
         );
         eprintln!(
             "k5c: unpriced {:?}, week ${:.2}",

@@ -10,9 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use notify::Watcher;
 
-use magic_island_core::island::{
-    IslandSnapshot, LEDGER_MONTH_DAYS, Memory, SessionLink, build_snapshot, fill_month,
-};
+use magic_island_core::island::{IslandSnapshot, LEDGER_MONTH_DAYS, Memory, SessionLink};
 use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds};
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::opencode::OpenCodeStore;
@@ -29,6 +27,7 @@ use crate::t3_source::read_links;
 
 mod backfill;
 mod memory;
+mod snapshot;
 mod switches;
 pub use switches::*;
 
@@ -414,40 +413,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
         part.unlinked
             .retain(|_, appeared| now.duration_since(*appeared) < wait);
         !part.unlinked.is_empty()
-    }
-
-    pub fn snapshot(&self) -> IslandSnapshot {
-        let sessions = self.sessions();
-        let links = self.t3.as_ref().map_or(&[][..], |part| &part.links);
-        let now = (self.clock)();
-        let mut snapshot = build_snapshot(
-            sessions,
-            links,
-            &self.prices,
-            &self.limits,
-            now,
-            &self.tz,
-            self.speed.windows(),
-        );
-        if let Some(ledger) = self.ledger.as_ref() {
-            let memory = Memory {
-                since: self
-                    .memory_since
-                    .unwrap_or_else(|| memory_floor(now, &self.tz)),
-                whole: self.memory_whole(),
-            };
-            let dates = self.provisional_dates(ledger, memory, now);
-            fill_month(
-                &mut snapshot,
-                self.sessions(),
-                &self.with_provisional_days(ledger, &dates),
-                &self.prices,
-                memory,
-                now,
-                &self.tz,
-            );
-        }
-        snapshot
     }
 
     pub fn usage_report(&self, period: UsagePeriod) -> UsageReport {
@@ -1014,6 +979,7 @@ mod tests {
     use chrono::Days;
     use magic_island_core::island::{Collapsed, LimitRings};
     use magic_island_core::limits::LimitKind;
+    use magic_island_core::period::Period;
     use magic_island_core::session::Provider;
     use magic_island_core::settings::Choice;
     use magic_island_core::settings::{LimitRingMode, OuterRing};
@@ -1279,7 +1245,7 @@ mod tests {
             .expect("a logs folder that was never there means no Claude");
         assert_eq!(report.files, 0);
         let snapshot = source.snapshot();
-        assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
+        assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
         assert!(snapshot.rows.is_empty());
         assert!(
             render_snapshot(
@@ -2260,7 +2226,7 @@ mod tests {
         let (events, snapshots) = spawned_source(&root, "2026-11-25T10:05:00Z");
 
         let snapshot = next_snapshot(&snapshots, Duration::from_secs(5));
-        assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
+        assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
         drop(events);
     }
 
@@ -2703,8 +2669,8 @@ mod tests {
             0
         );
         match &snapshot.collapsed {
-            Collapsed::Idle { today_usd } => {
-                assert!(within(*today_usd, 8.0), "{today_usd}");
+            Collapsed::Idle { usd } => {
+                assert!(usd.is_some_and(|usd| within(usd, 8.0)), "{usd:?}");
             }
             other => panic!("a hidden session must not make the island running: {other:?}"),
         }
@@ -3676,6 +3642,7 @@ mod tests {
     }
 
     pub(super) fn k5d_row_cost(source: &DataSource<Utc>) -> f64 {
+        source.speed_switches().set_period(Period::Days7);
         source
             .snapshot()
             .rows
@@ -3787,7 +3754,7 @@ mod tests {
     }
 
     #[test]
-    fn an_own_price_never_changes_the_row_of_a_session_opencode_priced() {
+    fn an_own_price_never_moves_a_row_whose_answers_are_outside_the_period() {
         let root = TempRoot::new("k5e-reprice");
         let db = opencode_db_in(&root);
         let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
@@ -3828,15 +3795,15 @@ mod tests {
         let mut source = root.source(clock).with_opencode(db);
         source.cold_scan().expect("the scan reads");
         assert!(
-            within(k5d_row_cost(&source), 4.0),
-            "the row is OpenCode's own session cost"
+            within(k5d_row_cost(&source), 0.0),
+            "the row holds the seven-day money only; the answer from before the window is not in it"
         );
 
         source.set_price_overrides(qwen_price(1.0));
 
         assert!(
-            within(k5d_row_cost(&source), 4.0),
-            "an own price changes the day and week sums, never OpenCode's session cost: {:?}",
+            within(k5d_row_cost(&source), 0.0),
+            "the answer from before the window stays out of the row at any price: {:?}",
             k5d_row_cost(&source)
         );
     }
@@ -4013,6 +3980,7 @@ mod tests {
                 .expect("the count reads")
         };
         let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+        source.speed_switches().set_period(Period::Days7);
 
         let started = Instant::now();
         source.cold_scan().expect("the scan succeeds");
@@ -4045,9 +4013,10 @@ mod tests {
             stored as i64 == window_answers,
             "only the seven-day {window_answers} answers may be stored individually, the session keeps {stored}"
         );
+        let window_cost = window_answers as f64 * 0.002;
         assert!(
-            (row.cost_usd - 80.0).abs() < 0.01,
-            "the row must cost OpenCode's own whole-session total: {:?}",
+            (row.cost_usd - window_cost).abs() < 0.01,
+            "the row must cost the seven-day answers ${window_cost:.2}: {:?}",
             row.cost_usd
         );
         assert!(

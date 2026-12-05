@@ -2,39 +2,65 @@ mod subagents;
 
 use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
-    OPUS, finished, link, linked, opencode_running, push, push_subagent, running, snapshot,
-    sub_meta, titled, utc, within,
+    OPUS, finished, link, linked, opencode_running, push, push_subagent, running, running_collapse,
+    snapshot, snapshot_in, sub_meta, titled, utc, within,
 };
 use crate::island::rows::*;
 use crate::island::*;
+use crate::period::Period;
 
 #[test]
-fn the_running_session_with_the_latest_activity_comes_first() {
+fn running_rows_order_by_period_cost_then_name() {
     let late = running("late", OPUS, utc("2026-11-30T10:07:00Z"), 1);
     let early = running("early", OPUS, utc("2026-11-30T10:05:00Z"), 1);
-    let snapshot = snapshot(&[early, late], &[], "2026-11-30T10:08:00Z", 0);
-    assert_eq!(snapshot.rows.len(), 2);
-    assert_eq!(snapshot.rows[0].name, "late");
-    assert_eq!(
-        snapshot.rows[0].last_activity,
-        Some(utc("2026-11-30T10:07:00Z"))
-    );
+    let big = running("big", OPUS, utc("2026-11-30T10:01:00Z"), 3);
+    let idle = finished("idle", OPUS, utc("2026-11-30T10:07:30Z"), 9);
+    let snapshot = snapshot(&[late, early, big, idle], &[], "2026-11-30T10:08:00Z", 0);
+    let names: Vec<&str> = snapshot.rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["big", "early", "late", "idle"]);
 }
 
 #[test]
-fn a_running_session_from_yesterday_is_still_a_row() {
-    let night = running("night", OPUS, utc("2026-12-01T23:58:00Z"), 2);
-    let snapshot = snapshot(&[night], &[], "2026-12-02T00:03:00Z", 0);
-    assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.rows[0].name, "night");
-    match &snapshot.collapsed {
-        Collapsed::Running {
-            count, total_usd, ..
-        } => {
-            assert_eq!(*count, 1);
-            assert!(within(*total_usd, 2.0), "{total_usd:?}");
-        }
-        other => panic!("expected a running collapse, got {other:?}"),
+fn idle_rows_order_by_recent_activity() {
+    let old = finished("old", OPUS, utc("2026-11-30T10:00:00Z"), 1);
+    let new = finished("new", OPUS, utc("2026-11-30T10:30:00Z"), 1);
+    let snapshot = snapshot(&[old, new], &[], "2026-11-30T12:00:00Z", 0);
+    let names: Vec<&str> = snapshot.rows.iter().map(|row| row.name.as_str()).collect();
+    assert_eq!(names, ["new", "old"]);
+}
+
+#[test]
+fn a_running_session_from_yesterday_keeps_its_row_and_costs_what_the_period_holds() {
+    for (period, expected) in [
+        (Period::Today, 0.0),
+        (Period::Hours24, 2.0),
+        (Period::Days7, 2.0),
+    ] {
+        let night = running("night", OPUS, utc("2026-12-01T23:58:00Z"), 2);
+        let snapshot = snapshot_in(&[night], "2026-12-02T00:03:00Z", period);
+        assert_eq!(snapshot.rows.len(), 1, "{period:?}");
+        assert_eq!(snapshot.rows[0].name, "night", "{period:?}");
+        assert!(
+            within(snapshot.rows[0].cost_usd, expected),
+            "{period:?}: {:?}",
+            snapshot.rows[0].cost_usd
+        );
+        let (_, _, count) = running_collapse(&snapshot);
+        assert_eq!(count, 1, "{period:?}");
+    }
+}
+
+#[test]
+fn a_session_is_listed_when_its_last_activity_is_inside_the_period() {
+    let night = finished("night", OPUS, utc("2026-12-01T23:00:00Z"), 1);
+    for (period, listed) in [
+        (Period::Today, 0),
+        (Period::Hours24, 1),
+        (Period::Days7, 1),
+        (Period::Days30, 1),
+    ] {
+        let snapshot = snapshot_in(std::slice::from_ref(&night), "2026-12-02T10:00:00Z", period);
+        assert_eq!(snapshot.rows.len(), listed, "{period:?}");
     }
 }
 

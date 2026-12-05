@@ -176,6 +176,7 @@ component SessionRow inherits Rectangle {
 
 export component IslandPanel inherits VerticalLayout {
     in property <[RowView]> rows;
+    in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
     in property <string> font-family;
     in property <[BarView]> bars;
@@ -206,7 +207,7 @@ export component IslandPanel inherits VerticalLayout {
         speed-glyphs: row.speed-glyphs;
     }
     if root.rows.length == 0 : Text {
-        text: "No sessions today";
+        text: root.rows-empty-text;
         color: Theme.secondary;
         font-size: 13px;
     }

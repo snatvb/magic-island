@@ -1,8 +1,9 @@
 use crate::island::fixtures::{
-    OPUS, child_of_parent, finished, link, linked, opencode_finished, opencode_running, running,
-    running_collapse, utc, within,
+    OPUS, child_of_parent, finished, link, linked, linked_in, opencode_finished, opencode_running,
+    running, running_collapse, utc, within,
 };
 use crate::island::*;
+use crate::period::Period;
 
 #[test]
 fn a_chain_folds_into_the_topmost_present_parent() {
@@ -72,13 +73,13 @@ fn folding_leaves_the_day_and_week_totals_alone() {
     let folded = linked(&sessions(), &child_of_parent(), "2026-12-02T12:00:00Z");
     let plain = linked(&sessions(), &[], "2026-12-02T12:00:00Z");
     assert_eq!(folded.rows.len(), 1);
-    assert!(within(folded.rows[0].cost_usd, 5.0));
+    assert!(within(folded.rows[0].cost_usd, 2.0));
     assert!(within(folded.today_usd, 2.0));
     assert!(within(folded.week_usd, 5.0));
     assert!(within(folded.today_usd, plain.today_usd));
     assert!(within(folded.week_usd, plain.week_usd));
     assert_eq!(folded.models_seen, plain.models_seen);
-    assert_eq!(folded.collapsed, Collapsed::Idle { today_usd: 2.0 });
+    assert_eq!(folded.collapsed, Collapsed::Idle { usd: Some(2.0) });
 }
 
 #[test]
@@ -88,7 +89,7 @@ fn a_parent_from_yesterday_shows_today_through_its_child() {
     let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1);
     assert_eq!(snapshot.rows[0].name, "parent");
-    assert!(within(snapshot.rows[0].cost_usd, 5.0));
+    assert!(within(snapshot.rows[0].cost_usd, 3.0));
 }
 
 #[test]
@@ -164,7 +165,12 @@ fn a_child_under_two_parents_folds_into_the_last_linked_one() {
 fn a_parent_from_the_seven_days_lends_its_row_to_the_child() {
     let parent = finished("parent", OPUS, utc("2026-11-29T20:00:00Z"), 50);
     let child = opencode_running("ses_child", utc("2026-12-02T11:58:00Z"), 3);
-    let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+    let snapshot = linked_in(
+        &[parent, child],
+        &child_of_parent(),
+        "2026-12-02T12:00:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert_eq!(snapshot.rows[0].name, "parent");
     assert_eq!(snapshot.rows[0].provider, Provider::Claude);
@@ -219,7 +225,12 @@ fn a_chain_whose_top_is_at_the_seven_day_start_roots_at_it() {
         ),
         link((Provider::Claude, "middle"), (Provider::Claude, "top")),
     ];
-    let snapshot = linked(&[leaf, middle, top], &links, "2026-12-02T12:00:00Z");
+    let snapshot = linked_in(
+        &[leaf, middle, top],
+        &links,
+        "2026-12-02T12:00:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert_eq!(snapshot.rows[0].name, "top");
     assert!(within(snapshot.rows[0].cost_usd, 56.0));
@@ -236,7 +247,12 @@ fn a_cycle_with_both_members_in_the_seven_days_roots_at_the_lowest_key() {
         link((Provider::Claude, "bb"), (Provider::Claude, "aa")),
         link((Provider::OpenCode, "ses_e"), (Provider::Claude, "aa")),
     ];
-    let snapshot = linked(&[old, fresh, entry], &links, "2026-12-02T12:00:00Z");
+    let snapshot = linked_in(
+        &[old, fresh, entry],
+        &links,
+        "2026-12-02T12:00:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert_eq!(snapshot.rows[0].name, "aa");
     assert!(within(snapshot.rows[0].cost_usd, 56.0));
@@ -252,7 +268,12 @@ fn a_cycle_of_seven_day_members_takes_its_entry() {
         link((Provider::Claude, "bb"), (Provider::Claude, "aa")),
         link((Provider::OpenCode, "ses_e"), (Provider::Claude, "aa")),
     ];
-    let snapshot = linked(&[a, b, entry], &links, "2026-12-02T12:00:00Z");
+    let snapshot = linked_in(
+        &[a, b, entry],
+        &links,
+        "2026-12-02T12:00:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert_eq!(snapshot.rows[0].name, "aa");
     assert_eq!(snapshot.rows[0].provider, Provider::Claude);
@@ -263,7 +284,12 @@ fn a_cycle_of_seven_day_members_takes_its_entry() {
 fn a_parent_running_across_midnight_stays_the_root() {
     let parent = running("parent", OPUS, utc("2026-11-29T23:59:30Z"), 2);
     let child = opencode_running("ses_child", utc("2026-11-30T00:00:30Z"), 3);
-    let snapshot = linked(&[parent, child], &child_of_parent(), "2026-11-30T00:01:00Z");
+    let snapshot = linked_in(
+        &[parent, child],
+        &child_of_parent(),
+        "2026-11-30T00:01:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert_eq!(snapshot.rows[0].name, "parent");
     let (_, total, count) = running_collapse(&snapshot);
@@ -275,7 +301,12 @@ fn a_parent_running_across_midnight_stays_the_root() {
 fn a_parent_active_exactly_at_the_seven_day_start_is_a_root() {
     let parent = finished("parent", OPUS, utc("2026-11-26T00:00:00Z"), 2);
     let child = opencode_finished("ses_child", utc("2026-12-02T11:00:00Z"), 3);
-    let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+    let snapshot = linked_in(
+        &[parent, child],
+        &child_of_parent(),
+        "2026-12-02T12:00:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert_eq!(snapshot.rows[0].name, "parent");
     assert!(within(snapshot.rows[0].cost_usd, 5.0));
@@ -285,7 +316,12 @@ fn a_parent_active_exactly_at_the_seven_day_start_is_a_root() {
 fn a_child_from_the_seven_day_start_folds_into_a_today_parent() {
     let parent = finished("parent", OPUS, utc("2026-12-02T11:00:00Z"), 2);
     let child = opencode_finished("ses_child", utc("2026-11-26T00:00:00Z"), 40);
-    let snapshot = linked(&[parent, child], &child_of_parent(), "2026-12-02T12:00:00Z");
+    let snapshot = linked_in(
+        &[parent, child],
+        &child_of_parent(),
+        "2026-12-02T12:00:00Z",
+        Period::Days7,
+    );
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     assert!(
         within(snapshot.rows[0].cost_usd, 42.0),

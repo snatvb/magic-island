@@ -1,11 +1,14 @@
 use super::*;
 use crate::bridge::RingTone;
+use crate::bridge::UNKNOWN_TOTAL;
 use magic_island_core::limits::LimitKind;
+use magic_island_core::period::Period;
 use std::collections::BTreeSet;
 
 fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
     IslandSnapshot {
         collapsed,
+        period: Period::default(),
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
@@ -97,8 +100,23 @@ fn a_running_snapshot_shows_marks_dollars_count_and_ring() {
 }
 
 #[test]
+fn an_idle_pill_without_a_total_shows_a_dash() {
+    let snapshot = snapshot(Collapsed::Idle { usd: None }, LimitRings::default());
+    let view = collapsed_view(
+        &snapshot,
+        LimitRingMode::Off,
+        OuterRing::FiveHour,
+        false,
+        IslandSpeedMode::Throughput,
+        TimeMark::Off,
+    );
+    assert_eq!(view.amount, UNKNOWN_TOTAL);
+    assert!(!view.running);
+}
+
+#[test]
 fn an_idle_snapshot_shows_todays_dollars_alone() {
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 214.73 }, LimitRings::default());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(214.73) }, LimitRings::default());
     assert_eq!(
         collapsed_view(
             &snapshot,
@@ -125,7 +143,7 @@ fn an_idle_snapshot_shows_todays_dollars_alone() {
 #[test]
 fn a_known_ring_at_zero_used_is_full() {
     let snapshot = snapshot(
-        Collapsed::Idle { today_usd: 0.0 },
+        Collapsed::Idle { usd: Some(0.0) },
         LimitRings {
             five_hour: None,
             week: None,
@@ -152,7 +170,7 @@ fn a_known_ring_at_zero_used_is_full() {
 
 #[test]
 fn both_mode_draws_the_five_hour_outside_and_the_week_inside() {
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, two_windows());
     let view = collapsed_view(
         &snapshot,
         LimitRingMode::Both,
@@ -182,7 +200,7 @@ fn both_mode_draws_the_five_hour_outside_and_the_week_inside() {
 
 #[test]
 fn the_outer_ring_choice_moves_the_week_outside_and_the_five_hour_inside() {
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, two_windows());
     let view = collapsed_view(
         &snapshot,
         LimitRingMode::Both,
@@ -211,7 +229,7 @@ fn the_outer_ring_choice_moves_the_week_outside_and_the_five_hour_inside() {
 
 #[test]
 fn each_single_mode_shows_only_its_own_window() {
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, two_windows());
     let five = collapsed_view(
         &snapshot,
         LimitRingMode::FiveHour,
@@ -270,7 +288,7 @@ fn each_single_mode_shows_only_its_own_window() {
 
 #[test]
 fn off_mode_shows_no_ring_at_all() {
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, two_windows());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, two_windows());
     let view = collapsed_view(
         &snapshot,
         LimitRingMode::Off,
@@ -287,7 +305,7 @@ fn off_mode_shows_no_ring_at_all() {
 #[test]
 fn an_unknown_side_keeps_only_its_track() {
     let snapshot = snapshot(
-        Collapsed::Idle { today_usd: 0.0 },
+        Collapsed::Idle { usd: Some(0.0) },
         LimitRings {
             five_hour: Some(ring(60.0)),
             week: None,
@@ -369,7 +387,7 @@ fn the_island_carries_the_live_speed_only_while_something_runs() {
         TimeMark::On,
     );
     assert_eq!(view.speed, "240 t/s");
-    let mut idle = snapshot(Collapsed::Idle { today_usd: 5.0 }, LimitRings::default());
+    let mut idle = snapshot(Collapsed::Idle { usd: Some(5.0) }, LimitRings::default());
     idle.live_tokens_per_second = Some(240.0);
     let view = collapsed_view(
         &idle,

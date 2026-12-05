@@ -2152,7 +2152,8 @@ fn the_card_never_covers_the_hover_line_and_stays_in_the_content() {
 
 fn plain_snapshot() -> IslandSnapshot {
     IslandSnapshot {
-        collapsed: Collapsed::Idle { today_usd: 0.0 },
+        period: magic_island_core::period::Period::default(),
+        collapsed: Collapsed::Idle { usd: Some(0.0) },
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),

@@ -103,12 +103,15 @@ fn random_session_sets_keep_shares_and_totals_in_both_windows() {
         let sessions = random_sessions(&mut rng, now, count);
         let snapshot = build_snapshot(
             &sessions,
-            &[],
-            &prices,
-            &[],
-            now,
-            &tz(hours),
-            SpeedWindows::default(),
+            SnapshotInput {
+                links: &[],
+                prices: &prices,
+                limits: &[],
+                now,
+                tz: &tz(hours),
+                windows: SpeedWindows::default(),
+                period: Period::default(),
+            },
         );
         let what = format!("round {round}");
         assert_shares_well_formed(

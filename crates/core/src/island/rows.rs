@@ -1,7 +1,9 @@
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 
+use crate::period::PeriodWindow;
 use crate::pricing::PriceTable;
 use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::SpeedWindow;
@@ -15,6 +17,14 @@ mod tests;
 
 pub const MAX_ROWS: usize = 8;
 
+#[derive(Clone, Copy)]
+pub(super) struct RowContext<'a> {
+    pub(super) prices: &'a PriceTable,
+    pub(super) now: DateTime<Utc>,
+    pub(super) speed: SpeedWindow,
+    pub(super) cost: PeriodWindow,
+}
+
 pub(super) struct Candidate {
     pub(super) row: SessionRow,
     pub(super) running: bool,
@@ -22,13 +32,27 @@ pub(super) struct Candidate {
     pub(super) running_providers: BTreeSet<Provider>,
 }
 
+impl Candidate {
+    pub(super) fn listed_in(&self, window: PeriodWindow) -> bool {
+        self.running
+            || self
+                .row
+                .last_activity
+                .is_some_and(|at| at >= window.start && at < window.end)
+    }
+}
+
 pub(super) fn thread_candidate(
     root: &Session,
     members: &[&Session],
-    prices: &PriceTable,
-    now: DateTime<Utc>,
-    row_window: SpeedWindow,
+    context: RowContext<'_>,
 ) -> Candidate {
+    let RowContext {
+        prices,
+        now,
+        speed: row_window,
+        cost,
+    } = context;
     let running_since = members
         .iter()
         .filter_map(|member| member.running_since(now))
@@ -43,7 +67,7 @@ pub(super) fn thread_candidate(
         .fold(AnswerSpeed::default(), |total, member| {
             total.joined(&member.answer_speed_between(now - window_delta(row_window), now))
         });
-    let children = running_children(root, members, prices, now, row_window);
+    let children = running_children(root, members, context);
     let own_turns = members
         .iter()
         .filter(|member| member.turn().running_since(now).is_some())
@@ -66,7 +90,10 @@ pub(super) fn thread_candidate(
             model: root
                 .model()
                 .map_or_else(String::new, |model| short_model(prices, model)),
-            cost_usd: members.iter().map(|member| member.cost_total(prices)).sum(),
+            cost_usd: members
+                .iter()
+                .map(|member| member.cost_between(prices, cost.start, cost.end))
+                .sum(),
             tokens_per_second: running_since.and(thread_speed.tokens_per_second()),
             running_since,
             last_activity: members
@@ -84,29 +111,27 @@ pub(super) fn thread_candidate(
 fn running_children(
     root: &Session,
     members: &[&Session],
-    prices: &PriceTable,
-    now: DateTime<Utc>,
-    row_window: SpeedWindow,
+    context: RowContext<'_>,
 ) -> Vec<SessionRow> {
     let root_key = session_key(root);
     let mut children: Vec<SessionRow> = members
         .iter()
         .filter(|member| session_key(member) != root_key)
-        .filter(|member| member.running_since(now).is_some())
-        .map(|member| member_row(member, prices, now, row_window))
+        .filter(|member| member.running_since(context.now).is_some())
+        .map(|member| member_row(member, context))
         .collect();
     for member in members {
         children.extend(
             member
-                .running_subagents(now)
+                .running_subagents(context.now)
                 .into_iter()
-                .map(|subagent| subagent_row(member, subagent, prices, now, row_window)),
+                .map(|subagent| subagent_row(member, subagent, context)),
         );
         children.extend(
             member
-                .running_sub_sessions(now)
+                .running_sub_sessions(context.now)
                 .into_iter()
-                .map(|sub_session| sub_session_row(member, sub_session, prices)),
+                .map(|sub_session| sub_session_row(member, sub_session, context.prices)),
         );
     }
     children.sort_by(|a, b| {
@@ -120,9 +145,7 @@ fn running_children(
 fn subagent_row(
     member: &Session,
     subagent: SubagentRunning<'_>,
-    prices: &PriceTable,
-    now: DateTime<Utc>,
-    row_window: SpeedWindow,
+    context: RowContext<'_>,
 ) -> SessionRow {
     SessionRow {
         id: format!("{}/{}", member.id(), subagent.agent),
@@ -130,10 +153,14 @@ fn subagent_row(
         name: subagent.name,
         model: subagent
             .model
-            .map_or_else(String::new, |model| short_model(prices, model)),
-        cost_usd: member.subagent_cost(subagent.agent, prices),
+            .map_or_else(String::new, |model| short_model(context.prices, model)),
+        cost_usd: member.subagent_cost(subagent.agent, context.prices),
         tokens_per_second: member
-            .subagent_answer_speed(subagent.agent, now - window_delta(row_window), now)
+            .subagent_answer_speed(
+                subagent.agent,
+                context.now - window_delta(context.speed),
+                context.now,
+            )
             .tokens_per_second(),
         running_since: Some(subagent.running_since),
         last_activity: subagent.last_activity,
@@ -161,37 +188,37 @@ fn sub_session_row(
     }
 }
 
-fn member_row(
-    member: &Session,
-    prices: &PriceTable,
-    now: DateTime<Utc>,
-    row_window: SpeedWindow,
-) -> SessionRow {
+fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
     SessionRow {
         id: member.id().to_string(),
         provider: member.provider(),
         name: member.name(),
         model: member
             .model()
-            .map_or_else(String::new, |model| short_model(prices, model)),
-        cost_usd: member.cost_total(prices),
-        tokens_per_second: running_speed(member, now, row_window),
-        running_since: member.running_since(now),
+            .map_or_else(String::new, |model| short_model(context.prices, model)),
+        cost_usd: member.cost_total(context.prices),
+        tokens_per_second: running_speed(member, context.now, context.speed),
+        running_since: member.running_since(context.now),
         last_activity: member.last_activity(),
         children: Vec::new(),
     }
 }
 
 pub(super) fn ordered_rows(mut candidates: Vec<Candidate>) -> Vec<SessionRow> {
-    candidates.sort_by(|a, b| {
-        b.running
-            .cmp(&a.running)
-            .then_with(|| b.row.last_activity.cmp(&a.row.last_activity))
-            .then_with(|| a.row.name.cmp(&b.row.name))
-    });
+    candidates.sort_by(row_order);
     candidates.truncate(MAX_ROWS);
     candidates
         .into_iter()
         .map(|candidate| candidate.row)
         .collect()
+}
+
+fn row_order(a: &Candidate, b: &Candidate) -> Ordering {
+    match (a.running, b.running) {
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (true, true) => b.row.cost_usd.total_cmp(&a.row.cost_usd),
+        (false, false) => b.row.last_activity.cmp(&a.row.last_activity),
+    }
+    .then_with(|| a.row.name.cmp(&b.row.name))
 }

@@ -1,9 +1,11 @@
+mod empty_text;
 mod mark_edge;
 
 use super::*;
-use crate::OdometerGlyph;
 use crate::presence_driver::{presence_frame, presence_target};
-use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow};
+use crate::{BarView, OdometerGlyph};
+use chrono::TimeDelta;
+use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::settings::{Choice, LimitRingMode, OuterRing};
 use magic_island_core::spring::SpringValue;
@@ -22,6 +24,7 @@ fn show_expanded(island: &IslandWindow, view: &ExpandedView) {
 fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
     IslandSnapshot {
         collapsed,
+        period: Period::default(),
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
@@ -179,7 +182,7 @@ fn show_collapsed_puts_the_speed_text_on_the_island() {
     show_collapsed(
         &island,
         &collapsed_view(
-            &snapshot(Collapsed::Idle { today_usd: 1.0 }, LimitRings::default()),
+            &snapshot(Collapsed::Idle { usd: Some(1.0) }, LimitRings::default()),
             LimitRingMode::Off,
             OuterRing::FiveHour,
             true,
@@ -347,7 +350,7 @@ fn the_end_of_a_run_drops_the_held_speed_and_the_next_run_starts_blank() {
     assert_eq!(switches.collapsed(&measured).speed, "240 t/s");
     let gap = live_running_snapshot(None);
     assert_eq!(switches.collapsed(&gap).speed, "240 t/s");
-    let stopped = snapshot(Collapsed::Idle { today_usd: 1.0 }, LimitRings::default());
+    let stopped = snapshot(Collapsed::Idle { usd: Some(1.0) }, LimitRings::default());
     assert_eq!(switches.collapsed(&stopped).speed, "");
     assert_eq!(
         switches.collapsed(&gap).speed,
@@ -1236,7 +1239,7 @@ fn the_display_switches_answer_for_the_whole_view() {
 
 #[test]
 fn the_limit_ring_switches_answer_for_the_island() {
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, two_windows());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(1.0) }, two_windows());
     let now = utc("2026-11-25T06:20:00Z");
     let five_outside = switches(
         ShareRings::Off,
@@ -1446,7 +1449,7 @@ fn the_island_rings_render_the_reviewed_pixels() {
     ];
     let mut found = Vec::new();
     for (label, rings, mode, outer) in cases {
-        let snapshot = snapshot(Collapsed::Idle { today_usd: 1.0 }, rings);
+        let snapshot = snapshot(Collapsed::Idle { usd: Some(1.0) }, rings);
         let view = collapsed_view(
             &snapshot,
             mode,
@@ -1469,7 +1472,7 @@ fn the_island_rings_render_the_reviewed_pixels() {
         "the island ring render changed for {changed:?}"
     );
     let snapshot = snapshot(
-        Collapsed::Idle { today_usd: 1.0 },
+        Collapsed::Idle { usd: Some(1.0) },
         limits_of(Some(40.0), Some(10.0)),
     );
     show_collapsed(
@@ -1496,7 +1499,7 @@ fn ring_mark_view(time_left: f64) -> CollapsedView {
     five.time_left_percent = time_left;
     collapsed_view(
         &snapshot(
-            Collapsed::Idle { today_usd: 1.0 },
+            Collapsed::Idle { usd: Some(1.0) },
             LimitRings {
                 five_hour: None,
                 week: None,
@@ -1538,7 +1541,7 @@ fn mark_render_view(mode: LimitRingMode) -> CollapsedView {
     week.time_left_percent = 90.0;
     collapsed_view(
         &snapshot(
-            Collapsed::Idle { today_usd: 46.18 },
+            Collapsed::Idle { usd: Some(46.18) },
             LimitRings {
                 five_hour: Some(five.clone()),
                 week: Some(week),
@@ -1561,7 +1564,7 @@ fn a_time_mark_inside_a_white_remaining_arc_is_drawn_in_soft_white() {
     five.time_left_percent = 25.0;
     let view = collapsed_view(
         &snapshot(
-            Collapsed::Idle { today_usd: 1.0 },
+            Collapsed::Idle { usd: Some(1.0) },
             LimitRings {
                 five_hour: None,
                 week: None,
@@ -1606,7 +1609,7 @@ fn a_time_mark_on_the_round_cap_of_a_white_arc_is_drawn_in_soft_white() {
     five.time_left_percent = 81.0;
     let view = collapsed_view(
         &snapshot(
-            Collapsed::Idle { today_usd: 1.0 },
+            Collapsed::Idle { usd: Some(1.0) },
             LimitRings {
                 five_hour: None,
                 week: None,
@@ -1653,7 +1656,7 @@ fn time_mark_view(used: f64, time_left: f64, has_inner: bool, mark: TimeMark) ->
         }
     };
     collapsed_view(
-        &snapshot(Collapsed::Idle { today_usd: 1.0 }, rings),
+        &snapshot(Collapsed::Idle { usd: Some(1.0) }, rings),
         if has_inner {
             LimitRingMode::Both
         } else {
@@ -1758,7 +1761,7 @@ fn the_time_mark_draws_a_white_tick_only_at_the_time_left_angle() {
         five.time_left_percent = 25.0;
         let off = collapsed_view(
             &snapshot(
-                Collapsed::Idle { today_usd: 1.0 },
+                Collapsed::Idle { usd: Some(1.0) },
                 LimitRings {
                     five_hour: None,
                     week: None,
@@ -1846,7 +1849,7 @@ fn the_time_mark_switch_clears_the_marks_of_both_ring_sides() {
     let mut week = week_ring(20.0);
     week.time_left_percent = 40.0;
     let snapshot = snapshot(
-        Collapsed::Idle { today_usd: 1.0 },
+        Collapsed::Idle { usd: Some(1.0) },
         LimitRings {
             five_hour: Some(five),
             week: Some(week),
@@ -1879,7 +1882,7 @@ fn the_time_mark_switch_clears_the_marks_of_both_ring_sides() {
 fn the_spinner_shows_while_the_first_limits_load() {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
-    let snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+    let snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     for mode in [LimitRingMode::Both, LimitRingMode::Fuller] {
         show_collapsed(
             &island,
@@ -2071,7 +2074,7 @@ fn arc_fit(arc: &RingSample, track: &RingSample, band: (f32, f32)) -> (usize, us
 
 fn idle_view(mode: LimitRingMode, rings: LimitRings) -> CollapsedView {
     collapsed_view(
-        &snapshot(Collapsed::Idle { today_usd: 1.0 }, rings),
+        &snapshot(Collapsed::Idle { usd: Some(1.0) }, rings),
         mode,
         OuterRing::FiveHour,
         false,
@@ -2302,25 +2305,9 @@ fn limit_bar(
 
 fn expanded(rows: Vec<SessionRow>, bars: Vec<LimitBar>) -> ExpandedView {
     let snapshot = IslandSnapshot {
-        collapsed: Collapsed::Idle { today_usd: 0.0 },
-        live_tokens_per_second: None,
-        combined: None,
         rows,
         bars,
-        model_bars: Vec::new(),
-        rings: LimitRings::default(),
-        today_usd: 0.0,
-        week_usd: 0.0,
-        month_usd: None,
-        today_models: Vec::new(),
-        today_agents: Vec::new(),
-        week_models: Vec::new(),
-        week_agents: Vec::new(),
-        month_models: Vec::new(),
-        month_agents: Vec::new(),
-        unpriced_models: BTreeSet::new(),
-        models_seen: BTreeSet::new(),
-        reported_models: BTreeSet::new(),
+        ..snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default())
     };
     expanded_view(
         &snapshot,
@@ -2800,7 +2787,7 @@ fn a_snapshot_without_rows_or_bars_expands_to_nothing() {
 
 #[test]
 fn the_today_and_week_totals_are_formatted_as_dollars() {
-    let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, LimitRings::default());
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(34.0) }, LimitRings::default());
     snapshot.today_usd = 34.0;
     snapshot.week_usd = 219.53;
     let view = expanded_view(
@@ -2816,7 +2803,7 @@ fn the_today_and_week_totals_are_formatted_as_dollars() {
 
 #[test]
 fn the_footer_carries_three_totals_and_a_dash_while_the_month_is_unknown() {
-    let mut snapshot = snapshot(Collapsed::Idle { today_usd: 34.0 }, LimitRings::default());
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(34.0) }, LimitRings::default());
     snapshot.today_usd = 34.0;
     snapshot.week_usd = 219.53;
     let unknown = expanded_view(
@@ -2841,7 +2828,7 @@ fn the_footer_carries_three_totals_and_a_dash_while_the_month_is_unknown() {
 }
 
 fn snapshot_with_rows(rows: Vec<SessionRow>) -> IslandSnapshot {
-    let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.rows = rows;
     snapshot
 }
@@ -2913,21 +2900,21 @@ fn token_share_list(entries: &[(&str, u64)]) -> Vec<Share> {
 }
 
 fn ring_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
-    let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = share_list(models);
     snapshot.week_agents = share_list(agents);
     snapshot
 }
 
 fn token_snapshot(models: &[(&str, u64)], agents: &[(&str, u64)]) -> IslandSnapshot {
-    let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = token_share_list(models);
     snapshot.week_agents = token_share_list(agents);
     snapshot
 }
 
 fn month_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
-    let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.month_usd = Some(models.iter().map(|(_, usd)| *usd).sum());
     snapshot.month_models = share_list(models);
     snapshot.month_agents = share_list(agents);
@@ -3506,7 +3493,7 @@ fn compact_money_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
 fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mode() {
     let paid = [("opus", 6.0), ("sonnet", 3.0), ("qwen3.8-flash-next", 0.4)];
     let mixed = {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+        let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
         snapshot.week_models = vec![
             Share {
                 label: "opus".to_string(),
@@ -3544,7 +3531,7 @@ fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mod
         snapshot
     };
     let without_free = {
-        let mut snapshot = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+        let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
         snapshot.week_models = paid
             .into_iter()
             .map(|(label, usd)| Share {
@@ -3575,7 +3562,7 @@ fn the_off_island_is_narrower_than_the_fuller_island_by_the_ring_box_and_its_pad
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let snapshot = snapshot(
-        Collapsed::Idle { today_usd: 0.0 },
+        Collapsed::Idle { usd: Some(0.0) },
         LimitRings {
             five_hour: Some(ring(60.0)),
             week: None,
@@ -4088,7 +4075,7 @@ fn a_share_too_small_to_draw_is_left_out_of_the_slices_but_stays_in_the_legend()
 fn unknown_limits_keep_the_ring_slot_in_every_mode_but_off() {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
-    let unknown = snapshot(Collapsed::Idle { today_usd: 0.0 }, LimitRings::default());
+    let unknown = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     show_collapsed(
         &island,
         &collapsed_view(

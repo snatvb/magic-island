@@ -3,7 +3,7 @@ use magic_island_core::money::format_usd;
 use magic_island_core::session::Provider;
 use magic_island_core::settings::{IslandSpeedMode, LimitRingMode, OuterRing, TimeMark};
 
-use super::{RingView, provider_key, ring_marked, ring_view, speed_amount};
+use super::{RingView, provider_key, ring_marked, ring_view, speed_amount, usd_text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollapsedView {
@@ -64,7 +64,7 @@ pub fn collapsed_view(
                 .map(|provider| provider_key(*provider).to_string())
                 .collect(),
         ),
-        Collapsed::Idle { today_usd } => (false, format_usd(*today_usd), 0, Vec::new()),
+        Collapsed::Idle { usd } => (false, usd_text(*usd), 0, Vec::new()),
     };
     let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
     let (outer_ring, inner_ring) = match time_mark {

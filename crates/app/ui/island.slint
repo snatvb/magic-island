@@ -47,6 +47,7 @@ export component IslandWindow inherits Window {
     in property <bool> ring-inner-mark-known;
     in property <float> ring-inner-mark;
     in property <[RowView]> rows;
+    in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
     in property <[BarView]> bars;
     in property <[OdometerGlyph]> today-glyphs;
@@ -285,6 +286,7 @@ export component IslandWindow inherits Window {
                 padding: root.panel-padding;
                 spacing: 6px;
                 rows: root.rows;
+                rows-empty-text: root.rows-empty-text;
                 rows-speed-column: root.rows-speed-column;
                 font-family: root.default-font-family;
                 bars: root.bars;

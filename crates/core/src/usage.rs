@@ -409,9 +409,10 @@ fn hour_buckets<Tz: TimeZone>(
 mod tests {
     use super::*;
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-    use crate::island::{LEDGER_MONTH_DAYS, build_snapshot, fill_month};
+    use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, build_snapshot, fill_month};
     use crate::ledger::LedgerDay;
     use crate::opencode::OpenCodeAnswer;
+    use crate::period::Period;
     use crate::pricing::{ModelPrice, Speed};
     use crate::session::Stream;
     use crate::settings::SpeedWindows;
@@ -843,12 +844,15 @@ mod tests {
         );
         let mut snapshot = build_snapshot(
             [&daily].iter().copied(),
-            &[],
-            &flat_prices(),
-            &[],
-            now,
-            &tz(0),
-            SpeedWindows::default(),
+            SnapshotInput {
+                links: &[],
+                prices: &flat_prices(),
+                limits: &[],
+                now,
+                tz: &tz(0),
+                windows: SpeedWindows::default(),
+                period: Period::default(),
+            },
         );
         fill_month(
             &mut snapshot,

@@ -1,8 +1,9 @@
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::island::*;
-use crate::ledger::Ledger;
 use crate::ledger::summarize_day;
+use crate::ledger::{Ledger, day_bounds};
 use crate::opencode::OpenCodeAnswer;
+use crate::period::Period;
 use crate::pricing::{ModelPrice, Speed, TokenUsage};
 use crate::session::{Stream, SubagentMeta};
 use chrono::FixedOffset;
@@ -131,12 +132,15 @@ pub(crate) fn snapshot_with_windows(
 ) -> IslandSnapshot {
     build_snapshot(
         sessions,
-        &[],
-        &prices(),
-        limits,
-        utc(now),
-        &tz(offset),
-        windows,
+        SnapshotInput {
+            links: &[],
+            prices: &prices(),
+            limits,
+            now: utc(now),
+            tz: &tz(offset),
+            windows,
+            period: Period::default(),
+        },
     )
 }
 
@@ -226,15 +230,31 @@ pub(crate) fn opencode_finished(id: &str, at: DateTime<Utc>, usd: u64) -> Sessio
 }
 
 pub(crate) fn linked(sessions: &[Session], links: &[SessionLink], now: &str) -> IslandSnapshot {
+    linked_in(sessions, links, now, Period::default())
+}
+
+pub(crate) fn linked_in(
+    sessions: &[Session],
+    links: &[SessionLink],
+    now: &str,
+    period: Period,
+) -> IslandSnapshot {
     build_snapshot(
         sessions,
-        links,
-        &prices(),
-        &[],
-        utc(now),
-        &tz(0),
-        SpeedWindows::default(),
+        SnapshotInput {
+            links,
+            prices: &prices(),
+            limits: &[],
+            now: utc(now),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period,
+        },
     )
+}
+
+pub(crate) fn snapshot_in(sessions: &[Session], now: &str, period: Period) -> IslandSnapshot {
+    linked_in(sessions, &[], now, period)
 }
 
 pub(crate) fn running_collapse(snapshot: &IslandSnapshot) -> (Vec<Provider>, f64, usize) {
@@ -337,12 +357,15 @@ pub(crate) fn share_prices() -> PriceTable {
 pub(crate) fn share_snapshot(sessions: &[Session], now: &str) -> IslandSnapshot {
     build_snapshot(
         sessions,
-        &[],
-        &share_prices(),
-        &[],
-        utc(now),
-        &tz(0),
-        SpeedWindows::default(),
+        SnapshotInput {
+            links: &[],
+            prices: &share_prices(),
+            limits: &[],
+            now: utc(now),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period: Period::default(),
+        },
     )
 }
 

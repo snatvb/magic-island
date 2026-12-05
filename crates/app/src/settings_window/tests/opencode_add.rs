@@ -1,4 +1,6 @@
 use super::*;
+use magic_island_core::island::SnapshotInput;
+use magic_island_core::period::Period;
 
 fn panel_now() -> DateTime<Utc> {
     DateTime::parse_from_rfc3339("2026-11-25T10:05:00Z")
@@ -30,12 +32,15 @@ fn island_snapshot(answers: &[OpenCodeAnswer], file: &Path) -> IslandSnapshot {
     prices.set_overrides(config::load_settings(Some(file)).settings.prices);
     build_snapshot(
         store.sessions(),
-        &[],
-        &prices,
-        &[],
-        panel_now(),
-        &Utc,
-        SpeedWindows::default(),
+        SnapshotInput {
+            links: &[],
+            prices: &prices,
+            limits: &[],
+            now: panel_now(),
+            tz: &Utc,
+            windows: SpeedWindows::default(),
+            period: Period::default(),
+        },
     )
 }
 

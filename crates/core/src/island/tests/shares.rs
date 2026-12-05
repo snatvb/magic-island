@@ -148,7 +148,7 @@ fn opencode_week_shares_follow_the_model_of_each_answer() {
 }
 
 #[test]
-fn week_shares_use_the_answers_money_never_the_agents_session_total() {
+fn today_shares_use_the_answers_money_never_the_agents_session_total() {
     let mut session = Session::new(Provider::OpenCode, "ses_oc".to_string());
     session.apply_opencode(&answer(
         "gateway/claude-opus-5-5",
@@ -169,8 +169,8 @@ fn week_shares_use_the_answers_money_never_the_agents_session_total() {
     let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1);
     assert!(
-        within(snapshot.rows[0].cost_usd, 9.0),
-        "the row must still show the agent's own total, {:?}",
+        within(snapshot.rows[0].cost_usd, 1.0),
+        "the row shows the money of the period, {:?}",
         snapshot.rows[0].cost_usd
     );
     assert!(within(snapshot.week_usd, 2.0));

@@ -2,9 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
-use crate::ledger::day_bounds;
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
-use crate::period::Period;
+use crate::period::{Period, PeriodWindow};
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
 use crate::settings::SpeedWindows;
@@ -20,7 +19,7 @@ mod threads;
 
 pub use month::*;
 pub use rows::*;
-use rows::{Candidate, ordered_rows, thread_candidate};
+use rows::{Candidate, RowContext, ordered_rows, thread_candidate};
 use speed::{member_speeds, window_delta};
 use threads::thread_roots;
 
@@ -32,7 +31,7 @@ pub enum Collapsed {
         count: usize,
     },
     Idle {
-        today_usd: f64,
+        usd: Option<f64>,
     },
 }
 
@@ -84,6 +83,7 @@ pub struct IslandSnapshot {
     pub collapsed: Collapsed,
     pub live_tokens_per_second: Option<f64>,
     pub combined: Option<f64>,
+    pub period: Period,
     pub rows: Vec<SessionRow>,
     pub bars: Vec<LimitBar>,
     pub model_bars: Vec<LimitBar>,
@@ -117,21 +117,35 @@ pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
         .map_or_else(|| model_id.to_string(), |(_, tail)| tail.to_string())
 }
 
+pub struct SnapshotInput<'a, Tz: TimeZone> {
+    pub links: &'a [SessionLink],
+    pub prices: &'a PriceTable,
+    pub limits: &'a [LimitWindow],
+    pub now: DateTime<Utc>,
+    pub tz: &'a Tz,
+    pub windows: SpeedWindows,
+    pub period: Period,
+}
+
 pub fn build_snapshot<'a, Tz: TimeZone>(
     sessions: impl IntoIterator<Item = &'a Session>,
-    links: &[SessionLink],
-    prices: &PriceTable,
-    limits: &[LimitWindow],
-    now: DateTime<Utc>,
-    tz: &Tz,
-    windows: SpeedWindows,
+    input: SnapshotInput<'_, Tz>,
 ) -> IslandSnapshot {
-    let today = now.with_timezone(tz).date_naive();
-    let day_start = day_bounds(today, tz).0;
-    let day_end = day_bounds(add_days(today, 1), tz).0;
-    let seven_days = Period::Days7.window(now, tz);
-
+    let SnapshotInput {
+        links,
+        prices,
+        limits,
+        now,
+        tz,
+        windows,
+        period,
+    } = input;
+    let today_window = Period::Today.window(now, tz);
+    let week_window = Period::Days7.window(now, tz);
+    let selected_window = period.window(now, tz);
+    let row_window = row_period(period).window(now, tz);
     let mut candidates: Vec<Candidate> = Vec::new();
+
     let mut today_usd = 0.0;
     let mut week_usd = 0.0;
     let mut unpriced_models = BTreeSet::new();
@@ -148,13 +162,14 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         .copied()
         .filter(|session| !session.hidden())
         .collect();
-    let roots = thread_roots(&visible, links, seven_days.start, now);
+    let roots = thread_roots(&visible, links, week_window.start, now);
     let mut members: Vec<Vec<&Session>> = vec![Vec::new(); visible.len()];
     for session in &all {
-        let today_shares = session.cost_by_model_between(prices, day_start, day_end);
-        let week_shares = session.cost_by_model_between(prices, seven_days.start, seven_days.end);
-        let today_tokens = session.tokens_by_model_between(day_start, day_end);
-        let week_tokens = session.tokens_by_model_between(seven_days.start, seven_days.end);
+        let today_shares =
+            session.cost_by_model_between(prices, today_window.start, today_window.end);
+        let week_shares = session.cost_by_model_between(prices, week_window.start, week_window.end);
+        let today_tokens = session.tokens_by_model_between(today_window.start, today_window.end);
+        let week_tokens = session.tokens_by_model_between(week_window.start, week_window.end);
         let today: f64 = today_shares.iter().map(|(_, usd)| usd).sum();
         let week: f64 = week_shares.iter().map(|(_, usd)| usd).sum();
         let today_agent_tokens: u64 = today_tokens.iter().map(|(_, tokens)| tokens).sum();
@@ -171,27 +186,28 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         add_model_shares(&mut week_by_model, prices, &week_shares);
         add_model_tokens(&mut today_by_model, prices, &today_tokens);
         add_model_tokens(&mut week_by_model, prices, &week_tokens);
-        unpriced_models.extend(session.unpriced_models(prices, seven_days.start));
+        unpriced_models.extend(session.unpriced_models(prices, week_window.start));
         models_seen.extend(session.models_seen());
-        reported_models.extend(session.reported_models(seven_days.start));
+        reported_models.extend(session.reported_models(week_window.start));
     }
     for (session, root) in visible.iter().zip(roots) {
         if let Some(root) = root {
             members[root].push(session);
         }
     }
+    let context = RowContext {
+        prices,
+        now,
+        speed: windows.row,
+        cost: row_window,
+    };
     let mut combined: Option<f64> = None;
     for (root, thread) in visible.iter().zip(&members) {
         if thread.is_empty() {
             continue;
         }
-        let candidate = thread_candidate(root, thread, prices, now, windows.row);
-        let is_today = candidate.running
-            || candidate
-                .row
-                .last_activity
-                .is_some_and(|at| at >= day_start && at < day_end);
-        if is_today {
+        let candidate = thread_candidate(root, thread, context);
+        if candidate.listed_in(row_window) {
             for &member in thread {
                 for speed in member_speeds(member, now, windows.island, windows.row) {
                     combined = Some(combined.unwrap_or(0.0) + speed);
@@ -223,7 +239,11 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             count: running_count,
         }
     } else {
-        Collapsed::Idle { today_usd }
+        Collapsed::Idle {
+            usd: idle_usd(period, today_usd, week_usd, || {
+                window_usd(&all, prices, selected_window)
+            }),
+        }
     };
 
     let live_tokens_per_second = (running_count > 0)
@@ -276,6 +296,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         bars,
         model_bars,
         rings,
+        period,
         today_usd,
         week_usd,
         month_usd: None,
@@ -289,6 +310,45 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         models_seen,
         reported_models,
     }
+}
+
+impl IslandSnapshot {
+    pub fn apply_month_pill(&mut self) {
+        if self.period != Period::Days30 {
+            return;
+        }
+        if let Collapsed::Idle { usd } = &mut self.collapsed {
+            *usd = self.month_usd;
+        }
+    }
+}
+
+fn row_period(period: Period) -> Period {
+    match period {
+        Period::Days30 => Period::Days7,
+        other => other,
+    }
+}
+
+fn idle_usd(
+    period: Period,
+    today_usd: f64,
+    week_usd: f64,
+    selected_usd: impl FnOnce() -> f64,
+) -> Option<f64> {
+    match period {
+        Period::Today => Some(today_usd),
+        Period::Days7 => Some(week_usd),
+        Period::Hours24 => Some(selected_usd()),
+        Period::Days30 => None,
+    }
+}
+
+fn window_usd(sessions: &[&Session], prices: &PriceTable, window: PeriodWindow) -> f64 {
+    sessions
+        .iter()
+        .map(|session| session.cost_between(prices, window.start, window.end))
+        .sum()
 }
 
 fn limit_bar(window: &LimitWindow, now: DateTime<Utc>) -> LimitBar {

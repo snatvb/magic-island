@@ -30,11 +30,11 @@ fn totals_split_at_local_midnight_within_the_week() {
         ],
     );
     let snapshot = snapshot(&[mixed], &[], "2026-12-02T12:00:00Z", 0);
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 3.0 });
+    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(3.0) });
     assert!(within(snapshot.today_usd, 3.0));
     assert!(within(snapshot.week_usd, 8.0));
     assert_eq!(snapshot.rows.len(), 1);
-    assert!(within(snapshot.rows[0].cost_usd, 8.0));
+    assert!(within(snapshot.rows[0].cost_usd, 3.0));
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn a_hidden_session_adds_money_without_a_row_and_without_running_state() {
     );
     secret.set_hidden();
     let snapshot = snapshot(&[visible, secret], &[], "2026-12-02T12:00:00Z", 0);
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 7.0 });
+    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(7.0) });
     assert_eq!(snapshot.rows.len(), 1);
     assert_eq!(snapshot.rows[0].id, "visible");
     assert!(snapshot.rows[0].children.is_empty());
@@ -122,7 +122,7 @@ fn activity_at_yesterday_2359_is_not_today() {
     let edge = finished("edge", OPUS, utc("2026-12-01T23:59:00Z"), 5);
     let snapshot = snapshot(&[edge], &[], "2026-12-02T12:00:00Z", 0);
     assert!(snapshot.rows.is_empty());
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 0.0 });
+    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
     assert!(within(snapshot.week_usd, 5.0));
 }
 
@@ -131,7 +131,7 @@ fn the_local_timezone_moves_the_day_boundary() {
     let early = finished("early", OPUS, utc("2026-11-30T22:30:00Z"), 2);
     let snapshot = snapshot(&[early], &[], "2026-12-01T08:00:00Z", 3);
     assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 2.0 });
+    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(2.0) });
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn today_is_the_local_date_when_utc_is_still_yesterday() {
     let early = finished("early", OPUS, utc("2026-11-30T21:30:00Z"), 2);
     let snapshot = snapshot(&[early], &[], "2026-11-30T22:30:00Z", 3);
     assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { today_usd: 2.0 });
+    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(2.0) });
 }
 
 #[test]
@@ -194,12 +194,15 @@ fn a_message_exactly_at_the_seven_day_and_day_start_is_counted() {
     let at_day_start = finished("cl2", OPUS, utc("2026-12-02T00:00:00Z"), 1);
     let snapshot = build_snapshot(
         &[at_week_start, at_day_start],
-        &[],
-        &random_prices(),
-        &[],
-        utc("2026-12-02T12:00:00Z"),
-        &tz(0),
-        SpeedWindows::default(),
+        SnapshotInput {
+            links: &[],
+            prices: &random_prices(),
+            limits: &[],
+            now: utc("2026-12-02T12:00:00Z"),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period: Period::default(),
+        },
     );
     assert!(
         (snapshot.week_usd - 3.0).abs() < 1e-9,
@@ -251,12 +254,15 @@ fn claude_and_opencode_labels_merge_by_short_name() {
     );
     let snapshot = build_snapshot(
         &[claude, oc, cl2],
-        &[],
-        &random_prices(),
-        &[],
-        now,
-        &tz(0),
-        SpeedWindows::default(),
+        SnapshotInput {
+            links: &[],
+            prices: &random_prices(),
+            limits: &[],
+            now,
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period: Period::default(),
+        },
     );
     let labelled: Vec<(&str, f64)> = snapshot
         .week_models
