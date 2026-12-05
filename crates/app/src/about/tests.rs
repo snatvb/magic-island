@@ -125,7 +125,7 @@ fn copy_version_copies_the_version_info_with_the_system() {
     assert!(copy_version(&sink));
     let copied = sink.copied.borrow();
     assert_eq!(copied.len(), 1);
-    assert!(copied[0].starts_with("Magic Island 0.1.0"));
+    assert!(copied[0].starts_with(&format!("Magic Island {VERSION}")));
     let arch = arch_label(std::env::consts::ARCH);
     assert!(copied[0].ends_with(&format!("macOS 26.0 {arch}")));
 }
