@@ -22,6 +22,10 @@ pub fn drag_accepted(ctrl: bool) -> bool {
     ctrl
 }
 
+pub fn moved_since_press(press: (i32, i32), release: (i32, i32)) -> bool {
+    press != release
+}
+
 pub fn moved_spot(start: Spot, press_origin: (i32, i32), origin: (i32, i32)) -> Spot {
     Spot {
         x: start.x + (origin.0 - press_origin.0),
@@ -75,9 +79,15 @@ pub fn wire_drag(
 
     let weak = island.as_weak();
     island.on_drag_released(move || {
-        let Some((_, press_origin, start_spot)) = dragging.take() else {
+        let Some((press_cursor, press_origin, start_spot)) = dragging.take() else {
             return;
         };
+        let Some(release_cursor) = cursor_position() else {
+            return;
+        };
+        if !moved_since_press(press_cursor, release_cursor) {
+            return;
+        }
         let Some(on_screen) = placed.get() else {
             return;
         };
@@ -131,6 +141,21 @@ mod tests {
             y,
             horizontal,
             vertical,
+        }
+    }
+
+    #[test]
+    fn a_release_counts_as_a_drop_only_when_the_cursor_moved() {
+        for (press, release, moved) in [
+            ((700, 8), (700, 8), false),
+            ((700, 8), (701, 8), true),
+            ((700, 8), (700, 7), true),
+        ] {
+            assert_eq!(
+                moved_since_press(press, release),
+                moved,
+                "press {press:?}, release {release:?}"
+            );
         }
     }
 
