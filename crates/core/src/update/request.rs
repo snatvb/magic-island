@@ -37,3 +37,17 @@ pub fn fetch_latest(
         status => Err(CheckError::Status(status)),
     }
 }
+
+pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+pub const DOWNLOAD_HEADERS: [(&str, &str); 1] = [("User-Agent", "magic-island-update-check")];
+
+pub fn fetch_bytes(
+    url: &str,
+    get: impl FnOnce(&str, &[(&str, &str)], Duration) -> Result<HttpReply, String>,
+) -> Result<Vec<u8>, String> {
+    let reply = get(url, &DOWNLOAD_HEADERS, DOWNLOAD_TIMEOUT)?;
+    match reply.status {
+        HTTP_OK => Ok(reply.body),
+        status => Err(format!("{url} answered HTTP {status}")),
+    }
+}
