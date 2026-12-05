@@ -11,6 +11,7 @@ mod input;
 pub mod instance;
 pub mod job;
 mod monitor;
+mod shell;
 mod thread;
 mod window;
 
@@ -20,6 +21,7 @@ pub use fonts::*;
 pub use fullscreen::*;
 pub use input::*;
 pub use monitor::*;
+pub use shell::*;
 pub use thread::*;
 pub use window::*;
 
