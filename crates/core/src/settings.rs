@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::period::Period;
 use crate::pricing::ModelPrice;
 
 mod choice;
@@ -69,6 +70,8 @@ pub struct Settings {
     #[serde(default, serialize_with = "serialize_choice")]
     pub share_period: SharePeriod,
     #[serde(default, serialize_with = "serialize_choice")]
+    pub period: Period,
+    #[serde(default, serialize_with = "serialize_choice")]
     pub limit_ring: LimitRingMode,
     #[serde(default, serialize_with = "serialize_choice")]
     pub outer_ring: OuterRing,
@@ -112,6 +115,8 @@ struct RawSettings {
     share_rings: Option<toml::Value>,
     #[serde(default)]
     share_period: Option<toml::Value>,
+    #[serde(default)]
+    period: Option<toml::Value>,
     #[serde(default)]
     limit_ring: Option<toml::Value>,
     #[serde(default)]
@@ -174,6 +179,7 @@ impl From<RawSettings> for Settings {
             session_filters: current_filters(raw.session_filters),
             share_rings,
             share_period,
+            period: Period::read(raw.period.as_ref()).unwrap_or_default(),
             limit_ring: LimitRingMode::read(raw.limit_ring.as_ref()).unwrap_or_default(),
             outer_ring: OuterRing::read(raw.outer_ring.as_ref()).unwrap_or_default(),
             time_mark: TimeMark::read(raw.time_mark.as_ref()).unwrap_or_default(),
@@ -216,6 +222,7 @@ impl Default for Settings {
             session_filters: default_session_filters(),
             share_rings: ShareRings::default(),
             share_period: SharePeriod::default(),
+            period: Period::default(),
             limit_ring: LimitRingMode::default(),
             outer_ring: OuterRing::default(),
             time_mark: TimeMark::On,

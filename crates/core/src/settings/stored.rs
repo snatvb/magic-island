@@ -24,6 +24,14 @@ pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
     default: SharePeriod::Week,
 };
 
+pub const PERIOD: Stored<Period> = Stored {
+    key: "period",
+    retired: &[],
+    not_saved: "the period was not saved",
+    field: |settings| &mut settings.period,
+    default: Period::Today,
+};
+
 pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
     key: "limit_ring",
     retired: &[],

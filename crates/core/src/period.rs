@@ -1,0 +1,73 @@
+use chrono::{DateTime, LocalResult, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
+
+use crate::island::LEDGER_MONTH_DAYS;
+use crate::ledger::day_bounds;
+
+const WINDOW_HOURS: i64 = 24;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Period {
+    #[default]
+    Today,
+    Hours24,
+    Days7,
+    Days30,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeriodWindow {
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+}
+
+impl Period {
+    pub fn window<Tz: TimeZone>(self, now: DateTime<Utc>, tz: &Tz) -> PeriodWindow {
+        match self {
+            Period::Hours24 => PeriodWindow {
+                start: hour_start(
+                    tz,
+                    local_hour_floor(now, tz) - TimeDelta::hours(WINDOW_HOURS - 1),
+                ),
+                end: now,
+            },
+            Period::Today => calendar_window(now, tz, 0),
+            Period::Days7 => calendar_window(now, tz, 6),
+            Period::Days30 => calendar_window(now, tz, LEDGER_MONTH_DAYS - 1),
+        }
+    }
+}
+
+pub fn memory_floor<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
+    Period::Days7.window(now, tz).start
+}
+
+fn calendar_window<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz, days_back: i64) -> PeriodWindow {
+    let today = now.with_timezone(tz).date_naive();
+    PeriodWindow {
+        start: day_bounds(today - TimeDelta::days(days_back), tz).0,
+        end: day_bounds(today, tz).1,
+    }
+}
+
+pub(crate) fn local_hour_floor<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> NaiveDateTime {
+    let local = now.with_timezone(tz);
+    local
+        .date_naive()
+        .and_hms_opt(local.hour(), 0, 0)
+        .expect("an hour of the local clock always exists as a naive time")
+}
+
+pub(crate) fn hour_start<Tz: TimeZone>(tz: &Tz, local_hour: NaiveDateTime) -> DateTime<Utc> {
+    let mut shift = TimeDelta::zero();
+    loop {
+        match tz.from_local_datetime(&(local_hour + shift)) {
+            LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => {
+                return at.with_timezone(&Utc);
+            }
+            LocalResult::None => shift += TimeDelta::hours(1),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

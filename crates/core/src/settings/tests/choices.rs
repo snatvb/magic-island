@@ -98,6 +98,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     choice_shape::<IslandSpeedMode>("island_speed_mode");
     choice_shape::<SpeedWindow>("speed_window");
     choice_shape::<IslandSize>("island_size");
+    choice_shape::<Period>("period");
     assert_eq!(
         labels::<ShareRings>(),
         ["Off", "$", "Tokens"].map(str::to_string)
@@ -117,6 +118,10 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
         ["Throughput", "Combined"].map(str::to_string)
     );
     assert_eq!(
+        labels::<Period>(),
+        ["Today", "Last 24 hours", "7 days", "30 days"].map(str::to_string)
+    );
+    assert_eq!(
         labels::<SpeedWindow>(),
         ["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"].map(str::to_string)
     );
@@ -132,6 +137,7 @@ fn every_stored_default_is_the_default_of_its_choice() {
     assert_eq!(ISLAND_SPEED_MODE.default, IslandSpeedMode::default());
     assert_eq!(ISLAND_SPEED_WINDOW.default, ISLAND_SPEED_DEFAULT);
     assert_eq!(ROW_SPEED_WINDOW.default, ROW_SPEED_DEFAULT);
+    assert_eq!(PERIOD.default, Period::Today);
 }
 
 #[test]
@@ -212,6 +218,21 @@ fn an_unknown_ring_word_or_type_reads_the_default_without_breaking_the_file() {
 }
 
 #[test]
+fn every_period_round_trips_as_a_word_through_its_stored_key() {
+    for (word, period) in [
+        ("today", Period::Today),
+        ("24h", Period::Hours24),
+        ("7d", Period::Days7),
+        ("30d", Period::Days30),
+    ] {
+        let text = with_choice(&Settings::default().to_toml(), &PERIOD, period)
+            .expect("a valid settings file takes the period");
+        assert!(text.contains(&format!("period = \"{word}\"")), "{text}");
+        assert_eq!(Settings::from_toml(&text).unwrap().period, period);
+    }
+}
+
+#[test]
 fn with_choice_refuses_a_valid_toml_that_is_not_settings() {
     assert_eq!(
         with_choice("position = 5\n", &LIMIT_RING, LimitRingMode::Week),
@@ -222,7 +243,7 @@ fn with_choice_refuses_a_valid_toml_that_is_not_settings() {
 #[test]
 fn a_capitalised_choice_word_reads_the_default_of_its_key() {
     let settings = Settings::from_toml(
-        "share_rings = \"TOKENS\"\nshare_period = \"MONTH\"\nlimit_ring = \"Week\"\nouter_ring = \"Week\"\nisland_speed_mode = \"Combined\"\nisland_speed_window = \"5M\"\nrow_speed_window = \"2M\"\n",
+        "share_rings = \"TOKENS\"\nshare_period = \"MONTH\"\nlimit_ring = \"Week\"\nouter_ring = \"Week\"\nisland_speed_mode = \"Combined\"\nisland_speed_window = \"5M\"\nrow_speed_window = \"2M\"\nperiod = \"30D\"\n",
     )
     .expect("a capitalised word must not break the file");
     assert_eq!(settings.share_rings, ShareRings::Money);
@@ -232,4 +253,5 @@ fn a_capitalised_choice_word_reads_the_default_of_its_key() {
     assert_eq!(settings.island_speed_mode, IslandSpeedMode::Throughput);
     assert_eq!(settings.island_speed_window, SpeedWindow::M1);
     assert_eq!(settings.row_speed_window, SpeedWindow::M5);
+    assert_eq!(settings.period, Period::Today);
 }

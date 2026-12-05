@@ -1,3 +1,5 @@
+use crate::period::Period;
+
 pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
     const LABELS: &'static [&'static str];
@@ -90,6 +92,25 @@ impl Choice for SharePeriod {
             SharePeriod::Today => "today",
             SharePeriod::Week => "week",
             SharePeriod::Month => "month",
+        }
+    }
+}
+
+impl Choice for Period {
+    const ALL: &'static [Self] = &[
+        Period::Today,
+        Period::Hours24,
+        Period::Days7,
+        Period::Days30,
+    ];
+    const LABELS: &'static [&'static str] = &["Today", "Last 24 hours", "7 days", "30 days"];
+
+    fn word(self) -> &'static str {
+        match self {
+            Period::Today => "today",
+            Period::Hours24 => "24h",
+            Period::Days7 => "7d",
+            Period::Days30 => "30d",
         }
     }
 }

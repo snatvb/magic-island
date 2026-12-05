@@ -7,6 +7,7 @@ pub mod limits;
 pub mod money;
 pub mod motion;
 pub mod opencode;
+pub mod period;
 pub mod pricing;
 pub mod scan;
 pub mod screen;
@@ -15,5 +16,7 @@ pub mod settings;
 pub mod spring;
 pub mod store;
 pub mod tail;
+#[cfg(test)]
+mod test_zone;
 pub mod turn;
 pub mod usage;

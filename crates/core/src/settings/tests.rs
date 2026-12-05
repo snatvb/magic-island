@@ -58,6 +58,7 @@ fn sample() -> Settings {
             .collect(),
         share_rings: ShareRings::Money,
         share_period: SharePeriod::Week,
+        period: Period::Today,
         limit_ring: LimitRingMode::Both,
         outer_ring: OuterRing::FiveHour,
         time_mark: TimeMark::On,
@@ -106,6 +107,7 @@ fn defaults_are_primary_monitor_snapped_top_center_with_builtin_filters() {
     );
     assert!(settings.prices.is_empty());
     assert_eq!(settings.session_filters, vec!["-t3code-claude-title-"]);
+    assert_eq!(settings.period, Period::Today);
 }
 
 #[test]
@@ -245,6 +247,7 @@ fn rich_settings_round_trip() {
         session_filters: vec!["custom-one".to_string(), "custom-two".to_string()],
         share_rings: ShareRings::Tokens,
         share_period: SharePeriod::Month,
+        period: Period::Days30,
         limit_ring: LimitRingMode::Both,
         outer_ring: OuterRing::FiveHour,
         time_mark: TimeMark::Off,
