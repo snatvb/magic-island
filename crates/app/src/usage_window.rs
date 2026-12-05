@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::NORMAL_WINDOW;
 use crate::bridge::{LOW_LEFT, bar_kind, format_reset, provider_key, shown_left};
 use crate::data::DataEvent;
-use crate::placement::paint_title_bar_once_created;
+use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::{
     ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry, UsageLimit,
     UsageType, UsageWindow,
@@ -105,7 +105,7 @@ impl UsagePanel {
             }
         }
         if let Some(window) = slot.borrow().as_ref() {
-            let _ = window.show();
+            show_in_front(window.window());
             let limits = {
                 let mut shared = self.handle.lock().unwrap();
                 shared.window = Some(window.as_weak());

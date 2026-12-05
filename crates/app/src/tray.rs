@@ -12,7 +12,7 @@ use crate::platform::{
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::NORMAL_WINDOW;
-use crate::placement::{Placed, paint_title_bar_once_created};
+use crate::placement::{Placed, paint_title_bar_once_created, show_in_front};
 use crate::{AboutWindow, IslandTray, Theme};
 
 pub const AUTOSTART_NAME: &str = "magic-island";
@@ -220,7 +220,7 @@ fn show_about(slot: &RefCell<Option<AboutWindow>>) {
         }
     }
     if let Some(window) = slot.as_ref() {
-        let _ = window.show();
+        show_in_front(window.window());
     }
 }
 

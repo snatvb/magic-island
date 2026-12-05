@@ -449,7 +449,7 @@ impl SettingsPanel {
         self.set_status("", true);
         self.rebuild();
         if let Some(window) = slot.borrow().as_ref() {
-            let _ = window.show();
+            crate::placement::show_in_front(window.window());
         }
     }
 

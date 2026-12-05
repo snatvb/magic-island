@@ -184,6 +184,11 @@ fn place_frame(handle: WindowHandle, scale: f64, frame: LogicalSize, position: R
     let _ = set_window_rect(handle, rect);
 }
 
+pub fn show_in_front(window: &slint::Window) {
+    let _ = window.show();
+    window.with_winit_window(|winit_window| winit_window.focus_window());
+}
+
 pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
     component: &C,
     caption: slint::Color,
