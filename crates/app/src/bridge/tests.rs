@@ -2682,7 +2682,7 @@ fn a_seven_day_bar_names_its_window_and_when_it_resets() {
     );
 }
 
-fn bar_marker_middle_is_dark(time_left: f64) -> bool {
+fn bar_marker_rows_showing_fill(time_left: f64) -> usize {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     island.set_expansion(1.0);
@@ -2711,23 +2711,145 @@ fn bar_marker_middle_is_dark(time_left: f64) -> bool {
                 && dark(&buffer[(bottom - 1) * 640 + x])
         })
         .expect("the time marker's dark edge on the bar");
-    dark(&buffer[((top + bottom) / 2) * 640 + border])
+    (top + 1..bottom)
+        .filter(|y| orange(&buffer[y * 640 + border]))
+        .count()
 }
 
 #[test]
-fn the_bar_marker_steps_aside_where_the_text_is() {
-    assert!(
-        !bar_marker_middle_is_dark(92.0),
-        "the marker crosses the '96% left' text: only stubs above and below the text may show"
+fn the_bar_marker_runs_the_full_height_of_the_bar_even_under_the_text() {
+    for (time_left, place) in [
+        (92.0, "under the '96% left' text"),
+        (50.0, "away from the text"),
+        (9.0, "under the 'Claude 5h' label"),
+    ] {
+        assert_eq!(
+            bar_marker_rows_showing_fill(time_left),
+            0,
+            "the marker {place} must cover the fill from top to bottom"
+        );
+    }
+}
+
+#[test]
+fn the_bar_label_has_a_dark_outline_against_the_fill() {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island.set_expansion(1.0);
+    let view = expanded(
+        Vec::new(),
+        vec![limit_bar(
+            LimitKind::FiveHour,
+            96.0,
+            50.0,
+            "2026-11-25T09:05:00Z",
+        )],
     );
+    show_expanded(&island, &view);
+    let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+    let orange =
+        |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g > 100 && pixel.g < 190 && pixel.b < 90;
+    let white = |pixel: &slint::Rgb8Pixel| pixel.r.min(pixel.g).min(pixel.b) > 230;
+    let rows: Vec<usize> = (0..200)
+        .filter(|y| (0..640).filter(|x| orange(&buffer[y * 640 + x])).count() > 100)
+        .collect();
+    let row = &buffer[((rows[0] + rows[rows.len() - 1]) / 2) * 640..][..640];
+    let bar_left = (0..640)
+        .find(|&x| orange(&row[x]))
+        .expect("the fill in the middle row");
+    let glyph_left = (bar_left..640)
+        .find(|&x| white(&row[x]))
+        .expect("the 'C' of the label");
+    let darkest_left_of_glyph = row[glyph_left - 2..glyph_left]
+        .iter()
+        .map(|pixel| pixel.r.max(pixel.g).max(pixel.b))
+        .min()
+        .expect("two pixels left of the glyph");
     assert!(
-        bar_marker_middle_is_dark(50.0),
-        "away from the text the marker runs the full height of the bar"
+        darkest_left_of_glyph < 110,
+        "the label edge meets the fill without a dark outline: the darkest pixel beside it peaks at {darkest_left_of_glyph}"
     );
-    assert!(
-        !bar_marker_middle_is_dark(9.0),
-        "the marker at 9 % crosses the 'Claude 5h' label on the left: only stubs may show"
+}
+
+#[derive(Debug, PartialEq)]
+struct MarkerRuns {
+    left_border: usize,
+    core: usize,
+    right_border: usize,
+}
+
+fn bar_marker_runs(scale: f32, time_left: f64) -> MarkerRuns {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island
+        .window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: scale,
+        });
+    island.set_expansion(1.0);
+    let view = expanded(
+        Vec::new(),
+        vec![limit_bar(
+            LimitKind::FiveHour,
+            96.0,
+            time_left,
+            "2026-11-25T09:05:00Z",
+        )],
     );
+    show_expanded(&island, &view);
+    let (width, height) = ((640.0 * scale) as usize, (200.0 * scale) as usize);
+    let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, height as u32);
+    let orange =
+        |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g > 100 && pixel.g < 190 && pixel.b < 90;
+    let white = |pixel: &slint::Rgb8Pixel| pixel.r.min(pixel.g).min(pixel.b) > 230;
+    let dark = |pixel: &slint::Rgb8Pixel| pixel.r.max(pixel.g).max(pixel.b) < 25;
+    let top = (0..height)
+        .find(|y| {
+            (0..width)
+                .filter(|x| orange(&buffer[y * width + x]))
+                .count()
+                > 100
+        })
+        .expect("the orange fill of the bar");
+    let row = &buffer[(top + 1) * width..][..width];
+    let first_white = (1..width)
+        .find(|&x| white(&row[x]) && !orange(&row[x - 1]))
+        .expect("the white core of the marker");
+    let left_border = row[..first_white]
+        .iter()
+        .rev()
+        .take_while(|pixel| dark(pixel))
+        .count();
+    let core = row[first_white..]
+        .iter()
+        .take_while(|pixel| white(pixel))
+        .count();
+    let right_border = row[first_white + core..]
+        .iter()
+        .take_while(|pixel| dark(pixel))
+        .count();
+    MarkerRuns {
+        left_border,
+        core,
+        right_border,
+    }
+}
+
+#[test]
+fn the_bar_marker_has_a_one_pixel_border_on_both_sides_at_every_scale() {
+    for (scale, core) in [(1.0, 2), (1.25, 3), (1.5, 3), (1.75, 4), (2.0, 4)] {
+        for time_left in [3.0, 6.0, 17.0, 30.0, 55.0, 81.0] {
+            assert_eq!(
+                bar_marker_runs(scale, time_left),
+                MarkerRuns {
+                    left_border: 1,
+                    core,
+                    right_border: 1,
+                },
+                "the marker at {time_left} % on a {scale}x display"
+            );
+        }
+    }
 }
 
 fn bar_with_remaining(remaining: f64) -> BarView {

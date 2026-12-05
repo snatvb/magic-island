@@ -3,27 +3,58 @@ import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
 
-component BarText inherits HorizontalLayout {
-    in property <BarView> bar;
+component ShadowedText inherits Rectangle {
+    in property <string> text;
     in property <color> ink;
-    out property <length> label-end: label.x + label.width;
-    out property <length> value-start: value.x;
-    padding-left: 8px;
-    padding-right: 8px;
-    label := Text {
-        text: root.bar.label;
+    property <color> outline: Theme.ground.with-alpha(0.7);
+    horizontal-stretch: 0;
+    min-width: face.min-width;
+    preferred-width: face.preferred-width;
+    for offset in [{x: 1, y: 0}, {x: -1, y: 0}, {x: 0, y: 1}, {x: 0, y: -1}, {x: 1, y: 1}, {x: -1, y: 1}, {x: 1, y: -1}, {x: -1, y: -1}] : Text {
+        x: offset.x * 1phx;
+        y: offset.y * 1phx;
+        width: root.width;
+        height: root.height;
+        text: root.text;
+        color: root.outline;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Text {
+        y: 1phx;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.outline;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    face := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
         color: root.ink;
         font-size: 12px;
         font-weight: 600;
         vertical-alignment: center;
     }
+}
+
+component BarText inherits HorizontalLayout {
+    in property <BarView> bar;
+    in property <color> ink;
+    padding-left: 8px;
+    padding-right: 8px;
+    ShadowedText {
+        text: root.bar.label;
+        ink: root.ink;
+    }
     Rectangle { horizontal-stretch: 1; }
-    value := Text {
+    ShadowedText {
         text: root.bar.left;
-        color: root.ink;
-        font-size: 12px;
-        font-weight: 600;
-        vertical-alignment: center;
+        ink: root.ink;
     }
 }
 
@@ -32,7 +63,6 @@ component LimitBar inherits Rectangle {
     height: 16px;
     property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 ? Theme.purple : Theme.purple-light;
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
-    property <length> marker-stub: 3px;
     HorizontalLayout {
         spacing: 8px;
         Rectangle {
@@ -57,22 +87,19 @@ component LimitBar inherits Rectangle {
                     vertical-tiling: repeat;
                 }
             }
-            marker := Rectangle {
-                property <bool> over-text: self.x < bar-text.label-end + 2px || self.x + self.width > bar-text.value-start - 2px;
-                x: clamp(Math.round(parent.width * root.bar.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
-                width: 4px;
-                for piece in (self.over-text ? [0, 1] : [2]) : Rectangle {
-                    y: piece == 1 ? parent.height - root.marker-stub : 0px;
-                    height: piece == 2 ? parent.height : root.marker-stub;
-                    background: Theme.ground;
-                    Rectangle {
-                        x: 1px;
-                        width: 2px;
-                        background: Theme.label;
-                    }
+            Rectangle {
+                property <length> core: max(2phx, Math.round(2px / 1phx) * 1phx);
+                property <length> target: clamp(parent.width * root.bar.time-left / 100 - self.width / 2, 0px, parent.width - self.width);
+                x: Math.round((parent.absolute-position.x + self.target) / 1phx) * 1phx - parent.absolute-position.x;
+                width: self.core + 2phx;
+                background: Theme.ground;
+                Rectangle {
+                    x: 1phx;
+                    width: parent.core;
+                    background: Theme.label;
                 }
             }
-            bar-text := BarText {
+            BarText {
                 bar: root.bar;
                 ink: Theme.label;
             }
