@@ -36,3 +36,5 @@ pub const ISLAND_SIZES: &[IslandSize] = &[
 pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::P100;
 pub const DEFAULT_FONT_FAMILY: Option<&str> = Some("Bahnschrift");
 pub const HOME_VAR: &str = "USERPROFILE";
+
+pub fn set_pointing_cursor(_pointing: bool) {}

@@ -7,13 +7,18 @@ use magic_island_core::motion::Side;
 use magic_island_core::screen::ScreenRect;
 
 use crate::platform::{
-    cursor_position, drag_modifier_pressed, set_click_through, window_origin, window_shown,
+    cursor_position, drag_modifier_pressed, set_click_through, set_pointing_cursor, window_origin,
+    window_shown,
 };
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
 use crate::placement::Placed;
 use crate::position::island_screen_rect;
+
+mod pointer_feed;
+
+use pointer_feed::{PointerFeed, window_local};
 
 pub const POLL_NEAR: Duration = Duration::from_millis(30);
 pub const POLL_FAR: Duration = Duration::from_millis(200);
@@ -92,6 +97,7 @@ impl HoverDriver {
         let poll_motion = motion.clone();
         let poll_frames = frames.clone();
         let poll_placed = placed;
+        let mut pointer_feed = PointerFeed::default();
         let poll = Rc::new(Timer::default());
         let poll_self = Rc::downgrade(&poll);
         poll.start(TimerMode::Repeated, POLL_NEAR, move || {
@@ -125,6 +131,11 @@ impl HoverDriver {
                 if !poll_frames.running() {
                     poll_frames.restart();
                 }
+            }
+            let (inside, _) = reported.get();
+            let local = inside.then(|| window_local(origin, placed.scale, cursor));
+            if let Some(pointing) = pointer_feed.feed(&island, local) {
+                set_pointing_cursor(pointing);
             }
             let window = island_screen_rect(
                 origin,

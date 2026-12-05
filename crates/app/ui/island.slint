@@ -418,6 +418,7 @@ export component IslandWindow inherits Window {
     out property <length> refresh-link-width: refresh-row.width;
     out property <length> refresh-link-height: refresh-row.height;
     out property <MouseCursor> refresh-cursor: refresh-touch.mouse-cursor;
+    out property <bool> wants-pointer: refresh-touch.has-hover || details-touch.has-hover;
     out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
     property <length> shares-spacing: 12px;
     out property <length> model-pair-width: shares-probe.model-pair-width;
@@ -675,7 +676,7 @@ export component IslandWindow inherits Window {
                             font-size: 12px;
                             vertical-alignment: center;
                         }
-                        TouchArea {
+                        details-touch := TouchArea {
                             width: 100%;
                             height: 100%;
                             mouse-cursor: pointer;

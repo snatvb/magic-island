@@ -4,6 +4,7 @@ use magic_island_core::settings::IslandSize;
 
 mod autostart;
 pub mod coords;
+mod cursor;
 mod fonts;
 mod fullscreen;
 mod input;
@@ -14,6 +15,7 @@ mod thread;
 mod window;
 
 pub use autostart::*;
+pub use cursor::*;
 pub use fonts::*;
 pub use fullscreen::*;
 pub use input::*;
