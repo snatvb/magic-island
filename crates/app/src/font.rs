@@ -61,7 +61,18 @@ pub fn slint_text(family: Option<&str>) -> SharedString {
 }
 
 pub fn apply_saved(island: &IslandWindow, saved: Option<&str>) {
-    let family = resolved(saved, &font_families());
+    apply_saved_with(island, saved, font_families);
+}
+
+fn apply_saved_with(
+    island: &IslandWindow,
+    saved: Option<&str>,
+    installed: impl FnOnce() -> Vec<String>,
+) {
+    let family = match saved.filter(|name| !name.is_empty()) {
+        Some(_) => resolved(saved, &installed()),
+        None => DEFAULT_FONT_FAMILY.map(str::to_string),
+    };
     island
         .global::<AppFont>()
         .set_family(slint_text(family.as_deref()));
@@ -71,6 +82,7 @@ pub fn apply_saved(island: &IslandWindow, saved: Option<&str>) {
 mod tests {
     use super::*;
     use crate::AppWindow;
+    use std::cell::Cell;
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| name.to_string()).collect()
@@ -159,6 +171,25 @@ mod tests {
             "no text was drawn"
         );
         assert!(empty == unknown, "an empty family is not the default font");
+    }
+
+    #[test]
+    fn an_unsaved_font_does_not_list_the_installed_families() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island on the software platform");
+        let calls = Cell::new(0);
+        let listing = || {
+            calls.set(calls.get() + 1);
+            names(&["Inter"])
+        };
+        apply_saved_with(&island, None, listing);
+        assert_eq!(
+            calls.get(),
+            0,
+            "the families were listed without a saved font"
+        );
+        apply_saved_with(&island, Some("Inter"), listing);
+        assert_eq!(calls.get(), 1, "the saved font was not resolved");
     }
 
     #[test]
