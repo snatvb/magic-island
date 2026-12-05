@@ -85,6 +85,16 @@ fn setting_color_from_rust_updates_hue_saturation_and_value() {
 }
 
 #[test]
+fn a_picker_created_with_a_color_starts_at_that_color() {
+    let probe = probe();
+    run_change_handlers();
+
+    assert_near(probe.get_seeded_hue(), 50.6, HUE_TOLERANCE);
+    assert_near(probe.get_seeded_saturation(), 0.961, UNIT_TOLERANCE);
+    assert_near(probe.get_seeded_value(), 1.0, UNIT_TOLERANCE);
+}
+
+#[test]
 fn setting_hue_saturation_and_value_from_rust_updates_color() {
     let probe = probe();
 

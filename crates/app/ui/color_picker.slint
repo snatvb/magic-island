@@ -15,6 +15,7 @@ export component ColorPicker {
 
     init => {
         hex-input.text = root.hex;
+        root.adopt-color();
     }
 
     changed hex => {
@@ -24,6 +25,10 @@ export component ColorPicker {
     }
 
     changed color => {
+        root.adopt-color();
+    }
+
+    function adopt-color() {
         let picked = root.color.to-hsv();
         if root.color != hsv(root.hue, root.saturation, root.value) {
             root.hue = picked.hue;
@@ -211,6 +216,9 @@ export component ColorPickerProbe inherits Window {
     in-out property <float> value <=> picker.value;
     in property <[color]> swatches;
     callback edited(color);
+    out property <float> seeded-hue: seeded.hue;
+    out property <float> seeded-saturation: seeded.saturation;
+    out property <float> seeded-value: seeded.value;
     picker := ColorPicker {
         x: 10px;
         y: 10px;
@@ -218,5 +226,9 @@ export component ColorPickerProbe inherits Window {
         edited(picked) => {
             root.edited(picked);
         }
+    }
+    seeded := ColorPicker {
+        visible: false;
+        color: #ffd60a;
     }
 }
