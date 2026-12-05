@@ -84,29 +84,14 @@ pub fn ingest_order(root: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Ve
     mains.into_iter().chain(others).collect()
 }
 
-pub struct SessionPaths {
+pub struct StreamPaths {
     pub session_id: String,
     pub paths: Vec<PathBuf>,
 }
 
-struct SessionGroup {
-    session_id: String,
-    mains: Vec<PathBuf>,
-    others: Vec<PathBuf>,
-}
-
-impl SessionGroup {
-    fn finish(self) -> SessionPaths {
-        SessionPaths {
-            session_id: self.session_id,
-            paths: self.mains.into_iter().chain(self.others).collect(),
-        }
-    }
-}
-
-pub fn group_by_session(root: &Path, paths: Vec<PathBuf>) -> Vec<SessionPaths> {
-    let mut groups: Vec<SessionGroup> = Vec::new();
-    let mut position_by_session: HashMap<String, usize> = HashMap::new();
+pub fn group_by_stream(root: &Path, paths: Vec<PathBuf>) -> Vec<StreamPaths> {
+    let mut groups: Vec<StreamPaths> = Vec::new();
+    let mut position_by_stream: HashMap<(String, Stream), usize> = HashMap::new();
     for path in paths {
         let LogFile::Session {
             session_id, stream, ..
@@ -114,25 +99,20 @@ pub fn group_by_session(root: &Path, paths: Vec<PathBuf>) -> Vec<SessionPaths> {
         else {
             continue;
         };
-        let position = match position_by_session.get(&session_id) {
+        let position = match position_by_stream.get(&(session_id.clone(), stream.clone())) {
             Some(position) => *position,
             None => {
-                position_by_session.insert(session_id.clone(), groups.len());
-                groups.push(SessionGroup {
+                position_by_stream.insert((session_id.clone(), stream), groups.len());
+                groups.push(StreamPaths {
                     session_id,
-                    mains: Vec::new(),
-                    others: Vec::new(),
+                    paths: Vec::new(),
                 });
                 groups.len() - 1
             }
         };
-        let group = &mut groups[position];
-        match stream {
-            Stream::Main => group.mains.push(path),
-            Stream::Subagent(_) => group.others.push(path),
-        }
+        groups[position].paths.push(path);
     }
-    groups.into_iter().map(SessionGroup::finish).collect()
+    groups
 }
 
 #[cfg(test)]
@@ -425,7 +405,7 @@ mod tests {
     fn grouped(names: &[&str]) -> Vec<(String, Vec<String>)> {
         let root = PathBuf::from("R");
         let paths: Vec<PathBuf> = names.iter().map(|name| root.join(name)).collect();
-        group_by_session(&root, paths)
+        group_by_stream(&root, paths)
             .into_iter()
             .map(|group| {
                 let relative = group
@@ -451,25 +431,21 @@ mod tests {
     }
 
     #[test]
-    fn a_subagent_listed_before_its_main_follows_the_main_in_one_group() {
-        assert_eq!(
-            grouped(&["p/s1/subagents/x.jsonl", "p/s1.jsonl"]),
-            [group("s1", &["p/s1.jsonl", "p/s1/subagents/x.jsonl"])]
-        );
-    }
-
-    #[test]
-    fn interleaved_sessions_form_groups_ordered_by_first_appearance() {
+    fn each_stream_is_its_own_group_ordered_by_first_appearance() {
         assert_eq!(
             grouped(&[
                 "p/s2.jsonl",
-                "p/s1/subagents/a.jsonl",
                 "p/s1.jsonl",
+                "p/s1/subagents/a.jsonl",
                 "p/s2/subagents/b.jsonl",
+                "p/s1/subagents/c.jsonl",
             ]),
             [
-                group("s2", &["p/s2.jsonl", "p/s2/subagents/b.jsonl"]),
-                group("s1", &["p/s1.jsonl", "p/s1/subagents/a.jsonl"]),
+                group("s2", &["p/s2.jsonl"]),
+                group("s1", &["p/s1.jsonl"]),
+                group("s1", &["p/s1/subagents/a.jsonl"]),
+                group("s2", &["p/s2/subagents/b.jsonl"]),
+                group("s1", &["p/s1/subagents/c.jsonl"]),
             ]
         );
     }

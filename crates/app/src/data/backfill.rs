@@ -7,7 +7,7 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use magic_island_core::ledger::{DayTotals, LedgerDay, day_bounds};
 use magic_island_core::opencode::OpenCodeStore;
 use magic_island_core::pricing::PriceTable;
-use magic_island_core::scan::{cold_scan_paths, group_by_session};
+use magic_island_core::scan::{cold_scan_paths, group_by_stream};
 use magic_island_core::store::SessionStore;
 
 use crate::opencode_source::OpenCodeReader;
@@ -41,8 +41,8 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
             (*date, DayTotals::new(start, end))
         })
         .collect();
-    for group in group_by_session(root, paths) {
-        if let Err(error) = ingest_session(&mut store, &group.paths) {
+    for group in group_by_stream(root, paths) {
+        if let Err(error) = ingest_stream(&mut store, &group.paths) {
             log_line!("ledger backfill: {error}");
             return Vec::new();
         }
@@ -79,7 +79,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
     days
 }
 
-fn ingest_session(store: &mut SessionStore, paths: &[PathBuf]) -> io::Result<()> {
+fn ingest_stream(store: &mut SessionStore, paths: &[PathBuf]) -> io::Result<()> {
     for path in paths {
         if let Err(error) = store.ingest(path)
             && error.kind() != io::ErrorKind::NotFound
@@ -189,3 +189,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod copies;
