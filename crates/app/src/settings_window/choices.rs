@@ -100,6 +100,7 @@ impl SettingsPanel {
         );
         self.bind_island_size(window);
         self.bind_font(window);
+        self.bind_rings(window);
     }
 
     fn bind_choice<C: Choice>(
@@ -416,7 +417,7 @@ impl SettingsPanel {
     }
 }
 
-fn options_model(labels: Vec<String>) -> ModelRc<SharedString> {
+pub(super) fn options_model(labels: Vec<String>) -> ModelRc<SharedString> {
     ModelRc::from(Rc::new(VecModel::from(
         labels
             .into_iter()

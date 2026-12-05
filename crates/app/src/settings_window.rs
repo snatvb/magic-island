@@ -13,11 +13,10 @@ use magic_island_core::pricing::{
 use magic_island_core::settings::{Position, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
-use crate::bridge;
-use crate::config;
 use crate::data::{Clock, DataEvent};
 use crate::placement::{Placed, replace_from_settings};
 use crate::{AppWindow, IslandWindow, PriceRowView, SettingsState};
+use crate::{bridge, config};
 use price_format::{
     PRICED_BY_AGENT, builtin_text, own_price_text, price_texts, price_values, tier_texts,
     untiered_texts,
@@ -25,6 +24,7 @@ use price_format::{
 
 mod choices;
 mod price_format;
+mod rings;
 
 fn state(window: &AppWindow) -> SettingsState<'_> {
     window.global::<SettingsState>()

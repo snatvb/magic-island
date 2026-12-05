@@ -22,6 +22,7 @@ mod placement;
 mod platform;
 mod position;
 mod presence_driver;
+mod ring_palette;
 mod settings_window;
 mod t3_source;
 #[cfg(test)]
@@ -82,6 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
     font::apply_saved(&island, loaded.settings.font.as_deref());
+    ring_palette::apply(&island, &ring_palette::for_settings(&loaded.settings));
     let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;

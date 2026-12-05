@@ -28,6 +28,7 @@ mod opencode_add;
 mod prices;
 mod removal;
 mod reset_share;
+mod rings;
 mod segments;
 mod speed_window;
 mod tiers;

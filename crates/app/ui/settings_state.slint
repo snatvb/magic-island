@@ -32,6 +32,19 @@ export global SettingsState {
     in property <[string]> island-size-options;
     in property <[string]> font-options;
     in-out property <int> font-index;
+    in property <int> ring-style: 0;
+    in property <[string]> ring-style-options;
+    in property <bool> ring-custom;
+    in-out property <color> ring-outer-on-pace;
+    in property <string> ring-outer-on-pace-hex;
+    in-out property <color> ring-outer-over-pace;
+    in property <string> ring-outer-over-pace-hex;
+    in-out property <color> ring-inner-on-pace;
+    in property <string> ring-inner-on-pace-hex;
+    in-out property <color> ring-inner-over-pace;
+    in property <string> ring-inner-over-pace-hex;
+    in-out property <int> ring-open: -1;
+    out property <[color]> ring-swatches: [#30d158, #ffd60a, #ff9f0a, #ff453a, #bf5af2, #0a84ff, #66b5ff, #98989f, #ffffff];
     callback field-edited(int, int, string);
     callback custom-toggled(int, bool);
     callback tier-toggled(int, bool);
@@ -50,4 +63,7 @@ export global SettingsState {
     callback row-window-changed(int);
     callback island-size-changed(int);
     callback font-chosen(int);
+    callback ring-style-chosen(int);
+    callback ring-edited(int, color);
+    callback ring-hex-entered(int, string);
 }

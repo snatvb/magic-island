@@ -172,10 +172,12 @@ export component ColorPicker {
             vertical-alignment: center;
             accepted => {
                 root.hex-entered(self.text);
+                self.text = root.hex;
             }
             changed has-focus => {
                 if !self.has-focus && self.text != root.hex {
                     root.hex-entered(self.text);
+                    self.text = root.hex;
                 }
             }
         }

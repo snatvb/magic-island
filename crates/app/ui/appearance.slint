@@ -1,6 +1,50 @@
 import { ComboBox } from "std-widgets.slint";
-import { Theme, SectionHeader } from "common.slint";
+import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
 import { SettingsState } from "settings_state.slint";
+import { ColorPicker } from "color_picker.slint";
+
+component RingColorRow inherits VerticalLayout {
+    in property <int> slot;
+    in property <string> label;
+    in-out property <color> color;
+    in property <string> hex;
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.label;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.color;
+            TouchArea {
+                clicked => {
+                    SettingsState.ring-open = SettingsState.ring-open == root.slot ? -1 : root.slot;
+                }
+            }
+        }
+    }
+    if SettingsState.ring-open == root.slot : HorizontalLayout {
+        alignment: end;
+        ColorPicker {
+            color <=> root.color;
+            hex: root.hex;
+            swatches: SettingsState.ring-swatches;
+            edited(picked) => {
+                SettingsState.ring-edited(root.slot, picked);
+            }
+            hex-entered(text) => {
+                SettingsState.ring-hex-entered(root.slot, text);
+            }
+        }
+    }
+}
 
 export component AppearancePage inherits Rectangle {
     VerticalLayout {
@@ -49,6 +93,73 @@ export component AppearancePage inherits Rectangle {
                         selected(value) => {
                             SettingsState.font-chosen(font-combo.current-index);
                         }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 20px; }
+        HorizontalLayout {
+            padding-left: 16px;
+            SectionHeader {
+                text: "RINGS";
+            }
+        }
+        Rectangle { height: 6px; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 10px;
+            clip: true;
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Style";
+                        color: Theme.label;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    SegmentedChoice {
+                        width: 240px;
+                        dimmed: false;
+                        selected: SettingsState.ring-style;
+                        options: SettingsState.ring-style-options;
+                        chosen(index) => {
+                            SettingsState.ring-open = -1;
+                            SettingsState.ring-style-chosen(index);
+                        }
+                    }
+                }
+                if SettingsState.ring-custom : VerticalLayout {
+                    spacing: 12px;
+                    RingColorRow {
+                        slot: 0;
+                        label: "Outer ring · on pace";
+                        color <=> SettingsState.ring-outer-on-pace;
+                        hex: SettingsState.ring-outer-on-pace-hex;
+                    }
+                    RingColorRow {
+                        slot: 1;
+                        label: "Outer ring · over pace";
+                        color <=> SettingsState.ring-outer-over-pace;
+                        hex: SettingsState.ring-outer-over-pace-hex;
+                    }
+                    RingColorRow {
+                        slot: 2;
+                        label: "Inner ring · on pace";
+                        color <=> SettingsState.ring-inner-on-pace;
+                        hex: SettingsState.ring-inner-on-pace-hex;
+                    }
+                    RingColorRow {
+                        slot: 3;
+                        label: "Inner ring · over pace";
+                        color <=> SettingsState.ring-inner-over-pace;
+                        hex: SettingsState.ring-inner-over-pace-hex;
                     }
                 }
             }
