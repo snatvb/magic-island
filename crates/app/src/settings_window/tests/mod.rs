@@ -7,8 +7,8 @@ use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_core::pricing::TokenUsage;
 use magic_island_core::settings::{
-    Choice, IslandSize, IslandSpeedMode, LimitRingMode, OuterRing, Placement, SharePeriod,
-    ShareRings, SpeedWindow, SpeedWindows, TimeMark,
+    Choice, IslandSize, IslandSpeedMode, LimitRingMode, OuterRing, Placement, Position,
+    SharePeriod, ShareRings, SpeedWindow, SpeedWindows, TimeMark,
 };
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};

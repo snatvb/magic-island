@@ -10,11 +10,11 @@ use magic_island_core::island::IslandSnapshot;
 use magic_island_core::pricing::{
     ModelPrice, PriceInputError, PriceLookup, PriceTable, Tier, parse_price_input, parse_threshold,
 };
-use magic_island_core::settings::{Position, Settings};
+use magic_island_core::settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::data::{Clock, DataEvent};
-use crate::placement::{Placed, replace_from_settings};
+use crate::placement::Placed;
 use crate::{AppWindow, IslandWindow, PriceRowView, SettingsState};
 use crate::{bridge, config};
 use price_format::{
@@ -23,6 +23,7 @@ use price_format::{
 };
 
 mod choices;
+mod position;
 mod price_format;
 mod rings;
 
@@ -381,10 +382,7 @@ impl SettingsPanel {
         state(window).on_tier_toggled(move |row, on| {
             for_tier_toggle.tier_toggle(row, on);
         });
-        let for_position = Rc::clone(self);
-        state(window).on_reset_position(move || {
-            for_position.reset_position();
-        });
+        self.bind_position(window);
         let for_add = Rc::clone(self);
         state(window).on_add_model(move |text| {
             for_add.add_model(&text);
@@ -678,26 +676,6 @@ impl SettingsPanel {
         }
         for index in refreshed {
             self.refresh_row(index);
-        }
-    }
-
-    fn reset_position(&self) {
-        let position = Position::default();
-        self.settings.borrow_mut().position = position.clone();
-        if let Some(island) = self.island.upgrade() {
-            let scale = island.window().scale_factor() as f64;
-            replace_from_settings(&island, &self.placed, &position, scale);
-        }
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_position(path, &position));
-        match saved {
-            Some(Err(error)) => self.set_status(
-                &format!("The island is back at the top center; not saved: {error}"),
-                false,
-            ),
-            _ => self.set_status("✓ The island is back at the top center", true),
         }
     }
 }
