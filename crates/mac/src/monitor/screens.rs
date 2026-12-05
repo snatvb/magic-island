@@ -5,7 +5,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_core_foundation::{CFRetained, CFUUID};
 use objc2_core_graphics::CGDirectDisplayID;
-use objc2_foundation::{NSNumber, NSPoint, NSRect, NSString};
+use objc2_foundation::{NSNumber, NSString};
 
 use super::Monitor;
 use crate::coords::Desktop;
@@ -25,36 +25,17 @@ pub fn all() -> Vec<Screen> {
         return Vec::new();
     };
     let screens = NSScreen::screens(main_thread);
-    let Some(primary) = screens.firstObject() else {
+    let Some(desktop) = Desktop::of_screens(&screens) else {
         return Vec::new();
     };
-    let primary_height_points = primary.frame().size.height;
     screens
         .iter()
         .enumerate()
-        .map(|(index, screen)| screen_facts(&screen, index == 0, primary_height_points))
+        .map(|(index, screen)| screen_facts(&screen, index == 0, &desktop))
         .collect()
 }
 
-pub(crate) fn scale_at(point: NSPoint) -> Option<f64> {
-    let main_thread = MainThreadMarker::new()?;
-    NSScreen::screens(main_thread)
-        .iter()
-        .find(|screen| contains(screen.frame(), point))
-        .map(|screen| screen.backingScaleFactor())
-}
-
-fn contains(frame: NSRect, point: NSPoint) -> bool {
-    let inside_x = (frame.origin.x..frame.origin.x + frame.size.width).contains(&point.x);
-    let inside_y = (frame.origin.y..frame.origin.y + frame.size.height).contains(&point.y);
-    inside_x && inside_y
-}
-
-fn screen_facts(screen: &NSScreen, primary: bool, primary_height_points: f64) -> Screen {
-    let desktop = Desktop {
-        primary_height_points,
-        scale: screen.backingScaleFactor(),
-    };
+fn screen_facts(screen: &NSScreen, primary: bool, desktop: &Desktop) -> Screen {
     Screen {
         monitor: Monitor {
             name: display_name(screen),

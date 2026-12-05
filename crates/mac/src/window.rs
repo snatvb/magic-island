@@ -11,7 +11,7 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSColor,
     NSFloatingWindowLevel, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior,
 };
-use objc2_foundation::{NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use crate::coords::Desktop;
 
@@ -74,7 +74,7 @@ pub fn window_shown(window: WindowHandle) -> bool {
 
 pub fn window_origin(window: WindowHandle) -> Option<(i32, i32)> {
     let ns_window = ns_window(window)?;
-    let rect = desktop_of(&ns_window)?.screen_rect(ns_window.frame());
+    let rect = Desktop::current()?.screen_rect(ns_window.frame());
     Some((rect.left, rect.top))
 }
 
@@ -90,8 +90,9 @@ pub fn primary_work_area() -> ScreenRect {
 pub fn set_window_rect(window: WindowHandle, rect: ScreenRect) -> io::Result<()> {
     let unreachable = || io::Error::other("the island window is reachable only on the main thread");
     let ns_window = ns_window(window).ok_or_else(unreachable)?;
-    let desktop = desktop_of(&ns_window).ok_or_else(unreachable)?;
-    ns_window.setFrame_display(cocoa_frame(desktop, rect), true);
+    let desktop = Desktop::current().ok_or_else(unreachable)?;
+    let frame = cocoa_frame(&desktop, ns_window.backingScaleFactor(), rect);
+    ns_window.setFrame_display(frame, true);
     Ok(())
 }
 
@@ -99,7 +100,7 @@ pub fn move_window(window: WindowHandle, x: i32, y: i32) {
     let Some(ns_window) = ns_window(window) else {
         return;
     };
-    let Some(desktop) = desktop_of(&ns_window) else {
+    let Some(desktop) = Desktop::current() else {
         return;
     };
     ns_window.setFrameTopLeftPoint(desktop.cocoa_point(x, y));
@@ -130,41 +131,62 @@ fn ns_window(window: WindowHandle) -> Option<Retained<NSWindow>> {
     view.window()
 }
 
-fn desktop_of(ns_window: &NSWindow) -> Option<Desktop> {
-    Desktop::current(ns_window.backingScaleFactor())
-}
-
 fn primary_visible_rect() -> Option<ScreenRect> {
     let main_thread = MainThreadMarker::new()?;
-    let primary = NSScreen::screens(main_thread).firstObject()?;
-    let desktop = Desktop::current(primary.backingScaleFactor())?;
+    let screens = NSScreen::screens(main_thread);
+    let primary = screens.firstObject()?;
+    let desktop = Desktop::of_screens(&screens)?;
     Some(desktop.screen_rect(primary.visibleFrame()))
 }
 
-fn cocoa_frame(desktop: Desktop, rect: ScreenRect) -> NSRect {
+fn cocoa_frame(desktop: &Desktop, window_scale: f64, rect: ScreenRect) -> NSRect {
     let size = NSSize::new(
-        f64::from(rect.width()) / desktop.scale,
-        f64::from(rect.bottom - rect.top) / desktop.scale,
+        f64::from(rect.width()) / window_scale,
+        f64::from(rect.bottom - rect.top) / window_scale,
     );
-    NSRect::new(desktop.cocoa_point(rect.left, rect.bottom), size)
+    let top_left = desktop.cocoa_point(rect.left, rect.top);
+    NSRect::new(NSPoint::new(top_left.x, top_left.y - size.height), size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coords::ScreenFrame;
+    use crate::coords::tests::MIXED_SCALE_LAYOUTS;
 
     #[test]
     fn a_screen_rect_round_trips_through_a_cocoa_frame() {
-        let desktop = Desktop {
-            primary_height_points: 900.0,
+        let retina = ScreenFrame {
+            frame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1440.0, 900.0)),
             scale: 2.0,
         };
+        let desktop = Desktop::from_frames(&[retina]).expect("one screen");
         let rect = ScreenRect {
             left: 1200,
             top: 74,
             right: 1880,
             bottom: 194,
         };
-        assert_eq!(desktop.screen_rect(cocoa_frame(desktop, rect)), rect);
+        assert_eq!(desktop.screen_rect(cocoa_frame(&desktop, 2.0, rect)), rect);
+    }
+
+    #[test]
+    fn a_rect_on_the_secondary_placed_from_a_primary_window_lands_on_the_secondary() {
+        for layout in MIXED_SCALE_LAYOUTS {
+            let desktop = layout.desktop();
+            let secondary = layout.secondary.frame;
+            let work_area = desktop.screen_rect(secondary);
+            let frame = cocoa_frame(&desktop, layout.primary.scale, work_area);
+            let top_left = NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height);
+            let secondary_top_left = NSPoint::new(
+                secondary.origin.x,
+                secondary.origin.y + secondary.size.height,
+            );
+            assert_eq!(
+                top_left, secondary_top_left,
+                "{}: frame {frame:?}",
+                layout.name
+            );
+        }
     }
 }

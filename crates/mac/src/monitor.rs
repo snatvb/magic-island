@@ -3,7 +3,7 @@ use magic_island_core::screen::ScreenRect;
 mod nearest;
 mod screens;
 
-pub(crate) use screens::scale_at;
+pub(crate) use nearest::nearest_index;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Monitor {
@@ -33,3 +33,6 @@ fn nearest_screen(x: i32, y: i32) -> Option<screens::Screen> {
     let index = nearest::nearest_index(&frames, x, y)?;
     Some(all.swap_remove(index))
 }
+
+#[cfg(test)]
+mod tests;

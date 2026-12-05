@@ -4,7 +4,6 @@ use objc2_app_kit::NSEvent;
 use objc2_core_graphics::{CGEventFlags, CGEventSource, CGEventSourceStateID};
 
 use crate::coords::Desktop;
-use crate::monitor::scale_at;
 
 pub fn drag_modifier_pressed() -> bool {
     is_drag_modifier(CGEventSource::flags_state(
@@ -17,8 +16,7 @@ fn is_drag_modifier(flags: CGEventFlags) -> bool {
 }
 
 pub fn cursor_position() -> Option<(i32, i32)> {
-    let mouse = NSEvent::mouseLocation();
-    Desktop::current(scale_at(mouse)?).map(|desktop| desktop.screen_point(mouse))
+    Desktop::current().map(|desktop| desktop.screen_point(NSEvent::mouseLocation()))
 }
 
 pub fn double_click_time() -> Duration {
