@@ -49,6 +49,20 @@ pub fn with_event_loop(selector: slint::BackendSelector) -> slint::BackendSelect
     let mut builder: EventLoopBuilder = EventLoop::with_user_event();
     builder
         .with_activation_policy(ActivationPolicy::Accessory)
-        .with_activate_ignoring_other_apps(false);
+        .with_activate_ignoring_other_apps(false)
+        .with_default_menu(false);
     selector.with_winit_event_loop_builder(builder)
+}
+
+#[cfg(windows)]
+pub fn set_activation_policy(_policy: magic_island_core::activation::ActivationPolicy) {}
+
+#[cfg(windows)]
+pub struct MainMenu;
+
+#[cfg(windows)]
+pub fn install_main_menu(
+    _on_command: Box<dyn Fn(magic_island_core::menu::MenuCommand)>,
+) -> Option<MainMenu> {
+    None
 }

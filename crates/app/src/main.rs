@@ -24,6 +24,7 @@ mod hover_driver;
 mod island_expansion_tests;
 mod island_size;
 mod limits;
+mod main_menu;
 mod marketing;
 mod odometer;
 mod offscreen;
@@ -297,10 +298,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Rc::clone(&settings_panel),
         log_path(&options),
         updates,
+        Rc::new(platform::set_activation_policy),
     ));
     let open_settings = app_windows.opener(Page::Settings);
     let open_usage = app_windows.opener(Page::Usage);
     let open_about = app_windows.opener(Page::About);
+    let _main_menu = main_menu::install_for_windows(
+        Rc::clone(&app_windows),
+        Rc::clone(&open_about),
+        Rc::clone(&open_settings),
+    );
     let open_for_details = Rc::clone(&open_usage) as Rc<dyn Fn()>;
     island.on_open_details(move || {
         open_for_details();

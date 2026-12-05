@@ -2,6 +2,7 @@
 
 use magic_island_core::settings::IslandSize;
 
+mod activation;
 mod autostart;
 pub mod coords;
 mod cursor;
@@ -12,11 +13,13 @@ mod input;
 mod install;
 pub mod instance;
 pub mod job;
+mod main_menu;
 mod monitor;
 mod shell;
 mod thread;
 mod window;
 
+pub use activation::*;
 pub use autostart::*;
 pub use cursor::*;
 pub use fonts::*;
@@ -24,6 +27,7 @@ pub use fullscreen::*;
 pub use http::*;
 pub use input::*;
 pub use install::*;
+pub use main_menu::*;
 pub use monitor::*;
 pub use shell::*;
 pub use thread::*;

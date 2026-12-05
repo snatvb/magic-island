@@ -1,9 +1,11 @@
+pub mod activation;
 pub mod claude;
 pub mod color;
 pub mod hover;
 pub mod island;
 pub mod ledger;
 pub mod limits;
+pub mod menu;
 pub mod model_name;
 pub mod money;
 pub mod motion;

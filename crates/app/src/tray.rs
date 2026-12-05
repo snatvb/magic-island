@@ -188,9 +188,11 @@ pub fn wire_tray(
         open_usage();
     });
 
-    tray.on_quit(|| {
-        let _ = slint::quit_event_loop();
-    });
+    tray.on_quit(quit_app);
+}
+
+pub fn quit_app() {
+    let _ = slint::quit_event_loop();
 }
 
 #[cfg(test)]

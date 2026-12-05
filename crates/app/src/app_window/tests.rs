@@ -36,8 +36,16 @@ impl Drop for Scratch {
     }
 }
 
+type PolicyLog = Rc<RefCell<Vec<ActivationPolicy>>>;
+
 fn slot_with_settings(path: &std::path::Path) -> Rc<AppWindowSlot> {
+    slot_with_policy_log(path).0
+}
+
+fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog) {
     crate::test_platform::install();
+    let policies: PolicyLog = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&policies);
     let (events, _received) = mpsc::channel::<DataEvent>();
     let settings = Settings::default();
     let settings_panel = crate::settings_window::SettingsPanel::new(
@@ -53,12 +61,14 @@ fn slot_with_settings(path: &std::path::Path) -> Rc<AppWindowSlot> {
             odometers: Rc::new(IslandOdometers::default()),
         },
     );
-    Rc::new(AppWindowSlot::new(
+    let slot = Rc::new(AppWindowSlot::new(
         usage_handle_panel(),
         settings_panel,
         None,
         UpdateHub::new(),
-    ))
+        Rc::new(move |policy| recorded.borrow_mut().push(policy)),
+    ));
+    (slot, policies)
 }
 
 fn usage_handle_panel() -> Rc<UsagePanel> {
@@ -135,6 +145,45 @@ fn closing_empties_the_slot_on_the_next_event_loop_turn() {
     assert!(
         slot.window.borrow().is_none(),
         "the closed window is still in the slot"
+    );
+}
+
+#[test]
+fn opening_the_window_makes_the_app_regular() {
+    let scratch = Scratch::new("policy-open");
+    let (slot, policies) = slot_with_policy_log(&scratch.path);
+    slot.open(Page::Usage);
+    assert_eq!(*policies.borrow(), vec![ActivationPolicy::Regular]);
+}
+
+#[test]
+fn closing_the_window_returns_the_app_to_accessory() {
+    let scratch = Scratch::new("policy-close");
+    let (slot, policies) = slot_with_policy_log(&scratch.path);
+    slot.open(Page::Usage);
+    let window = last_shown_window(&slot).expect("the usage page opened a window");
+    window.window().dispatch_event(WindowEvent::CloseRequested);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        *policies.borrow(),
+        vec![ActivationPolicy::Regular, ActivationPolicy::Accessory]
+    );
+}
+
+#[test]
+fn the_close_command_closes_the_window_like_its_button() {
+    let scratch = Scratch::new("close-command");
+    let (slot, policies) = slot_with_policy_log(&scratch.path);
+    slot.open(Page::Usage);
+    slot.close_window();
+    slint::platform::update_timers_and_animations();
+    assert!(
+        slot.window.borrow().is_none(),
+        "the close command left the window in the slot"
+    );
+    assert_eq!(
+        *policies.borrow(),
+        vec![ActivationPolicy::Regular, ActivationPolicy::Accessory]
     );
 }
 

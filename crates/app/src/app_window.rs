@@ -4,6 +4,8 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use magic_island_core::activation::ActivationPolicy;
+use slint::platform::WindowEvent;
 use slint::{CloseRequestResponse, ComponentHandle, Timer};
 
 pub use crate::AppPage as Page;
@@ -22,6 +24,7 @@ pub struct AppWindowSlot {
     settings: Rc<SettingsPanel>,
     log_file: Option<PathBuf>,
     updates: UpdateHub,
+    policy: Rc<dyn Fn(ActivationPolicy)>,
 }
 
 impl AppWindowSlot {
@@ -30,6 +33,7 @@ impl AppWindowSlot {
         settings: Rc<SettingsPanel>,
         log_file: Option<PathBuf>,
         updates: UpdateHub,
+        policy: Rc<dyn Fn(ActivationPolicy)>,
     ) -> AppWindowSlot {
         AppWindowSlot {
             window: Rc::new(RefCell::new(None)),
@@ -37,6 +41,13 @@ impl AppWindowSlot {
             settings,
             log_file,
             updates,
+            policy,
+        }
+    }
+
+    pub fn close_window(&self) {
+        if let Some(window) = self.window.borrow().as_ref() {
+            window.window().dispatch_event(WindowEvent::CloseRequested);
         }
     }
 
@@ -52,6 +63,7 @@ impl AppWindowSlot {
             return;
         };
         window.set_page(page);
+        (self.policy)(ActivationPolicy::for_window(true));
         show_in_front(window.window());
         became_visible(window, page, &self.usage, &self.settings);
     }
@@ -103,11 +115,14 @@ impl AppWindowSlot {
 
     fn wire_close(&self, window: &AppWindow) {
         let slot: Weak<RefCell<Option<AppWindow>>> = Rc::downgrade(&self.window);
+        let policy = Rc::clone(&self.policy);
         window.window().on_close_requested(move || {
             let slot = slot.clone();
+            let policy = Rc::clone(&policy);
             Timer::single_shot(Duration::ZERO, move || {
                 if let Some(slot) = slot.upgrade() {
                     slot.borrow_mut().take();
+                    policy(ActivationPolicy::for_window(false));
                 }
             });
             CloseRequestResponse::HideWindow
