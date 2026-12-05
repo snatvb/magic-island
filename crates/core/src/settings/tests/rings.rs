@@ -37,13 +37,13 @@ fn ring_palette_gives_the_listed_colors_for_each_style() {
         inner_over_pace: hex("#AABBCC"),
     };
     let default = [
-        "#FFFFFF", "#98989F", "#30D158", "#FFD60A", "#30D158", "#FFD60A", "#2C2C2E", "#D1D1D6",
+        "#FFFFFF", "#98989F", "#30D158", "#FFD60A", "#30D158", "#FFD60A", "#2C2C2E", "#F2F2F7",
     ];
     let calm = [
         "#98989F", "#636366", "#98989F", "#98989F", "#636366", "#636366", "#1C1C1E", "#FFFFFF",
     ];
     let custom_palette = [
-        "#FFFFFF", "#98989F", "#112233", "#445566", "#778899", "#AABBCC", "#2C2C2E", "#D1D1D6",
+        "#FFFFFF", "#98989F", "#112233", "#445566", "#778899", "#AABBCC", "#2C2C2E", "#F2F2F7",
     ];
     let cases = [
         (ring_palette(RingStyle::Default, None), palette(default)),

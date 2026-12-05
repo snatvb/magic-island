@@ -8,7 +8,7 @@ export global RingPalette {
     in-out property <color> inner-on-pace: #30d158;
     in-out property <color> inner-over-pace: #ffd60a;
     in-out property <color> track: #2c2c2e;
-    in-out property <color> mark: #d1d1d6;
+    in-out property <color> mark: #f2f2f7;
 }
 
 export component Ring inherits Rectangle {
@@ -144,6 +144,22 @@ export component Ring inherits Rectangle {
         width: 100%;
         height: 100%;
         fit: preserve;
+        stroke: Theme.ground;
+        stroke-width: (4 / root.scale) * 1px;
+        stroke-line-cap: butt;
+        MoveTo {
+            x: root.centre + (root.outer-radius - root.stroke / 2) * Math.sin(root.mark-angle);
+            y: root.centre - (root.outer-radius - root.stroke / 2) * Math.cos(root.mark-angle);
+        }
+        LineTo {
+            x: root.centre + (root.outer-radius + root.stroke / 2) * Math.sin(root.mark-angle);
+            y: root.centre - (root.outer-radius + root.stroke / 2) * Math.cos(root.mark-angle);
+        }
+    }
+    if root.known && root.mark-known && !root.refreshing : Path {
+        width: 100%;
+        height: 100%;
+        fit: preserve;
         stroke: RingPalette.mark;
         // The software renderer drops Path strokes thinner than two physical pixels.
         stroke-width: (2 / root.scale) * 1px;
@@ -155,6 +171,21 @@ export component Ring inherits Rectangle {
         LineTo {
             x: root.centre + (root.outer-radius + root.stroke / 2) * Math.sin(root.mark-angle);
             y: root.centre - (root.outer-radius + root.stroke / 2) * Math.cos(root.mark-angle);
+        }
+    }
+    if root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing : Path {
+        width: 100%;
+        height: 100%;
+        fit: preserve;
+        stroke: Theme.ground;
+        stroke-width: (4 / root.scale) * 1px;
+        MoveTo {
+            x: root.centre + (root.inner-radius - root.stroke / 2) * Math.sin(root.inner-mark-angle);
+            y: root.centre - (root.inner-radius - root.stroke / 2) * Math.cos(root.inner-mark-angle);
+        }
+        LineTo {
+            x: root.centre + (root.inner-radius + root.stroke / 2) * Math.sin(root.inner-mark-angle);
+            y: root.centre - (root.inner-radius + root.stroke / 2) * Math.cos(root.inner-mark-angle);
         }
     }
     if root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing : Path {

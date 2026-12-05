@@ -1,3 +1,5 @@
+mod mark_edge;
+
 use super::*;
 use crate::OdometerGlyph;
 use crate::presence_driver::{presence_frame, presence_target};
@@ -1296,10 +1298,12 @@ fn amount_cell(island: &IslandWindow, index: usize) -> Vec<u8> {
     region
 }
 
+const EXPANDED_ROWS_TOP_PX: f32 = 51.0;
+
 fn row_cost_band(island: &IslandWindow, index: usize) -> Vec<u8> {
     let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
     let content_right = (island.get_island_x() + island.get_island_width() - 14.0).round() as usize;
-    let top = (island.get_island_y() + 14.0 + index as f32 * 28.0).round() as usize;
+    let top = (island.get_island_y() + EXPANDED_ROWS_TOP_PX + index as f32 * 28.0).round() as usize;
     let mut band = Vec::new();
     for y in top..top + 22 {
         for x in content_right - 64..content_right {
@@ -1853,7 +1857,7 @@ fn angle_distance(from: f32, to: f32) -> f32 {
 }
 
 fn is_soft_white_mark(pixel: slint::Rgb8Pixel) -> bool {
-    pixel.r.abs_diff(0xd1) <= 8 && pixel.g.abs_diff(0xd1) <= 8 && pixel.b.abs_diff(0xd6) <= 8
+    pixel.r.abs_diff(0xf2) <= 8 && pixel.g.abs_diff(0xf2) <= 8 && pixel.b.abs_diff(0xf7) <= 8
 }
 
 fn mark_render_view(mode: LimitRingMode) -> CollapsedView {
@@ -1959,40 +1963,42 @@ fn a_time_mark_on_the_round_cap_of_a_white_arc_is_drawn_in_soft_white() {
     }
 }
 
+fn time_mark_view(used: f64, time_left: f64, has_inner: bool, mark: TimeMark) -> CollapsedView {
+    let mut five = ring(used);
+    five.time_left_percent = time_left;
+    let rings = if has_inner {
+        let mut week = week_ring(used);
+        week.time_left_percent = time_left;
+        LimitRings {
+            five_hour: Some(five.clone()),
+            week: Some(week),
+            fuller: Some(five),
+        }
+    } else {
+        LimitRings {
+            five_hour: None,
+            week: None,
+            fuller: Some(five),
+        }
+    };
+    collapsed_view(
+        &snapshot(Collapsed::Idle { today_usd: 1.0 }, rings),
+        if has_inner {
+            LimitRingMode::Both
+        } else {
+            LimitRingMode::Fuller
+        },
+        OuterRing::FiveHour,
+        false,
+        IslandSpeedMode::Throughput,
+        mark,
+    )
+}
+
 fn mark_peak_diff(used: f64, time_left: f64, tone: i32, has_inner: bool, scale: f32) -> i32 {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
-    let view = |mark: TimeMark| {
-        let mut five = ring(used);
-        five.time_left_percent = time_left;
-        let rings = if has_inner {
-            let mut week = week_ring(used);
-            week.time_left_percent = time_left;
-            LimitRings {
-                five_hour: Some(five.clone()),
-                week: Some(week),
-                fuller: Some(five),
-            }
-        } else {
-            LimitRings {
-                five_hour: None,
-                week: None,
-                fuller: Some(five),
-            }
-        };
-        collapsed_view(
-            &snapshot(Collapsed::Idle { today_usd: 1.0 }, rings),
-            if has_inner {
-                LimitRingMode::Both
-            } else {
-                LimitRingMode::Fuller
-            },
-            OuterRing::FiveHour,
-            false,
-            IslandSpeedMode::Throughput,
-            mark,
-        )
-    };
+    let view = |mark: TimeMark| time_mark_view(used, time_left, has_inner, mark);
     let marked = ring_sample(&island, &view(TimeMark::On), scale, tone);
     let bare = ring_sample(&island, &view(TimeMark::Off), scale, tone);
     let angle = (100.0 - time_left) as f32 / 100.0 * 360.0;
@@ -2918,7 +2924,7 @@ fn a_row_without_speed_keeps_its_cost_in_the_cost_column_when_another_row_has_a_
     let content_right = island.get_island_x() + island.get_island_width() - 14.0;
     let band_left = (content_right - 48.0) as usize;
     let band_right = content_right as usize;
-    let ink = (44..62)
+    let ink = (81..99)
         .flat_map(|y| (band_left..band_right).map(move |x| (x, y)))
         .filter(|(x, y)| {
             let pixel = buffer[y * 640 + x];
@@ -2950,7 +2956,7 @@ fn a_running_row_draws_its_speed_inside_the_panel_next_to_a_long_elided_name() {
     let content_right = island.get_island_x() + island.get_island_width() - 14.0;
     let band_left = (content_right - 52.0) as usize;
     let band_right = content_right as usize;
-    let ink = (14..38)
+    let ink = (51..75)
         .flat_map(|y| (band_left..band_right).map(move |x| (x, y)))
         .filter(|(x, y)| {
             let pixel = buffer[y * 640 + x];

@@ -71,7 +71,7 @@ const DEFAULT_PALETTE: RingPaletteColors = RingPaletteColors {
     inner_on_pace: MINT,
     inner_over_pace: YELLOW,
     track: rgb(0x2C2C2E),
-    mark: rgb(0xD1D1D6),
+    mark: rgb(0xF2F2F7),
 };
 
 const CALM_PALETTE: RingPaletteColors = RingPaletteColors {
