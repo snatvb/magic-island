@@ -10,6 +10,7 @@ use crate::platform::{
 use crate::position::resolve;
 
 const SCALE_EPSILON: f64 = 1e-6;
+const MIN_ISLAND_SCALE: f64 = 0.5;
 
 pub fn resolved(saved: Option<IslandSize>) -> IslandSize {
     match saved {
@@ -24,11 +25,17 @@ pub fn effective_scale(
     menu_bar_px: Option<f64>,
     collapsed_height: f64,
 ) -> f64 {
-    match (size.fixed_factor(), menu_bar_px) {
-        (Some(factor), _) => winit_scale * factor,
-        (None, Some(menu_bar_px)) => menu_bar_px / collapsed_height,
-        (None, None) => winit_scale,
+    match size.fixed_factor() {
+        Some(factor) => winit_scale * factor,
+        None => menu_bar_px
+            .map(|menu_bar_px| menu_bar_px / collapsed_height)
+            .filter(|&scale| is_drawable(scale))
+            .unwrap_or(winit_scale),
     }
+}
+
+fn is_drawable(scale: f64) -> bool {
+    scale.is_finite() && scale >= MIN_ISLAND_SCALE
 }
 
 pub fn apply(island: &IslandWindow, settings: &Settings) -> Option<f64> {
@@ -46,7 +53,8 @@ pub fn apply(island: &IslandWindow, settings: &Settings) -> Option<f64> {
 }
 
 fn rescale(window: &slint::Window, scale: f64) {
-    if (f64::from(window.scale_factor()) - scale).abs() <= SCALE_EPSILON {
+    let unchanged = (f64::from(window.scale_factor()) - scale).abs() <= SCALE_EPSILON;
+    if unchanged || !is_drawable(scale) {
         return;
     }
     let scale_factor = scale as f32;
@@ -100,6 +108,28 @@ mod tests {
                 island.window().size(),
                 slint::PhysicalSize::new(640, 702),
                 "{from} -> {to}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_zero_scale_still_draws() {
+        crate::test_platform::install();
+        let island = IslandWindow::new().expect("island");
+        island.show().expect("shown");
+        island.window().set_size(slint::PhysicalSize::new(640, 702));
+        rescale(island.window(), 0.0);
+        draw_into_the_window_buffer(island.window());
+    }
+
+    #[test]
+    fn menu_bar_size_never_gives_a_scale_of_zero_or_below() {
+        let cases = [Some(0.0), Some(-156.0), Some(0.4)];
+        for menu_bar_px in cases {
+            let scale = effective_scale(IslandSize::MenuBar, 2.0, menu_bar_px, 24.0);
+            assert!(
+                scale >= 0.5,
+                "menu bar {menu_bar_px:?} px gives scale {scale}"
             );
         }
     }
