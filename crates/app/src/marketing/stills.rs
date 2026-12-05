@@ -7,13 +7,14 @@ use magic_island_core::island::IslandSnapshot;
 
 use super::backdrop::{
     SCENE_HEIGHT, SCENE_WIDTH, USAGE_SCENE_HEIGHT, USAGE_SCENE_WIDTH, backdrop, centred_left,
-    under_notch,
+    place_island,
 };
 use super::canvas::Canvas;
 use super::invented::{self, STILL_AGENTS, STILL_NOW, VIDEO_START, at};
 use super::png::{write_rgb, write_rgba};
 use super::stage::Stage;
 use super::usage_page::UsagePage;
+use super::window_frame::cast_shadow;
 
 const SCALE: f32 = 10.0 / 3.0;
 const USAGE_SCALE: f32 = 2.5;
@@ -64,9 +65,10 @@ fn render_usage(
     );
     let window = usage.render();
     let mut background = backdrop(USAGE_SCENE_WIDTH, USAGE_SCENE_HEIGHT, USAGE_SCALE);
-    under_notch(&mut background, &island, USAGE_SCALE);
+    place_island(&mut background, &island, USAGE_SCALE);
     let left = centred_left(background.width, window.width);
     let top = (USAGE_TOP_LOGICAL * USAGE_SCALE).round() as u32;
+    cast_shadow(&mut background, &window, left, top, USAGE_SCALE);
     background.place(&window, left, top);
     write_rgb(&dir.join("04-usage.png"), &background)?;
     write_rgba(&dir.join("alpha").join("04-usage.png"), &window)?;
@@ -86,7 +88,7 @@ fn settle(
 
 fn composed(island: &Canvas) -> Canvas {
     let mut background = backdrop(SCENE_WIDTH, SCENE_HEIGHT, SCALE);
-    under_notch(&mut background, island, SCALE);
+    place_island(&mut background, island, SCALE);
     background
 }
 

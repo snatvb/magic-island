@@ -8,6 +8,7 @@ use slint::platform::WindowEvent;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
 
 use super::canvas::Canvas;
+use super::window_frame::round_corners;
 use crate::AppWindow;
 use crate::offscreen;
 use crate::usage_window::{
@@ -57,10 +58,12 @@ impl UsagePage {
         let height = (WINDOW_LOGICAL_HEIGHT * self.scale).round() as u32;
         let mut pixels = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
         offscreen::redraw_into(&self.surface, &mut pixels, width, height);
-        Canvas {
+        let mut canvas = Canvas {
             width,
             height,
             pixels,
-        }
+        };
+        round_corners(&mut canvas, self.scale);
+        canvas
     }
 }

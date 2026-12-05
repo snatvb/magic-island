@@ -14,6 +14,7 @@ mod stills;
 mod timeline;
 mod usage_page;
 mod video;
+mod window_frame;
 
 pub fn render(dir: &Path) -> Result<(), Box<dyn Error>> {
     offscreen::install(new_buffer);

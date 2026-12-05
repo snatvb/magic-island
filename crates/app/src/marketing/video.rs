@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use super::backdrop::{SCENE_HEIGHT, SCENE_WIDTH, backdrop, under_notch};
+use super::backdrop::{SCENE_HEIGHT, SCENE_WIDTH, backdrop, place_island};
 use super::invented::{self, STILL_AGENTS, STILL_NOW, VIDEO_AGENTS, at};
 use super::png::write_rgb;
 use super::stage::Stage;
@@ -32,7 +32,7 @@ pub fn render(dir: &Path) -> Result<(), Box<dyn Error>> {
         let snapshot = invented::snapshot(moment.wall, &VIDEO_AGENTS, &prices);
         stage.present(&snapshot, moment.wall, moment.expansion, elapsed);
         let mut picture = background.clone();
-        under_notch(&mut picture, &stage.render(frame), SCALE);
+        place_island(&mut picture, &stage.render(frame), SCALE);
         write_rgb(&frames.path(index), &picture)?;
     }
     let ffmpeg = find_ffmpeg()?;
