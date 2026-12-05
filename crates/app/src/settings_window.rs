@@ -9,8 +9,7 @@ use std::time::Duration;
 
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::pricing::{
-    DEFAULT_TIER_THRESHOLD, ModelPrice, PriceInputError, PriceLookup, PriceSource, PriceTable,
-    Tier, format_price, parse_price_input, parse_threshold,
+    ModelPrice, PriceInputError, PriceLookup, PriceTable, Tier, parse_price_input, parse_threshold,
 };
 use magic_island_core::settings::{Position, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
@@ -21,8 +20,13 @@ use crate::config;
 use crate::data::{Clock, DataEvent};
 use crate::placement::{Placed, paint_title_bar_once_created, replace_from_settings};
 use crate::{IslandWindow, PriceRowView, SettingsWindow, Theme};
+use price_format::{
+    PRICED_BY_AGENT, builtin_text, own_price_text, price_texts, price_values, tier_texts,
+    untiered_texts,
+};
 
 mod choices;
+mod price_format;
 
 pub const FIELDS: usize = 5;
 pub const SAVE_AFTER: Duration = Duration::from_millis(500);
@@ -36,8 +40,6 @@ const FIELD_NAMES: [&str; FIELDS] = [
 ];
 
 const SYNTHETIC: &str = "<synthetic>";
-
-const PRICED_BY_AGENT: &str = "Priced by the agent that ran it";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceRow {
@@ -57,76 +59,6 @@ pub struct PriceRow {
 pub struct Collected {
     pub changes: BTreeMap<String, Option<ModelPrice>>,
     pub errors: Vec<String>,
-}
-
-fn price_values(price: &ModelPrice) -> [f64; FIELDS] {
-    [
-        price.input,
-        price.output,
-        price.cache_read,
-        price.cache_write_5m,
-        price.cache_write_1h,
-    ]
-}
-
-fn price_texts(price: &ModelPrice) -> [String; FIELDS] {
-    price_values(price).map(format_price)
-}
-
-fn tier_texts(tier: &Tier) -> (String, [String; FIELDS]) {
-    (
-        tier.above_prompt_tokens.to_string(),
-        price_texts(&tier.price),
-    )
-}
-
-fn untiered_texts() -> (String, [String; FIELDS]) {
-    (
-        DEFAULT_TIER_THRESHOLD.to_string(),
-        ["0"; FIELDS].map(str::to_string),
-    )
-}
-
-fn rates_text(price: &ModelPrice) -> String {
-    format!(
-        "${} input · ${} output",
-        format_price(price.input),
-        format_price(price.output)
-    )
-}
-
-fn tier_note(tier: Option<&Tier>) -> String {
-    tier.map_or_else(String::new, |tier| {
-        format!(
-            " · long context above {}",
-            crate::usage_window::token_count(tier.above_prompt_tokens)
-        )
-    })
-}
-
-fn own_price_text(price: &ModelPrice) -> String {
-    format!(
-        "My price: {}{}",
-        rates_text(price),
-        tier_note(price.long_context.as_deref())
-    )
-}
-
-fn builtin_text(table: &PriceTable, model: &str, lookup: &PriceLookup) -> String {
-    match lookup {
-        PriceLookup::Free => "Free".to_string(),
-        PriceLookup::Unknown => "Not in the built-in table, counted as $0".to_string(),
-        PriceLookup::Priced { price, source } => {
-            let rates = rates_text(price) + &tier_note(table.builtin_tier(model).as_ref());
-            match source {
-                PriceSource::Family => {
-                    let family = table.family_of(model).unwrap_or_default();
-                    format!("Built-in, priced as {family}: {rates}")
-                }
-                _ => format!("Built-in: {rates}"),
-            }
-        }
-    }
 }
 
 #[cfg(test)]
