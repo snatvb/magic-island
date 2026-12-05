@@ -3,6 +3,7 @@
 use magic_island_core::settings::IslandSize;
 
 mod autostart;
+mod fonts;
 mod fullscreen;
 mod input;
 pub mod instance;
@@ -14,6 +15,7 @@ mod window;
 pub use autostart::{
     RUN_KEY, autostart_command, carry_over_autostart, disable_autostart, enable_autostart,
 };
+pub use fonts::font_families;
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use input::{cursor_position, double_click_time, drag_modifier_pressed};
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
@@ -32,4 +34,5 @@ pub const ISLAND_SIZES: &[IslandSize] = &[
     IslandSize::P150,
 ];
 pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::P100;
+pub const DEFAULT_FONT_FAMILY: Option<&str> = Some("Bahnschrift");
 pub const HOME_VAR: &str = "USERPROFILE";
