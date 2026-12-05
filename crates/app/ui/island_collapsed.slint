@@ -15,6 +15,8 @@ export component CollapsedRow inherits Rectangle {
     in property <float> h-align;
     in property <float> v-align;
     in property <length> row-height;
+    in property <bool> notch;
+    in property <length> notch-gap;
     in property <bool> ring-visible;
     in property <bool> ring-known;
     in property <float> ring-left;
@@ -45,109 +47,129 @@ export component CollapsedRow inherits Rectangle {
     );
     out property <length> speed-slot-width: speed-number-width * max(speed-presence, 0);
     out property <float> speed-slot-opacity: clamp(speed-presence, 0, 1);
+    property <length> ear-width: max(left-items.preferred-width, right-items.preferred-width);
     row := HorizontalLayout {
         x: (parent.width - self.preferred-width) * root.h-align;
         y: (parent.height - root.row-height) * root.v-align;
         width: self.preferred-width;
         height: root.row-height;
-        padding-left: 14px;
-        padding-right: 10px;
         alignment: start;
-        if root.loading : VerticalLayout {
-            alignment: center;
-            Spinner { }
-        }
-        if !root.loading : Rectangle {
-            width: marks.preferred-width * max(root.running-presence, 0);
-            opacity: clamp(root.running-presence, 0, 1);
-            clip: true;
-            marks := HorizontalLayout {
-                x: parent.width - self.width;
-                width: self.preferred-width;
-                padding-right: 8px;
-                spacing: 4px;
-                for provider-key in root.providers : VerticalLayout {
+        left-ear := Rectangle {
+            preferred-width: root.notch ? root.ear-width : left-items.preferred-width;
+            left-items := HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-left: 14px;
+                alignment: start;
+                if root.loading : VerticalLayout {
                     alignment: center;
-                    AgentIcon {
-                        provider: provider-key;
-                        width: 16px;
-                        height: 16px;
-                    }
+                    Spinner { }
                 }
-            }
-        }
-        amount-slot := VerticalLayout {
-            alignment: center;
-            amount-digits := Odometer {
-                glyphs: root.amount-glyphs;
-                font-family: root.font-name;
-                font-size: 15px;
-                font-weight: 700;
-                ink: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
-            }
-        }
-        if !root.loading : Rectangle {
-            width: tally.preferred-width * max(root.running-presence, 0);
-            opacity: clamp(root.running-presence, 0, 1);
-            clip: true;
-            tally := HorizontalLayout {
-                x: 0;
-                width: self.preferred-width;
-                padding-left: 8px;
-                padding-top: max(0px, -2 * tally-text.cap-offset);
-                padding-bottom: max(0px, 2 * tally-text.cap-offset);
-                tally-text := CapCentredText {
-                    text: "×\{root.count}";
-                    color: Theme.secondary;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        if !root.loading : Rectangle {
-            width: root.speed-slot-width;
-            opacity: root.speed-slot-opacity;
-            clip: true;
-            speed-slot := HorizontalLayout {
-                x: 0;
-                width: self.preferred-width;
-                Rectangle {
-                    width: root.speed-number-width;
-                    speed-digits := Odometer {
+                if !root.loading : Rectangle {
+                    width: marks.preferred-width * max(root.running-presence, 0);
+                    opacity: clamp(root.running-presence, 0, 1);
+                    clip: true;
+                    marks := HorizontalLayout {
                         x: parent.width - self.width;
-                        y: (parent.height - self.height) / 2;
-                        glyphs: root.speed-glyphs;
+                        width: self.preferred-width;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        for provider-key in root.providers : VerticalLayout {
+                            alignment: center;
+                            AgentIcon {
+                                provider: provider-key;
+                                width: 16px;
+                                height: 16px;
+                            }
+                        }
+                    }
+                }
+                amount-slot := VerticalLayout {
+                    alignment: center;
+                    amount-digits := Odometer {
+                        glyphs: root.amount-glyphs;
                         font-family: root.font-name;
-                        font-size: root.speed-size;
-                        font-weight: root.speed-weight;
-                        ink: Theme.speed;
+                        font-size: 15px;
+                        font-weight: 700;
+                        ink: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
                     }
                 }
             }
         }
-        Rectangle {
-            width: root.ring-visible ? ring-slot.preferred-width : 0px;
-            visible: root.ring-visible;
-            clip: true;
-            ring-slot := VerticalLayout {
-                x: 0;
-                width: self.preferred-width;
-                padding-left: 8px;
-                alignment: center;
-                collapsed-ring := Ring {
-                    known: root.ring-known;
-                    left: root.ring-left;
-                    tone: root.ring-tone;
-                    has-inner: root.ring-has-inner;
-                    inner-known: root.ring-inner-known;
-                    inner-left: root.ring-inner-left;
-                    inner-tone: root.ring-inner-tone;
-                    refreshing: root.ring-visible && root.ring-refreshing;
-                    scale: root.ring-scale;
-                    mark-known: root.ring-mark-known;
-                    mark: root.ring-mark;
-                    inner-mark-known: root.ring-inner-mark-known;
-                    inner-mark: root.ring-inner-mark;
+        if root.notch : Rectangle {
+            width: root.notch-gap;
+        }
+        right-ear := Rectangle {
+            preferred-width: root.notch ? root.ear-width : right-items.preferred-width;
+            right-items := HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-right: 10px;
+                alignment: end;
+                if !root.loading : Rectangle {
+                    width: tally.preferred-width * max(root.running-presence, 0);
+                    opacity: clamp(root.running-presence, 0, 1);
+                    clip: true;
+                    tally := HorizontalLayout {
+                        x: 0;
+                        width: self.preferred-width;
+                        padding-left: 8px;
+                        padding-top: max(0px, -2 * tally-text.cap-offset);
+                        padding-bottom: max(0px, 2 * tally-text.cap-offset);
+                        tally-text := CapCentredText {
+                            text: "×\{root.count}";
+                            color: Theme.secondary;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if !root.loading : Rectangle {
+                    width: root.speed-slot-width;
+                    opacity: root.speed-slot-opacity;
+                    clip: true;
+                    speed-slot := HorizontalLayout {
+                        x: 0;
+                        width: self.preferred-width;
+                        Rectangle {
+                            width: root.speed-number-width;
+                            speed-digits := Odometer {
+                                x: parent.width - self.width;
+                                y: (parent.height - self.height) / 2;
+                                glyphs: root.speed-glyphs;
+                                font-family: root.font-name;
+                                font-size: root.speed-size;
+                                font-weight: root.speed-weight;
+                                ink: Theme.speed;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: root.ring-visible ? ring-slot.preferred-width : 0px;
+                    visible: root.ring-visible;
+                    clip: true;
+                    ring-slot := VerticalLayout {
+                        x: 0;
+                        width: self.preferred-width;
+                        padding-left: 8px;
+                        alignment: center;
+                        collapsed-ring := Ring {
+                            known: root.ring-known;
+                            left: root.ring-left;
+                            tone: root.ring-tone;
+                            has-inner: root.ring-has-inner;
+                            inner-known: root.ring-inner-known;
+                            inner-left: root.ring-inner-left;
+                            inner-tone: root.ring-inner-tone;
+                            refreshing: root.ring-visible && root.ring-refreshing;
+                            scale: root.ring-scale;
+                            mark-known: root.ring-mark-known;
+                            mark: root.ring-mark;
+                            inner-mark-known: root.ring-inner-mark-known;
+                            inner-mark: root.ring-inner-mark;
+                        }
+                    }
                 }
             }
         }
