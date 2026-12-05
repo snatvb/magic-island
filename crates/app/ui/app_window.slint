@@ -73,10 +73,14 @@ export component AppWindow inherits Window {
     in property <bool> version-copied;
     in property <UpdateState> update-state;
     in property <string> update-version;
+    in property <string> install-label;
+    in property <bool> install-enabled;
+    in property <string> install-error;
     callback open-link(AboutLink);
     callback show-log();
     callback copy-version();
     callback open-release-notes();
+    callback install-update();
     property <length> sidebar-width: 160px;
     property <length> status-height: 28px;
     property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance;
@@ -206,8 +210,14 @@ export component AppWindow inherits Window {
         version-copied: root.version-copied;
         update-state: root.update-state;
         update-version: root.update-version;
+        install-label: root.install-label;
+        install-enabled: root.install-enabled;
+        install-error: root.install-error;
         open-release-notes() => {
             root.open-release-notes();
+        }
+        install-update() => {
+            root.install-update();
         }
         open-link(link) => {
             root.open-link(link);

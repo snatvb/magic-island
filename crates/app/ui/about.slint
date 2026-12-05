@@ -83,10 +83,14 @@ export component AboutPage inherits Rectangle {
     in property <bool> version-copied;
     in property <UpdateState> update-state;
     in property <string> update-version;
+    in property <string> install-label;
+    in property <bool> install-enabled;
+    in property <string> install-error;
     callback open-link(AboutLink);
     callback show-log();
     callback copy-version();
     callback open-release-notes();
+    callback install-update();
 
     scroll := ScrollView {
         width: 100%;
@@ -142,6 +146,27 @@ export component AboutPage inherits Rectangle {
                         }
                     }
                 }
+                if root.update-state == UpdateState.available : Text {
+                    text: root.install-label;
+                    color: root.install-enabled ? Theme.blue : Theme.secondary;
+                    font-size: 12px;
+                    font-weight: 600;
+                    install-touch := TouchArea {
+                        enabled: root.install-enabled;
+                        mouse-cursor: root.install-enabled ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => {
+                            root.install-update();
+                        }
+                    }
+                }
+            }
+            if root.install-error != "" : Rectangle { height: 6px; }
+            if root.install-error != "" : Text {
+                text: root.install-error;
+                color: Theme.red;
+                font-size: 12px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
             }
             Rectangle { height: 14px; }
             HorizontalLayout {
