@@ -1253,8 +1253,8 @@ fn the_end_of_work_narrows_the_island_without_a_jump() {
 
 const MID_ROLL: Duration = Duration::from_millis(140);
 const SETTLE: Duration = Duration::from_millis(560);
-const REST_ISLAND_WIDTH: f32 = 210.0;
-const REST_SPEED_SLOT: f32 = 65.0;
+const REST_ISLAND_WIDTH: f32 = 211.0;
+const REST_SPEED_SLOT: f32 = 62.0;
 
 fn settle_island() {
     std::thread::sleep(SETTLE);
@@ -1456,11 +1456,27 @@ fn the_island_at_rest_keeps_the_reviewed_width_and_speed_slot() {
 }
 
 fn island_showing_speed(speed: &str) -> IslandWindow {
-    crate::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
+    let island = crate::test_platform::island_in_bundled_font();
     show_settled(&island, &running_view_showing(speed));
     crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
     island
+}
+
+#[test]
+fn the_bundled_font_draws_other_pixels_than_a_missing_family() {
+    let bundled = rest_pixels_in(crate::test_platform::BUNDLED_FAMILY);
+    let missing = rest_pixels_in("No Such Family");
+    assert!(
+        bundled != missing,
+        "the island drew the same pixels in the bundled font as in a missing family"
+    );
+}
+
+fn rest_pixels_in(family: &str) -> Vec<slint::Rgb8Pixel> {
+    let island = crate::test_platform::island_in_bundled_font();
+    island.global::<crate::AppFont>().set_family(family.into());
+    show_settled(&island, &running_view_showing("240 t/s"));
+    crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H)
 }
 
 fn running_view_showing(speed: &str) -> CollapsedView {
@@ -1706,16 +1722,15 @@ fn spinner_pixels_in_ring_box(island: &IslandWindow, has_inner: bool) -> usize {
 const REVIEWED_RING_HASHES: [u64; 6] = [
     9581221551128512695,
     12522216949780266969,
-    103765878657306444,
-    11067685004495260054,
-    296230036905863138,
-    15387453942751356160,
+    5613370663921420572,
+    7253383432014609989,
+    4824711115319134310,
+    5092216983830981495,
 ];
 
 #[test]
 fn the_island_rings_render_the_reviewed_pixels() {
-    crate::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
+    let island = crate::test_platform::island_in_bundled_font();
     let cases = [
         (
             "both 5h danger week calm",
@@ -3503,8 +3518,7 @@ fn the_money_amount_is_whole_dollars_from_ten_cents_below_and_a_floor_under_a_ce
 }
 
 fn shares_window(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandWindow {
-    crate::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
+    let island = crate::test_platform::island_in_bundled_font();
     island.set_expansion(1.0);
     let snapshot = month_snapshot(models, agents);
     let view = expanded_view(
@@ -3970,8 +3984,7 @@ fn the_remaining_share_arc_is_drawn_with_round_caps() {
 
 #[test]
 fn three_wide_totals_still_fit_the_footer() {
-    crate::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
+    let island = crate::test_platform::island_in_bundled_font();
     island.set_expansion(1.0);
     let snapshot = month_snapshot(&[("opus", 12345.67)], &[("Claude", 12345.67)]);
     let mut view = expanded_view(

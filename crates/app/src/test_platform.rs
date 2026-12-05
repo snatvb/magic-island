@@ -1,7 +1,20 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
+use slint::ComponentHandle;
+use slint::fontique_012::fontique;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+
+use crate::{AppFont, IslandWindow};
+
+pub const BUNDLED_FAMILY: &str = "Barlow";
+
+const BUNDLED_FONTS: [&[u8]; 3] = [
+    include_bytes!("../tests/fixtures/fonts/Barlow-Regular.ttf"),
+    include_bytes!("../tests/fixtures/fonts/Barlow-SemiBold.ttf"),
+    include_bytes!("../tests/fixtures/fonts/Barlow-Bold.ttf"),
+];
 
 thread_local! {
     static WINDOWS: RefCell<Vec<Rc<MinimalSoftwareWindow>>> = const { RefCell::new(Vec::new()) };
@@ -22,7 +35,23 @@ impl slint::platform::Platform for SoftwarePlatform {
 }
 
 pub fn install() {
-    let _ = slint::platform::set_platform(Box::new(SoftwarePlatform));
+    if slint::platform::set_platform(Box::new(SoftwarePlatform)).is_ok() {
+        register_bundled_fonts();
+    }
+}
+
+fn register_bundled_fonts() {
+    let mut collection = slint::fontique_012::shared_collection();
+    for font in BUNDLED_FONTS {
+        collection.register_fonts(fontique::Blob::new(Arc::new(font)), None);
+    }
+}
+
+pub fn island_in_bundled_font() -> IslandWindow {
+    install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island.global::<AppFont>().set_family(BUNDLED_FAMILY.into());
+    island
 }
 
 pub fn reuse_the_buffer_of_the_next_window() {

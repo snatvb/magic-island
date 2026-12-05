@@ -21,3 +21,6 @@ notify = { version = "=9.0.0", default-features = false, features = ["macos_fsev
 [build-dependencies]
 slint-build = "=1.19.1"
 winresource = { version = "=0.1.34", default-features = false }
+
+[dev-dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["unstable-fontique-012"] }
