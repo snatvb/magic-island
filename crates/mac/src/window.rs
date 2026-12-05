@@ -8,7 +8,8 @@ use magic_island_core::screen::ScreenRect;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSColor, NSFloatingWindowLevel, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSColor,
+    NSFloatingWindowLevel, NSScreen, NSView, NSWindow, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSRect, NSSize};
 
@@ -108,7 +109,20 @@ pub fn colorref(red: u8, green: u8, blue: u8) -> u32 {
     u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16)
 }
 
-pub fn paint_title_bar(_window: WindowHandle, _caption: u32, _text: u32, _border: u32) {}
+pub fn paint_title_bar(window: WindowHandle, caption: u32, _text: u32, _border: u32) {
+    let Some(ns_window) = ns_window(window) else {
+        return;
+    };
+    ns_window.setTitlebarAppearsTransparent(true);
+    ns_window.setBackgroundColor(Some(&srgb(caption)));
+    let dark = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua });
+    ns_window.setAppearance(dark.as_deref());
+}
+
+fn srgb(color: u32) -> Retained<NSColor> {
+    let channel = |shift: u32| f64::from((color >> shift) & 0xff) / 255.0;
+    NSColor::colorWithSRGBRed_green_blue_alpha(channel(0), channel(8), channel(16), 1.0)
+}
 
 fn ns_window(window: WindowHandle) -> Option<Retained<NSWindow>> {
     MainThreadMarker::new()?;
