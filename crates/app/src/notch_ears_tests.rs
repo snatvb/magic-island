@@ -22,7 +22,7 @@ fn collapsed_pill() -> CollapsedView {
 
 fn notch_island(gap: f32) -> IslandWindow {
     let island = island_in_bundled_font();
-    island.set_notch(true);
+    island.set_top_edge(true);
     island.set_notch_gap(gap);
     IslandOdometers::default().show_collapsed(&island, &collapsed_pill());
     island

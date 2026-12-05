@@ -67,7 +67,7 @@ export component IslandWindow inherits Window {
     out property <length> panel-height: panel.preferred-height;
     in property <float> running-presence;
     in property <float> speed-presence;
-    in property <bool> notch;
+    in property <bool> top-edge;
     in property <length> notch-gap;
     property <string> shown-speed;
     out property <length> speed-slot-width: collapsed.speed-slot-width;
@@ -133,8 +133,8 @@ export component IslandWindow inherits Window {
         y: root.island-y;
         width: root.island-width;
         height: root.island-height;
-        border-top-left-radius: root.notch ? 0px : 18px;
-        border-top-right-radius: root.notch ? 0px : 18px;
+        border-top-left-radius: root.top-edge ? 0px : 18px;
+        border-top-right-radius: root.top-edge ? 0px : 18px;
         border-bottom-left-radius: 18px;
         border-bottom-right-radius: 18px;
         background: Theme.ground;
@@ -170,7 +170,6 @@ export component IslandWindow inherits Window {
             h-align: root.h-align;
             v-align: root.v-align;
             row-height: root.collapsed-height;
-            notch: root.notch;
             notch-gap: root.notch-gap;
             ring-visible: root.ring-visible;
             ring-known: root.ring-known;

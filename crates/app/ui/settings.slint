@@ -176,23 +176,32 @@ export component SettingsPage inherits Rectangle {
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
-                    if SettingsState.notch-available : HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: "Place the island in the camera notch";
-                            color: Theme.label;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                        }
-                        IosSwitch {
-                            checked: SettingsState.notch-on;
-                            toggled(on) => {
-                                SettingsState.notch-toggled(on);
+                    if SettingsState.menu-bar-available : VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Place the island in the menu bar";
+                                color: Theme.label;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                            IosSwitch {
+                                checked: SettingsState.notch-on;
+                                toggled(on) => {
+                                    SettingsState.notch-toggled(on);
+                                }
                             }
                         }
+                        Text {
+                            text: "Around the camera on a screen with a notch; at the top center of the main screen otherwise.";
+                            color: Theme.secondary;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
                     }
-                    if SettingsState.notch-available : Rectangle {
+                    if SettingsState.menu-bar-available : Rectangle {
                         height: 1px;
                         background: Theme.separator;
                     }

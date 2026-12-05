@@ -8,7 +8,7 @@ use super::{SettingsPanel, state};
 use crate::AppWindow;
 use crate::config;
 use crate::placement::replace_from_settings;
-use crate::platform::{Monitor, monitors};
+use crate::platform::HAS_MENU_BAR;
 
 impl SettingsPanel {
     pub(super) fn bind_position(self: &Rc<Self>, window: &AppWindow) {
@@ -20,7 +20,7 @@ impl SettingsPanel {
         state(window).on_notch_toggled(move |on| {
             for_notch.set_notch(on);
         });
-        state(window).set_notch_available(notch_available(&monitors()));
+        state(window).set_menu_bar_available(HAS_MENU_BAR);
         self.refresh_notch_switch();
     }
 
@@ -54,10 +54,10 @@ impl SettingsPanel {
         let saved = self.apply_position(&position);
         match saved {
             Some(Err(error)) => self.set_status(
-                &format!("The island sits in the camera notch; not saved: {error}"),
+                &format!("The island sits in the menu bar; not saved: {error}"),
                 false,
             ),
-            _ => self.set_status("✓ The island sits in the camera notch", true),
+            _ => self.set_status("✓ The island sits in the menu bar", true),
         }
     }
 
@@ -72,8 +72,4 @@ impl SettingsPanel {
             .as_deref()
             .map(|path| config::save_position(path, position))
     }
-}
-
-pub(super) fn notch_available(monitors: &[Monitor]) -> bool {
-    monitors.iter().any(|monitor| monitor.camera.is_some())
 }
