@@ -129,7 +129,7 @@ fn open_window() -> UsageWindow {
 
 fn shown(report: UsageReport) -> UsageWindow {
     let window = fresh_window();
-    window.set_requested_period(period_index(report.period));
+    state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
     window
 }
@@ -359,12 +359,12 @@ fn the_lower_bound_note_appears_only_for_day_periods() {
         ..report()
     });
     assert_eq!(
-        hourly.get_note().to_string(),
+        state(&hourly).get_note().to_string(),
         "",
         "an hours window must not warn about unstored days"
     );
     assert_eq!(
-        shown(report()).get_note().to_string(),
+        state(&shown(report())).get_note().to_string(),
         "Some days are not stored yet, so this is a lower bound."
     );
 }
@@ -375,26 +375,29 @@ fn recounting_old_days_replaces_the_lower_bound_note_with_a_spinner() {
         recounting: true,
         ..report()
     });
-    assert_eq!(recounting.get_note().to_string(), "Recounting older days…");
-    assert!(recounting.get_recounting());
+    assert_eq!(
+        state(&recounting).get_note().to_string(),
+        "Recounting older days…"
+    );
+    assert!(state(&recounting).get_recounting());
     render(&recounting, &report());
     assert_eq!(
-        recounting.get_note().to_string(),
+        state(&recounting).get_note().to_string(),
         "Some days are not stored yet, so this is a lower bound."
     );
-    assert!(!recounting.get_recounting());
+    assert!(!state(&recounting).get_recounting());
     let fresh = UsageReport {
         complete: true,
         ..report()
     };
     render(&recounting, &fresh);
-    assert_eq!(recounting.get_note().to_string(), "");
+    assert_eq!(state(&recounting).get_note().to_string(), "");
 }
 
 #[test]
 fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
     let window = open_window();
-    window.set_period(period_index(UsagePeriod::Days30));
+    state(&window).set_period(period_index(UsagePeriod::Days30));
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     let panel = UsagePanel::new(handle.clone());
@@ -412,32 +415,44 @@ fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
         ..report()
     };
     deliver(&handle, recounting);
-    assert_eq!(window.get_note().to_string(), "Recounting older days…");
+    assert_eq!(
+        state(&window).get_note().to_string(),
+        "Recounting older days…"
+    );
     let landed = UsageReport {
         period: UsagePeriod::Days30,
         complete: true,
         ..report()
     };
     deliver(&handle, landed.clone());
-    assert_eq!(window.get_note().to_string(), "");
-    assert!(!window.get_total().to_string().starts_with('≥'));
+    assert_eq!(state(&window).get_note().to_string(), "");
+    assert!(!state(&window).get_total().to_string().starts_with('≥'));
     panel.refresh();
-    assert!(window.get_loading());
+    assert!(state(&window).get_loading());
     deliver(&handle, landed);
-    assert!(!window.get_loading());
-    assert_eq!(window.get_note().to_string(), "");
+    assert!(!state(&window).get_loading());
+    assert_eq!(state(&window).get_note().to_string(), "");
 }
 
 #[test]
 fn the_breakdown_shares_use_the_one_decimal_percent_format() {
     let window = shown(report());
-    let opus = window.get_breakdown().row_data(0).expect("the opus row");
+    let opus = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the opus row");
     assert_eq!(opus.share.to_string(), "100.0 %");
-    let qwen = window.get_breakdown().row_data(1).expect("the qwen row");
+    let qwen = state(&window)
+        .get_breakdown()
+        .row_data(1)
+        .expect("the qwen row");
     assert_eq!(qwen.share.to_string(), "<0.1 %");
-    window.set_tab(1);
+    state(&window).set_tab(1);
     render(&window, &report());
-    let opus = window.get_breakdown().row_data(0).expect("the opus row");
+    let opus = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the opus row");
     assert_eq!(
         opus.share.to_string(),
         "100.0 %",
@@ -458,8 +473,8 @@ fn the_axis_labels_and_tooltip_follow_the_local_start_of_a_point() {
         providers: Some(vec![used(Provider::Claude, 1.0, 1_000)]),
     }];
     let window = shown(report.clone());
-    assert_eq!(window.get_x_left().to_string(), "Dec 4");
-    assert_eq!(window.get_x_right().to_string(), "Dec 4");
+    assert_eq!(state(&window).get_x_left().to_string(), "Dec 4");
+    assert_eq!(state(&window).get_x_right().to_string(), "Dec 4");
     let tip = chart_tip(&report, 0, false).expect("a card for the point");
     assert_eq!(
         tip.title, "Dec 4",
@@ -471,7 +486,7 @@ fn the_axis_labels_and_tooltip_follow_the_local_start_of_a_point() {
 #[test]
 fn the_chart_fills_its_column_and_the_last_point_is_drawn_at_its_edge() {
     let window = shown(report());
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let chart_x = window.get_chart_x();
     let chart_width = window.get_chart_width();
@@ -572,20 +587,29 @@ fn an_unknown_point_shows_a_dash_for_every_agent_and_the_total() {
 #[test]
 fn the_total_agents_and_totals_come_from_the_report() {
     let window = shown(report());
-    assert_eq!(window.get_total().to_string(), "≥$5,610.51");
-    assert_eq!(window.get_period_caption().to_string(), "Last 7 days");
-    assert_eq!(window.get_chart_title().to_string(), "Daily cost");
-    assert_eq!(window.get_agents().row_count(), 2);
-    let first = window.get_agents().row_data(0).expect("the Claude row");
+    assert_eq!(state(&window).get_total().to_string(), "≥$5,610.51");
+    assert_eq!(
+        state(&window).get_period_caption().to_string(),
+        "Last 7 days"
+    );
+    assert_eq!(state(&window).get_chart_title().to_string(), "Daily cost");
+    assert_eq!(state(&window).get_agents().row_count(), 2);
+    let first = state(&window)
+        .get_agents()
+        .row_data(0)
+        .expect("the Claude row");
     assert_eq!(first.name.to_string(), "Claude");
     assert_eq!(first.amount.to_string(), "$5,610.20");
     assert_eq!(first.secondary.to_string(), "100.0 % · 330M tokens");
-    let second = window.get_agents().row_data(1).expect("the OpenCode row");
+    let second = state(&window)
+        .get_agents()
+        .row_data(1)
+        .expect("the OpenCode row");
     assert_eq!(second.amount.to_string(), "$0.31");
     assert_eq!(second.secondary.to_string(), "<0.1 % · 12.3k tokens");
-    let amounts: Vec<String> = (0..window.get_totals().row_count())
+    let amounts: Vec<String> = (0..state(&window).get_totals().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_totals()
                 .row_data(row)
                 .expect("a total")
@@ -597,9 +621,9 @@ fn the_total_agents_and_totals_come_from_the_report() {
         amounts,
         ["9.7M", "5M", "4.2M", "180k", "311k", "$52,971.36"].map(String::from)
     );
-    let labels: Vec<String> = (0..window.get_totals().row_count())
+    let labels: Vec<String> = (0..state(&window).get_totals().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_totals()
                 .row_data(row)
                 .expect("a total")
@@ -619,12 +643,12 @@ fn the_total_agents_and_totals_come_from_the_report() {
         ]
         .map(String::from)
     );
-    assert_eq!(window.get_x_right().to_string(), "Nov 29");
-    window.set_tab(1);
+    assert_eq!(state(&window).get_x_right().to_string(), "Nov 29");
+    state(&window).set_tab(1);
     render(&window, &report());
-    let token_tab_amounts: Vec<String> = (0..window.get_totals().row_count())
+    let token_tab_amounts: Vec<String> = (0..state(&window).get_totals().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_totals()
                 .row_data(row)
                 .expect("a total")
@@ -705,12 +729,21 @@ fn the_window_and_the_island_round_half_cents_alike() {
 #[test]
 fn every_dollar_amount_in_the_window_groups_thousands() {
     let window = shown(report());
-    let tick = window.get_ticks().row_data(1).expect("the $2,000 tick");
-    let opus = window.get_breakdown().row_data(0).expect("the opus row");
-    let claude = window.get_agents().row_data(0).expect("the Claude row");
+    let tick = state(&window)
+        .get_ticks()
+        .row_data(1)
+        .expect("the $2,000 tick");
+    let opus = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the opus row");
+    let claude = state(&window)
+        .get_agents()
+        .row_data(0)
+        .expect("the Claude row");
     assert_eq!(
         [
-            window.get_total().to_string(),
+            state(&window).get_total().to_string(),
             claude.amount.to_string(),
             tick.label.to_string(),
             opus.amount.to_string(),
@@ -718,12 +751,18 @@ fn every_dollar_amount_in_the_window_groups_thousands() {
         ["≥$5,610.51", "$5,610.20", "$2,000", "$5,610.20"].map(String::from)
     );
     render(&window, &month_report());
-    let output = window.get_types().row_data(3).expect("the output type");
+    let output = state(&window)
+        .get_types()
+        .row_data(3)
+        .expect("the output type");
     assert_eq!(output.label, "Output");
     assert_eq!(output.amount, "$1,040.88");
-    window.set_breakdown_choice(1);
+    state(&window).set_breakdown_choice(1);
     render(&window, &report());
-    let day = window.get_breakdown().row_data(0).expect("the newest day");
+    let day = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the newest day");
     assert_eq!(day.amount, "$5,200.31");
 }
 
@@ -824,9 +863,9 @@ fn the_totals_row_wraps_into_two_rows_of_three_at_the_minimum_width() {
 #[test]
 fn the_tokens_tab_shows_processed_tokens_instead_of_money() {
     let window = shown(report());
-    window.set_tab(1);
+    state(&window).set_tab(1);
     render(&window, &report());
-    assert_eq!(window.get_total().to_string(), "≥330M");
+    assert_eq!(state(&window).get_total().to_string(), "≥330M");
     render(
         &window,
         &UsageReport {
@@ -834,14 +873,17 @@ fn the_tokens_tab_shows_processed_tokens_instead_of_money() {
             ..report()
         },
     );
-    assert_eq!(window.get_total().to_string(), "330M");
+    assert_eq!(state(&window).get_total().to_string(), "330M");
     assert_eq!(
-        window.get_chart_title().to_string(),
+        state(&window).get_chart_title().to_string(),
         "Daily processed tokens"
     );
-    assert_eq!(window.get_types_title().to_string(), "Tokens by type");
     assert_eq!(
-        window
+        state(&window).get_types_title().to_string(),
+        "Tokens by type"
+    );
+    assert_eq!(
+        state(&window)
             .get_agents()
             .row_data(0)
             .expect("a row")
@@ -850,7 +892,7 @@ fn the_tokens_tab_shows_processed_tokens_instead_of_money() {
         "330M"
     );
     assert_eq!(
-        window
+        state(&window)
             .get_agents()
             .row_data(0)
             .expect("a row")
@@ -863,9 +905,9 @@ fn the_tokens_tab_shows_processed_tokens_instead_of_money() {
 #[test]
 fn the_breakdown_switches_between_models_and_days() {
     let window = shown(report());
-    let labels: Vec<String> = (0..window.get_breakdown().row_count())
+    let labels: Vec<String> = (0..state(&window).get_breakdown().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_breakdown()
                 .row_data(row)
                 .expect("a row")
@@ -874,14 +916,17 @@ fn the_breakdown_switches_between_models_and_days() {
         })
         .collect();
     assert_eq!(labels, ["opus", "qwen"].map(String::from));
-    let first = window.get_breakdown().row_data(0).expect("the first model");
+    let first = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the first model");
     assert_eq!(first.amount.to_string(), "$5,610.20");
     assert_eq!(first.tokens.to_string(), "330M");
-    window.set_breakdown_choice(1);
+    state(&window).set_breakdown_choice(1);
     render(&window, &report());
-    let days: Vec<String> = (0..window.get_breakdown().row_count())
+    let days: Vec<String> = (0..state(&window).get_breakdown().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_breakdown()
                 .row_data(row)
                 .expect("a row")
@@ -891,7 +936,7 @@ fn the_breakdown_switches_between_models_and_days() {
         .collect();
     assert_eq!(days, ["Nov 29", "Nov 27"].map(String::from));
     assert_eq!(
-        window
+        state(&window)
             .get_breakdown()
             .row_data(0)
             .expect("the newest day")
@@ -947,7 +992,7 @@ fn runs(
 #[test]
 fn the_total_is_drawn_whole_inside_the_scroll_area() {
     let window = shown(report());
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let white = |x: usize, y: usize| {
         let p = &buffer[y * 712 + x];
@@ -969,7 +1014,7 @@ fn the_total_is_drawn_whole_inside_the_scroll_area() {
 #[test]
 fn the_agent_rows_carry_a_dot_in_their_colour() {
     let window = shown(report());
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let orange = |x: usize, y: usize| {
         let p = &buffer[y * 712 + x];
@@ -983,7 +1028,7 @@ fn the_agent_rows_carry_a_dot_in_their_colour() {
         "no orange dot left of the agent name in rows 220..310"
     );
     let report_with_models = report();
-    window.set_breakdown_choice(1);
+    state(&window).set_breakdown_choice(1);
     render(&window, &report_with_models);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let has_dot = (420..620).any(|y| {
@@ -999,7 +1044,7 @@ fn the_agent_rows_carry_a_dot_in_their_colour() {
 #[test]
 fn agent_names_are_drawn_not_elided_at_the_real_window_size() {
     let window = shown(report());
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let white = |x: usize, y: usize| {
         let pixel = &buffer[y * 712 + x];
@@ -1021,8 +1066,8 @@ fn the_agents_list_stays_packed_under_the_total_in_a_tall_window() {
     let mut report = report();
     report.complete = true;
     let window = fresh_window();
-    window.set_loading(false);
-    window.set_requested_period(period_index(report.period));
+    state(&window).set_loading(false);
+    state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 1100);
     let bands: Vec<(usize, usize)> = lit_bands(&buffer, 712, 1100, 58, 78)
@@ -1053,7 +1098,7 @@ fn the_dominant_layers_line_is_drawn_in_its_own_colour() {
     ]);
     report.points[2].providers = Some(vec![used(Provider::Claude, 5200.00, 300_000_000)]);
     let window = shown(report);
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let chart_x = window.get_chart_x().round() as usize;
     let chart_y = window.get_chart_y().round() as usize;
@@ -1092,15 +1137,18 @@ fn the_last_breakdown_row_is_reachable_by_scrolling() {
         })
         .collect();
     let window = fresh_window();
-    window.set_breakdown_choice(1);
-    window.set_loading(false);
-    window.set_requested_period(period_index(report.period));
+    state(&window).set_breakdown_choice(1);
+    state(&window).set_loading(false);
+    state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
     let before = crate::test_platform::render_last_window_to_buffer(712, 620);
-    window.set_scroll_y(400.0);
+    state(&window).set_scroll_y(400.0);
     let after = crate::test_platform::render_last_window_to_buffer(712, 620);
     assert_ne!(before, after, "scrolling does not move the content");
-    assert!(window.get_scroll_y() > 0.0, "the viewport does not scroll");
+    assert!(
+        state(&window).get_scroll_y() > 0.0,
+        "the viewport does not scroll"
+    );
 }
 
 #[test]
@@ -1119,32 +1167,32 @@ fn a_redelivered_report_keeps_the_scroll_and_a_requested_one_goes_to_the_top() {
         })
         .collect();
     let window = open_window();
-    window.set_breakdown_choice(1);
-    window.set_period(period_index(report.period));
+    state(&window).set_breakdown_choice(1);
+    state(&window).set_period(period_index(report.period));
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     let panel = UsagePanel::new(handle.clone());
     panel.refresh();
     deliver(&handle, report.clone());
     crate::test_platform::render_last_window(712, 620);
-    window.set_scroll_y(160.0);
+    state(&window).set_scroll_y(160.0);
     crate::test_platform::render_last_window(712, 620);
-    let scrolled = window.get_scroll_y();
+    let scrolled = state(&window).get_scroll_y();
     assert!(scrolled > 0.0, "the fixture must scroll");
 
     deliver(&handle, report);
-    assert_eq!(window.get_scroll_y(), scrolled);
+    assert_eq!(state(&window).get_scroll_y(), scrolled);
 
     panel.refresh();
-    assert_eq!(window.get_scroll_y(), 0.0);
+    assert_eq!(state(&window).get_scroll_y(), 0.0);
 }
 
 #[test]
 fn axis_labels_show_whole_dollars_and_compact_tokens() {
     let window = shown(report());
-    let labels: Vec<String> = (0..window.get_ticks().row_count())
+    let labels: Vec<String> = (0..state(&window).get_ticks().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_ticks()
                 .row_data(row)
                 .expect("a tick")
@@ -1161,18 +1209,24 @@ fn axis_labels_show_whole_dollars_and_compact_tokens() {
 #[test]
 fn model_dots_take_the_colour_of_their_agent() {
     let window = shown(report());
-    let claude = window.get_breakdown().row_data(0).expect("the opus row");
+    let claude = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the opus row");
     assert_eq!(claude.colour, window.global::<Theme>().get_claude());
-    let opencode = window.get_breakdown().row_data(1).expect("the qwen row");
+    let opencode = state(&window)
+        .get_breakdown()
+        .row_data(1)
+        .expect("the qwen row");
     assert_eq!(opencode.colour, window.global::<Theme>().get_blue());
 }
 
 #[test]
 fn the_agent_reported_type_appears_only_when_it_is_not_zero() {
     let window = shown(report());
-    let labels: Vec<String> = (0..window.get_types().row_count())
+    let labels: Vec<String> = (0..state(&window).get_types().row_count())
         .map(|row| {
-            window
+            state(&window)
                 .get_types()
                 .row_data(row)
                 .expect("a type")
@@ -1194,22 +1248,22 @@ fn the_agent_reported_type_appears_only_when_it_is_not_zero() {
     let mut complete = report();
     complete.cost_by_type.agent_reported = 0.0;
     render(&window, &complete);
-    assert_eq!(window.get_types().row_count(), 4);
+    assert_eq!(state(&window).get_types().row_count(), 4);
 }
 
 #[test]
 fn a_stale_reply_for_an_old_period_is_ignored() {
     let window = fresh_window();
-    window.set_period(0);
-    window.set_requested_period(0);
+    state(&window).set_period(0);
+    state(&window).set_requested_period(0);
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     deliver(&handle, report());
     assert!(
-        window.get_loading(),
+        state(&window).get_loading(),
         "a stale reply must not end the spinner"
     );
-    assert_eq!(window.get_agents().row_count(), 0);
+    assert_eq!(state(&window).get_agents().row_count(), 0);
     assert!(handle.lock().unwrap().report.is_none());
 }
 
@@ -1228,16 +1282,16 @@ fn a_fresh_reply_ends_the_spinner_and_fills_the_chart() {
         })
     };
     let before = crate::test_platform::render_last_window_to_buffer(712, 620);
-    assert!(window.get_loading());
-    assert_eq!(window.get_layers().row_count(), 0);
+    assert!(state(&window).get_loading());
+    assert_eq!(state(&window).get_layers().row_count(), 0);
     assert!(
         lit_in(&before, 640, 700, 70, 110),
         "the spinner area stays dark while loading"
     );
-    window.set_requested_period(period_index(UsagePeriod::Days7));
+    state(&window).set_requested_period(period_index(UsagePeriod::Days7));
     deliver(&handle, report());
-    assert!(!window.get_loading());
-    assert_eq!(window.get_layers().row_count(), 2);
+    assert!(!state(&window).get_loading());
+    assert_eq!(state(&window).get_layers().row_count(), 2);
     let after = crate::test_platform::render_last_window_to_buffer(712, 620);
     assert!(
         !lit_in(&after, 640, 700, 70, 110),
@@ -1267,9 +1321,9 @@ fn number_columns_of_the_breakdown_share_one_right_edge() {
         },
     ];
     let window = fresh_window();
-    window.set_breakdown_choice(1);
-    window.set_loading(false);
-    window.set_requested_period(period_index(report.period));
+    state(&window).set_breakdown_choice(1);
+    state(&window).set_loading(false);
+    state(&window).set_requested_period(period_index(report.period));
     render(&window, &report);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 760);
     let width = 712usize;
@@ -1348,7 +1402,7 @@ fn window_with_limits(bars: &[LimitBar]) -> (UsageWindow, UsageHandle) {
 #[test]
 fn the_strip_shows_one_compact_item_per_limit_bar() {
     let (window, _) = window_with_limits(&limit_bars());
-    let limits = window.get_limits();
+    let limits = state(&window).get_limits();
     assert_eq!(limits.row_count(), 3);
     let five = limits.row_data(0).expect("the 5 h item");
     assert_eq!(five.name, "5 h");
@@ -1370,7 +1424,10 @@ fn a_new_snapshot_updates_the_limits_of_the_open_window() {
     let mut drained = limit_bars();
     drained[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
     push_limits(&handle, &drained, clock());
-    let five = window.get_limits().row_data(0).expect("the 5 h item");
+    let five = state(&window)
+        .get_limits()
+        .row_data(0)
+        .expect("the 5 h item");
     assert_eq!(five.left_line, "8 % left · +92 % in 1h 5m");
     assert!(five.low, "8 % left must read as low");
 }
@@ -1378,8 +1435,8 @@ fn a_new_snapshot_updates_the_limits_of_the_open_window() {
 #[test]
 fn the_strip_names_the_limits_as_not_known_yet() {
     let (window, _) = window_with_limits(&[]);
-    assert_eq!(window.get_limits().row_count(), 0);
-    window.set_loading(false);
+    assert_eq!(state(&window).get_limits().row_count(), 0);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     let ink = (130..170).any(|y| {
         (20..160).any(|x| {
@@ -1393,7 +1450,7 @@ fn the_strip_names_the_limits_as_not_known_yet() {
 #[test]
 fn the_strip_is_visible_above_the_content_at_the_real_size() {
     let window = shown(report());
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     push_limits(&handle, &limit_bars(), clock());
@@ -1447,8 +1504,8 @@ fn window_at(
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     push_limits(&handle, &limit_bars(), clock());
-    window.set_loading(false);
-    window.set_requested_period(period_index(report.period));
+    state(&window).set_loading(false);
+    state(&window).set_requested_period(period_index(report.period));
     render(&window, report);
     let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, height as u32);
     (window, buffer)
@@ -1598,14 +1655,14 @@ fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
     handle.lock().unwrap().window = Some(window.as_weak());
     push_limits(&handle, &snapshot.usage_window_bars(), clock());
     assert_eq!(
-        window
+        state(&window)
             .get_limits()
             .row_data(2)
             .expect("the model week")
             .name,
         "Week · Fable"
     );
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(560, 700);
     let five_hour_bar = (110..180)
         .find(|&y| {
@@ -1684,13 +1741,16 @@ fn a_tiny_share_reads_as_under_a_tenth_not_zero() {
 #[test]
 fn the_breakdown_headers_follow_the_tab() {
     let window = shown(report());
-    assert_eq!(window.get_amount_header(), "Cost");
-    assert_eq!(window.get_last_header(), "Tokens");
-    window.set_tab(1);
+    assert_eq!(state(&window).get_amount_header(), "Cost");
+    assert_eq!(state(&window).get_last_header(), "Tokens");
+    state(&window).set_tab(1);
     render(&window, &report());
-    assert_eq!(window.get_amount_header(), "Tokens");
-    assert_eq!(window.get_last_header(), "Cost");
-    let opus = window.get_breakdown().row_data(0).expect("the opus row");
+    assert_eq!(state(&window).get_amount_header(), "Tokens");
+    assert_eq!(state(&window).get_last_header(), "Cost");
+    let opus = state(&window)
+        .get_breakdown()
+        .row_data(0)
+        .expect("the opus row");
     assert_eq!(
         opus.amount, "330M",
         "the column under 'Tokens' holds tokens"
@@ -1764,9 +1824,9 @@ fn attached(report: &UsageReport, tab: i32) -> (UsageWindow, Rc<UsagePanel>) {
     handle.lock().unwrap().window = Some(window.as_weak());
     let panel = UsagePanel::new(handle.clone());
     panel.attach(&window);
-    window.set_tab(tab);
-    window.set_period(period_index(report.period));
-    window.set_requested_period(period_index(report.period));
+    state(&window).set_tab(tab);
+    state(&window).set_period(period_index(report.period));
+    state(&window).set_requested_period(period_index(report.period));
     deliver(&handle, report.clone());
     (window, panel)
 }
@@ -1808,7 +1868,7 @@ fn full_render_scrolled(
 ) -> Vec<slint::Rgb8Pixel> {
     let (window, panel) = attached(report, 1);
     push_limits(&panel.handle, limits, clock());
-    window.set_scroll_y(scroll);
+    state(&window).set_scroll_y(scroll);
     crate::test_platform::render_last_window(SCREEN_WIDTH, SCREEN_HEIGHT);
     if let Some(index) = hovered {
         pointer_to(&window, over_point(&window, index, report.points.len()));
@@ -1869,7 +1929,7 @@ fn a_scrolled_chart_matches_a_full_render() {
     let report = ridge_report();
     let mut screen = ReusedScreen::open(&report);
     for scroll in [37.0, 13.0, 160.0, 90.0, 0.0] {
-        screen.window.set_scroll_y(scroll);
+        state(&screen.window).set_scroll_y(scroll);
         screen.redraw();
         assert_same_pixels(
             &screen.pixels,
@@ -1936,7 +1996,7 @@ fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
 fn the_chart_matches_a_full_render_after_a_refresh() {
     let report = ridge_report();
     let mut screen = ReusedScreen::open(&report);
-    screen.window.set_scroll_y(37.0);
+    state(&screen.window).set_scroll_y(37.0);
     screen.redraw();
     screen.panel.refresh();
     screen.redraw();
@@ -1995,9 +2055,9 @@ fn a_partly_repainted_chart_matches_a_full_render() {
         &full_render(&report, None),
         "after the pointer left",
     );
-    window.invoke_tab_chosen(0);
+    state(&window).invoke_tab_chosen(0);
     redraw(&mut pixels);
-    window.invoke_tab_chosen(1);
+    state(&window).invoke_tab_chosen(1);
     redraw(&mut pixels);
     assert_same_pixels(&pixels, &full_render(&report, None), "after a tab switch");
 }
@@ -2008,10 +2068,10 @@ fn hovering_without_a_press_shows_the_card() {
     let (window, _panel) = attached(&report, 0);
     crate::test_platform::render_last_window(SCREEN_WIDTH, SCREEN_HEIGHT);
     pointer_to(&window, over_point(&window, 2, report.points.len()));
-    assert!(window.get_hovered(), "a plain hover shows no card");
-    assert_eq!(window.get_tip_title(), "Nov 29");
-    assert_eq!(window.get_tip_rows().row_count(), 2);
-    assert_eq!(window.get_tip_total(), "$5,200.31");
+    assert!(state(&window).get_hovered(), "a plain hover shows no card");
+    assert_eq!(state(&window).get_tip_title(), "Nov 29");
+    assert_eq!(state(&window).get_tip_rows().row_count(), 2);
+    assert_eq!(state(&window).get_tip_total(), "$5,200.31");
 }
 
 #[test]
@@ -2025,7 +2085,7 @@ fn the_card_stays_inside_the_chart_at_both_edges() {
         for index in [0, last] {
             pointer_to(&window, over_point(&window, index, report.points.len()));
             assert!(
-                window.get_hovered(),
+                state(&window).get_hovered(),
                 "no card at point {index}, width {width}"
             );
             let left = window.get_card_x();
@@ -2062,7 +2122,7 @@ fn the_card_never_covers_the_hover_line_and_stays_in_the_content() {
         for index in 0..count {
             pointer_to(&window, over_point(&window, index, count));
             assert!(
-                window.get_hovered(),
+                state(&window).get_hovered(),
                 "no card at point {index}, width {width}"
             );
             let line = window.get_line_x();
@@ -2173,7 +2233,7 @@ fn invoking_the_details_callback_opens_the_usage_window() {
 #[test]
 fn refresh_wakes_the_limits_once_and_requests_data_and_the_open_period() {
     let window = open_window();
-    window.set_period(0);
+    state(&window).set_period(0);
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
     let panel = UsagePanel::new(handle);
@@ -2273,7 +2333,7 @@ fn refresh_without_a_running_limits_thread_only_skips_the_wake() {
 #[test]
 fn the_refresh_button_is_drawn_right_of_the_period_switch() {
     let window = fresh_window();
-    window.set_loading(false);
+    state(&window).set_loading(false);
     let buffer = crate::test_platform::render_last_window_to_buffer(712, 620);
     assert!(
         window.get_refresh_x() >= window.get_period_switch_right(),
@@ -2311,11 +2371,11 @@ fn the_refresh_button_is_drawn_right_of_the_period_switch() {
 #[test]
 fn a_pointer_click_on_the_usage_refresh_button_refreshes() {
     let window = fresh_window();
-    window.set_loading(false);
+    state(&window).set_loading(false);
     crate::test_platform::render_last_window(712, 620);
     let refreshed = Rc::new(Cell::new(0));
     let counter = Rc::clone(&refreshed);
-    window.on_refresh(move || counter.set(counter.get() + 1));
+    state(&window).on_refresh(move || counter.set(counter.get() + 1));
     let position = slint::LogicalPosition::new(
         window.get_refresh_x() + window.get_refresh_width() / 2.0,
         window.get_refresh_y() + window.get_refresh_height() / 2.0,

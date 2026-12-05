@@ -18,11 +18,15 @@ use crate::data::DataEvent;
 use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::{
     ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry, UsageLimit,
-    UsageType, UsageWindow,
+    UsageState, UsageType, UsageWindow,
 };
 
 mod curve;
 use curve::outline;
+
+fn state(window: &UsageWindow) -> UsageState<'_> {
+    window.global::<UsageState>()
+}
 
 pub const PERIODS: [UsagePeriod; 3] = [
     UsagePeriod::Hours24,
@@ -114,51 +118,51 @@ impl UsagePanel {
                 shared.window = Some(window.as_weak());
                 shared.limits.clone()
             };
-            window.set_limits(model(limits));
+            state(window).set_limits(model(limits));
             self.request(window);
         }
     }
 
     fn attach(self: &Rc<Self>, window: &UsageWindow) {
         let for_period = Rc::clone(self);
-        window.on_period_chosen(move |index| {
+        state(window).on_period_chosen(move |index| {
             let Some(window) = for_period.window() else {
                 return;
             };
-            window.set_period(index);
+            state(&window).set_period(index);
             for_period.request(&window);
         });
         let for_tab = Rc::clone(self);
-        window.on_tab_chosen(move |tab| {
+        state(window).on_tab_chosen(move |tab| {
             let Some(window) = for_tab.window() else {
                 return;
             };
-            window.set_tab(tab);
+            state(&window).set_tab(tab);
             for_tab.render_current(&window);
         });
         let for_breakdown = Rc::clone(self);
-        window.on_breakdown_chosen(move |choice| {
+        state(window).on_breakdown_chosen(move |choice| {
             let Some(window) = for_breakdown.window() else {
                 return;
             };
-            window.set_breakdown_choice(choice);
+            state(&window).set_breakdown_choice(choice);
             for_breakdown.render_current(&window);
         });
         let for_hover = Rc::clone(self);
-        window.on_hovered_at(move |x| {
+        state(window).on_hovered_at(move |x| {
             let Some(window) = for_hover.window() else {
                 return;
             };
             for_hover.hover(&window, f64::from(x));
         });
         let for_hover_end = Rc::clone(self);
-        window.on_hover_ended(move || {
+        state(window).on_hover_ended(move || {
             if let Some(window) = for_hover_end.window() {
-                window.set_hovered(false);
+                state(&window).set_hovered(false);
             }
         });
         let for_refresh = Rc::clone(self);
-        window.on_refresh(move || {
+        state(window).on_refresh(move || {
             for_refresh.refresh();
         });
     }
@@ -173,13 +177,13 @@ impl UsagePanel {
     }
 
     fn request(&self, window: &UsageWindow) {
-        window.set_requested_period(window.get_period());
-        window.set_loading(true);
-        window.set_hovered(false);
-        window.set_scroll_y(0.0);
+        state(window).set_requested_period(state(window).get_period());
+        state(window).set_loading(true);
+        state(window).set_hovered(false);
+        state(window).set_scroll_y(0.0);
         if let Some(sender) = self.sender.borrow().as_ref() {
             let _ = sender.send(DataEvent::UsageRequested(
-                PERIODS[window.get_period().clamp(0, 2) as usize],
+                PERIODS[state(window).get_period().clamp(0, 2) as usize],
             ));
         }
     }
@@ -198,13 +202,13 @@ impl UsagePanel {
         };
         let count = report.points.len();
         let index = hover_index(share, count);
-        let tip = chart_tip(report, index, window.get_tab() == 1);
-        window.set_hovered(tip.is_some());
-        window.set_marker_share(point_share(index.max(0) as usize, count));
+        let tip = chart_tip(report, index, state(window).get_tab() == 1);
+        state(window).set_hovered(tip.is_some());
+        state(window).set_marker_share(point_share(index.max(0) as usize, count));
         let tip = tip.unwrap_or_default();
-        window.set_tip_title(SharedString::from(tip.title.as_str()));
-        window.set_tip_rows(model(tip.rows));
-        window.set_tip_total(SharedString::from(tip.total.as_str()));
+        state(window).set_tip_title(SharedString::from(tip.title.as_str()));
+        state(window).set_tip_rows(model(tip.rows));
+        state(window).set_tip_total(SharedString::from(tip.total.as_str()));
     }
 }
 
@@ -212,7 +216,7 @@ pub fn push_limits(handle: &UsageHandle, bars: &[LimitBar], now: DateTime<Utc>) 
     let mut shared = handle.lock().unwrap();
     shared.limits = limit_rows(bars, now);
     if let Some(window) = shared.window.as_ref().and_then(slint::Weak::upgrade) {
-        window.set_limits(model(shared.limits.clone()));
+        state(&window).set_limits(model(shared.limits.clone()));
     }
 }
 
@@ -257,19 +261,19 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     let Some(window) = shared.window.as_ref().and_then(slint::Weak::upgrade) else {
         return;
     };
-    if period_index(report.period) != window.get_requested_period() {
+    if period_index(report.period) != state(&window).get_requested_period() {
         return;
     }
     shared.report = Some(report.clone());
-    window.set_loading(false);
-    window.set_hovered(false);
+    state(&window).set_loading(false);
+    state(&window).set_hovered(false);
     render(&window, &report);
 }
 
 pub(crate) fn new_usage_window() -> Result<UsageWindow, slint::PlatformError> {
     let window = UsageWindow::new()?;
     let view = chart_view(&window);
-    window.on_draw_plot(move |width, height, line, layers| {
+    state(&window).on_draw_plot(move |width, height, line, layers| {
         plot_image(
             PlotSize {
                 width: f64::from(width).round(),
@@ -284,7 +288,7 @@ pub(crate) fn new_usage_window() -> Result<UsageWindow, slint::PlatformError> {
 }
 
 fn render(window: &UsageWindow, report: &UsageReport) {
-    let tokens = window.get_tab() == 1;
+    let tokens = state(window).get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
     let amount = if tokens {
         token_count(report.processed_tokens)
@@ -292,38 +296,38 @@ fn render(window: &UsageWindow, report: &UsageReport) {
         usd(report.usd)
     };
     let total = format!("{prefix}{amount}");
-    window.set_total(SharedString::from(total.as_str()));
-    window.set_note(SharedString::from(usage_note(report)));
-    window.set_recounting(report.recounting);
-    window.set_period_caption(SharedString::from(period_caption(report.period)));
-    window.set_chart_title(SharedString::from(chart_title(report.period, tokens)));
+    state(window).set_total(SharedString::from(total.as_str()));
+    state(window).set_note(SharedString::from(usage_note(report)));
+    state(window).set_recounting(report.recounting);
+    state(window).set_period_caption(SharedString::from(period_caption(report.period)));
+    state(window).set_chart_title(SharedString::from(chart_title(report.period, tokens)));
     let (amount_header, last_header) = if tokens {
         ("Tokens", "Cost")
     } else {
         ("Cost", "Tokens")
     };
-    window.set_amount_header(SharedString::from(amount_header));
-    window.set_last_header(SharedString::from(last_header));
-    window.set_types_title(SharedString::from(if tokens {
+    state(window).set_amount_header(SharedString::from(amount_header));
+    state(window).set_last_header(SharedString::from(last_header));
+    state(window).set_types_title(SharedString::from(if tokens {
         "Tokens by type"
     } else {
         "Cost by type"
     }));
     let colours = palette(window);
-    window.set_agents(model(agent_rows(report, tokens, &colours)));
+    state(window).set_agents(model(agent_rows(report, tokens, &colours)));
     let view = chart_view(window);
-    window.set_layers(model(chart_layers(report, tokens, &colours, view)));
-    window.set_ticks(model(chart_ticks(&chart_axis(report, tokens), tokens)));
+    state(window).set_layers(model(chart_layers(report, tokens, &colours, view)));
+    state(window).set_ticks(model(chart_ticks(&chart_axis(report, tokens), tokens)));
     let labels = x_labels(report);
-    window.set_x_left(SharedString::from(labels.0.as_str()));
-    window.set_x_middle(SharedString::from(labels.1.as_str()));
-    window.set_x_middle_share(point_share(report.points.len() / 2, report.points.len()));
-    window.set_x_right(SharedString::from(labels.2.as_str()));
-    window.set_totals(model(totals_rows(report)));
-    window.set_types(model(type_rows(report, tokens, &colours)));
-    window.set_breakdown(model(breakdown_rows(
+    state(window).set_x_left(SharedString::from(labels.0.as_str()));
+    state(window).set_x_middle(SharedString::from(labels.1.as_str()));
+    state(window).set_x_middle_share(point_share(report.points.len() / 2, report.points.len()));
+    state(window).set_x_right(SharedString::from(labels.2.as_str()));
+    state(window).set_totals(model(totals_rows(report)));
+    state(window).set_types(model(type_rows(report, tokens, &colours)));
+    state(window).set_breakdown(model(breakdown_rows(
         report,
-        window.get_breakdown_choice() == 0,
+        state(window).get_breakdown_choice() == 0,
         tokens,
         &colours,
     )));

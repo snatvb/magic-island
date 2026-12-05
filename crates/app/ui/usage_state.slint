@@ -1,2 +1,90 @@
+export struct UsageEntry {
+    leading: string,
+    amount: string,
+    share: string,
+    tokens: string,
+    colour: color,
+    dotted: bool,
+}
+
+export struct UsageAgent {
+    name: string,
+    amount: string,
+    secondary: string,
+    colour: color,
+}
+
+export struct UsageType {
+    label: string,
+    amount: string,
+    start: float,
+    fraction: float,
+    colour: color,
+}
+
+export struct ChartLayer {
+    fill-commands: string,
+    stroke-commands: string,
+    colour: color,
+}
+
+export struct ChartTipRow {
+    provider: string,
+    name: string,
+    amount: string,
+}
+
+export struct ChartTick {
+    label: string,
+    share: float,
+}
+
+export struct UsageLimit {
+    name: string,
+    resets: string,
+    left-line: string,
+    remaining: float,
+    time-left: float,
+    kind: int,
+    low: bool,
+}
+
 export global UsageState {
+    in-out property <int> period: 2;
+    in-out property <int> tab;
+    in-out property <int> breakdown-choice;
+    in-out property <int> requested-period: 2;
+    in-out property <length> scroll-y: 0px;
+    in property <bool> loading: true;
+    in property <string> total;
+    in property <string> note;
+    in property <bool> recounting;
+    in property <string> period-caption;
+    in property <[UsageAgent]> agents;
+    in property <string> chart-title;
+    in property <[ChartLayer]> layers;
+    in property <[ChartTick]> ticks;
+    in property <string> x-left;
+    in property <string> x-middle;
+    in property <float> x-middle-share: 0.5;
+    in property <string> x-right;
+    in property <bool> hovered;
+    in property <float> marker-share;
+    in property <string> tip-title;
+    in property <[ChartTipRow]> tip-rows;
+    in property <string> tip-total;
+    in property <string> types-title;
+    in property <[UsageType]> types;
+    in property <[UsageEntry]> totals;
+    in property <[UsageEntry]> breakdown;
+    in property <string> amount-header: "Cost";
+    in property <string> last-header: "Tokens";
+    in property <[UsageLimit]> limits;
+    callback period-chosen(int);
+    callback tab-chosen(int);
+    callback breakdown-chosen(int);
+    callback hovered-at(float);
+    callback hover-ended();
+    callback refresh();
+    pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
 }
