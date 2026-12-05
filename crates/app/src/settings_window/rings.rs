@@ -146,3 +146,20 @@ impl SettingsPanel {
         show_colors(&state, settings.ring_colors.unwrap_or(DEFAULT_RING_COLORS));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RingSlot;
+
+    #[test]
+    fn a_color_index_selects_a_slot_only_inside_the_four_slots() {
+        let cases = [(-1, false), (0, true), (3, true), (4, false), (99, false)];
+        for (index, has_slot) in cases {
+            assert_eq!(
+                RingSlot::from_index(index).is_some(),
+                has_slot,
+                "index {index}",
+            );
+        }
+    }
+}
