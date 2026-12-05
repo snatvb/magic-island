@@ -9,6 +9,7 @@ mod input;
 pub mod instance;
 pub mod job;
 mod monitor;
+mod shell;
 mod thread;
 mod window;
 
@@ -19,6 +20,7 @@ pub use fonts::font_families;
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use input::{cursor_position, double_click_time, drag_modifier_pressed};
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
+pub use shell::{copy_text, open_url, os_version, reveal_file};
 pub use thread::run_in_background_mode;
 pub use window::{
     WindowHandle, colorref, make_layered, make_non_activating, move_window, paint_title_bar,
