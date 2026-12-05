@@ -13,7 +13,7 @@ use crate::IslandWindow;
 use crate::island_size;
 use crate::platform::{
     WindowHandle, colorref, make_layered, make_non_activating, monitors, paint_title_bar,
-    primary_work_area, set_click_through, set_window_rect, window_handle,
+    primary_work_area, set_click_through, set_over_menu_bar, set_window_rect, window_handle,
 };
 use crate::position::{Resolved, horizontal_align, resolve, vertical_align};
 
@@ -54,7 +54,7 @@ pub fn place_once_created(
         let resolved = resolve_position(&settings.position, scale);
         island.set_h_align(horizontal_align(resolved.spot.horizontal));
         island.set_v_align(vertical_align(resolved.spot.vertical));
-        place_frame(handle, scale, frame, resolved);
+        place_resolved(handle, scale, frame, resolved);
         placed.set(Some(Placed {
             handle,
             scale,
@@ -78,12 +78,8 @@ pub fn place_at(
     };
     island.set_h_align(horizontal_align(spot.horizontal));
     island.set_v_align(vertical_align(spot.vertical));
-    place_frame(
-        previous.handle,
-        scale,
-        previous.frame,
-        Resolved { spot, work_area },
-    );
+    set_over_menu_bar(previous.handle, false);
+    place_frame(previous.handle, scale, previous.frame, spot, work_area);
     placed.set(Some(Placed {
         handle: previous.handle,
         scale,
@@ -101,11 +97,13 @@ pub fn grow_frame(island: &IslandWindow, placed: &Cell<Option<Placed>>) {
     if frame == previous.frame {
         return;
     }
-    let position = Resolved {
-        spot: previous.spot,
-        work_area: previous.work_area,
-    };
-    place_frame(previous.handle, previous.scale, frame, position);
+    place_frame(
+        previous.handle,
+        previous.scale,
+        frame,
+        previous.spot,
+        previous.work_area,
+    );
     placed.set(Some(Placed {
         handle: previous.handle,
         scale: previous.scale,
@@ -127,7 +125,7 @@ pub fn replace_from_settings(
     let resolved = resolve_position(position, scale);
     island.set_h_align(horizontal_align(resolved.spot.horizontal));
     island.set_v_align(vertical_align(resolved.spot.vertical));
-    place_frame(previous.handle, scale, previous.frame, resolved);
+    place_resolved(previous.handle, scale, previous.frame, resolved);
     placed.set(Some(Placed {
         handle: previous.handle,
         scale,
@@ -158,29 +156,37 @@ fn resolve_position(position: &Position, scale: f64) -> Resolved {
             work_area,
             margin,
         );
-        Resolved { spot, work_area }
+        Resolved {
+            spot,
+            work_area,
+            over_menu_bar: false,
+        }
     })
 }
 
-fn place_frame(handle: WindowHandle, scale: f64, frame: LogicalSize, position: Resolved) {
+fn place_resolved(handle: WindowHandle, scale: f64, frame: LogicalSize, resolved: Resolved) {
+    set_over_menu_bar(handle, resolved.over_menu_bar);
+    place_frame(handle, scale, frame, resolved.spot, resolved.work_area);
+}
+
+fn place_frame(
+    handle: WindowHandle,
+    scale: f64,
+    frame: LogicalSize,
+    spot: Spot,
+    work_area: ScreenRect,
+) {
     let size = PhysicalSize {
         width: (f64::from(frame.width) * scale).round() as i32,
         height: (f64::from(frame.height) * scale).round() as i32,
     };
-    let spot = position.spot;
     let anchor = ScreenRect {
         left: spot.x,
         top: spot.y,
         right: spot.x,
         bottom: spot.y,
     };
-    let rect = anchored_rect(
-        anchor,
-        size,
-        spot.horizontal,
-        spot.vertical,
-        position.work_area,
-    );
+    let rect = anchored_rect(anchor, size, spot.horizontal, spot.vertical, work_area);
     let _ = set_window_rect(handle, rect);
 }
 
