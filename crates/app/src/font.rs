@@ -146,7 +146,7 @@ mod tests {
     fn an_empty_family_draws_text_in_the_slint_default_font() {
         crate::test_platform::install();
         let window = AppWindow::new().expect("app window on the software platform");
-        window.set_page(2);
+        window.set_page(crate::app_window::Page::Appearance as i32);
         let draw = |family: &str| {
             window.global::<AppFont>().set_family(family.into());
             crate::test_platform::render_last_window_to_buffer(880, 660)
