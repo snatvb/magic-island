@@ -8,9 +8,10 @@ use crate::pricing::PriceTable;
 use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::SpeedWindow;
 
+use super::SessionRow;
 use super::speed::{running_speed, window_delta};
 use super::threads::session_key;
-use super::{SessionRow, short_model};
+use crate::model_name::short_model;
 
 #[cfg(test)]
 mod tests;

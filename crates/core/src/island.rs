@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
+use crate::model_name::short_model;
 use crate::period::{Period, PeriodWindow};
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
@@ -106,15 +107,6 @@ pub struct IslandSnapshot {
 pub struct SessionLink {
     pub child: (Provider, String),
     pub parent: (Provider, String),
-}
-
-pub fn short_model(prices: &PriceTable, model_id: &str) -> String {
-    if let Some(family) = prices.family_of(model_id) {
-        return family.to_string();
-    }
-    model_id
-        .rsplit_once('/')
-        .map_or_else(|| model_id.to_string(), |(_, tail)| tail.to_string())
 }
 
 pub struct SnapshotInput<'a, Tz: TimeZone> {

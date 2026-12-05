@@ -4,6 +4,7 @@ pub mod hover;
 pub mod island;
 pub mod ledger;
 pub mod limits;
+pub mod model_name;
 pub mod money;
 pub mod motion;
 pub mod opencode;

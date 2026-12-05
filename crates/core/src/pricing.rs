@@ -591,7 +591,7 @@ mod tests {
         let table = PriceTable::embedded();
         assert_eq!(table.family_of("claude-opus-haiku-x"), Some("haiku"));
         assert_eq!(
-            crate::island::short_model(&table, "claude-opus-haiku-x"),
+            crate::model_name::short_model(&table, "claude-opus-haiku-x"),
             "haiku"
         );
         let (price, source) = priced(table.lookup("claude-opus-haiku-x", &usage(0, 0, 0, 0, 0)));

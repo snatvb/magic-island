@@ -1,5 +1,5 @@
 use super::*;
-use crate::island::short_model;
+use crate::model_name::short_model;
 
 const V2_LEDGER: &str = r#"{"version":2,"tiers":{},"filters":[],"days":{"2026-11-30":{"start":"2026-11-30T00:00:00Z","end":"2026-12-01T00:00:00Z","rows":[{"provider":"claude","model":"claude-opus-5-5","speed":"standard","long_context":false,"tokens":{"input":1,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"unreported":{"input":1,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"reported_usd":0.0}]}}}"#;
 

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::island::short_model;
+use crate::model_name::short_model;
 use crate::pricing::{PriceTable, Speed, TokenUsage};
 use crate::session::{Answer, Provider, Session};
 

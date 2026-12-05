@@ -6,7 +6,9 @@ use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
 
-use super::{IslandSnapshot, add_days, short_model, sorted_shares};
+use crate::model_name::short_model;
+
+use super::{IslandSnapshot, add_days, sorted_shares};
 
 #[cfg(test)]
 mod tests;
