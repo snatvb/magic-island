@@ -1,7 +1,6 @@
 import { Palette } from "std-widgets.slint";
-import { Theme, Spinner, AgentIcon } from "common.slint";
-import { Odometer, OdometerGlyph, CapCentredText } from "odometer.slint";
-import { Ring } from "ring.slint";
+import { Theme } from "common.slint";
+import { OdometerGlyph } from "odometer.slint";
 import { AppFont } from "font.slint";
 export { Theme } from "common.slint";
 export { OdometerGlyph, OdometerProbe } from "odometer.slint";
@@ -19,6 +18,7 @@ export { RowView, BarView, ShareSlice, LegendEntry } from "island_types.slint";
 import { RowView, BarView, ShareSlice, LegendEntry } from "island_types.slint";
 import { IslandPanel } from "island_panel.slint";
 import { SharesRow } from "island_shares.slint";
+import { CollapsedRow } from "island_collapsed.slint";
 
 export component IslandWindow inherits Window {
     no-frame: true;
@@ -61,30 +61,23 @@ export component IslandWindow inherits Window {
     in property <float> expansion: 0;
     in property <float> h-align: 0.5;
     in property <float> v-align: 0;
-    out property <length> expanded-width: max(380px, collapsed.preferred-width + panel-padding * 2);
+    out property <length> expanded-width: max(380px, collapsed.content-width + panel-padding * 2);
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: root.collapsed-height + root.separator-height + root.panel-height;
     out property <length> panel-height: panel.preferred-height;
     in property <float> running-presence;
     in property <float> speed-presence;
     property <string> shown-speed;
-    property <length> speed-size: 12px;
-    property <int> speed-weight: 600;
-    property <length> speed-number-width: Math.max(
-        speed-three.width,
-        speed-kilo.width,
-        speed-word.preferred-width,
-    );
-    out property <length> speed-slot-width: root.speed-number-width * max(root.speed-presence, 0);
-    out property <float> speed-slot-opacity: clamp(root.speed-presence, 0, 1);
+    out property <length> speed-slot-width: collapsed.speed-slot-width;
+    out property <float> speed-slot-opacity: collapsed.speed-slot-opacity;
     out property <string> speed-shown-text: root.shown-speed == ""
         ? ""
         : "⚡ \{root.shown-speed}";
-    out property <length> amount-x: amount-digits.absolute-position.x;
-    out property <length> amount-y: amount-digits.absolute-position.y;
-    out property <length> amount-digit-width: amount-digits.digit-width;
-    out property <length> amount-digit-height: amount-digits.digit-height;
-    out property <length> ring-x: collapsed-ring.absolute-position.x;
+    out property <length> amount-x: collapsed.amount-x;
+    out property <length> amount-y: collapsed.amount-y;
+    out property <length> amount-digit-width: collapsed.amount-digit-width;
+    out property <length> amount-digit-height: collapsed.amount-digit-height;
+    out property <length> ring-x: collapsed.ring-x;
     callback speed-changed();
     callback snapshot-arrived();
     default-font-family: AppFont.family;
@@ -110,7 +103,7 @@ export component IslandWindow inherits Window {
     out property <length> model-amounts-preferred: shares-probe.model-amounts-preferred;
     out property <length> agent-amounts-width: shares-probe.agent-amounts-width;
     out property <length> agent-amounts-preferred: shares-probe.agent-amounts-preferred;
-    out property <length> island-width: collapsed.preferred-width + (root.expanded-width - collapsed.preferred-width) * root.expansion;
+    out property <length> island-width: collapsed.content-width + (root.expanded-width - collapsed.content-width) * root.expansion;
     out property <length> island-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> island-x: (root.width - root.island-width) * root.h-align;
     out property <length> island-y: (root.height - root.island-height) * root.v-align;
@@ -157,116 +150,39 @@ export component IslandWindow inherits Window {
                 root.drag-moved();
             }
         }
-        collapsed := HorizontalLayout {
-            x: (parent.width - self.preferred-width) * root.h-align;
-            y: (parent.height - root.collapsed-height) * root.v-align;
-            width: self.preferred-width;
-            height: root.collapsed-height;
-            padding-left: 14px;
-            padding-right: 10px;
-            alignment: start;
-            if root.loading : VerticalLayout {
-                alignment: center;
-                Spinner { }
-            }
-            if !root.loading : Rectangle {
-                width: marks.preferred-width * max(root.running-presence, 0);
-                opacity: clamp(root.running-presence, 0, 1);
-                clip: true;
-                marks := HorizontalLayout {
-                    x: parent.width - self.width;
-                    width: self.preferred-width;
-                    padding-right: 8px;
-                    spacing: 4px;
-                    for provider-key in root.providers : VerticalLayout {
-                        alignment: center;
-                        AgentIcon {
-                            provider: provider-key;
-                            width: 16px;
-                            height: 16px;
-                        }
-                    }
-                }
-            }
-            amount-slot := VerticalLayout {
-                alignment: center;
-                amount-digits := Odometer {
-                    glyphs: root.amount-glyphs;
-                    font-family: root.default-font-family;
-                    font-size: 15px;
-                    font-weight: 700;
-                    ink: Theme.label.mix(Theme.secondary, clamp(root.running-presence, 0, 1));
-                }
-            }
-            if !root.loading : Rectangle {
-                width: tally.preferred-width * max(root.running-presence, 0);
-                opacity: clamp(root.running-presence, 0, 1);
-                clip: true;
-                tally := HorizontalLayout {
-                    x: 0;
-                    width: self.preferred-width;
-                    padding-left: 8px;
-                    padding-top: max(0px, -2 * tally-text.cap-offset);
-                    padding-bottom: max(0px, 2 * tally-text.cap-offset);
-                    tally-text := CapCentredText {
-                        text: "×\{root.count}";
-                        color: Theme.secondary;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            if !root.loading : Rectangle {
-                width: root.speed-slot-width;
-                opacity: root.speed-slot-opacity;
-                clip: true;
-                speed-slot := HorizontalLayout {
-                    x: 0;
-                    width: self.preferred-width;
-                    Rectangle {
-                        width: root.speed-number-width;
-                        speed-digits := Odometer {
-                            x: parent.width - self.width;
-                            y: (parent.height - self.height) / 2;
-                            glyphs: root.speed-glyphs;
-                            font-family: root.default-font-family;
-                            font-size: root.speed-size;
-                            font-weight: root.speed-weight;
-                            ink: Theme.speed;
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                width: root.ring-visible ? ring-slot.preferred-width : 0px;
-                visible: root.ring-visible;
-                clip: true;
-                ring-slot := VerticalLayout {
-                    x: 0;
-                    width: self.preferred-width;
-                    padding-left: 8px;
-                    alignment: center;
-                    collapsed-ring := Ring {
-                        known: root.ring-known;
-                        left: root.ring-left;
-                        tone: root.ring-tone;
-                        has-inner: root.ring-has-inner;
-                        inner-known: root.ring-inner-known;
-                        inner-left: root.ring-inner-left;
-                        inner-tone: root.ring-inner-tone;
-                        refreshing: root.ring-visible && root.ring-refreshing;
-                        scale: root.ring-scale;
-                        mark-known: root.ring-mark-known;
-                        mark: root.ring-mark;
-                        inner-mark-known: root.ring-inner-mark-known;
-                        inner-mark: root.ring-inner-mark;
-                    }
-                }
-            }
+        collapsed := CollapsedRow {
+            width: parent.width;
+            height: parent.height;
+            loading: root.loading;
+            running-presence: root.running-presence;
+            providers: root.providers;
+            amount-glyphs: root.amount-glyphs;
+            count: root.count;
+            speed-presence: root.speed-presence;
+            speed-glyphs: root.speed-glyphs;
+            speed-text: root.speed-shown-text;
+            font-name: root.default-font-family;
+            h-align: root.h-align;
+            v-align: root.v-align;
+            row-height: root.collapsed-height;
+            ring-visible: root.ring-visible;
+            ring-known: root.ring-known;
+            ring-left: root.ring-left;
+            ring-tone: root.ring-tone;
+            ring-has-inner: root.ring-has-inner;
+            ring-inner-known: root.ring-inner-known;
+            ring-inner-left: root.ring-inner-left;
+            ring-inner-tone: root.ring-inner-tone;
+            ring-refreshing: root.ring-refreshing;
+            ring-scale: root.ring-scale;
+            ring-mark-known: root.ring-mark-known;
+            ring-mark: root.ring-mark;
+            ring-inner-mark-known: root.ring-inner-mark-known;
+            ring-inner-mark: root.ring-inner-mark;
         }
         Rectangle {
             x: (parent.width - root.expanded-width) * root.h-align;
-            y: root.details-below ? collapsed.y + root.collapsed-height : collapsed.y - self.height;
+            y: root.details-below ? collapsed.row-y + root.collapsed-height : collapsed.row-y - self.height;
             width: root.expanded-width;
             height: root.separator-height + root.panel-height;
             visible: root.expansion > 0.3;
@@ -318,55 +234,6 @@ export component IslandWindow inherits Window {
             agent-slices: root.agent-slices;
             model-entries: root.model-legend;
             agent-entries: root.agent-legend;
-        }
-        speed-three := Odometer {
-            x: 0px;
-            y: 0px;
-            visible: false;
-            font-family: root.default-font-family;
-            font-size: root.speed-size;
-            font-weight: root.speed-weight;
-            ink: Theme.speed;
-            glyphs: [
-                { digit: -1, text: "⚡" },
-                { digit: -1, text: " " },
-                { digit: 9, text: "" },
-                { digit: 9, text: "" },
-                { digit: 9, text: "" },
-                { digit: -1, text: " " },
-                { digit: -1, text: "t" },
-                { digit: -1, text: "/" },
-                { digit: -1, text: "s" },
-            ];
-        }
-        speed-kilo := Odometer {
-            x: 0px;
-            y: 0px;
-            visible: false;
-            font-family: root.default-font-family;
-            font-size: root.speed-size;
-            font-weight: root.speed-weight;
-            ink: Theme.speed;
-            glyphs: [
-                { digit: -1, text: "⚡" },
-                { digit: -1, text: " " },
-                { digit: 9, text: "" },
-                { digit: -1, text: "." },
-                { digit: 9, text: "" },
-                { digit: -1, text: "k" },
-                { digit: -1, text: " " },
-                { digit: -1, text: "t" },
-                { digit: -1, text: "/" },
-                { digit: -1, text: "s" },
-            ];
-        }
-        speed-word := Text {
-            x: 0px;
-            y: 0px;
-            visible: false;
-            text: root.speed-shown-text;
-            font-size: root.speed-size;
-            font-weight: root.speed-weight;
         }
     }
 }
