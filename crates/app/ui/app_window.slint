@@ -6,6 +6,7 @@ import { PricesPage } from "prices.slint";
 import { AboutPage } from "about.slint";
 import { AppearancePage } from "appearance.slint";
 import { AppFont } from "font.slint";
+import { SettingsState } from "settings_state.slint";
 
 component SidebarItem inherits Rectangle {
     in property <string> label;
@@ -48,6 +49,9 @@ export component AppWindow inherits Window {
     callback page-chosen(int);
     in property <string> version;
     property <length> sidebar-width: 160px;
+    property <length> status-height: 28px;
+    property <bool> shows-status: root.page == 1 || root.page == 2 || root.page == 3;
+    property <length> page-height: root.shows-status ? root.height - root.status-height : root.height;
 
     out property <length> chart-x: usage-page.chart-x;
     out property <length> chart-y: usage-page.chart-y;
@@ -124,22 +128,40 @@ export component AppWindow inherits Window {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
-        height: root.height;
+        height: root.page-height;
         visible: root.page == 1;
     }
     prices-page := PricesPage {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
-        height: root.height;
+        height: root.page-height;
         visible: root.page == 2;
     }
     AppearancePage {
         x: root.sidebar-width;
         y: 0px;
         width: root.width - root.sidebar-width;
-        height: root.height;
+        height: root.page-height;
         visible: root.page == 3;
+    }
+    Rectangle {
+        x: root.sidebar-width;
+        y: root.height - root.status-height;
+        width: root.width - root.sidebar-width;
+        height: root.status-height;
+        visible: root.shows-status;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 24px;
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: SettingsState.status;
+                color: SettingsState.status-ok ? Theme.green : Theme.red;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
     }
     about-page := AboutPage {
         x: root.sidebar-width;

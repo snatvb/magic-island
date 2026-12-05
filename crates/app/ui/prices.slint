@@ -27,13 +27,6 @@ export component PricesPage inherits Rectangle {
                 SectionHeader {
                     text: "PRICES";
                 }
-                Rectangle { horizontal-stretch: 1; }
-                Text {
-                    text: SettingsState.status;
-                    color: SettingsState.status-ok ? Theme.green : Theme.red;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
             }
             VerticalLayout {
                 padding-left: 16px;

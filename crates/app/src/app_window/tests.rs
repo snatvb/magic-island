@@ -170,3 +170,29 @@ fn the_details_link_opens_the_usage_page() {
     island.invoke_open_details();
     assert_eq!(shown_page(&slot), Some(Page::Usage as i32));
 }
+
+#[test]
+fn the_save_status_shows_on_settings_prices_and_appearance_only() {
+    let scratch = Scratch::new("status");
+    let slot = slot_with_settings(&scratch.path);
+    let cases = [
+        (Page::Usage, false),
+        (Page::Settings, true),
+        (Page::Prices, true),
+        (Page::Appearance, true),
+        (Page::About, false),
+    ];
+    for (page, shown) in cases {
+        slot.open(page);
+        let window_slot = slot.window.borrow();
+        let window = window_slot.as_ref().expect("the page opened a window");
+        let state = window.global::<SettingsState>();
+        state.set_status("".into());
+        state.set_status_ok(true);
+        let without = crate::test_platform::render_last_window_to_buffer(880, 660);
+        state.set_status("Not saved: settings.toml is read-only".into());
+        state.set_status_ok(false);
+        let with = crate::test_platform::render_last_window_to_buffer(880, 660);
+        assert_eq!(without != with, shown, "the status line on {page:?}");
+    }
+}
