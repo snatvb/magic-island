@@ -109,15 +109,18 @@ export component IslandWindow inherits Window {
     out property <length> island-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> island-x: (root.width - root.island-width) * root.h-align;
     out property <length> island-y: (root.height - root.island-height) * root.v-align;
-    callback expanded-height-changed();
+    callback expanded-size-changed();
     callback running-changed();
     callback open-details();
     callback refresh();
     callback drag-pressed();
     callback drag-moved();
     callback drag-released();
+    changed expanded-width => {
+        root.expanded-size-changed();
+    }
     changed expanded-height => {
-        root.expanded-height-changed();
+        root.expanded-size-changed();
     }
     changed running => {
         root.running-changed();
