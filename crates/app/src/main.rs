@@ -18,6 +18,8 @@ mod drag;
 #[cfg(test)]
 mod dropdown;
 mod dump;
+#[cfg(test)]
+mod expanded_frame_tests;
 mod font;
 mod hover_driver;
 #[cfg(test)]
@@ -124,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let grow_island = island.as_weak();
     let grow_placed = placed.clone();
-    island.on_expanded_height_changed(move || {
+    island.on_expanded_size_changed(move || {
         if let Some(island) = grow_island.upgrade() {
             placement::grow_frame(&island, &grow_placed);
         }
