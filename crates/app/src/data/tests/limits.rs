@@ -46,9 +46,13 @@ fn the_limits_setting_picks_the_shown_provider() {
     let both: &[(Provider, f64)] = &[(Provider::Claude, 30.0), (Provider::Codex, 70.0)];
     let rows: [Pick; 4] = [
         (both, LimitsFrom::MostSpent, 70.0),
-        (both, LimitsFrom::Claude, 30.0),
-        (both, LimitsFrom::Codex, 70.0),
-        (&[(Provider::Codex, 70.0)], LimitsFrom::Claude, 70.0),
+        (both, LimitsFrom::Agent(Provider::Claude), 30.0),
+        (both, LimitsFrom::Agent(Provider::Codex), 70.0),
+        (
+            &[(Provider::Codex, 70.0)],
+            LimitsFrom::Agent(Provider::Claude),
+            70.0,
+        ),
     ];
     for (limits, choice, expected) in rows {
         let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));

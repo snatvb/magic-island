@@ -151,19 +151,39 @@ impl Choice for LimitRingMode {
 pub enum LimitsFrom {
     #[default]
     MostSpent,
-    Claude,
-    Codex,
+    Agent(Provider),
 }
 
+const LIMITS_FROM_COUNT: usize = Provider::ALL.len() + 1;
+
+const LIMITS_FROM_ALL: [LimitsFrom; LIMITS_FROM_COUNT] = {
+    let mut all = [LimitsFrom::MostSpent; LIMITS_FROM_COUNT];
+    let mut index = 0;
+    while index < Provider::ALL.len() {
+        all[index + 1] = LimitsFrom::Agent(Provider::ALL[index]);
+        index += 1;
+    }
+    all
+};
+
+const LIMITS_FROM_LABELS: [&str; LIMITS_FROM_COUNT] = {
+    let mut labels = [""; LIMITS_FROM_COUNT];
+    let mut index = 0;
+    while index < LIMITS_FROM_COUNT {
+        labels[index] = LIMITS_FROM_ALL[index].name();
+        index += 1;
+    }
+    labels
+};
+
 impl Choice for LimitsFrom {
-    const ALL: &'static [Self] = &[LimitsFrom::MostSpent, LimitsFrom::Claude, LimitsFrom::Codex];
-    const LABELS: &'static [&'static str] = &["Most spent", "Claude", "Codex"];
+    const ALL: &'static [Self] = &LIMITS_FROM_ALL;
+    const LABELS: &'static [&'static str] = &LIMITS_FROM_LABELS;
 
     fn word(self) -> &'static str {
         match self {
             LimitsFrom::MostSpent => "most_spent",
-            LimitsFrom::Claude => "claude",
-            LimitsFrom::Codex => "codex",
+            LimitsFrom::Agent(provider) => provider.key(),
         }
     }
 }
@@ -172,8 +192,14 @@ impl LimitsFrom {
     pub fn provider(self) -> Option<Provider> {
         match self {
             LimitsFrom::MostSpent => None,
-            LimitsFrom::Claude => Some(Provider::Claude),
-            LimitsFrom::Codex => Some(Provider::Codex),
+            LimitsFrom::Agent(provider) => Some(provider),
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            LimitsFrom::MostSpent => "Most spent",
+            LimitsFrom::Agent(provider) => provider.name(),
         }
     }
 }
