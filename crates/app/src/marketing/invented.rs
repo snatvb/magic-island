@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
-use magic_island_core::claude::SessionLog;
-use magic_island_core::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
+use magic_island_agent_claude::SessionLog;
+use magic_island_agent_claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use magic_island_core::island::{IslandSnapshot, Memory, SnapshotInput, build_snapshot};
 use magic_island_core::limits::{LimitKind, LimitWindow};
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};

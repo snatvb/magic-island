@@ -124,7 +124,7 @@ impl Session {
         self.hidden
     }
 
-    pub(crate) fn set_hidden(&mut self) {
+    pub fn set_hidden(&mut self) {
         self.hidden = true;
     }
 

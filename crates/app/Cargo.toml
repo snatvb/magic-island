@@ -11,6 +11,7 @@ notify = { version = "=9.0.0", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
 png = "=0.18.1"
+magic-island-agent-claude.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 magic-island-win.workspace = true

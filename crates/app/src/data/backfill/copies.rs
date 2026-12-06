@@ -3,9 +3,9 @@ use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::data::tests::{TempRoot, assistant, claude_specs};
+use magic_island_agent_claude::scan::cold_scan_paths;
+use magic_island_agent_claude::store::SessionStore;
 use magic_island_core::ledger::{LedgerRow, summarize_day};
-use magic_island_core::scan::cold_scan_paths;
-use magic_island_core::store::SessionStore;
 
 const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 const DAYS: u64 = 10;

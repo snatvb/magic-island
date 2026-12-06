@@ -1,6 +1,5 @@
 pub mod activation;
 pub mod agent;
-pub mod claude;
 pub mod color;
 pub mod hover;
 pub mod island;
@@ -13,12 +12,10 @@ pub mod motion;
 pub mod opencode;
 pub mod period;
 pub mod pricing;
-pub mod scan;
 pub mod screen;
 pub mod session;
 pub mod settings;
 pub mod spring;
-pub mod store;
 pub mod tail;
 #[cfg(test)]
 mod test_zone;

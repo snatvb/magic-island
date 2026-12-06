@@ -1,9 +1,9 @@
 use chrono::{DateTime, TimeZone, Utc};
 
 use super::*;
-use crate::claude::record::{AssistantMessage, ClaudeRecord};
-use crate::pricing::{Speed, TokenUsage};
-use crate::session::AnswerRecord;
+use crate::record::{AssistantMessage, ClaudeRecord};
+use magic_island_core::pricing::{Speed, TokenUsage};
+use magic_island_core::session::AnswerRecord;
 
 enum Step {
     Line(Lane, Option<&'static str>, ClaudeRecord),
