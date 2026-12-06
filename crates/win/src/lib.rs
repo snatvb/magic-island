@@ -3,6 +3,7 @@
 use magic_island_core::settings::IslandSize;
 
 mod autostart;
+mod cursor;
 mod fonts;
 mod fullscreen;
 mod http;
@@ -18,6 +19,7 @@ mod window;
 pub use autostart::{
     RUN_KEY, autostart_command, carry_over_autostart, disable_autostart, enable_autostart,
 };
+pub use cursor::*;
 pub use fonts::font_families;
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
 pub use http::http_get;
@@ -43,5 +45,3 @@ pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::P100;
 pub const HAS_MENU_BAR: bool = false;
 pub const DEFAULT_FONT_FAMILY: Option<&str> = Some("Bahnschrift");
 pub const HOME_VAR: &str = "USERPROFILE";
-
-pub fn set_pointing_cursor(_pointing: bool) {}

@@ -18,6 +18,16 @@ use crate::position::{dragged_origin, dropped, island_screen_rect};
 
 const SNAP_THRESHOLD: f64 = 32.0;
 
+type Press = ((i32, i32), (i32, i32), Spot);
+
+thread_local! {
+    static PRESS: Cell<Option<Press>> = const { Cell::new(None) };
+}
+
+pub fn drag_in_progress() -> bool {
+    PRESS.with(|press| press.get().is_some())
+}
+
 pub fn drag_accepted(ctrl: bool) -> bool {
     ctrl
 }
@@ -41,10 +51,7 @@ pub fn wire_drag(
     settings: Rc<RefCell<Settings>>,
     save_to: Option<PathBuf>,
 ) {
-    let dragging = Rc::new(Cell::new(None));
-
     let press_placed = placed.clone();
-    let press_dragging = dragging.clone();
     island.on_drag_pressed(move || {
         if !drag_accepted(drag_modifier_pressed()) {
             return;
@@ -58,13 +65,12 @@ pub fn wire_drag(
         let Some(origin) = window_origin(placed.handle) else {
             return;
         };
-        press_dragging.set(Some((cursor, origin, placed.spot)));
+        PRESS.with(|press| press.set(Some((cursor, origin, placed.spot))));
     });
 
     let moved_placed = placed.clone();
-    let moved_dragging = dragging.clone();
     island.on_drag_moved(move || {
-        let Some((start_cursor, start_origin, _)) = moved_dragging.get() else {
+        let Some((start_cursor, start_origin, _)) = PRESS.with(Cell::get) else {
             return;
         };
         let Some(placed) = moved_placed.get() else {
@@ -79,7 +85,7 @@ pub fn wire_drag(
 
     let weak = island.as_weak();
     island.on_drag_released(move || {
-        let Some((press_cursor, press_origin, start_spot)) = dragging.take() else {
+        let Some((press_cursor, press_origin, start_spot)) = PRESS.with(Cell::take) else {
             return;
         };
         let Some(release_cursor) = cursor_position() else {

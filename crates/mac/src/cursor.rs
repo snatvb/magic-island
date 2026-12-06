@@ -1,5 +1,7 @@
 use std::sync::Once;
 
+use magic_island_core::cursor::IslandCursor;
+use objc2::rc::Retained;
 use objc2_app_kit::NSCursor;
 use objc2_core_foundation::{CFBoolean, CFString, CFType};
 
@@ -22,7 +24,7 @@ static BACKGROUND_CURSOR: Once = Once::new();
 
 trait CursorSystem {
     fn enable_cursor_in_background(&self) -> CgError;
-    fn show(&self, pointing: bool);
+    fn show(&self, cursor: IslandCursor);
 }
 
 struct AppKitCursor;
@@ -32,13 +34,17 @@ impl CursorSystem for AppKitCursor {
         set_cursor_in_background()
     }
 
-    fn show(&self, pointing: bool) {
-        let cursor = if pointing {
-            NSCursor::pointingHandCursor()
-        } else {
-            NSCursor::arrowCursor()
-        };
-        cursor.set();
+    fn show(&self, cursor: IslandCursor) {
+        appkit_cursor(cursor).set();
+    }
+}
+
+fn appkit_cursor(cursor: IslandCursor) -> Retained<NSCursor> {
+    match cursor {
+        IslandCursor::Arrow => NSCursor::arrowCursor(),
+        IslandCursor::Pointing => NSCursor::pointingHandCursor(),
+        IslandCursor::OpenHand => NSCursor::openHandCursor(),
+        IslandCursor::ClosedHand => NSCursor::closedHandCursor(),
     }
 }
 
@@ -51,7 +57,7 @@ fn set_cursor_in_background() -> CgError {
     }
 }
 
-fn show_pointing_cursor(background: &Once, system: &impl CursorSystem, pointing: bool) {
+fn show_island_cursor(background: &Once, system: &impl CursorSystem, cursor: IslandCursor) {
     background.call_once(|| {
         let status = system.enable_cursor_in_background();
         if status != 0 {
@@ -60,11 +66,11 @@ fn show_pointing_cursor(background: &Once, system: &impl CursorSystem, pointing:
             );
         }
     });
-    system.show(pointing);
+    system.show(cursor);
 }
 
-pub fn set_pointing_cursor(pointing: bool) {
-    show_pointing_cursor(&BACKGROUND_CURSOR, &AppKitCursor, pointing);
+pub fn set_island_cursor(cursor: IslandCursor) {
+    show_island_cursor(&BACKGROUND_CURSOR, &AppKitCursor, cursor);
 }
 
 #[cfg(test)]
@@ -81,7 +87,7 @@ mod tests {
     #[derive(Debug, PartialEq)]
     enum CursorStep {
         EnableInBackground,
-        Show(bool),
+        Show(IslandCursor),
     }
 
     impl CursorSystem for RecordingCursor {
@@ -90,8 +96,8 @@ mod tests {
             0
         }
 
-        fn show(&self, pointing: bool) {
-            self.steps.borrow_mut().push(CursorStep::Show(pointing));
+        fn show(&self, cursor: IslandCursor) {
+            self.steps.borrow_mut().push(CursorStep::Show(cursor));
         }
     }
 
@@ -100,15 +106,41 @@ mod tests {
         let background = Once::new();
         let cursor = RecordingCursor::default();
 
-        show_pointing_cursor(&background, &cursor, true);
-        show_pointing_cursor(&background, &cursor, false);
+        show_island_cursor(&background, &cursor, IslandCursor::Pointing);
+        show_island_cursor(&background, &cursor, IslandCursor::Arrow);
 
         assert_eq!(
             *cursor.steps.borrow(),
             vec![
                 CursorStep::EnableInBackground,
-                CursorStep::Show(true),
-                CursorStep::Show(false),
+                CursorStep::Show(IslandCursor::Pointing),
+                CursorStep::Show(IslandCursor::Arrow),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_island_cursor_kind_reaches_the_system_as_given() {
+        let background = Once::new();
+        let cursor = RecordingCursor::default();
+
+        for kind in [
+            IslandCursor::OpenHand,
+            IslandCursor::ClosedHand,
+            IslandCursor::Pointing,
+            IslandCursor::Arrow,
+        ] {
+            show_island_cursor(&background, &cursor, kind);
+        }
+
+        assert_eq!(
+            *cursor.steps.borrow(),
+            vec![
+                CursorStep::EnableInBackground,
+                CursorStep::Show(IslandCursor::OpenHand),
+                CursorStep::Show(IslandCursor::ClosedHand),
+                CursorStep::Show(IslandCursor::Pointing),
+                CursorStep::Show(IslandCursor::Arrow),
             ]
         );
     }
