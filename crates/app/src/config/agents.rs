@@ -32,7 +32,7 @@ pub(super) fn agent_specs(
         options.logs_dir.as_deref(),
         environment,
     ) {
-        specs.push(Arc::new(CodexSpec::new(home)));
+        specs.push(Arc::new(CodexSpec::new(home).with_home_var(HOME_VAR)));
     }
     Ok(specs)
 }

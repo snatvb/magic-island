@@ -1,24 +1,37 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 
 use crate::agent::{CodexAgent, archived_dir, rollout_paths, sessions_dir};
+use crate::limits::CodexLimits;
 use crate::names::{ThreadNames, index_path};
 use crate::store::{CodexStore, file_owner, file_session_id};
-use magic_island_core::agent::{Agent, AgentError, AgentSpec, History};
+use magic_island_core::agent::{Agent, AgentError, AgentSpec, History, LimitsProbe};
 use magic_island_core::session::{Lane, Provider, Session, SessionEvent};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodexSpec {
     home: PathBuf,
+    home_var: Option<&'static str>,
 }
 
 impl CodexSpec {
     pub fn new(home: PathBuf) -> CodexSpec {
-        CodexSpec { home }
+        CodexSpec {
+            home,
+            home_var: None,
+        }
+    }
+
+    pub fn with_home_var(self, home_var: &'static str) -> CodexSpec {
+        CodexSpec {
+            home_var: Some(home_var),
+            ..self
+        }
     }
 }
 
@@ -29,6 +42,11 @@ impl AgentSpec for CodexSpec {
 
     fn open(&self) -> Box<dyn Agent> {
         Box::new(CodexAgent::new(self.home.clone()))
+    }
+
+    fn limits(&self) -> Option<Arc<dyn LimitsProbe>> {
+        let probe: Arc<dyn LimitsProbe> = Arc::new(CodexLimits::new(self.home_var?));
+        Some(probe)
     }
 
     fn history(
