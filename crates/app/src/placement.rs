@@ -216,9 +216,18 @@ fn place_frame(
     let _ = set_window_rect(handle, rect);
 }
 
-pub fn show_in_front(window: &slint::Window) {
-    let _ = window.show();
-    window.with_winit_window(|winit_window| winit_window.focus_window());
+pub fn show_in_front<C: ComponentHandle + 'static>(component: &C) {
+    let _ = component.window().show();
+    let weak = component.as_weak();
+    let _ = slint::spawn_local(async move {
+        let Some(component) = weak.upgrade() else {
+            return;
+        };
+        let Ok(winit_window) = component.window().winit_window().await else {
+            return;
+        };
+        winit_window.focus_window();
+    });
 }
 
 pub fn paint_title_bar_once_created<C: ComponentHandle + 'static>(
