@@ -10,7 +10,7 @@ use magic_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow}
 use crate::bridge;
 
 mod limit;
-use limit::{kind_name, render_bars};
+use limit::{render_bars, render_ring, side_line};
 
 pub fn render_snapshot(
     snapshot: &IslandSnapshot,
@@ -109,22 +109,6 @@ fn render_row(text: &mut String, label: &str, row: &SessionRow) {
         format_usd(row.cost_usd),
         row.name,
     );
-}
-
-fn render_ring(text: &mut String, ring: &LimitRing) {
-    let _ = writeln!(
-        text,
-        "ring {} used={:.1}",
-        kind_name(&ring.kind),
-        ring.used_percent
-    );
-}
-
-fn side_line(ring: Option<&LimitRing>) -> String {
-    match ring {
-        Some(ring) => format!("{} used={:.1}", kind_name(&ring.kind), ring.used_percent),
-        None => "-".to_string(),
-    }
 }
 
 fn render_rings(
