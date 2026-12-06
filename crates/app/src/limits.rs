@@ -93,6 +93,7 @@ pub fn fetch_usage(
         Command::new(&command.program)
             .args(&command.args)
             .current_dir(&command.working_dir)
+            .envs(command.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null()),

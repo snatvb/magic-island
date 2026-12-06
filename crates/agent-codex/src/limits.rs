@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use magic_island_core::agent::{LimitsProbe, ProbeCommand, find_program};
@@ -7,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const PROGRAM: &str = "codex";
+const CODEX_HOME_VAR: &str = "CODEX_HOME";
 const CODEX_LIMIT_ID: &str = "codex";
 const INITIALIZE_ID: u64 = 1;
 const RATE_LIMITS_ID: u64 = 2;
@@ -123,13 +125,26 @@ fn rate_limits_request() -> Value {
     json!({"jsonrpc": "2.0", "id": RATE_LIMITS_ID, "method": "account/rateLimits/read"})
 }
 
+pub fn app_server_command(program: PathBuf, codex_home: PathBuf) -> ProbeCommand {
+    ProbeCommand {
+        program,
+        args: vec!["app-server".to_string()],
+        working_dir: std::env::temp_dir(),
+        env: vec![(CODEX_HOME_VAR.to_string(), codex_home.into_os_string())],
+    }
+}
+
 pub struct CodexLimits {
     home_var: &'static str,
+    codex_home: PathBuf,
 }
 
 impl CodexLimits {
-    pub fn new(home_var: &'static str) -> CodexLimits {
-        CodexLimits { home_var }
+    pub fn new(home_var: &'static str, codex_home: PathBuf) -> CodexLimits {
+        CodexLimits {
+            home_var,
+            codex_home,
+        }
     }
 }
 
@@ -145,11 +160,7 @@ impl LimitsProbe for CodexLimits {
             std::env::var_os(self.home_var),
             |path| path.is_file(),
         )?;
-        Some(ProbeCommand {
-            program,
-            args: vec!["app-server".to_string()],
-            working_dir: std::env::temp_dir(),
-        })
+        Some(app_server_command(program, self.codex_home.clone()))
     }
 
     fn requests(&self) -> Vec<String> {

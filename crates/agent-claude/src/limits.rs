@@ -138,6 +138,7 @@ pub fn usage_command(program: PathBuf, working_dir: PathBuf) -> ProbeCommand {
         .map(String::from)
         .to_vec(),
         working_dir,
+        env: Vec::new(),
     }
 }
 

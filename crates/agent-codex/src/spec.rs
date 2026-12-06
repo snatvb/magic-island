@@ -45,7 +45,8 @@ impl AgentSpec for CodexSpec {
     }
 
     fn limits(&self) -> Option<Arc<dyn LimitsProbe>> {
-        let probe: Arc<dyn LimitsProbe> = Arc::new(CodexLimits::new(self.home_var?));
+        let probe: Arc<dyn LimitsProbe> =
+            Arc::new(CodexLimits::new(self.home_var?, self.home.clone()));
         Some(probe)
     }
 

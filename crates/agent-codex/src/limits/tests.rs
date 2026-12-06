@@ -130,7 +130,7 @@ fn only_the_answer_with_id_two_is_the_rate_limits_answer() {
 
 #[test]
 fn requests_initialize_then_announce_then_ask_for_rate_limits() {
-    let requests = CodexLimits::new("CODEX_HOME").requests();
+    let requests = CodexLimits::new("HOME", PathBuf::from("/codex")).requests();
     let parsed: Vec<Value> = requests
         .iter()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -142,4 +142,15 @@ fn requests_initialize_then_announce_then_ask_for_rate_limits() {
     assert_eq!(parsed[1]["method"], "initialized");
     assert_eq!(parsed[2]["id"], 2);
     assert_eq!(parsed[2]["method"], "account/rateLimits/read");
+}
+
+#[test]
+fn the_codex_command_runs_app_server_inside_its_home() {
+    let command = app_server_command(PathBuf::from("/bin/codex"), PathBuf::from("/work/.codex"));
+    assert_eq!(command.program, PathBuf::from("/bin/codex"));
+    assert_eq!(command.args, vec!["app-server"]);
+    assert_eq!(
+        command.env,
+        vec![("CODEX_HOME".to_string(), "/work/.codex".into())]
+    );
 }

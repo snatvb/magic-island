@@ -27,6 +27,7 @@ pub fn command(dir: &TempDir, name: &str, steps: &[Step]) -> ProbeCommand {
         .map(String::from)
         .to_vec(),
         working_dir: dir.path.clone(),
+        ..Default::default()
     }
 }
 
@@ -39,6 +40,10 @@ fn render(step: &Step) -> String {
         ),
         Step::RecordCwd(path) => format!(
             "Set-Content -Path {} -Value (Get-Location).Path -NoNewline",
+            quote_path(path)
+        ),
+        Step::RecordEnv(name, path) => format!(
+            "Set-Content -Path {} -Value $env:{name} -NoNewline",
             quote_path(path)
         ),
         Step::Print(text) => format!("Write-Output {}", quote(text)),

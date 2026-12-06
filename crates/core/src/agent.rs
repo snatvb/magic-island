@@ -3,6 +3,7 @@ mod program;
 pub use file_reads::*;
 pub use program::*;
 
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,11 +30,12 @@ impl fmt::Display for AgentError {
 
 impl std::error::Error for AgentError {}
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProbeCommand {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub working_dir: PathBuf,
+    pub env: Vec<(String, OsString)>,
 }
 
 pub trait LimitsProbe: Send + Sync {

@@ -12,6 +12,7 @@ pub fn command(dir: &TempDir, _name: &str, steps: &[Step]) -> ProbeCommand {
         program: PathBuf::from("sh"),
         args: vec!["-c".to_string(), lines.join("\n")],
         working_dir: dir.path.clone(),
+        ..Default::default()
     }
 }
 
@@ -23,6 +24,7 @@ fn render(step: &Step) -> String {
             quote_path(path)
         ),
         Step::RecordCwd(path) => format!("pwd > {}", quote_path(path)),
+        Step::RecordEnv(name, path) => format!("printf '%s' \"${name}\" > {}", quote_path(path)),
         Step::Print(text) => format!("printf '%s\\n' {}", quote(text)),
         Step::Flood(bytes) => format!("head -c {bytes} /dev/zero | tr '\\0' x"),
         Step::ReadUntilClosed => "cat > /dev/null".to_string(),

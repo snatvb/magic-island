@@ -276,6 +276,7 @@ fn the_claude_command_carries_the_usage_flags() {
     );
     assert_eq!(command.program, PathBuf::from("C:\\bin\\claude.exe"));
     assert_eq!(command.working_dir, PathBuf::from("D:\\tmp"));
+    assert!(command.env.is_empty());
     assert_eq!(
         command.args,
         vec![
