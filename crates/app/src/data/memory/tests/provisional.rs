@@ -303,6 +303,7 @@ fn a_restart_before_the_rebuild_completes_still_shows_the_old_days() {
     assert!(month.is_some_and(|usd| within(usd, 12.0)), "{month:?}");
 }
 
+#[cfg(unix)]
 fn retiered_ledger_file(root: &TempRoot) -> PathBuf {
     let mut stored = Ledger::new(BTreeMap::from([(OLD_MODEL.to_string(), 1)]), Vec::new());
     let mut date = day_of("2026-11-02T00:00:00Z");
