@@ -274,29 +274,6 @@ fn forget_abandoned(streaming: &mut BTreeMap<(String, String), i64>, newest: Opt
     }
 }
 
-pub fn is_opencode_change(event: &notify::Event, db: &Path) -> bool {
-    if !matches!(
-        event.kind,
-        notify::EventKind::Any | notify::EventKind::Create(_) | notify::EventKind::Modify(_)
-    ) {
-        return false;
-    }
-    let (Some(name), Some(folder)) = (db.file_name(), db.parent()) else {
-        return false;
-    };
-    let name = name.to_string_lossy().to_lowercase();
-    let wal = format!("{name}-wal");
-    let folder = folder.to_string_lossy().to_lowercase();
-    event.paths.iter().any(|path| {
-        path.parent()
-            .is_some_and(|parent| parent.to_string_lossy().to_lowercase() == folder)
-            && path.file_name().is_some_and(|file| {
-                let file = file.to_string_lossy().to_lowercase();
-                file == name || file == wal
-            })
-    })
-}
-
 #[cfg(test)]
 pub(crate) mod fixtures {
     use rusqlite::{Connection, params};
@@ -442,8 +419,7 @@ mod tests {
         answer_data, create_fixture_db, insert_answer, insert_session, insert_session_with_totals,
     };
     use super::{
-        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, change_stamp,
-        is_opencode_change, open_read_only,
+        ANSWERS_AFTER, OpenCodeReader, OpenCodeRows, WEEK_ANSWERS, change_stamp, open_read_only,
     };
     use chrono::{DateTime, Utc};
     use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow};
@@ -557,14 +533,6 @@ mod tests {
             },
             reported_cost: 0.0,
         }
-    }
-
-    fn notify_event(kind: notify::EventKind, paths: &[&str]) -> notify::Event {
-        let mut event = notify::Event::new(kind);
-        for path in paths {
-            event = event.add_path(PathBuf::from(path));
-        }
-        event
     }
 
     fn message_ids(answers: &[OpenCodeAnswer]) -> Vec<&str> {
@@ -1784,60 +1752,5 @@ mod tests {
         let per_read = started.elapsed() / 100;
         eprintln!("k5a: open plus one query costs {per_read:?}");
         assert!(per_open < Duration::from_millis(1), "{per_open:?}");
-    }
-
-    #[test]
-    fn is_opencode_change_accepts_the_database_and_the_wal() {
-        let db = Path::new("C:\\data\\opencode\\opencode.db");
-        let database = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\data\\opencode\\opencode.db"],
-        );
-        assert!(is_opencode_change(&database, db));
-        let wal = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\data\\opencode\\opencode.db-wal"],
-        );
-        assert!(is_opencode_change(&wal, db));
-    }
-
-    #[test]
-    fn is_opencode_change_ignores_other_files_and_removed_events() {
-        let db = Path::new("C:\\data\\opencode\\opencode.db");
-        let other = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\data\\opencode\\settings.json"],
-        );
-        assert!(!is_opencode_change(&other, db));
-        let shm = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\data\\opencode\\opencode.db-shm"],
-        );
-        assert!(!is_opencode_change(&shm, db));
-        let removed = notify_event(
-            notify::EventKind::Remove(notify::event::RemoveKind::File),
-            &["C:\\data\\opencode\\opencode.db"],
-        );
-        assert!(!is_opencode_change(&removed, db));
-    }
-
-    #[test]
-    fn is_opencode_change_matches_the_name_ignoring_case_but_not_the_folder() {
-        let db = Path::new("C:\\data\\opencode\\opencode.db");
-        let other_case = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\data\\opencode\\OpenCode.DB"],
-        );
-        assert!(is_opencode_change(&other_case, db));
-        let other_wal_case = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\data\\opencode\\OpenCode.DB-WAL"],
-        );
-        assert!(is_opencode_change(&other_wal_case, db));
-        let same_name_other_folder = notify_event(
-            notify::EventKind::Modify(notify::event::ModifyKind::Any),
-            &["C:\\other\\opencode.db"],
-        );
-        assert!(!is_opencode_change(&same_name_other_folder, db));
     }
 }

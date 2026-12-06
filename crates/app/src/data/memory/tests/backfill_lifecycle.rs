@@ -1,4 +1,5 @@
 use super::*;
+use crate::opencode_agent::OpenCodeSpec;
 use magic_island_core::ledger::day_bounds;
 use magic_island_core::period::memory_floor;
 use std::fs;
@@ -20,7 +21,7 @@ fn a_dead_backfill_does_not_keep_the_loop_polling() {
     });
     let mut source = root
         .source(clock)
-        .with_opencode(marker)
+        .with_agent(Arc::new(OpenCodeSpec::new(marker)))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[]),

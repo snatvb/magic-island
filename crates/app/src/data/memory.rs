@@ -1,19 +1,16 @@
 use std::collections::BTreeMap;
-use std::io;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
-use magic_island_core::agent::AgentSpec;
+use magic_island_core::agent::{AgentSpec, ReadWindow};
 use magic_island_core::island::{LEDGER_GRACE_SECONDS, LedgerSyncPlan, ledger_sync_plan};
 use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
 use magic_island_core::period::memory_floor;
 
 use super::DataSource;
 use super::backfill::collect_backfill_days;
-use crate::opencode_agent::OpenCodeSpec;
 
 impl<Tz: TimeZone> DataSource<Tz> {
     pub(super) fn settle_provisional(&mut self) {
@@ -32,22 +29,16 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.provisional = (!kept.is_empty()).then_some(kept);
     }
 
-    pub(super) fn note_log_read(&mut self, path: &Path, outcome: io::Result<bool>) {
-        match outcome {
-            Ok(_) => {
-                self.failed_reads.remove(path);
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                self.failed_reads.remove(path);
-            }
-            Err(_) => {
-                self.failed_reads.insert(path.to_path_buf());
-            }
-        }
+    pub(super) fn memory_whole(&self) -> bool {
+        self.scan_whole && self.agents.iter().all(|slot| slot.agent.complete())
     }
 
-    pub(super) fn memory_whole(&self) -> bool {
-        self.scan_whole && self.failed_reads.is_empty()
+    pub(super) fn scan_window(&self) -> ReadWindow {
+        let since = self.memory_window_start();
+        ReadWindow {
+            since,
+            keep_from: self.memory_since.unwrap_or(since),
+        }
     }
 
     pub(super) fn memory_window_start(&self) -> DateTime<Utc> {
@@ -84,11 +75,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     fn forget_before(&mut self, before: DateTime<Utc>, now: DateTime<Utc>) -> usize {
-        let mut dropped = self.store.forget_inactive(before, now);
-        if let Some(part) = self.opencode.as_mut() {
-            dropped += part.store.forget_inactive(before, now);
-        }
-        dropped
+        self.agents
+            .iter_mut()
+            .map(|slot| slot.agent.forget_inactive(before, now))
+            .sum()
     }
 
     pub fn maintain_ledger(&mut self) -> usize {
@@ -117,9 +107,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     fn retry_failed_reads(&mut self) {
-        for path in self.failed_reads.clone() {
-            let outcome = self.store.ingest(&path);
-            self.note_log_read(&path, outcome);
+        for slot in &mut self.agents {
+            slot.agent.retry_failed();
         }
     }
 
@@ -167,7 +156,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let Some(ledger) = self.ledger.as_ref() else {
             return Vec::new();
         };
-        let claude_absent = !self.store.root().is_dir();
+        let claude_absent = self.claude_present() == Some(false);
         let mut days = Vec::new();
         for date in dates {
             if ledger.contains_day(*date, &self.tz) {
@@ -186,6 +175,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             return false;
         }
         let prune = self.retention_date();
+        let claude_present = self.claude_present() == Some(true);
         let changed = {
             let Some(ledger) = self.ledger.as_mut() else {
                 return false;
@@ -196,7 +186,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 if ledger.contains_day(date, tz) {
                     continue;
                 }
-                if day.claude_absent && self.store.root().is_dir() {
+                if day.claude_absent && claude_present {
                     continue;
                 }
                 ledger.insert(date, day);
@@ -263,16 +253,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     fn history_specs(&self) -> Vec<Arc<dyn AgentSpec>> {
-        let claude: Arc<dyn AgentSpec> = Arc::new(magic_island_core::claude::ClaudeSpec::new(
-            self.store.root().to_path_buf(),
-            self.store.filters().to_vec(),
-        ));
-        let mut specs = vec![claude];
-        if let Some(part) = self.opencode.as_ref() {
-            let opencode: Arc<dyn AgentSpec> = Arc::new(OpenCodeSpec::new(part.db.clone()));
-            specs.push(opencode);
-        }
-        specs
+        self.agents
+            .iter()
+            .map(|slot| Arc::clone(&slot.spec))
+            .collect()
     }
 
     pub fn start_ledger_backfill(&mut self)

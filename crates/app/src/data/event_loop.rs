@@ -9,6 +9,7 @@ use magic_island_core::island::IslandSnapshot;
 use magic_island_core::ledger::LedgerDay;
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::ModelPrice;
+use magic_island_core::session::Provider;
 use magic_island_core::settings::{IslandSpeedMode, SpeedWindow};
 use magic_island_core::usage::{UsagePeriod, UsageReport};
 
@@ -28,7 +29,7 @@ pub struct LoopTimings {
     pub batch: Duration,
     pub idle_rebuild: Duration,
     pub link_wait: Duration,
-    pub opencode_poll: Duration,
+    pub poll: Duration,
 }
 
 impl Default for LoopTimings {
@@ -37,7 +38,7 @@ impl Default for LoopTimings {
             batch: Duration::from_millis(250),
             idle_rebuild: Duration::from_secs(30),
             link_wait: Duration::from_secs(30),
-            opencode_poll: Duration::from_secs(2),
+            poll: Duration::from_secs(2),
         }
     }
 }
@@ -46,9 +47,22 @@ pub fn update_message(files: usize, elapsed: Duration) -> String {
     format!("update: {files} files, {} ms", elapsed.as_millis())
 }
 
-fn add_event_paths(set: &mut BTreeSet<PathBuf>, event: &DataEvent) {
-    if let DataEvent::FilesChanged(paths) = event {
-        set.extend(paths.iter().cloned());
+#[derive(Default)]
+struct Changes {
+    paths: BTreeMap<Provider, BTreeSet<PathBuf>>,
+    refresh: bool,
+}
+
+fn remember_change(changes: &mut Changes, event: &DataEvent) {
+    if let DataEvent::Changed { provider, paths } = event {
+        changes
+            .paths
+            .entry(*provider)
+            .or_default()
+            .extend(paths.iter().cloned());
+    }
+    if matches!(event, DataEvent::Refresh) {
+        changes.refresh = true;
     }
 }
 
@@ -93,6 +107,40 @@ fn redeliver_incomplete_usage<Tz: TimeZone>(
     on_usage(report);
 }
 
+fn read_batch<Tz: TimeZone>(source: &mut DataSource<Tz>, changes: &Changes) -> (usize, bool) {
+    let window = source.scan_window();
+    let mut count = 0;
+    let mut polled = false;
+    for slot in &mut source.agents {
+        let changed = changes.paths.get(&slot.spec.provider());
+        if slot.agent.polls() && changed.is_none() && !changes.refresh {
+            continue;
+        }
+        let paths = changed.into_iter().flatten().cloned().collect();
+        count += slot.agent.read_changes(paths, window);
+        polled |= slot.agent.polls();
+    }
+    (count, polled)
+}
+
+pub(super) fn poll_agents<Tz: TimeZone>(source: &mut DataSource<Tz>, timings: LoopTimings) -> bool {
+    let known = source.session_keys();
+    let window = source.scan_window();
+    let mut read = false;
+    for slot in &mut source.agents {
+        if slot.agent.polls() && slot.agent.present() && !slot.agent.unchanged() {
+            slot.agent.read_changes(Vec::new(), window);
+            read = true;
+        }
+    }
+    let fresh = source.sessions_beyond(&known);
+    let relink = source.awaits_links(fresh, Instant::now(), timings.link_wait);
+    if relink {
+        source.read_t3();
+    }
+    read || relink
+}
+
 fn maintenance_if_due<Tz>(
     source: &mut DataSource<Tz>,
     on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
@@ -107,7 +155,7 @@ where
         return false;
     }
     source.maintain_ledger();
-    source.read_opencode(OpencodeRead::New);
+    source.read_all_agents();
     source.read_t3();
     on_maintenance(source);
     source.start_ledger_backfill();
@@ -115,9 +163,49 @@ where
     true
 }
 
-fn anything_running<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSource<Tz>) -> bool {
-    published.rows.iter().any(|row| row.running_since.is_some())
-        || source.has_running_opencode_session()
+impl<Tz: TimeZone> DataSource<Tz> {
+    pub(super) fn read_all_agents(&mut self) {
+        let window = self.scan_window();
+        for slot in &mut self.agents {
+            slot.agent.read_changes(Vec::new(), window);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn read_changed(&mut self, provider: Provider, paths: Vec<PathBuf>) -> usize {
+        let window = self.scan_window();
+        self.agents
+            .iter_mut()
+            .find(|slot| slot.spec.provider() == provider)
+            .map_or(0, |slot| slot.agent.read_changes(paths, window))
+    }
+
+    #[cfg(test)]
+    pub fn polls_unchanged(&self) -> bool {
+        self.agents
+            .iter()
+            .filter(|slot| slot.agent.polls())
+            .all(|slot| slot.agent.unchanged())
+    }
+}
+
+fn polled_session_running<Tz: TimeZone>(source: &DataSource<Tz>) -> bool {
+    let now = (source.clock)();
+    source
+        .agents
+        .iter()
+        .filter(|slot| slot.agent.polls())
+        .flat_map(|slot| slot.agent.sessions())
+        .any(|session| session.running_since(now).is_some())
+}
+
+fn polling<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSource<Tz>) -> bool {
+    let some_present = source
+        .agents
+        .iter()
+        .any(|slot| slot.agent.polls() && slot.agent.present());
+    let running_row = published.rows.iter().any(|row| row.running_since.is_some());
+    some_present && (running_row || polled_session_running(source))
 }
 
 pub fn run_loop<Tz>(
@@ -134,20 +222,17 @@ pub fn run_loop<Tz>(
     let mut last = source.snapshot();
     on_snapshot(last.clone());
     let mut last_maintenance = Instant::now();
-    let mut last_opencode_read = Instant::now();
+    let mut last_poll = Instant::now();
     let (backfill_tx, backfill_rx) = mpsc::channel();
     source.attach_backfill_tx(backfill_tx);
     source.start_ledger_backfill();
     let mut pending_usage: Option<UsagePeriod> = None;
     loop {
-        let polling =
-            source.opencode_db().is_some_and(|db| db.is_file()) && anything_running(&last, &source);
-        let base = if polling {
-            timings.idle_rebuild.min(
-                timings
-                    .opencode_poll
-                    .saturating_sub(last_opencode_read.elapsed()),
-            )
+        let is_polling = polling(&last, &source);
+        let base = if is_polling {
+            timings
+                .idle_rebuild
+                .min(timings.poll.saturating_sub(last_poll.elapsed()))
         } else {
             timings.idle_rebuild
         };
@@ -178,11 +263,11 @@ pub fn run_loop<Tz>(
                     timings,
                 );
                 let read = if maintained {
-                    last_opencode_read = Instant::now();
+                    last_poll = Instant::now();
                     true
-                } else if polling && last_opencode_read.elapsed() >= timings.opencode_poll {
-                    let polled = poll_opencode(&mut source, timings);
-                    last_opencode_read = Instant::now();
+                } else if is_polling && last_poll.elapsed() >= timings.poll {
+                    let polled = poll_agents(&mut source, timings);
+                    last_poll = Instant::now();
                     polled
                 } else {
                     false
@@ -206,15 +291,13 @@ pub fn run_loop<Tz>(
         };
         let started = Instant::now();
         let deadline = started + timings.batch;
-        let mut paths: BTreeSet<PathBuf> = BTreeSet::new();
+        let mut changes = Changes::default();
         let mut latest_limits: Option<Vec<LimitWindow>> = None;
         let mut latest_prices: Option<BTreeMap<String, ModelPrice>> = None;
-        let mut opencode_changed = false;
         let mut usage_request: Option<UsagePeriod> = None;
-        add_event_paths(&mut paths, &first);
+        remember_change(&mut changes, &first);
         remember_limits(&mut latest_limits, &first);
         remember_prices(&mut latest_prices, &first);
-        remember_opencode(&mut opencode_changed, &first);
         remember_usage(&mut usage_request, &first);
         let mut disconnected = false;
         loop {
@@ -224,10 +307,9 @@ pub fn run_loop<Tz>(
             }
             match events.recv_timeout(deadline - now) {
                 Ok(event) => {
-                    add_event_paths(&mut paths, &event);
+                    remember_change(&mut changes, &event);
                     remember_limits(&mut latest_limits, &event);
                     remember_prices(&mut latest_prices, &event);
-                    remember_opencode(&mut opencode_changed, &event);
                     remember_usage(&mut usage_request, &event);
                 }
                 Err(RecvTimeoutError::Timeout) => break,
@@ -247,10 +329,9 @@ pub fn run_loop<Tz>(
         let backfilled = drain_backfill(&backfill_rx);
         let days_added = !backfilled.is_empty() && source.finish_ledger_backfill(backfilled);
         let known = source.session_keys();
-        let count = source.ingest_changed(paths);
-        if opencode_changed {
-            source.read_opencode(OpencodeRead::New);
-            last_opencode_read = Instant::now();
+        let (count, polled) = read_batch(&mut source, &changes);
+        if polled {
+            last_poll = Instant::now();
         }
         let fresh = source.sessions_beyond(&known);
         let relink = source.awaits_links(fresh, Instant::now(), timings.link_wait);
@@ -264,7 +345,7 @@ pub fn run_loop<Tz>(
             source.read_t3();
         }
         if maintained {
-            last_opencode_read = Instant::now();
+            last_poll = Instant::now();
         }
         if let Some(period) = usage_request {
             let report = source.usage_report(period);

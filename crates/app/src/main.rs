@@ -368,7 +368,7 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
     }
     let mut source = config::source_from_options(options, &loaded.settings)?;
     let report = source.cold_scan();
-    log_line!("{}", data::cold_scan_message(source.root(), &report));
+    log_line!("{}", data::cold_scan_message(&report));
     source.run_ledger_backfill_sync();
     source.capture_ledger_days();
     apply_dump_limits(options, &mut source);

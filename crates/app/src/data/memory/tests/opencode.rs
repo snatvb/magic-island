@@ -1,8 +1,10 @@
 use crate::data::tests::*;
 use crate::data::*;
+use crate::opencode_agent::OpenCodeSpec;
 use chrono::TimeDelta;
 use magic_island_core::period::memory_floor;
 use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -29,7 +31,7 @@ fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
     let (seconds, clock) = movable_clock(evening);
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: filled_ledger(
@@ -44,7 +46,7 @@ fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
 
     completed_opus_answer(&connection, "m2", "s1", "2026-11-29T23:59:40Z", finished);
     seconds.store(utc(read_at).timestamp(), Ordering::SeqCst);
-    source.read_opencode(OpencodeRead::New);
+    source.read_all_agents();
     seconds.store(utc("2026-11-30T00:31:00Z").timestamp(), Ordering::SeqCst);
     source.maintain_ledger();
 
@@ -100,7 +102,7 @@ fn opencode_lock(name: &str, locked: bool) {
     let (_, clock) = movable_clock(now);
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: filled_ledger(
@@ -182,7 +184,7 @@ fn month_with_opencode(root: &TempRoot, db: &Path) -> DataSource<Utc> {
     let (_, clock) = movable_clock(now);
     let mut source = root
         .source(clock)
-        .with_opencode(db.to_path_buf())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.to_path_buf())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[far_day()]),
@@ -256,7 +258,7 @@ fn backfill_month_with_db(name: &str, db: Option<&str>) -> Option<f64> {
     if let Some(file) = db {
         let path = root.path.join("oc").join(file);
         fs::create_dir_all(path.parent().expect("a parent")).expect("the folder exists");
-        source = source.with_opencode(path);
+        source = source.with_agent(Arc::new(OpenCodeSpec::new(path)));
     }
     let mut source = source.with_ledger(LedgerConfig {
         path: None,
@@ -312,7 +314,7 @@ fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
     let (seconds, clock) = movable_clock(evening);
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: filled_ledger(
@@ -352,14 +354,14 @@ fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
     if early {
         seconds.store(utc(completed).timestamp(), Ordering::SeqCst);
         finish(completed);
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
     }
     seconds.store(utc(capture).timestamp(), Ordering::SeqCst);
     source.maintain_ledger();
     if !early {
         seconds.store(utc(completed).timestamp(), Ordering::SeqCst);
         finish(completed);
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
     }
     let now = utc("2026-12-01T01:00:00Z");
     seconds.store(now.timestamp(), Ordering::SeqCst);
@@ -412,7 +414,7 @@ fn opencode_only(name: &str, ledger: Ledger, days: i64) -> (Option<f64>, f64, us
     let (seconds, clock) = movable_clock(start);
     let mut source = root
         .source(clock)
-        .with_opencode(db)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)))
         .with_ledger(LedgerConfig {
             path: None,
             ledger,

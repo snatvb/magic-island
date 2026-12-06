@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -7,46 +6,60 @@ use std::time::SystemTime;
 use chrono::TimeZone;
 use notify::Watcher;
 
+use magic_island_core::agent::{ChangeFilter, ChangeKind, WatchSpec};
 use magic_island_core::island::IslandSnapshot;
+use magic_island_core::session::Provider;
 use magic_island_core::usage::UsageReport;
 
 use super::*;
 
-pub fn changed_logs(event: &notify::Event) -> Vec<PathBuf> {
-    match event.kind {
-        notify::EventKind::Create(_) | notify::EventKind::Modify(_) => event
-            .paths
-            .iter()
-            .filter(|path| {
-                path.extension() == Some(OsStr::new("jsonl"))
-                    || path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().ends_with(".meta.json"))
-            })
-            .cloned()
-            .collect(),
-        _ => Vec::new(),
+fn change_kind(kind: &notify::EventKind) -> ChangeKind {
+    match kind {
+        notify::EventKind::Any => ChangeKind::Any,
+        notify::EventKind::Create(_) => ChangeKind::Create,
+        notify::EventKind::Modify(_) => ChangeKind::Modify,
+        _ => ChangeKind::Other,
     }
 }
 
-fn attach_watcher(root: &Path, events: Sender<DataEvent>) -> Option<notify::RecommendedWatcher> {
+pub fn kept_paths(event: &notify::Event, filter: &ChangeFilter) -> Vec<PathBuf> {
+    let kind = change_kind(&event.kind);
+    event
+        .paths
+        .iter()
+        .filter(|path| filter(kind, path.as_path()))
+        .cloned()
+        .collect()
+}
+
+pub(super) fn attach_watch(
+    provider: Provider,
+    spec: &WatchSpec,
+    events: Sender<DataEvent>,
+) -> Option<notify::RecommendedWatcher> {
+    let filter = spec.filter.clone();
+    let mode = if spec.recursive {
+        notify::RecursiveMode::Recursive
+    } else {
+        notify::RecursiveMode::NonRecursive
+    };
     let outcome = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
         if let Ok(event) = result {
-            let paths = changed_logs(&event);
+            let paths = kept_paths(&event, &filter);
             if !paths.is_empty() {
-                let _ = events.send(DataEvent::FilesChanged(paths));
+                let _ = events.send(DataEvent::Changed { provider, paths });
             }
         }
     })
-    .and_then(|mut watcher| {
-        watcher
-            .watch(root, notify::RecursiveMode::Recursive)
-            .map(|()| watcher)
-    });
+    .and_then(|mut watcher| watcher.watch(&spec.folder, mode).map(|()| watcher));
     match outcome {
         Ok(watcher) => Some(watcher),
         Err(error) => {
-            log_line!("watching logs failed: {}: {error}", root.display());
+            log_line!(
+                "watching {} failed: {}: {error}",
+                spec.label,
+                spec.target.display()
+            );
             None
         }
     }
@@ -58,70 +71,83 @@ fn folder_birth(root: &Path) -> Option<SystemTime> {
         .and_then(|metadata| metadata.created().ok())
 }
 
-pub(super) struct LogsWatch {
-    root: PathBuf,
-    sender: Sender<DataEvent>,
+struct Watch {
+    provider: Provider,
+    spec: WatchSpec,
     watcher: Option<notify::RecommendedWatcher>,
     birth: Option<SystemTime>,
-    opencode_db: Option<PathBuf>,
-    opencode_watcher: Option<notify::RecommendedWatcher>,
 }
 
-impl LogsWatch {
-    pub(super) fn new(
-        root: PathBuf,
-        opencode_db: Option<PathBuf>,
-        sender: Sender<DataEvent>,
-    ) -> LogsWatch {
-        let watcher = attach_watcher(&root, sender.clone());
-        let birth = watcher.as_ref().and_then(|_| folder_birth(&root));
-        let opencode_watcher = opencode_db
-            .as_deref()
-            .and_then(|db| attach_opencode_watcher(db, sender.clone()));
-        LogsWatch {
-            root,
-            sender,
+impl Watch {
+    fn attached(provider: Provider, spec: WatchSpec, events: Sender<DataEvent>) -> Watch {
+        let watcher = attach_watch(provider, &spec, events);
+        let birth = watcher.as_ref().and_then(|_| folder_birth(&spec.folder));
+        Watch {
+            provider,
+            spec,
             watcher,
             birth,
-            opencode_db,
-            opencode_watcher,
         }
     }
 
     fn gone(&self) -> bool {
-        match folder_birth(&self.root) {
+        match folder_birth(&self.spec.folder) {
             Some(now) => Some(now) != self.birth,
-            None => !self.root.is_dir(),
+            None => !self.spec.folder.is_dir(),
         }
     }
 
-    pub(super) fn refresh<Tz: TimeZone>(&mut self, source: &mut DataSource<Tz>) {
-        if self.watcher.is_some() && self.gone() {
-            log_line!("logs folder gone: {}", self.root.display());
+    fn refresh(&mut self, events: &Sender<DataEvent>) -> bool {
+        if self.spec.follows_folder && self.watcher.is_some() && self.gone() {
+            log_line!(
+                "{} folder gone: {}",
+                self.spec.label,
+                self.spec.target.display()
+            );
             self.watcher = None;
             self.birth = None;
         }
-        if self.watcher.is_none() && self.root.is_dir() {
-            self.watcher = attach_watcher(&self.root, self.sender.clone());
-            self.birth = self.watcher.as_ref().and_then(|_| folder_birth(&self.root));
-            if self.watcher.is_some() {
-                log_line!("{}", cold_scan_message(&self.root, &source.cold_scan()));
-            }
+        if self.watcher.is_some() || !self.spec.folder.is_dir() {
+            return false;
         }
-        self.refresh_opencode();
+        self.watcher = attach_watch(self.provider, &self.spec, events.clone());
+        self.birth = self
+            .watcher
+            .as_ref()
+            .and_then(|_| folder_birth(&self.spec.folder));
+        self.watcher.is_some() && self.spec.follows_folder
+    }
+}
+
+pub(super) struct Watches {
+    sender: Sender<DataEvent>,
+    entries: Vec<Watch>,
+}
+
+impl Watches {
+    pub(super) fn new(specs: Vec<(Provider, WatchSpec)>, sender: Sender<DataEvent>) -> Watches {
+        let entries = specs
+            .into_iter()
+            .map(|(provider, spec)| Watch::attached(provider, spec, sender.clone()))
+            .collect();
+        Watches { sender, entries }
     }
 
-    fn refresh_opencode(&mut self) {
-        if self.opencode_watcher.is_some() {
-            return;
+    pub(super) fn refresh<Tz: TimeZone>(&mut self, source: &mut DataSource<Tz>) {
+        for entry in &mut self.entries {
+            if entry.refresh(&self.sender) {
+                log_line!("{}", cold_scan_message(&source.cold_scan()));
+            }
         }
-        let Some(db) = self.opencode_db.as_deref() else {
-            return;
-        };
-        if !db.parent().is_some_and(|folder| folder.is_dir()) {
-            return;
-        }
-        self.opencode_watcher = attach_opencode_watcher(db, self.sender.clone());
+    }
+}
+
+impl<Tz: TimeZone> DataSource<Tz> {
+    pub(super) fn watch_specs(&self) -> Vec<(Provider, WatchSpec)> {
+        self.agents
+            .iter()
+            .map(|slot| (slot.spec.provider(), slot.agent.watch()))
+            .collect()
     }
 }
 
@@ -136,15 +162,13 @@ fn run_data_thread<Tz>(
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
 {
-    let root = source.root().to_path_buf();
-    let opencode_db = source.opencode_db().map(PathBuf::from);
-    let mut watch = LogsWatch::new(root.clone(), opencode_db, watcher_events);
-    log_line!("{}", cold_scan_message(&root, &source.cold_scan()));
+    let mut watches = Watches::new(source.watch_specs(), watcher_events);
+    log_line!("{}", cold_scan_message(&source.cold_scan()));
     run_loop(
         source,
         events,
         timings,
-        move |source| watch.refresh(source),
+        move |source| watches.refresh(source),
         on_snapshot,
         on_usage,
     );

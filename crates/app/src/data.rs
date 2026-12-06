@@ -1,19 +1,18 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
+use magic_island_core::agent::{Agent, AgentError, AgentSpec};
 use magic_island_core::island::Memory;
 use magic_island_core::ledger::{Ledger, LedgerDay};
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::{ModelPrice, PriceTable};
-use magic_island_core::scan::{cold_scan_paths, ingest_order};
 use magic_island_core::session::{Provider, Session};
-use magic_island_core::store::SessionStore;
 use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
 mod backfill;
@@ -22,29 +21,31 @@ mod snapshot;
 mod switches;
 pub use switches::*;
 mod event_loop;
-mod opencode;
 mod provisional;
 mod t3;
 mod watch;
 pub use event_loop::*;
-use opencode::*;
 use t3::*;
 pub use watch::*;
 
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanReport {
     pub files: usize,
     pub elapsed: Duration,
-    pub opencode_sessions: Option<usize>,
+    pub sessions: Vec<(Provider, usize)>,
 }
 
 type SessionKey = (Provider, String);
 
+struct AgentSlot {
+    spec: Arc<dyn AgentSpec>,
+    agent: Box<dyn Agent>,
+}
+
 pub struct DataSource<Tz: TimeZone> {
-    store: SessionStore,
-    opencode: Option<OpenCodePart>,
+    agents: Vec<AgentSlot>,
     t3: Option<T3Part>,
     prices: PriceTable,
     limits: Vec<LimitWindow>,
@@ -56,7 +57,6 @@ pub struct DataSource<Tz: TimeZone> {
     ledger_path: Option<PathBuf>,
     memory_since: Option<DateTime<Utc>>,
     scan_whole: bool,
-    failed_reads: HashSet<PathBuf>,
     backfill_running: bool,
     backfill_stale: bool,
     backfill_retry: Option<Instant>,
@@ -72,10 +72,9 @@ pub struct LedgerConfig {
 }
 
 impl<Tz: TimeZone> DataSource<Tz> {
-    pub fn new(store: SessionStore, prices: PriceTable, clock: Clock, tz: Tz) -> DataSource<Tz> {
+    pub fn new(prices: PriceTable, clock: Clock, tz: Tz) -> DataSource<Tz> {
         DataSource {
-            store,
-            opencode: None,
+            agents: Vec::new(),
             t3: None,
             prices,
             limits: Vec::new(),
@@ -87,7 +86,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
             ledger_path: None,
             memory_since: None,
             scan_whole: false,
-            failed_reads: HashSet::new(),
             backfill_running: false,
             backfill_stale: false,
             backfill_retry: None,
@@ -95,6 +93,12 @@ impl<Tz: TimeZone> DataSource<Tz> {
             backfill_tx: None,
             backfill_join: None,
         }
+    }
+
+    pub fn with_agent(mut self, spec: Arc<dyn AgentSpec>) -> DataSource<Tz> {
+        let agent = spec.open();
+        self.agents.push(AgentSlot { spec, agent });
+        self
     }
 
     pub fn attach_backfill_tx(&mut self, tx: Sender<Vec<(NaiveDate, LedgerDay)>>) {
@@ -109,28 +113,29 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.speed.clone()
     }
 
-    pub fn root(&self) -> &Path {
-        self.store.root()
-    }
-
-    pub fn cold_scan(&mut self) -> io::Result<ScanReport> {
+    pub fn cold_scan(&mut self) -> Result<ScanReport, AgentError> {
         let started = Instant::now();
-        let window = self.memory_window_start();
-        self.read_opencode(OpencodeRead::Window(window));
+        let window = self.scan_window();
         self.read_t3();
-        let since = SystemTime::from(window);
         self.scan_whole = false;
-        self.failed_reads.clear();
-        let paths = match cold_scan_paths(self.store.root(), since) {
-            Ok(paths) => paths,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error),
-        };
-        for path in &paths {
-            let outcome = self.store.ingest(path);
-            self.note_log_read(path, outcome);
+        let mut files = 0;
+        let mut sessions = Vec::new();
+        let mut failure = None;
+        for slot in &mut self.agents {
+            match slot.agent.read_window(window) {
+                Ok(report) => {
+                    files += report.files;
+                    sessions.extend(report.sessions.map(|count| (slot.spec.provider(), count)));
+                }
+                Err(error) => {
+                    failure.get_or_insert(error);
+                }
+            }
         }
-        let folder_returned = self.store.root().is_dir();
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        let folder_returned = self.claude_present() == Some(true);
         let dropped = folder_returned
             && self
                 .ledger
@@ -141,26 +146,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         self.scan_whole = true;
         if self.ledger.is_some() {
-            self.memory_since = Some(window);
+            self.memory_since = Some(window.since);
         }
         Ok(ScanReport {
-            files: paths.len(),
+            files,
             elapsed: started.elapsed(),
-            opencode_sessions: self
-                .opencode
-                .as_ref()
-                .map(|part| part.store.sessions().count()),
+            sessions,
         })
-    }
-
-    pub fn ingest_changed(&mut self, paths: impl IntoIterator<Item = PathBuf>) -> usize {
-        let ordered = ingest_order(self.store.root(), paths);
-        let count = ordered.len();
-        for path in ordered {
-            let outcome = self.store.ingest(&path);
-            self.note_log_read(&path, outcome);
-        }
-        count
     }
 
     pub fn set_limits(&mut self, limits: Vec<LimitWindow>) {
@@ -176,9 +168,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     fn sessions(&self) -> impl Iterator<Item = &Session> {
-        self.store
-            .sessions()
-            .chain(self.opencode.iter().flat_map(|part| part.store.sessions()))
+        self.agents.iter().flat_map(|slot| slot.agent.sessions())
+    }
+
+    fn claude_present(&self) -> Option<bool> {
+        self.agents
+            .iter()
+            .find(|slot| slot.spec.provider() == Provider::Claude)
+            .map(|slot| slot.agent.present())
     }
 
     fn running_turns(&self, now: DateTime<Utc>) -> Vec<DateTime<Utc>> {
@@ -232,15 +229,18 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DataEvent {
-    FilesChanged(Vec<PathBuf>),
-    OpenCodeChanged,
+    Changed {
+        provider: Provider,
+        paths: Vec<PathBuf>,
+    },
+    Refresh,
     Limits(Vec<LimitWindow>),
     Prices(BTreeMap<String, ModelPrice>),
     ViewChanged,
     UsageRequested(UsagePeriod),
 }
 
-pub fn cold_scan_message(root: &Path, result: &io::Result<ScanReport>) -> String {
+pub fn cold_scan_message(result: &Result<ScanReport, AgentError>) -> String {
     match result {
         Ok(report) => {
             let mut text = format!(
@@ -248,12 +248,16 @@ pub fn cold_scan_message(root: &Path, result: &io::Result<ScanReport>) -> String
                 report.files,
                 report.elapsed.as_millis()
             );
-            if let Some(sessions) = report.opencode_sessions {
-                let _ = write!(text, "; opencode: {sessions} sessions");
+            for (provider, sessions) in &report.sessions {
+                let _ = write!(
+                    text,
+                    "; {}: {sessions} sessions",
+                    crate::bridge::provider_key(*provider)
+                );
             }
             text
         }
-        Err(error) => format!("logs folder not readable: {}: {error}", root.display()),
+        Err(error) => error.to_string(),
     }
 }
 
