@@ -3,12 +3,13 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use chrono::{DateTime, Utc};
 
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::opencode::{OpenCodeAnswer, SessionTotals};
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
 use crate::turn::{TurnEvent, TurnState};
 
+mod event;
 mod message;
 
+pub use event::*;
 use message::*;
 
 const DEDUP_WINDOW: usize = 16;
@@ -107,7 +108,7 @@ pub struct Session {
     side_turns: BTreeMap<String, TurnState>,
     streams: BTreeMap<Option<String>, StreamState>,
     subagent_meta: BTreeMap<String, SubagentMeta>,
-    opencode: BTreeMap<String, StoredMessage>,
+    answers: BTreeMap<String, StoredMessage>,
     totals: Option<SessionTotals>,
     children: BTreeMap<String, SessionTotals>,
     child_titles: BTreeMap<String, String>,
@@ -128,7 +129,7 @@ impl Session {
             side_turns: BTreeMap::new(),
             streams: BTreeMap::new(),
             subagent_meta: BTreeMap::new(),
-            opencode: BTreeMap::new(),
+            answers: BTreeMap::new(),
             totals: None,
             children: BTreeMap::new(),
             child_titles: BTreeMap::new(),
@@ -331,7 +332,7 @@ impl Session {
             .get(&None)
             .into_iter()
             .flat_map(|state| &state.messages);
-        answer_speed_over(main.chain(self.opencode.values()), from, to)
+        answer_speed_over(main.chain(self.answers.values()), from, to)
     }
 
     pub fn subagent_answer_speed(
@@ -562,7 +563,7 @@ impl Session {
             model,
             message.speed,
             message.usage,
-            0.0,
+            None,
             state.last_record_ms,
             Some(message.at.timestamp_millis()),
         );
@@ -589,9 +590,9 @@ impl Session {
         index
     }
 
-    pub(crate) fn forget_opencode_answers_before(&mut self, before: DateTime<Utc>) {
+    pub(crate) fn forget_answers_before(&mut self, before: DateTime<Utc>) {
         let before = before.timestamp();
-        self.opencode.retain(|_, stored| stored.at >= before);
+        self.answers.retain(|_, stored| stored.at >= before);
     }
 
     fn all_totals(&self) -> impl Iterator<Item = &SessionTotals> {
@@ -602,7 +603,7 @@ impl Session {
         self.streams
             .values()
             .flat_map(|state| &state.messages)
-            .chain(self.opencode.values())
+            .chain(self.answers.values())
     }
 
     fn total_between(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
@@ -637,91 +638,19 @@ impl Session {
         totals.into_iter().collect()
     }
 
-    pub(crate) fn apply_opencode(&mut self, answer: &OpenCodeAnswer) {
-        self.store_opencode(answer);
-        self.turn.apply(TurnEvent::Touch(answer.at));
-    }
-
-    pub(crate) fn apply_opencode_child(&mut self, child: &str, answer: &OpenCodeAnswer) {
-        self.store_opencode(answer);
-        self.turn.apply(TurnEvent::Touch(answer.at));
-        self.side_turn(child).apply(TurnEvent::Touch(answer.at));
-    }
-
-    pub(crate) fn set_totals(&mut self, totals: Option<SessionTotals>) {
-        self.totals = Some(totals.unwrap_or_else(unpriced_totals));
-    }
-
-    pub(crate) fn set_child_totals(&mut self, child: &str, totals: Option<SessionTotals>) {
-        self.children
-            .insert(child.to_string(), totals.unwrap_or_else(unpriced_totals));
-    }
-
-    fn store_opencode(&mut self, answer: &OpenCodeAnswer) {
-        let model = self.remember_model(&answer.model);
-        self.model = Some(answer.model.clone());
-        let stored = StoredMessage::new(
-            answer.at,
-            model,
-            Speed::Standard,
-            answer.usage,
-            answer.reported_cost,
-            Some(answer.at.timestamp_millis()),
-            answer.completed.map(|at| at.timestamp_millis()),
-        );
-        self.opencode.insert(answer.message_id.clone(), stored);
-    }
-
-    pub(crate) fn set_title(&mut self, title: &str) {
-        self.title = Some(title.to_string());
-    }
-
-    pub(crate) fn set_child_title(&mut self, child: &str, title: &str) {
-        self.child_titles
-            .insert(child.to_string(), title.to_string());
-    }
-
-    pub(crate) fn set_cwd(&mut self, cwd: &str) {
-        self.cwd = Some(cwd.to_string());
-    }
-
-    pub(crate) fn apply_turn(&mut self, event: TurnEvent) {
-        self.turn.apply(event);
-    }
-
-    pub(crate) fn apply_side_turn(&mut self, child: &str, event: TurnEvent) {
-        self.side_turn(child).apply(event);
-    }
-
-    pub(crate) fn hold_turn(&mut self, held: bool) {
-        self.turn.hold(held);
-    }
-
-    pub(crate) fn hold_side_turn(&mut self, child: &str, held: bool) {
-        self.side_turn(child).hold(held);
-    }
-
-    pub(crate) fn restart_turn(&mut self, at: DateTime<Utc>) {
-        self.turn = TurnState::default();
-        self.turn.apply(TurnEvent::Open(at));
-    }
-
-    pub(crate) fn restart_side_turn(&mut self, child: &str, at: DateTime<Utc>) {
-        let mut turn = TurnState::default();
-        turn.apply(TurnEvent::Open(at));
-        self.side_turns.insert(child.to_string(), turn);
-    }
-
     pub(crate) fn absorb(&mut self, child: &Session) {
-        for (message_id, stored) in &child.opencode {
+        for (message_id, stored) in &child.answers {
             let name = &child.model_ids[stored.model as usize];
             let model = self.remember_model(name);
             let moved = StoredMessage { model, ..*stored };
-            self.opencode.insert(message_id.clone(), moved);
+            self.answers.insert(message_id.clone(), moved);
         }
         self.side_turns.insert(child.id.clone(), child.turn);
         if let Some(title) = child.title.as_deref() {
-            self.set_child_title(&child.id, title);
+            self.apply_event(SessionEvent::Title {
+                lane: Lane::Side(child.id.clone()),
+                title: title.to_string(),
+            });
         }
     }
 }

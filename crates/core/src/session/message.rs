@@ -25,12 +25,8 @@ pub(super) enum Cost {
 }
 
 impl Cost {
-    fn from_report(reported_cost: f64) -> Cost {
-        if reported_cost.is_finite() && reported_cost > 0.0 {
-            Cost::Reported(reported_cost as f32)
-        } else {
-            Cost::Priced
-        }
+    fn from_report(reported_cost: Option<f64>) -> Cost {
+        reported_cost.map_or(Cost::Priced, |usd| Cost::Reported(usd as f32))
     }
 
     pub(super) fn agent_priced(&self) -> bool {
@@ -47,7 +43,7 @@ impl StoredMessage {
         model: u32,
         speed: Speed,
         usage: TokenUsage,
-        reported_cost: f64,
+        reported_cost: Option<f64>,
         opened_at_ms: Option<i64>,
         completed_at_ms: Option<i64>,
     ) -> StoredMessage {

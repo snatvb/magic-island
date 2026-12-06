@@ -4,7 +4,7 @@ use crate::island::fixtures::{
     random_prices, running, snapshot, tz, usage, utc, within,
 };
 use crate::island::*;
-use crate::opencode::OpenCodeAnswer;
+use crate::opencode::{OpenCodeAnswer, answer_events};
 use crate::period::memory_floor;
 
 #[test]
@@ -220,24 +220,30 @@ fn claude_and_opencode_labels_merge_by_short_name() {
     let now = utc("2026-12-02T12:00:00Z");
     let claude = finished("cl", "qwen3.8-flash-next", utc("2026-12-02T10:00:00Z"), 0);
     let mut oc = Session::new(Provider::OpenCode, "ses_x".to_string());
-    oc.apply_opencode(&OpenCodeAnswer {
-        session_id: "ses_x".to_string(),
-        message_id: "m1".to_string(),
-        at: utc("2026-12-02T09:00:00Z"),
-        completed: Some(utc("2026-12-02T09:00:00Z")),
-        model: "gateway/qwen3.8-flash-next".to_string(),
-        usage: usage(1),
-        reported_cost: 2.0,
-    });
-    oc.apply_opencode(&OpenCodeAnswer {
-        session_id: "ses_x".to_string(),
-        message_id: "m2".to_string(),
-        at: utc("2026-12-02T09:30:00Z"),
-        completed: Some(utc("2026-12-02T09:30:00Z")),
-        model: "gateway/claude-opus-5-5".to_string(),
-        usage: usage(dollars(1)),
-        reported_cost: 0.0,
-    });
+    oc.apply_events(answer_events(
+        &OpenCodeAnswer {
+            session_id: "ses_x".to_string(),
+            message_id: "m1".to_string(),
+            at: utc("2026-12-02T09:00:00Z"),
+            completed: Some(utc("2026-12-02T09:00:00Z")),
+            model: "gateway/qwen3.8-flash-next".to_string(),
+            usage: usage(1),
+            reported_cost: 2.0,
+        },
+        None,
+    ));
+    oc.apply_events(answer_events(
+        &OpenCodeAnswer {
+            session_id: "ses_x".to_string(),
+            message_id: "m2".to_string(),
+            at: utc("2026-12-02T09:30:00Z"),
+            completed: Some(utc("2026-12-02T09:30:00Z")),
+            model: "gateway/claude-opus-5-5".to_string(),
+            usage: usage(dollars(1)),
+            reported_cost: 0.0,
+        },
+        None,
+    ));
     let mut cl2 = finished("cl2", OPUS, utc("2026-12-02T08:00:00Z"), 3);
     push(
         &mut cl2,

@@ -4,7 +4,7 @@ use crate::island::fixtures::{
     running_collapse, running_with_output, snapshot, sub_meta, titled, utc, within,
 };
 use crate::island::*;
-use crate::opencode::SessionTotals;
+use crate::session::{Lane, SessionEvent, SessionTotals};
 use crate::turn::TurnEvent;
 
 #[test]
@@ -248,8 +248,14 @@ fn a_thread_counts_its_busy_opencode_sub_sessions_beside_the_main_turn() {
                 answer_at(now - TimeDelta::seconds(10), "msg_1", closing, 1_200),
             ],
         );
-        session.apply_side_turn("ses_c1", TurnEvent::Open(now - TimeDelta::seconds(40)));
-        session.apply_side_turn("ses_c2", TurnEvent::Open(now - TimeDelta::seconds(30)));
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Side("ses_c1".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(40)),
+        });
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Side("ses_c2".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(30)),
+        });
         session
     };
     let working = snapshot(&[main(false)], &[], "2026-12-02T12:00:00Z", 0);
@@ -280,16 +286,25 @@ fn busy_opencode_sub_sessions_show_as_child_rows_matching_the_count() {
                 answer_at(now - TimeDelta::seconds(10), "msg_1", closing, 1_200),
             ],
         );
-        session.apply_side_turn("ses_c1", TurnEvent::Open(now - TimeDelta::seconds(40)));
-        session.apply_side_turn("ses_c2", TurnEvent::Open(now - TimeDelta::seconds(30)));
-        session.set_child_title("ses_c1", "explore the parser");
-        session.set_child_totals(
-            "ses_c1",
-            Some(SessionTotals {
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Side("ses_c1".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(40)),
+        });
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Side("ses_c2".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(30)),
+        });
+        session.apply_event(SessionEvent::Title {
+            lane: Lane::Side("ses_c1".to_string()),
+            title: "explore the parser".to_string(),
+        });
+        session.apply_event(SessionEvent::Totals {
+            lane: Lane::Side("ses_c1".to_string()),
+            totals: Some(SessionTotals {
                 model: Some("gateway/qwen3.8-flash-next".to_string()),
                 reported_cost: 0.25,
             }),
-        );
+        });
         session
     };
     let working = snapshot(&[main(false)], &[], "2026-12-02T12:00:00Z", 0);

@@ -411,7 +411,7 @@ mod tests {
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
     use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, build_snapshot};
     use crate::ledger::LedgerDay;
-    use crate::opencode::OpenCodeAnswer;
+    use crate::opencode::{OpenCodeAnswer, answer_events};
     use crate::period::Period;
     use crate::pricing::{ModelPrice, Speed};
     use crate::session::Stream;
@@ -514,15 +514,18 @@ mod tests {
         tokens: TokenUsage,
         reported: f64,
     ) {
-        session.apply_opencode(&OpenCodeAnswer {
-            session_id: session.id().to_string(),
-            message_id: message_id.to_string(),
-            at,
-            completed: None,
-            model: model.to_string(),
-            usage: tokens,
-            reported_cost: reported,
-        });
+        session.apply_events(answer_events(
+            &OpenCodeAnswer {
+                session_id: session.id().to_string(),
+                message_id: message_id.to_string(),
+                at,
+                completed: None,
+                model: model.to_string(),
+                usage: tokens,
+                reported_cost: reported,
+            },
+            None,
+        ));
     }
 
     fn ledger_row(

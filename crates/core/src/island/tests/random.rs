@@ -3,7 +3,7 @@ use crate::island::fixtures::{
     assert_shares_well_formed, assistant, push, push_subagent, random_prices, tz, usage, utc,
 };
 use crate::island::*;
-use crate::opencode::OpenCodeAnswer;
+use crate::opencode::{OpenCodeAnswer, answer_events};
 
 struct Rng(u64);
 
@@ -51,16 +51,19 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
                 } else {
                     rng.below(5000) as f64 / 1000.0
                 };
-                session.apply_opencode(&OpenCodeAnswer {
-                    session_id: id.clone(),
-                    message_id: format!("m{index}_{answer}"),
-                    at,
-                    completed: Some(at),
-                    model: OPENCODE_MODELS[rng.below(OPENCODE_MODELS.len() as u64) as usize]
-                        .to_string(),
-                    usage: usage(rng.below(3_000_000)),
-                    reported_cost: reported,
-                });
+                session.apply_events(answer_events(
+                    &OpenCodeAnswer {
+                        session_id: id.clone(),
+                        message_id: format!("m{index}_{answer}"),
+                        at,
+                        completed: Some(at),
+                        model: OPENCODE_MODELS[rng.below(OPENCODE_MODELS.len() as u64) as usize]
+                            .to_string(),
+                        usage: usage(rng.below(3_000_000)),
+                        reported_cost: reported,
+                    },
+                    None,
+                ));
             }
             sessions.push(session);
         } else {

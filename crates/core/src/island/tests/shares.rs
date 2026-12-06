@@ -4,8 +4,9 @@ use crate::island::fixtures::{
     tokens, utc, within,
 };
 use crate::island::*;
-use crate::opencode::SessionTotals;
+use crate::opencode::answer_events;
 use crate::pricing::{Speed, TokenUsage};
+use crate::session::{Lane, SessionEvent, SessionTotals};
 
 #[test]
 fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
@@ -122,23 +123,32 @@ fn model_shares_merge_by_short_label_and_order_by_money_then_label() {
 #[test]
 fn opencode_week_shares_follow_the_model_of_each_answer() {
     let mut session = Session::new(Provider::OpenCode, "ses_oc".to_string());
-    session.apply_opencode(&answer(
-        "gateway/claude-opus-5-5",
-        "m1",
-        utc("2026-12-02T10:00:00Z"),
-        1,
+    session.apply_events(answer_events(
+        &answer(
+            "gateway/claude-opus-5-5",
+            "m1",
+            utc("2026-12-02T10:00:00Z"),
+            1,
+        ),
+        None,
     ));
-    session.apply_opencode(&answer(
-        "gateway/claude-sonnet-5-5",
-        "m2",
-        utc("2026-11-26T00:00:00Z"),
-        1,
+    session.apply_events(answer_events(
+        &answer(
+            "gateway/claude-sonnet-5-5",
+            "m2",
+            utc("2026-11-26T00:00:00Z"),
+            1,
+        ),
+        None,
     ));
-    session.apply_opencode(&answer(
-        "gateway/claude-haiku-5-5",
-        "m3",
-        utc("2026-11-25T23:59:59Z"),
-        4,
+    session.apply_events(answer_events(
+        &answer(
+            "gateway/claude-haiku-5-5",
+            "m3",
+            utc("2026-11-25T23:59:59Z"),
+            4,
+        ),
+        None,
     ));
     let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
     assert_eq!(labels(&snapshot.week_models), ["opus", "sonnet"]);
@@ -150,22 +160,31 @@ fn opencode_week_shares_follow_the_model_of_each_answer() {
 #[test]
 fn today_shares_use_the_answers_money_never_the_agents_session_total() {
     let mut session = Session::new(Provider::OpenCode, "ses_oc".to_string());
-    session.apply_opencode(&answer(
-        "gateway/claude-opus-5-5",
-        "m1",
-        utc("2026-12-02T10:00:00Z"),
-        1,
+    session.apply_events(answer_events(
+        &answer(
+            "gateway/claude-opus-5-5",
+            "m1",
+            utc("2026-12-02T10:00:00Z"),
+            1,
+        ),
+        None,
     ));
-    session.apply_opencode(&answer(
-        "gateway/claude-sonnet-5-5",
-        "m2",
-        utc("2026-11-30T10:00:00Z"),
-        1,
+    session.apply_events(answer_events(
+        &answer(
+            "gateway/claude-sonnet-5-5",
+            "m2",
+            utc("2026-11-30T10:00:00Z"),
+            1,
+        ),
+        None,
     ));
-    session.set_totals(Some(SessionTotals {
-        model: None,
-        reported_cost: 9.0,
-    }));
+    session.apply_event(SessionEvent::Totals {
+        lane: Lane::Main,
+        totals: Some(SessionTotals {
+            model: None,
+            reported_cost: 9.0,
+        }),
+    });
     let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1);
     assert!(
@@ -182,17 +201,23 @@ fn today_shares_use_the_answers_money_never_the_agents_session_total() {
 fn agent_shares_split_both_windows_between_claude_and_opencode() {
     let claude = finished("cl", OPUS, utc("2026-12-02T10:00:00Z"), 2);
     let mut oc = Session::new(Provider::OpenCode, "ses_oc".to_string());
-    oc.apply_opencode(&answer(
-        "gateway/claude-opus-5-5",
-        "m1",
-        utc("2026-12-01T10:00:00Z"),
-        2,
+    oc.apply_events(answer_events(
+        &answer(
+            "gateway/claude-opus-5-5",
+            "m1",
+            utc("2026-12-01T10:00:00Z"),
+            2,
+        ),
+        None,
     ));
-    oc.apply_opencode(&answer(
-        "gateway/claude-sonnet-5-5",
-        "m2",
-        utc("2026-12-02T09:00:00Z"),
-        1,
+    oc.apply_events(answer_events(
+        &answer(
+            "gateway/claude-sonnet-5-5",
+            "m2",
+            utc("2026-12-02T09:00:00Z"),
+            1,
+        ),
+        None,
     ));
     let snapshot = share_snapshot(&[claude, oc], "2026-12-02T12:00:00Z");
     assert_eq!(labels(&snapshot.week_agents), ["OpenCode", "Claude"]);

@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::pricing::TokenUsage;
-use crate::session::{Provider, Session};
+use crate::pricing::{Speed, TokenUsage};
+use crate::session::{AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals};
 use crate::turn::TurnEvent;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -15,12 +15,6 @@ pub struct OpenCodeAnswer {
     pub completed: Option<DateTime<Utc>>,
     pub model: String,
     pub usage: TokenUsage,
-    pub reported_cost: f64,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SessionTotals {
-    pub model: Option<String>,
     pub reported_cost: f64,
 }
 
@@ -117,6 +111,85 @@ fn row_is_busy(busy: Option<DateTime<Utc>>, idle: Option<DateTime<Utc>>) -> bool
     busy.is_some_and(|busy| idle.is_none_or(|idle| idle < busy))
 }
 
+fn non_empty(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| !text.is_empty())
+}
+
+fn reported_cost(cost: f64) -> Option<f64> {
+    (cost.is_finite() && cost > 0.0).then_some(cost)
+}
+
+fn touch(lane: Lane, at: DateTime<Utc>) -> SessionEvent {
+    SessionEvent::Turn {
+        lane,
+        event: TurnEvent::Touch(at),
+    }
+}
+
+pub(crate) fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec<SessionEvent> {
+    let mut events = vec![
+        SessionEvent::Answer(AnswerRecord {
+            key: answer.message_id.clone(),
+            at: answer.at,
+            model: answer.model.clone(),
+            speed: Speed::Standard,
+            usage: answer.usage,
+            reported_cost: reported_cost(answer.reported_cost),
+            started: Some(answer.at),
+            completed: answer.completed,
+        }),
+        touch(Lane::Main, answer.at),
+    ];
+    if let Some(child) = child {
+        events.push(touch(Lane::Side(child.to_string()), answer.at));
+    }
+    events
+}
+
+fn busy_event(lane: &Lane, busy: DateTime<Utc>, restarts: bool) -> SessionEvent {
+    if restarts {
+        SessionEvent::RestartTurn {
+            lane: lane.clone(),
+            at: busy,
+        }
+    } else {
+        SessionEvent::Turn {
+            lane: lane.clone(),
+            event: TurnEvent::Open(busy),
+        }
+    }
+}
+
+fn row_events(row: &OpenCodeSessionRow, lane: Lane, restarts: bool) -> Vec<SessionEvent> {
+    let mut events = vec![SessionEvent::Totals {
+        lane: lane.clone(),
+        totals: row.totals.clone(),
+    }];
+    if let Some(title) = non_empty(row.title.as_deref()) {
+        events.push(SessionEvent::Title {
+            lane: lane.clone(),
+            title: title.to_string(),
+        });
+    }
+    if let (Lane::Main, Some(directory)) = (&lane, non_empty(row.directory.as_deref())) {
+        events.push(SessionEvent::Cwd(directory.to_string()));
+    }
+    if let Some(busy) = row.busy {
+        events.push(busy_event(&lane, busy, restarts));
+        if let Some(idle) = row.idle.filter(|idle| *idle >= busy) {
+            events.push(SessionEvent::Turn {
+                lane: lane.clone(),
+                event: TurnEvent::Close(idle),
+            });
+        }
+    }
+    events.push(SessionEvent::Hold {
+        lane,
+        held: row_is_busy(row.busy, row.idle),
+    });
+    events
+}
+
 #[derive(Debug, Default)]
 pub struct OpenCodeStore {
     sessions: BTreeMap<String, Session>,
@@ -132,7 +205,6 @@ impl OpenCodeStore {
     }
 
     pub fn apply_session(&mut self, row: OpenCodeSessionRow) {
-        let totals = row.totals;
         let parent = row
             .parent_id
             .as_deref()
@@ -140,62 +212,31 @@ impl OpenCodeStore {
             .map(|parent| self.resolve_parent(parent));
         let previous = self.known.insert(row.id.clone(), (row.busy, row.idle));
         let restarts = restarts_after(previous, row.busy);
-        if let Some(parent) = parent {
-            self.parents.insert(row.id.clone(), parent.clone());
-            if let Some(child) = self.sessions.remove(&row.id) {
-                self.entry(&parent).absorb(&child);
+        let (target, lane) = match parent {
+            Some(parent) => {
+                self.adopt_child(&row.id, &parent);
+                (parent, Lane::Side(row.id.clone()))
             }
-            let session = self.entry(&parent);
-            session.set_child_totals(&row.id, totals);
-            if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
-                session.set_child_title(&row.id, title);
-            }
-            if let Some(busy) = row.busy {
-                if restarts {
-                    session.restart_side_turn(&row.id, busy);
-                } else {
-                    session.apply_side_turn(&row.id, TurnEvent::Open(busy));
-                }
-                if let Some(idle) = row.idle.filter(|idle| *idle >= busy) {
-                    session.apply_side_turn(&row.id, TurnEvent::Close(idle));
-                }
-            }
-            session.hold_side_turn(&row.id, row_is_busy(row.busy, row.idle));
-            return;
+            None => (row.id.clone(), Lane::Main),
+        };
+        self.entry(&target)
+            .apply_events(row_events(&row, lane, restarts));
+    }
+
+    fn adopt_child(&mut self, child_id: &str, parent: &str) {
+        self.parents
+            .insert(child_id.to_string(), parent.to_string());
+        if let Some(child) = self.sessions.remove(child_id) {
+            self.entry(parent).absorb(&child);
         }
-        let session = self.entry(&row.id);
-        session.set_totals(totals);
-        if let Some(title) = row.title.as_deref().filter(|title| !title.is_empty()) {
-            session.set_title(title);
-        }
-        if let Some(directory) = row
-            .directory
-            .as_deref()
-            .filter(|directory| !directory.is_empty())
-        {
-            session.set_cwd(directory);
-        }
-        if let Some(busy) = row.busy {
-            if restarts {
-                session.restart_turn(busy);
-            } else {
-                session.apply_turn(TurnEvent::Open(busy));
-            }
-            if let Some(idle) = row.idle.filter(|idle| *idle >= busy) {
-                session.apply_turn(TurnEvent::Close(idle));
-            }
-        }
-        session.hold_turn(row_is_busy(row.busy, row.idle));
     }
 
     pub fn apply_answer(&mut self, answer: OpenCodeAnswer) {
         let id = answer.session_id.clone();
         let parent = self.resolve_parent(&id);
-        if parent == id {
-            self.entry(&id).apply_opencode(&answer);
-        } else {
-            self.entry(&parent).apply_opencode_child(&id, &answer);
-        }
+        let child = (parent != id).then_some(id.as_str());
+        self.entry(&parent)
+            .apply_events(answer_events(&answer, child));
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
@@ -218,7 +259,7 @@ impl OpenCodeStore {
             self.parents.remove(id);
         }
         for session in self.sessions.values_mut() {
-            session.forget_opencode_answers_before(before);
+            session.forget_answers_before(before);
         }
         self.parents
             .retain(|_, parent| self.sessions.contains_key(parent));
