@@ -135,6 +135,30 @@ fn answer_fields_follow_lane_state() {
             vec![main_turn(TurnEvent::Touch(at("10:00:05")))],
         ),
         (
+            "task_started starts the answer",
+            vec![
+                Step::Record(Lane::Main, turn_context("gpt-test", Speed::Standard)),
+                Step::Record(Lane::Main, CodexRecord::TaskStarted { at: at("10:00:00") }),
+                Step::Record(Lane::Main, usage_record("10:00:05", "resp_a")),
+            ],
+            vec![
+                answer("resp_a", "10:00:05", Some("10:00:00"), Speed::Standard),
+                main_turn(TurnEvent::Touch(at("10:00:05"))),
+            ],
+        ),
+        (
+            "an input stamped after the answer does not start it",
+            vec![
+                Step::Record(Lane::Main, turn_context("gpt-test", Speed::Standard)),
+                Step::Record(Lane::Main, CodexRecord::Input { at: at("10:00:07") }),
+                Step::Record(Lane::Main, usage_record("10:00:05", "resp_a")),
+            ],
+            vec![
+                answer("resp_a", "10:00:05", None, Speed::Standard),
+                main_turn(TurnEvent::Touch(at("10:00:05"))),
+            ],
+        ),
+        (
             "reset forgets the model",
             vec![
                 Step::Record(Lane::Main, turn_context("gpt-test", Speed::Standard)),
