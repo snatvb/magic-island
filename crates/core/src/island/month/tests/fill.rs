@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::island::fixtures::{
     OPUS, assistant, dollars, finished, full_ledger, labels, month_sessions, month_snapshot, push,
     share_prices, share_sum, snapshot, token_sum, tokens, tz, usage, utc, within,
@@ -6,6 +8,7 @@ use crate::island::month::*;
 use crate::island::*;
 use crate::ledger::{LedgerDay, LedgerRow};
 use crate::pricing::{Speed, TokenUsage};
+use crate::session::script::Script;
 
 #[test]
 fn fill_month_adds_complete_ledger_days_to_the_week_money() {
@@ -94,7 +97,7 @@ fn fill_month_ignores_days_outside_the_month_window() {
             unreported: TokenUsage::default(),
             reported_usd: 0.0,
         }],
-        claude_absent: false,
+        absent: BTreeSet::new(),
         sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-02T12:00:00Z").date_naive(), outside.clone());
@@ -151,11 +154,13 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
     let now = utc("2026-12-02T18:00:00Z");
     let today = now.date_naive();
     let mut daily = Session::new(Provider::Claude, "daily".to_string());
+    let mut daily_script = Script::default();
     for offset in 0..30 {
         let date = add_days(today, -offset);
         let noon = day_bounds(date, &tz(0)).0 + TimeDelta::hours(12);
         push(
             &mut daily,
+            &mut daily_script,
             [assistant(
                 noon,
                 &format!("msg_{offset}"),
@@ -170,6 +175,7 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
         let noon = day_bounds(date, &tz(0)).0 + TimeDelta::hours(12);
         push(
             &mut daily,
+            &mut daily_script,
             [assistant(
                 noon,
                 &format!("msg_old_{offset}"),
@@ -250,7 +256,7 @@ fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
             unreported: TokenUsage::default(),
             reported_usd: 0.0,
         }],
-        claude_absent: false,
+        absent: BTreeSet::new(),
         sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-24T12:00:00Z").date_naive(), stored_day);

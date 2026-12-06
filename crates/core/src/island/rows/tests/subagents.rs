@@ -1,20 +1,22 @@
-use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     OPUS, answer_at, assistant, dollars, finished, link, linked, push, push_subagent,
     running_collapse, running_with_output, snapshot, sub_meta, titled, utc, within,
 };
 use crate::island::*;
-use crate::opencode::SessionTotals;
+use crate::session::script::{Script, Step};
+use crate::session::{Lane, SessionEvent, SessionTotals};
 use crate::turn::TurnEvent;
 
 #[test]
 fn a_running_subagent_makes_an_idle_session_show_as_running() {
     let mut quiet = finished("quiet", OPUS, utc("2026-12-02T11:50:00Z"), 1);
+    let mut quiet_script = Script::default();
     push_subagent(
         &mut quiet,
+        &mut quiet_script,
         "a",
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T11:56:00Z"),
             },
             assistant(utc("2026-12-02T11:57:00Z"), "msg_sub", OPUS, false, 0),
@@ -34,6 +36,7 @@ fn a_running_subagent_makes_an_idle_session_show_as_running() {
 
 fn running_subagent(
     session: &mut Session,
+    log: &mut Script,
     agent: &str,
     started: DateTime<Utc>,
     ended: DateTime<Utc>,
@@ -41,9 +44,10 @@ fn running_subagent(
 ) {
     push_subagent(
         session,
+        log,
         agent,
         [
-            ClaudeRecord::Prompt { at: started },
+            Step::Prompt { at: started },
             answer_at(ended, "msg_sub", false, output),
         ],
     );
@@ -53,8 +57,10 @@ fn running_subagent(
 fn a_running_claude_subagent_shows_as_a_named_sub_row() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+    let mut parent_script = Script::default();
     running_subagent(
         &mut parent,
+        &mut parent_script,
         "agent-a1",
         now - TimeDelta::seconds(60),
         now - TimeDelta::seconds(30),
@@ -91,8 +97,10 @@ fn a_running_claude_subagent_shows_as_a_named_sub_row() {
 fn a_subagent_without_meta_is_named_subagent() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+    let mut parent_script = Script::default();
     running_subagent(
         &mut parent,
+        &mut parent_script,
         "agent-a1",
         now - TimeDelta::seconds(60),
         now - TimeDelta::seconds(30),
@@ -109,10 +117,12 @@ fn a_subagent_without_meta_is_named_subagent() {
 fn a_subagent_with_only_a_prompt_takes_its_model_from_meta() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+    let mut parent_script = Script::default();
     push_subagent(
         &mut parent,
+        &mut parent_script,
         "agent-a1",
-        [ClaudeRecord::Prompt {
+        [Step::Prompt {
             at: now - TimeDelta::minutes(2),
         }],
     );
@@ -134,8 +144,10 @@ fn a_subagent_row_disappears_when_meta_marks_it_finished() {
     let now = utc("2026-12-02T12:00:00Z");
     let worker = |finished_flag: bool| {
         let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+        let mut parent_script = Script::default();
         running_subagent(
             &mut parent,
+            &mut parent_script,
             "agent-a1",
             now - TimeDelta::seconds(60),
             now - TimeDelta::seconds(30),
@@ -156,11 +168,13 @@ fn a_subagent_row_disappears_when_meta_marks_it_finished() {
 fn the_parent_row_cost_still_includes_its_subagent_money() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+    let mut parent_script = Script::default();
     push_subagent(
         &mut parent,
+        &mut parent_script,
         "agent-a1",
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: now - TimeDelta::minutes(2),
             },
             assistant(
@@ -192,8 +206,10 @@ fn a_child_with_a_closed_turn_counts_only_its_running_subagent() {
     let now = utc("2026-12-02T12:00:00Z");
     let child_with_subagent = || {
         let mut child = finished("child", OPUS, now - TimeDelta::minutes(5), 1);
+        let mut child_script = Script::default();
         running_subagent(
             &mut child,
+            &mut child_script,
             "agent-bg",
             now - TimeDelta::seconds(60),
             now - TimeDelta::seconds(30),
@@ -239,17 +255,25 @@ fn a_thread_counts_its_busy_opencode_sub_sessions_beside_the_main_turn() {
     let now = utc("2026-12-02T12:00:00Z");
     let main = |closing: bool| {
         let mut session = Session::new(Provider::OpenCode, "ses_main".to_string());
+        let mut session_script = Script::default();
         push(
             &mut session,
+            &mut session_script,
             [
-                ClaudeRecord::Prompt {
+                Step::Prompt {
                     at: now - TimeDelta::minutes(2),
                 },
                 answer_at(now - TimeDelta::seconds(10), "msg_1", closing, 1_200),
             ],
         );
-        session.apply_side_turn("ses_c1", TurnEvent::Open(now - TimeDelta::seconds(40)));
-        session.apply_side_turn("ses_c2", TurnEvent::Open(now - TimeDelta::seconds(30)));
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Child("ses_c1".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(40)),
+        });
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Child("ses_c2".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(30)),
+        });
         session
     };
     let working = snapshot(&[main(false)], &[], "2026-12-02T12:00:00Z", 0);
@@ -271,25 +295,36 @@ fn busy_opencode_sub_sessions_show_as_child_rows_matching_the_count() {
     let now = utc("2026-12-02T12:00:00Z");
     let main = |closing: bool| {
         let mut session = Session::new(Provider::OpenCode, "ses_main".to_string());
+        let mut session_script = Script::default();
         push(
             &mut session,
+            &mut session_script,
             [
-                ClaudeRecord::Prompt {
+                Step::Prompt {
                     at: now - TimeDelta::minutes(2),
                 },
                 answer_at(now - TimeDelta::seconds(10), "msg_1", closing, 1_200),
             ],
         );
-        session.apply_side_turn("ses_c1", TurnEvent::Open(now - TimeDelta::seconds(40)));
-        session.apply_side_turn("ses_c2", TurnEvent::Open(now - TimeDelta::seconds(30)));
-        session.set_child_title("ses_c1", "explore the parser");
-        session.set_child_totals(
-            "ses_c1",
-            Some(SessionTotals {
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Child("ses_c1".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(40)),
+        });
+        session.apply_event(SessionEvent::Turn {
+            lane: Lane::Child("ses_c2".to_string()),
+            event: TurnEvent::Open(now - TimeDelta::seconds(30)),
+        });
+        session.apply_event(SessionEvent::Title {
+            lane: Lane::Child("ses_c1".to_string()),
+            title: "explore the parser".to_string(),
+        });
+        session.apply_event(SessionEvent::Totals {
+            lane: Lane::Child("ses_c1".to_string()),
+            totals: Some(SessionTotals {
                 model: Some("gateway/qwen3.8-flash-next".to_string()),
                 reported_cost: 0.25,
             }),
-        );
+        });
         session
     };
     let working = snapshot(&[main(false)], &[], "2026-12-02T12:00:00Z", 0);
@@ -315,8 +350,10 @@ fn busy_opencode_sub_sessions_show_as_child_rows_matching_the_count() {
 fn a_thread_whose_only_worker_is_a_subagent_marked_finished_still_counts_one() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut parent = finished("parent", OPUS, now - TimeDelta::minutes(10), 2);
+    let mut parent_script = Script::default();
     running_subagent(
         &mut parent,
+        &mut parent_script,
         "agent-a1",
         now - TimeDelta::seconds(60),
         now - TimeDelta::seconds(30),
@@ -346,12 +383,14 @@ fn the_running_count_adds_the_main_session_and_its_running_subagents() {
         now - TimeDelta::seconds(10),
         1_200,
     );
+    let mut parent_script = Script::default();
     for agent in ["agent-a1", "agent-a2"] {
         push_subagent(
             &mut parent,
+            &mut parent_script,
             agent,
             [
-                ClaudeRecord::Prompt {
+                Step::Prompt {
                     at: now - TimeDelta::seconds(50),
                 },
                 answer_at(now - TimeDelta::seconds(20), agent, false, 300),

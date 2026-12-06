@@ -35,7 +35,6 @@ mod marketing;
 mod notch_ears_tests;
 mod odometer;
 mod offscreen;
-mod opencode_source;
 #[cfg(test)]
 mod pill_centre_tests;
 mod placement;
@@ -240,19 +239,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (wake_sender, wake_receiver) = mpsc::channel();
     let real_limits_running = !options.no_limits && options.fake_limits.is_none();
     if !options.no_limits {
+        let sources = config::limit_sources(&options, &loaded.settings);
         match &options.fake_limits {
-            Some(path) => match limits::read_fake_limits(path) {
-                Ok(windows) => {
-                    let _ = data_events.send(DataEvent::Limits(windows));
+            Some(path) => match limits::read_first_fake_limits(path, &sources) {
+                Ok((provider, windows)) => {
+                    let _ = data_events.send(DataEvent::Limits { provider, windows });
                 }
                 Err(error) => log_line!("limits: {error}"),
             },
             None => {
                 let refreshing_island = island.as_weak();
                 let _limits_thread = limits::spawn_limits_thread(
-                    find_claude_from_environment,
-                    limits::REFRESH_EVERY,
-                    limits::FetchTimings::default(),
+                    sources,
+                    limits::LimitsSchedule {
+                        every: limits::REFRESH_EVERY,
+                        timings: limits::FetchTimings::default(),
+                    },
                     data_events.clone(),
                     wake_receiver,
                     move |busy| {
@@ -367,10 +369,11 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
     }
     let mut source = config::source_from_options(options, &loaded.settings)?;
     let report = source.cold_scan();
-    log_line!("{}", data::cold_scan_message(source.root(), &report));
+    log_line!("{}", data::cold_scan_message(&report));
     source.run_ledger_backfill_sync();
     source.capture_ledger_days();
-    apply_dump_limits(options, &mut source);
+    let limit_sources = config::limit_sources(options, &loaded.settings);
+    apply_dump_limits(options, &limit_sources, &mut source);
     print!(
         "{}",
         dump::render_snapshot(
@@ -383,33 +386,27 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
     Ok(())
 }
 
-fn apply_dump_limits(options: &cli::Options, source: &mut DataSource<Local>) {
+fn apply_dump_limits(
+    options: &cli::Options,
+    sources: &[limits::LimitsSource],
+    source: &mut DataSource<Local>,
+) {
     if options.no_limits {
         return;
     }
     if let Some(path) = &options.fake_limits {
-        match limits::read_fake_limits(path) {
-            Ok(windows) => source.set_limits(windows),
+        match limits::read_first_fake_limits(path, sources) {
+            Ok((provider, windows)) => source.set_limits(provider, windows),
             Err(error) => log_line!("limits: {error}"),
         }
         return;
     }
-    match find_claude_from_environment() {
-        Some(command) => match limits::fetch_usage(&command, limits::FetchTimings::default()) {
-            Ok(windows) => source.set_limits(windows),
+    for limit_source in sources {
+        match limits::fetch_source(limit_source, limits::FetchTimings::default()) {
+            Ok(windows) => source.set_limits(limit_source.provider, windows),
             Err(error) => log_line!("limits: {error}"),
-        },
-        None => log_line!("limits: {}", limits::FetchError::NotFound),
+        }
     }
-}
-
-fn find_claude_from_environment() -> Option<limits::UsageCommand> {
-    let program = limits::find_claude(
-        std::env::var_os("PATH"),
-        std::env::var_os(platform::HOME_VAR),
-        |path| path.is_file(),
-    )?;
-    Some(limits::UsageCommand::claude(program, std::env::temp_dir()))
 }
 
 fn select_backend() -> Result<(), slint::PlatformError> {

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -32,12 +32,13 @@ pub struct LedgerSession {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredLedgerDay")]
 pub struct LedgerDay {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub rows: Vec<LedgerRow>,
-    #[serde(default, skip_serializing_if = "kept_on_disk")]
-    pub claude_absent: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub absent: BTreeSet<Provider>,
     #[serde(default)]
     pub sessions: Vec<LedgerSession>,
 }
@@ -48,14 +49,43 @@ impl LedgerDay {
             start,
             end,
             rows: Vec::new(),
-            claude_absent: false,
+            absent: BTreeSet::new(),
             sessions: Vec::new(),
         }
     }
+
+    pub fn is_absent(&self, provider: Provider) -> bool {
+        self.absent.contains(&provider)
+    }
 }
 
-fn kept_on_disk(absent: &bool) -> bool {
-    !*absent
+#[derive(Deserialize)]
+struct StoredLedgerDay {
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    rows: Vec<LedgerRow>,
+    #[serde(default)]
+    absent: BTreeSet<Provider>,
+    #[serde(default)]
+    claude_absent: bool,
+    #[serde(default)]
+    sessions: Vec<LedgerSession>,
+}
+
+impl From<StoredLedgerDay> for LedgerDay {
+    fn from(stored: StoredLedgerDay) -> LedgerDay {
+        let mut absent = stored.absent;
+        if stored.claude_absent {
+            absent.insert(Provider::Claude);
+        }
+        LedgerDay {
+            start: stored.start,
+            end: stored.end,
+            rows: stored.rows,
+            absent,
+            sessions: stored.sessions,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -146,7 +176,7 @@ impl DayTotals {
             start: self.start,
             end: self.end,
             rows: self.rows.into_values().collect(),
-            claude_absent: false,
+            absent: BTreeSet::new(),
             sessions: self.sessions.into_values().collect(),
         }
     }
@@ -249,9 +279,9 @@ impl Ledger {
         self.days.retain(|kept, _| *kept >= date);
     }
 
-    pub fn drop_claude_absent(&mut self) -> bool {
+    pub fn drop_absent(&mut self, provider: Provider) -> bool {
         let kept = self.days.len();
-        self.days.retain(|_, day| !day.claude_absent);
+        self.days.retain(|_, day| !day.is_absent(provider));
         self.days.len() != kept
     }
 

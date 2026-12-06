@@ -1,3 +1,4 @@
+mod agents;
 mod atomic;
 mod carry_over;
 mod paths;
@@ -6,9 +7,9 @@ mod save;
 mod test_support;
 
 pub(crate) use atomic::write_atomically;
-pub use carry_over::carry_over_old_data;
 pub use paths::*;
 pub use save::*;
+pub use {agents::limit_sources, carry_over::carry_over_old_data};
 
 use std::path::Path;
 
@@ -17,7 +18,6 @@ use magic_island_core::ledger::Ledger;
 use magic_island_core::period::memory_floor;
 use magic_island_core::pricing::PriceTable;
 use magic_island_core::settings::Settings;
-use magic_island_core::store::SessionStore;
 
 use crate::cli::Options;
 use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
@@ -66,17 +66,20 @@ pub fn source_from_options(
     options: &Options,
     settings: &Settings,
 ) -> Result<DataSource<Local>, String> {
-    let root = logs_root(options.logs_dir.as_deref(), environment)
-        .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
+    let specs = agents::agent_specs(options, settings)?;
     let mut prices = PriceTable::embedded();
     prices.set_overrides(settings.prices.clone());
-    let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
     let memory_since = memory_floor(
         clock() - chrono::TimeDelta::seconds(magic_island_core::island::LEDGER_GRACE_SECONDS),
         &Local,
     );
-    let mut source = DataSource::new(store, prices.clone(), clock, Local)
+    let mut source = specs
+        .into_iter()
+        .fold(
+            DataSource::new(prices.clone(), clock, Local),
+            DataSource::with_agent,
+        )
         .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
     let (ledger, provisional) = match ledger_file(options) {
         Some(path) => (
@@ -107,14 +110,7 @@ pub fn source_from_options(
     ) {
         source = source.with_t3(db);
     }
-    match opencode_db(
-        options.opencode_db.as_deref(),
-        options.logs_dir.as_deref(),
-        environment,
-    ) {
-        Some(db) => Ok(source.with_opencode(db)),
-        None => Ok(source),
-    }
+    Ok(source)
 }
 
 pub(crate) fn load_ledger(path: &Path, prices: &PriceTable, filters: &[String]) -> Ledger {

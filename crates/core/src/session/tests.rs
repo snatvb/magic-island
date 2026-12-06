@@ -1,0 +1,151 @@
+use super::*;
+use crate::session::script::reported_events;
+use crate::turn::TurnEvent;
+
+const ID: &str = "abcdef0123456789";
+
+const OPUS: &str = "claude-opus-5-5";
+
+fn at(hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(&format!(
+        "2026-11-30T{hour:02}:{minute:02}:{second:02}.000Z"
+    ))
+    .expect("valid timestamp")
+    .with_timezone(&Utc)
+}
+
+fn new_session() -> Session {
+    Session::new(Provider::Claude, ID.to_string())
+}
+
+fn usage(input: u64, output: u64) -> TokenUsage {
+    TokenUsage {
+        input,
+        output,
+        cache_read: 0,
+        cache_write_5m: 0,
+        cache_write_1h: 0,
+    }
+}
+
+fn within(cost: f64, expected: f64) -> bool {
+    (cost - expected).abs() < 1e-9
+}
+
+#[test]
+fn a_side_turn_without_a_stream_counts_as_the_sessions_own_turn() {
+    let mut session = new_session();
+    session.apply_event(SessionEvent::Turn {
+        lane: Lane::Child("t3-member".to_string()),
+        event: TurnEvent::Open(at(10, 0, 0)),
+    });
+    assert_eq!(
+        session.own_running_since(at(10, 0, 5)),
+        Some(at(10, 0, 0)),
+        "a thread member without its own stream did not keep the session running"
+    );
+}
+
+#[test]
+fn name_falls_back_to_id_prefix() {
+    assert_eq!(new_session().name(), "abcdef01");
+}
+
+fn stamp(text: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(text)
+        .expect("valid timestamp")
+        .with_timezone(&Utc)
+}
+
+fn opencode_answer(
+    message_id: &str,
+    at: DateTime<Utc>,
+    completed: Option<DateTime<Utc>>,
+    output: u64,
+) -> AnswerRecord {
+    AnswerRecord {
+        lane: Lane::Main,
+        key: message_id.to_string(),
+        at,
+        model: OPUS.to_string(),
+        speed: Speed::Standard,
+        usage: usage(0, output),
+        reported_cost: None,
+        started: Some(at),
+        completed,
+    }
+}
+
+#[test]
+fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
+    let mut session = Session::new(Provider::OpenCode, ID.to_string());
+    session.apply_events(reported_events(
+        opencode_answer("m1", at(10, 0, 0), None, 1_000),
+        None,
+    ));
+    assert_eq!(
+        session
+            .answer_speed_between(at(9, 55, 0), at(10, 0, 10))
+            .tokens_per_second(),
+        None
+    );
+    assert_eq!(
+        session.overlap_weighted_output_tokens_between(at(9, 59, 0), at(10, 0, 10)),
+        0.0,
+        "an answer without completed is not an ended one"
+    );
+    session.apply_events(reported_events(
+        opencode_answer("m1", at(10, 0, 0), Some(at(10, 0, 10)), 1_000),
+        None,
+    ));
+    assert!(within(
+        session
+            .answer_speed_between(at(9, 55, 10), at(10, 0, 10))
+            .tokens_per_second()
+            .unwrap_or_default(),
+        100.0
+    ));
+    assert_eq!(
+        session.overlap_weighted_output_tokens_between(at(9, 59, 10), at(10, 0, 10)),
+        1_000.0
+    );
+}
+
+#[test]
+fn the_island_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
+    let mut session = Session::new(Provider::OpenCode, ID.to_string());
+    let now = at(10, 1, 0);
+    session.apply_events(reported_events(
+        opencode_answer("edge", at(10, 0, 0), Some(at(10, 0, 0)), 60),
+        None,
+    ));
+    session.apply_events(reported_events(
+        opencode_answer(
+            "gone",
+            at(10, 0, 0),
+            Some(stamp("2026-11-30T10:00:00.000Z") - chrono::TimeDelta::milliseconds(1)),
+            600,
+        ),
+        None,
+    ));
+    assert_eq!(
+        session.overlap_weighted_output_tokens_between(now - chrono::TimeDelta::seconds(60), now),
+        60.0
+    );
+}
+
+#[test]
+fn stored_message_stays_small() {
+    assert!(
+        std::mem::size_of::<StoredMessage>() <= 72,
+        "{}",
+        std::mem::size_of::<StoredMessage>()
+    );
+}
+
+#[test]
+fn provider_and_id_are_reported() {
+    let session = new_session();
+    assert_eq!(session.provider(), Provider::Claude);
+    assert_eq!(session.id(), ID);
+}

@@ -1,5 +1,7 @@
 use crate::data::tests::*;
 use crate::data::*;
+use magic_island_agent_claude::ClaudeSpec;
+use magic_island_core::period::memory_floor;
 use std::sync::atomic::Ordering;
 
 fn zone_east(name: &str, memory_since: DateTime<Utc>) {
@@ -15,22 +17,18 @@ fn zone_east(name: &str, memory_since: DateTime<Utc>) {
         Some(epoch("2026-11-30T05:01:00Z")),
     );
     let (seconds, clock) = movable_clock(utc("2026-11-30T07:00:00Z"));
-    let mut source = DataSource::new(
-        SessionStore::new(root.path.clone(), Vec::new()),
-        PriceTable::embedded(),
-        clock,
-        east,
-    )
-    .with_ledger(LedgerConfig {
-        path: None,
-        ledger: filled_ledger(
-            &east,
-            day_of("2026-11-01T00:00:00Z"),
-            day_of("2026-11-30T00:00:00Z"),
-            &[day_of("2026-11-29T00:00:00Z")],
-        ),
-        memory_since,
-    });
+    let mut source = DataSource::new(PriceTable::embedded(), clock, east)
+        .with_agent(Arc::new(ClaudeSpec::new(root.path.clone(), Vec::new())))
+        .with_ledger(LedgerConfig {
+            path: None,
+            ledger: filled_ledger(
+                &east,
+                day_of("2026-11-01T00:00:00Z"),
+                day_of("2026-11-30T00:00:00Z"),
+                &[day_of("2026-11-29T00:00:00Z")],
+            ),
+            memory_since,
+        });
     source.cold_scan().expect("the scan succeeds");
     source.run_ledger_backfill_sync();
     let stored_today = source
@@ -44,7 +42,7 @@ fn zone_east(name: &str, memory_since: DateTime<Utc>) {
         &path,
         &opus_line("2026-11-30T18:01:00.000Z", "msg_b", "end_turn"),
     );
-    source.ingest_changed(vec![path]);
+    source.read_changed(Provider::Claude, vec![path]);
 
     let later = utc("2026-12-07T07:00:00Z");
     seconds.store(later.timestamp(), Ordering::SeqCst);

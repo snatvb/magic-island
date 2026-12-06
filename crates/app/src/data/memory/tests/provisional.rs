@@ -1,7 +1,11 @@
 use super::*;
 use crate::data::backfill::collect_backfill_days;
+use crate::data::tests::claude_specs;
+use magic_island_core::ledger::day_bounds;
+use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;
 use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 
 const OLD_MODEL: &str = "claude-opus-5-5";
@@ -38,11 +42,8 @@ fn outdated_ledger_file_with(root: &TempRoot, mut old: Ledger, days: &[(&str, u6
         old.insert(
             date,
             LedgerDay {
-                start,
-                end,
                 rows: old_rows(input),
-                claude_absent: false,
-                sessions: Vec::new(),
+                ..LedgerDay::empty(start, end)
             },
         );
     }
@@ -273,7 +274,8 @@ fn a_backfill_counted_under_the_old_tier_is_dropped_and_retried() {
     source.cold_scan().expect("the scan succeeds");
     let dates = source.sync_plan(now).expect("a ledger plan").backfill_dates;
     let since = day_bounds(dates[0], &Utc).0;
-    let in_flight = collect_backfill_days(&root.path, &[], None, &old_prices, &Utc, since, &dates);
+    let in_flight =
+        collect_backfill_days(&claude_specs(&root.path), &old_prices, &Utc, since, &dates);
     source.backfill_running = true;
 
     source.set_price_overrides(opus_price(Some((100_000, 3.0))));

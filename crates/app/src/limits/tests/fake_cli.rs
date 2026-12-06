@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::limits::UsageCommand;
+use magic_island_core::agent::ProbeCommand;
 
 #[cfg(unix)]
 mod posix;
@@ -60,7 +60,7 @@ pub fn one_fake_at_a_time() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub fn fake(dir: &TempDir, name: &str, steps: &[Step]) -> UsageCommand {
+pub fn fake(dir: &TempDir, name: &str, steps: &[Step]) -> ProbeCommand {
     os::command(dir, name, steps)
 }
 

@@ -2411,6 +2411,8 @@ name = "magic-island"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "magic-island-agent-claude",
+ "magic-island-agent-opencode",
  "magic-island-core",
  "magic-island-mac",
  "magic-island-win",
@@ -2420,6 +2422,26 @@ dependencies = [
  "slint",
  "slint-build",
  "winresource",
+]
+
+[[package]]
+name = "magic-island-agent-claude"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "magic-island-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magic-island-agent-opencode"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "magic-island-core",
+ "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

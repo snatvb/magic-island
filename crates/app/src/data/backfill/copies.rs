@@ -1,7 +1,10 @@
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::data::tests::{TempRoot, assistant};
+use crate::data::tests::{TempRoot, assistant, claude_specs};
+use magic_island_agent_claude::scan::cold_scan_paths;
+use magic_island_agent_claude::store::SessionStore;
 use magic_island_core::ledger::{LedgerRow, summarize_day};
 
 const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
@@ -172,7 +175,7 @@ fn disagreements(copy: Copy, seed: u64, name: &str) -> (usize, String) {
     let root = fixture(name, copy, seed);
     let prices = PriceTable::embedded();
     let old = oracle(&root.path, &prices);
-    let new = collect_backfill_days(&root.path, &[], None, &prices, &Utc, since(), &dates());
+    let new = collect_backfill_days(&claude_specs(&root.path), &prices, &Utc, since(), &dates());
     assert_eq!(old.len(), new.len());
     let mut report = String::new();
     let mut count = 0;

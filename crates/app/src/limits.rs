@@ -1,55 +1,24 @@
-use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 use crate::platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
-use magic_island_core::limits::{
-    LimitWindow, LimitsCache, LimitsError, is_control_response, parse_claude_usage,
-};
+use magic_island_core::agent::{LimitsProbe, ProbeCommand};
+use magic_island_core::limits::{LimitWindow, LimitsCache, LimitsError};
+use magic_island_core::session::Provider;
 
 use crate::data::DataEvent;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(300);
-pub const USAGE_REQUEST: &str =
-    r#"{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}"#;
 
 const EXIT_POLL: Duration = Duration::from_millis(50);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UsageCommand {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-    pub working_dir: PathBuf,
-}
-
-impl UsageCommand {
-    pub fn claude(program: PathBuf, working_dir: PathBuf) -> UsageCommand {
-        UsageCommand {
-            program,
-            args: [
-                "--print",
-                "--input-format",
-                "stream-json",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--no-session-persistence",
-                "--tools",
-                "",
-            ]
-            .map(String::from)
-            .to_vec(),
-            working_dir,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchTimings {
@@ -66,56 +35,58 @@ impl Default for FetchTimings {
     }
 }
 
+#[derive(Clone)]
+pub struct LimitsSource {
+    pub provider: Provider,
+    pub probe: Arc<dyn LimitsProbe>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitsSchedule {
+    pub every: Duration,
+    pub timings: FetchTimings,
+}
+
 #[derive(Debug)]
 pub enum FetchError {
-    NotFound,
-    Spawn(io::Error),
-    NoResponse,
-    Timeout,
+    NotFound(String),
+    Spawn(String, io::Error),
+    NoResponse(String),
+    Timeout(String),
     Invalid(LimitsError),
 }
 
 impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FetchError::NotFound => write!(f, "{} not found", claude_file_name()),
-            FetchError::Spawn(error) => write!(f, "cannot start claude: {error}"),
-            FetchError::NoResponse => f.write_str("claude exited without a usage answer"),
-            FetchError::Timeout => f.write_str("claude gave no usage answer in time"),
+            FetchError::NotFound(file) => write!(f, "{file} not found"),
+            FetchError::Spawn(name, error) => write!(f, "cannot start {name}: {error}"),
+            FetchError::NoResponse(name) => {
+                write!(f, "{name} exited without a usage answer")
+            }
+            FetchError::Timeout(name) => write!(f, "{name} gave no usage answer in time"),
             FetchError::Invalid(error) => write!(f, "{error}"),
         }
     }
 }
 
-fn claude_file_name() -> String {
-    format!("claude{}", std::env::consts::EXE_SUFFIX)
-}
-
-pub fn find_claude(
-    path_var: Option<OsString>,
-    user_profile: Option<OsString>,
-    exists: impl Fn(&Path) -> bool,
-) -> Option<PathBuf> {
-    let file_name = claude_file_name();
-    for dir in std::env::split_paths(path_var.as_deref().unwrap_or_default()) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate = dir.join(&file_name);
-        if exists(&candidate) {
-            return Some(candidate);
-        }
-    }
-    let profile = user_profile.filter(|value| !value.is_empty())?;
-    let candidate = PathBuf::from(profile)
-        .join(".local")
-        .join("bin")
-        .join(&file_name);
-    exists(&candidate).then_some(candidate)
+pub fn fetch_source(
+    source: &LimitsSource,
+    timings: FetchTimings,
+) -> Result<Vec<LimitWindow>, FetchError> {
+    let Some(command) = source.probe.command() else {
+        return Err(FetchError::NotFound(format!(
+            "{}{}",
+            source.probe.name(),
+            std::env::consts::EXE_SUFFIX
+        )));
+    };
+    fetch_usage(&source.probe, &command, timings)
 }
 
 pub fn fetch_usage(
-    command: &UsageCommand,
+    probe: &Arc<dyn LimitsProbe>,
+    command: &ProbeCommand,
     timings: FetchTimings,
 ) -> Result<Vec<LimitWindow>, FetchError> {
     let SpawnedTree { mut child, job } = spawn_tree(
@@ -126,27 +97,30 @@ pub fn fetch_usage(
             .stdout(Stdio::piped())
             .stderr(Stdio::null()),
     )
-    .map_err(FetchError::Spawn)?;
+    .map_err(|error| FetchError::Spawn(probe.name().to_string(), error))?;
     let mut stdin = child.stdin.take().expect("stdin is piped at spawn");
     let stdout = child.stdout.take().expect("stdout is piped at spawn");
     let (sender, receiver) = mpsc::channel();
-    let reader = thread::spawn(move || drain_stdout(stdout, sender));
-    let _ = writeln!(stdin, "{USAGE_REQUEST}");
+    let reader_probe = Arc::clone(probe);
+    let reader = thread::spawn(move || drain_stdout(stdout, sender, reader_probe.as_ref()));
+    for request in probe.requests() {
+        let _ = writeln!(stdin, "{request}");
+    }
     let _ = stdin.flush();
     let outcome = match receiver.recv_timeout(timings.response) {
         Ok(line) => {
             drop(stdin);
             wait_for_exit(&mut child, timings.exit_grace, job.as_ref());
-            parse_claude_usage(&line).map_err(FetchError::Invalid)
+            probe.parse(&line).map_err(FetchError::Invalid)
         }
         Err(mpsc::RecvTimeoutError::Timeout) => {
             kill_tree_and_wait(&mut child, job.as_ref());
-            Err(FetchError::Timeout)
+            Err(FetchError::Timeout(probe.name().to_string()))
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             drop(stdin);
             wait_for_exit(&mut child, timings.exit_grace, job.as_ref());
-            Err(FetchError::NoResponse)
+            Err(FetchError::NoResponse(probe.name().to_string()))
         }
     };
     end_the_tree(job.as_ref(), reader);
@@ -181,11 +155,11 @@ fn end_the_tree(job: Option<&KillOnCloseJob>, reader: JoinHandle<()>) {
     }
 }
 
-fn drain_stdout(stdout: ChildStdout, sender: Sender<String>) {
+fn drain_stdout(stdout: ChildStdout, sender: Sender<String>, probe: &dyn LimitsProbe) {
     let mut answered = false;
     for line in BufReader::new(stdout).lines() {
         let Ok(line) = line else { return };
-        if answered || !is_control_response(&line) {
+        if answered || !probe.is_answer(&line) {
             continue;
         }
         answered = true;
@@ -209,15 +183,32 @@ fn wait_for_exit(child: &mut Child, grace: Duration, job: Option<&KillOnCloseJob
     kill_tree_and_wait(child, job);
 }
 
-pub fn read_fake_limits(path: &Path) -> Result<Vec<LimitWindow>, String> {
+pub fn read_fake_limits(path: &Path, probe: &dyn LimitsProbe) -> Result<Vec<LimitWindow>, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    parse_claude_usage(text.trim()).map_err(|error| format!("{}: {error}", path.display()))
+    probe
+        .parse(text.trim())
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+pub fn read_first_fake_limits(
+    path: &Path,
+    sources: &[LimitsSource],
+) -> Result<(Provider, Vec<LimitWindow>), String> {
+    let first = sources
+        .first()
+        .ok_or_else(|| "no agent reports limits".to_string())?;
+    let windows = read_fake_limits(path, first.probe.as_ref())?;
+    Ok((first.provider, windows))
+}
+
+struct Watched {
+    source: LimitsSource,
+    cache: LimitsCache,
 }
 
 pub fn spawn_limits_thread(
-    locate: impl Fn() -> Option<UsageCommand> + Send + 'static,
-    every: Duration,
-    timings: FetchTimings,
+    sources: Vec<LimitsSource>,
+    schedule: LimitsSchedule,
     sink: Sender<DataEvent>,
     wake: Receiver<()>,
     fetching: impl Fn(bool) + Send + 'static,
@@ -225,25 +216,44 @@ pub fn spawn_limits_thread(
     thread::Builder::new()
         .name("limits".to_string())
         .spawn(move || {
-            let mut cache = LimitsCache::default();
+            let mut watched: Vec<Watched> = sources
+                .into_iter()
+                .map(|source| Watched {
+                    source,
+                    cache: LimitsCache::default(),
+                })
+                .collect();
             loop {
                 let now = Utc::now();
                 fetching(true);
-                let outcome = locate().map_or_else(
-                    || Err(FetchError::NotFound),
-                    |command| fetch_usage(&command, timings),
-                );
+                for entry in &mut watched {
+                    record_fetch(&entry.source, &mut entry.cache, now, schedule.timings);
+                }
                 fetching(false);
-                match outcome {
-                    Ok(windows) => cache.record_success(now, windows),
-                    Err(error) => log_line!("limits: {error}"),
+                for entry in &watched {
+                    let event = DataEvent::Limits {
+                        provider: entry.source.provider,
+                        windows: entry.cache.current(now),
+                    };
+                    if sink.send(event).is_err() {
+                        return;
+                    }
                 }
-                if sink.send(DataEvent::Limits(cache.current(now))).is_err() {
-                    return;
-                }
-                wait_for_wake(&wake, every);
+                wait_for_wake(&wake, schedule.every);
             }
         })
+}
+
+fn record_fetch(
+    source: &LimitsSource,
+    cache: &mut LimitsCache,
+    at: DateTime<Utc>,
+    timings: FetchTimings,
+) {
+    match fetch_source(source, timings) {
+        Ok(windows) => cache.record_success(at, windows),
+        Err(error) => log_line!("limits: {error}"),
+    }
 }
 
 pub fn wait_for_wake(wake: &Receiver<()>, every: Duration) {

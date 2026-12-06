@@ -1,0 +1,238 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+
+use magic_island_core::agent::{
+    Agent, AgentError, AgentSpec, ChangeKind, History, ReadReport, ReadWindow, WatchSpec,
+};
+use magic_island_core::session::{Provider, Session};
+
+use crate::{ChangeStamp, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenCodeSpec {
+    db: PathBuf,
+}
+
+impl OpenCodeSpec {
+    pub fn new(db: PathBuf) -> OpenCodeSpec {
+        OpenCodeSpec { db }
+    }
+}
+
+impl AgentSpec for OpenCodeSpec {
+    fn provider(&self) -> Provider {
+        Provider::OpenCode
+    }
+
+    fn open(&self) -> Box<dyn Agent> {
+        Box::new(OpenCodeAgent::new(self.db.clone()))
+    }
+
+    fn history(
+        &self,
+        since: DateTime<Utc>,
+        visit: &mut dyn FnMut(&Session),
+    ) -> Result<History, AgentError> {
+        if !self.db.is_file() {
+            return Ok(History::default());
+        }
+        let rows = OpenCodeReader::new(self.db.clone(), since)
+            .read_since(since)
+            .map_err(|error| AgentError::new(error.to_string()))?;
+        let mut store = OpenCodeStore::default();
+        for row in rows.sessions {
+            store.apply_session(row);
+        }
+        for row in rows.answers {
+            store.apply_answer(row);
+        }
+        for session in store.sessions() {
+            visit(session);
+        }
+        Ok(History::default())
+    }
+}
+
+pub struct OpenCodeAgent {
+    db: PathBuf,
+    store: OpenCodeStore,
+    reader: Option<OpenCodeReader>,
+    stamp: Option<ChangeStamp>,
+    warned: bool,
+    warning: Option<String>,
+    #[cfg(test)]
+    reads: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReadMode {
+    Window,
+    New,
+}
+
+impl OpenCodeAgent {
+    pub fn new(db: PathBuf) -> OpenCodeAgent {
+        OpenCodeAgent {
+            db,
+            store: OpenCodeStore::default(),
+            reader: None,
+            stamp: None,
+            warned: false,
+            warning: None,
+            #[cfg(test)]
+            reads: 0,
+        }
+    }
+
+    fn read(&mut self, window: ReadWindow, mode: ReadMode) {
+        if self.reader.is_none() {
+            if !self.db.is_file() {
+                return;
+            }
+            self.reader = Some(OpenCodeReader::new(self.db.clone(), window.since));
+        }
+        let stamp = change_stamp(&self.db);
+        #[cfg(test)]
+        {
+            self.reads += 1;
+        }
+        let Some(reader) = self.reader.as_mut() else {
+            return;
+        };
+        let outcome = match mode {
+            ReadMode::Window => reader.read_since(window.since),
+            ReadMode::New => reader.read_new(),
+        };
+        match outcome {
+            Ok(rows) => self.apply(rows, window.keep_from, mode, stamp),
+            Err(error) => self.warn_once(&error.to_string()),
+        }
+    }
+
+    fn apply(
+        &mut self,
+        rows: OpenCodeRows,
+        keep_from: DateTime<Utc>,
+        mode: ReadMode,
+        stamp: Option<ChangeStamp>,
+    ) {
+        self.stamp = stamp;
+        self.warned = false;
+        if mode == ReadMode::Window {
+            self.store.clear();
+        }
+        for row in rows.sessions {
+            self.store.apply_session(row);
+        }
+        for answer in rows
+            .answers
+            .into_iter()
+            .filter(|answer| answer.at >= keep_from)
+        {
+            self.store.apply_answer(answer);
+        }
+    }
+
+    fn warn_once(&mut self, error: &str) {
+        if !self.warned {
+            self.warning = Some(format!("opencode: {error}"));
+            self.warned = true;
+        }
+    }
+}
+
+impl Agent for OpenCodeAgent {
+    fn provider(&self) -> Provider {
+        Provider::OpenCode
+    }
+
+    fn watch(&self) -> WatchSpec {
+        let db = self.db.clone();
+        WatchSpec {
+            folder: self
+                .db
+                .parent()
+                .unwrap_or_else(|| Path::new(""))
+                .to_path_buf(),
+            recursive: false,
+            follows_folder: false,
+            filter: Arc::new(move |kind: ChangeKind, path: &Path| is_db_change(&db, kind, path)),
+            label: "opencode db".to_string(),
+            target: self.db.clone(),
+        }
+    }
+
+    fn present(&self) -> bool {
+        self.db.is_file()
+    }
+
+    fn absent(&self) -> bool {
+        false
+    }
+
+    fn sessions(&self) -> Box<dyn Iterator<Item = &Session> + '_> {
+        Box::new(self.store.sessions())
+    }
+
+    fn read_window(&mut self, window: ReadWindow) -> Result<ReadReport, AgentError> {
+        self.read(window, ReadMode::Window);
+        Ok(ReadReport {
+            files: 0,
+            sessions: Some(self.store.sessions().count()),
+        })
+    }
+
+    fn read_changes(&mut self, _paths: Vec<PathBuf>, window: ReadWindow) -> usize {
+        self.read(window, ReadMode::New);
+        0
+    }
+
+    fn forget_inactive(&mut self, before: DateTime<Utc>, now: DateTime<Utc>) -> usize {
+        self.store.forget_inactive(before, now)
+    }
+
+    fn polls(&self) -> bool {
+        true
+    }
+
+    fn unchanged(&self) -> bool {
+        let current = change_stamp(&self.db);
+        current.is_some() && self.stamp == current
+    }
+
+    fn take_warning(&mut self) -> Option<String> {
+        self.warning.take()
+    }
+}
+
+fn is_db_change(db: &Path, kind: ChangeKind, path: &Path) -> bool {
+    matches!(
+        kind,
+        ChangeKind::Any | ChangeKind::Create | ChangeKind::Modify
+    ) && is_db_path(db, path)
+}
+
+fn is_db_path(db: &Path, path: &Path) -> bool {
+    let (Some(name), Some(folder)) = (db.file_name(), db.parent()) else {
+        return false;
+    };
+    let name = name.to_string_lossy().to_lowercase();
+    let folder = folder.to_string_lossy().to_lowercase();
+    let in_folder = path
+        .parent()
+        .is_some_and(|parent| parent.to_string_lossy().to_lowercase() == folder);
+    let named = path
+        .file_name()
+        .is_some_and(|file| is_db_or_wal(&file.to_string_lossy().to_lowercase(), &name));
+    in_folder && named
+}
+
+fn is_db_or_wal(file: &str, name: &str) -> bool {
+    let wal = format!("{name}-wal");
+    file == name || file == wal
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,9 +1,11 @@
 use super::*;
-use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::opencode::OpenCodeAnswer;
 use crate::pricing::{ModelPrice, Tier};
-use crate::session::Stream;
+use crate::session::AnswerRecord;
+use crate::session::Lane;
+use crate::session::script::reported_events;
+use crate::session::script::{Reply, Script, Step};
 use chrono::{FixedOffset, NaiveDateTime};
+use std::collections::BTreeSet;
 
 const OPUS: &str = "claude-opus-5-5";
 const SONNET: &str = "claude-sonnet-5-5";
@@ -109,27 +111,24 @@ fn usage(input: u64, output: u64) -> TokenUsage {
 
 fn claude(
     session: &mut Session,
+    script: &mut Script,
     at: DateTime<Utc>,
     message_id: &str,
     model: &str,
     speed: Speed,
     tokens: TokenUsage,
 ) {
-    session.apply(
-        &Stream::Main,
-        ClaudeLine {
-            cwd: None,
-            record: ClaudeRecord::Assistant(AssistantMessage {
-                at,
-                message_id: message_id.to_string(),
-                request_id: Some("req_1".to_string()),
-                model: model.to_string(),
-                stop_reason: None,
-                usage: tokens,
-                speed,
-            }),
-        },
-    );
+    session.apply_events(script.events(
+        &Lane::Main,
+        Step::Reply(Reply {
+            at,
+            key: message_id.to_string(),
+            model: model.to_string(),
+            closes: false,
+            usage: tokens,
+            speed,
+        }),
+    ));
 }
 
 fn opencode(
@@ -140,21 +139,28 @@ fn opencode(
     tokens: TokenUsage,
     reported: f64,
 ) {
-    session.apply_opencode(&OpenCodeAnswer {
-        session_id: session.id().to_string(),
-        message_id: message_id.to_string(),
-        at,
-        completed: None,
-        model: model.to_string(),
-        usage: tokens,
-        reported_cost: reported,
-    });
+    session.apply_events(reported_events(
+        AnswerRecord {
+            lane: Lane::Main,
+            key: message_id.to_string(),
+            at,
+            model: model.to_string(),
+            speed: Speed::Standard,
+            usage: tokens,
+            reported_cost: Some(reported).filter(|cost| *cost > 0.0),
+            started: Some(at),
+            completed: None,
+        },
+        None,
+    ));
 }
 
 fn sessions() -> Vec<Session> {
     let mut claude_session = Session::new(Provider::Claude, "s1".to_string());
+    let mut claude_session_script = Script::default();
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-11-30T00:00:00Z"),
         "msg_6",
         OPUS,
@@ -163,6 +169,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-11-30T10:00:00Z"),
         "msg_1",
         OPUS,
@@ -171,6 +178,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-11-30T11:00:00Z"),
         "msg_2",
         OPUS,
@@ -179,6 +187,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-11-30T12:00:00Z"),
         "msg_3",
         HAIKU,
@@ -187,6 +196,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-12-01T09:00:00Z"),
         "msg_4",
         HAIKU,
@@ -195,6 +205,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-12-01T10:00:00Z"),
         "msg_5",
         SONNET,
@@ -203,6 +214,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_script,
         utc("2026-12-01T10:00:01Z"),
         "msg_5",
         SONNET,
@@ -520,7 +532,7 @@ fn tiers_lists_the_built_in_long_context_thresholds() {
 fn absent_day() -> LedgerDay {
     let (start, end) = day_bounds(naive(2026, 12, 2), &tz(0));
     LedgerDay {
-        claude_absent: true,
+        absent: BTreeSet::from([Provider::Claude]),
         ..LedgerDay::empty(start, end)
     }
 }
@@ -528,17 +540,37 @@ fn absent_day() -> LedgerDay {
 #[test]
 fn drop_claude_absent_leaves_real_days_and_reports_whether_anything_left() {
     let mut ledger = json_ledger();
-    assert!(!ledger.drop_claude_absent());
+    assert!(!ledger.drop_absent(Provider::Claude));
     ledger.insert(naive(2026, 12, 2), absent_day());
     assert!(
         ledger
             .missing(naive(2026, 12, 2), naive(2026, 12, 3), &tz(0))
             .is_empty()
     );
-    assert!(ledger.drop_claude_absent());
+    assert!(ledger.drop_absent(Provider::Claude));
     assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
     assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
     assert!(ledger.stored_day(naive(2026, 12, 1), &tz(0)).is_some());
+}
+
+#[test]
+fn drop_absent_removes_only_days_absent_for_that_provider() {
+    let mut ledger = json_ledger();
+    ledger.insert(naive(2026, 12, 2), absent_day());
+    assert!(!ledger.drop_absent(Provider::OpenCode));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_some());
+    let (start, end) = day_bounds(naive(2026, 12, 3), &tz(0));
+    ledger.insert(
+        naive(2026, 12, 3),
+        LedgerDay {
+            absent: BTreeSet::from([Provider::Claude, Provider::OpenCode]),
+            ..LedgerDay::empty(start, end)
+        },
+    );
+    assert!(ledger.drop_absent(Provider::Claude));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 12, 3), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
 }
 
 #[test]
@@ -587,8 +619,10 @@ fn answers_split_into_rows_by_speed_and_long_context() {
     let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
     for (name, first_speed, second_speed, first_input, second_input, expected_rows) in cases {
         let mut session = Session::new(Provider::Claude, "s1".to_string());
+        let mut session_script = Script::default();
         claude(
             &mut session,
+            &mut session_script,
             utc("2026-11-30T10:00:00Z"),
             "msg_a",
             HAIKU,
@@ -597,6 +631,7 @@ fn answers_split_into_rows_by_speed_and_long_context() {
         );
         claude(
             &mut session,
+            &mut session_script,
             utc("2026-11-30T11:00:00Z"),
             "msg_b",
             HAIKU,
@@ -617,8 +652,10 @@ fn an_answer_at_the_day_start_counts_and_one_at_the_day_end_does_not() {
     let prices = PriceTable::embedded();
     let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
     let mut session = Session::new(Provider::Claude, "s1".to_string());
+    let mut session_script = Script::default();
     claude(
         &mut session,
+        &mut session_script,
         start,
         "msg_start",
         HAIKU,
@@ -627,6 +664,7 @@ fn an_answer_at_the_day_start_counts_and_one_at_the_day_end_does_not() {
     );
     claude(
         &mut session,
+        &mut session_script,
         end,
         "msg_end",
         HAIKU,
@@ -645,8 +683,10 @@ fn a_day_without_answers_has_no_rows() {
     let prices = PriceTable::embedded();
     let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
     let mut later = Session::new(Provider::Claude, "s1".to_string());
+    let mut later_script = Script::default();
     claude(
         &mut later,
+        &mut later_script,
         utc("2026-12-02T00:00:00Z"),
         "msg_late",
         HAIKU,

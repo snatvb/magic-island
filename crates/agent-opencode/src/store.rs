@@ -1,0 +1,301 @@
+use std::collections::{BTreeMap, HashMap};
+
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+
+use magic_island_core::pricing::{Speed, TokenUsage};
+use magic_island_core::session::{
+    AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals,
+};
+use magic_island_core::turn::TurnEvent;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenCodeAnswer {
+    pub session_id: String,
+    pub message_id: String,
+    pub at: DateTime<Utc>,
+    pub completed: Option<DateTime<Utc>>,
+    pub model: String,
+    pub usage: TokenUsage,
+    pub reported_cost: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenCodeSessionRow {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub directory: Option<String>,
+    pub title: Option<String>,
+    pub busy: Option<DateTime<Utc>>,
+    pub idle: Option<DateTime<Utc>>,
+    pub totals: Option<SessionTotals>,
+}
+
+fn timestamp(value: Option<&Value>) -> Option<DateTime<Utc>> {
+    value
+        .and_then(Value::as_i64)
+        .and_then(DateTime::from_timestamp_millis)
+}
+
+fn token_count(tokens: Option<&Value>, keys: &[&str]) -> u64 {
+    let Some(mut node) = tokens else {
+        return 0;
+    };
+    for key in keys {
+        let Some(next) = node.get(*key) else {
+            return 0;
+        };
+        node = next;
+    }
+    node.as_u64().unwrap_or_default()
+}
+
+fn model_name(model: &Value) -> Option<String> {
+    if !model.is_object() {
+        return None;
+    }
+    let model_id = model
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())?;
+    match model.get("providerID").and_then(Value::as_str) {
+        Some(provider) if !provider.is_empty() => Some(format!("{provider}/{model_id}")),
+        _ => Some(model_id.to_string()),
+    }
+}
+
+pub fn parse_session_model(data: &str) -> Option<String> {
+    serde_json::from_str::<Value>(data)
+        .ok()
+        .and_then(|model| model_name(&model))
+}
+
+pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<OpenCodeAnswer> {
+    let parsed: Value = serde_json::from_str(data).ok()?;
+    let time = parsed.get("time").filter(|time| time.is_object())?;
+    let at = timestamp(time.get("created"))?;
+    let name = model_name(parsed.get("model")?)?;
+    let tokens = parsed.get("tokens").filter(|tokens| tokens.is_object());
+    let usage = TokenUsage {
+        input: token_count(tokens, &["input"]),
+        output: token_count(tokens, &["output"]) + token_count(tokens, &["reasoning"]),
+        cache_read: token_count(tokens, &["cache", "read"]),
+        cache_write_5m: token_count(tokens, &["cache", "write"]),
+        cache_write_1h: 0,
+    };
+    let reported_cost = parsed
+        .get("cost")
+        .and_then(Value::as_f64)
+        .filter(|cost| cost.is_finite() && *cost > 0.0)
+        .unwrap_or_default();
+    Some(OpenCodeAnswer {
+        session_id: session_id.to_string(),
+        message_id: message_id.to_string(),
+        at,
+        completed: timestamp(time.get("completed")),
+        model: name,
+        usage,
+        reported_cost,
+    })
+}
+
+type LastRun = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+
+fn restarts_after(previous: Option<LastRun>, busy: Option<DateTime<Utc>>) -> bool {
+    busy.is_some_and(|busy| {
+        previous
+            .as_ref()
+            .is_none_or(|(last, _)| *last != Some(busy))
+    })
+}
+
+fn row_is_busy(busy: Option<DateTime<Utc>>, idle: Option<DateTime<Utc>>) -> bool {
+    busy.is_some_and(|busy| idle.is_none_or(|idle| idle < busy))
+}
+
+fn non_empty(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| !text.is_empty())
+}
+
+fn reported_cost(cost: f64) -> Option<f64> {
+    (cost.is_finite() && cost > 0.0).then_some(cost)
+}
+
+fn touch(lane: Lane, at: DateTime<Utc>) -> SessionEvent {
+    SessionEvent::Turn {
+        lane,
+        event: TurnEvent::Touch(at),
+    }
+}
+
+pub fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec<SessionEvent> {
+    let mut events = vec![
+        SessionEvent::Answer(AnswerRecord {
+            lane: Lane::Main,
+            key: answer.message_id.clone(),
+            at: answer.at,
+            model: answer.model.clone(),
+            speed: Speed::Standard,
+            usage: answer.usage,
+            reported_cost: reported_cost(answer.reported_cost),
+            started: Some(answer.at),
+            completed: answer.completed,
+        }),
+        SessionEvent::Model {
+            lane: Lane::Main,
+            model: answer.model.clone(),
+        },
+        touch(Lane::Main, answer.at),
+    ];
+    if let Some(child) = child {
+        events.push(touch(Lane::Child(child.to_string()), answer.at));
+    }
+    events
+}
+
+fn busy_event(lane: &Lane, busy: DateTime<Utc>, restarts: bool) -> SessionEvent {
+    if restarts {
+        SessionEvent::RestartTurn {
+            lane: lane.clone(),
+            at: busy,
+        }
+    } else {
+        SessionEvent::Turn {
+            lane: lane.clone(),
+            event: TurnEvent::Open(busy),
+        }
+    }
+}
+
+fn row_events(row: &OpenCodeSessionRow, lane: Lane, restarts: bool) -> Vec<SessionEvent> {
+    let mut events = vec![SessionEvent::Totals {
+        lane: lane.clone(),
+        totals: row.totals.clone(),
+    }];
+    if let Some(title) = non_empty(row.title.as_deref()) {
+        events.push(SessionEvent::Title {
+            lane: lane.clone(),
+            title: title.to_string(),
+        });
+    }
+    if let (Lane::Main, Some(directory)) = (&lane, non_empty(row.directory.as_deref())) {
+        events.push(SessionEvent::Cwd(directory.to_string()));
+    }
+    if let Some(busy) = row.busy {
+        events.push(busy_event(&lane, busy, restarts));
+        if let Some(idle) = row.idle.filter(|idle| *idle >= busy) {
+            events.push(SessionEvent::Turn {
+                lane: lane.clone(),
+                event: TurnEvent::Close(idle),
+            });
+        }
+    }
+    events.push(SessionEvent::Hold {
+        lane,
+        held: row_is_busy(row.busy, row.idle),
+    });
+    events
+}
+
+#[derive(Debug, Default)]
+pub struct OpenCodeStore {
+    sessions: BTreeMap<String, Session>,
+    parents: HashMap<String, String>,
+    known: HashMap<String, LastRun>,
+}
+
+impl OpenCodeStore {
+    pub fn clear(&mut self) {
+        self.sessions.clear();
+        self.parents.clear();
+        self.known.clear();
+    }
+
+    pub fn apply_session(&mut self, row: OpenCodeSessionRow) {
+        let parent = row
+            .parent_id
+            .as_deref()
+            .filter(|parent| *parent != row.id)
+            .map(|parent| self.resolve_parent(parent));
+        let previous = self.known.insert(row.id.clone(), (row.busy, row.idle));
+        let restarts = restarts_after(previous, row.busy);
+        let (target, lane) = match parent {
+            Some(parent) => {
+                self.adopt_child(&row.id, &parent);
+                (parent, Lane::Child(row.id.clone()))
+            }
+            None => (row.id.clone(), Lane::Main),
+        };
+        self.entry(&target)
+            .apply_events(row_events(&row, lane, restarts));
+    }
+
+    fn adopt_child(&mut self, child_id: &str, parent: &str) {
+        self.parents
+            .insert(child_id.to_string(), parent.to_string());
+        if let Some(child) = self.sessions.remove(child_id) {
+            self.entry(parent).absorb(&child);
+        }
+    }
+
+    pub fn apply_answer(&mut self, answer: OpenCodeAnswer) {
+        let id = answer.session_id.clone();
+        let parent = self.resolve_parent(&id);
+        let child = (parent != id).then_some(id.as_str());
+        self.entry(&parent)
+            .apply_events(answer_events(&answer, child));
+    }
+
+    pub fn sessions(&self) -> impl Iterator<Item = &Session> {
+        self.sessions.values()
+    }
+
+    pub fn forget_inactive(&mut self, before: DateTime<Utc>, now: DateTime<Utc>) -> usize {
+        let stale: Vec<String> = self
+            .sessions
+            .values()
+            .filter(|session| {
+                session.running_since(now).is_none()
+                    && session.last_activity().is_none_or(|last| last < before)
+            })
+            .map(|session| session.id().to_string())
+            .collect();
+        for id in &stale {
+            self.sessions.remove(id);
+            self.known.remove(id);
+            self.parents.remove(id);
+        }
+        for session in self.sessions.values_mut() {
+            session.forget_answers_before(before);
+        }
+        self.parents
+            .retain(|_, parent| self.sessions.contains_key(parent));
+        self.known
+            .retain(|id, _| self.sessions.contains_key(id) || self.parents.contains_key(id));
+        self.parents.shrink_to_fit();
+        self.known.shrink_to_fit();
+        stale.len()
+    }
+
+    fn entry(&mut self, id: &str) -> &mut Session {
+        self.sessions
+            .entry(id.to_string())
+            .or_insert_with(|| Session::new(Provider::OpenCode, id.to_string()))
+    }
+
+    fn resolve_parent(&self, id: &str) -> String {
+        let mut current = id.to_string();
+        let mut hops = 0;
+        while let Some(parent) = self.parents.get(&current) {
+            if parent == &current || hops >= 8 {
+                break;
+            }
+            current = parent.clone();
+            hops += 1;
+        }
+        current
+    }
+}
+
+#[cfg(test)]
+mod tests;

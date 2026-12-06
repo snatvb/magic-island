@@ -4,8 +4,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::session::Stream;
 use crate::store::{LogFile, classify_path};
+use magic_island_core::session::Lane;
 
 pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Vec<PathBuf>> {
     let mut directories = vec![root.to_path_buf()];
@@ -43,7 +43,7 @@ pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Ve
             let is_main = matches!(
                 classify_path(root, &path, &[]),
                 LogFile::Session {
-                    stream: Stream::Main,
+                    stream: Lane::Main,
                     ..
                 }
             );
@@ -72,7 +72,7 @@ pub fn ingest_order(root: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Ve
         if matches!(
             classify_path(root, &path, &[]),
             LogFile::Session {
-                stream: Stream::Main,
+                stream: Lane::Main,
                 ..
             }
         ) {
@@ -91,7 +91,7 @@ pub struct StreamPaths {
 
 pub fn group_by_stream(root: &Path, paths: Vec<PathBuf>) -> Vec<StreamPaths> {
     let mut groups: Vec<StreamPaths> = Vec::new();
-    let mut position_by_stream: HashMap<(String, Stream), usize> = HashMap::new();
+    let mut position_by_stream: HashMap<(String, Lane), usize> = HashMap::new();
     for path in paths {
         let LogFile::Session {
             session_id, stream, ..

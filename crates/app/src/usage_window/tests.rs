@@ -409,7 +409,7 @@ fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
     let (events, seen) = mpsc::channel();
     panel.attach_sender(events);
     panel.refresh();
-    assert_eq!(seen.try_recv(), Ok(DataEvent::OpenCodeChanged));
+    assert_eq!(seen.try_recv(), Ok(DataEvent::Refresh));
     assert_eq!(
         seen.try_recv(),
         Ok(DataEvent::UsageRequested(UsagePeriod::Days30))
@@ -2229,7 +2229,7 @@ fn refresh_wakes_the_limits_once_and_requests_data_and_the_open_period() {
     );
     assert_eq!(
         seen.try_recv(),
-        Ok(DataEvent::OpenCodeChanged),
+        Ok(DataEvent::Refresh),
         "the data thread was not told to reload"
     );
     assert_eq!(
@@ -2254,7 +2254,7 @@ fn refresh_with_the_window_closed_reloads_data_but_requests_no_usage() {
     assert_eq!(woken.try_recv(), Ok(()), "the limits thread was not woken");
     assert_eq!(
         seen.try_recv(),
-        Ok(DataEvent::OpenCodeChanged),
+        Ok(DataEvent::Refresh),
         "a closed window must still reload the data"
     );
     assert!(
@@ -2275,7 +2275,7 @@ fn refresh_after_the_window_was_closed_requests_no_usage() {
     window.hide().expect("the window hides");
     while seen.try_recv().is_ok() {}
     panel.refresh();
-    assert_eq!(seen.try_recv(), Ok(DataEvent::OpenCodeChanged));
+    assert_eq!(seen.try_recv(), Ok(DataEvent::Refresh));
     assert!(
         seen.try_recv().is_err(),
         "a closed window must not request usage"
@@ -2293,7 +2293,7 @@ fn refresh_without_a_running_limits_thread_only_skips_the_wake() {
     panel.refresh();
     assert_eq!(
         seen.try_recv(),
-        Ok(DataEvent::OpenCodeChanged),
+        Ok(DataEvent::Refresh),
         "the data thread was not told to reload"
     );
     assert_eq!(

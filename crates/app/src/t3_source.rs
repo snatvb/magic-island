@@ -6,7 +6,7 @@ use rusqlite::params;
 use magic_island_core::island::SessionLink;
 use magic_island_core::session::Provider;
 
-use crate::opencode_source::open_read_only;
+use magic_island_agent_opencode::open_read_only;
 
 const KNOWN_PROVIDERS: [(&str, Provider); 3] = [
     ("claudeAgent", Provider::Claude),

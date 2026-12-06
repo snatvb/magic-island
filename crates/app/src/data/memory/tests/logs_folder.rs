@@ -1,15 +1,20 @@
 use crate::data::backfill::collect_backfill_days;
 use crate::data::tests::*;
+use crate::data::watch::Watches;
 use crate::data::*;
+use chrono::TimeDelta;
+use magic_island_core::ledger::day_bounds;
+use magic_island_core::period::memory_floor;
+#[cfg(windows)]
+use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 
 #[test]
 fn a_logs_root_missing_during_the_backfill_stores_zero_days() {
     let root = TempRoot::missing("root-missing");
     let days = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         utc("2026-11-22T00:00:00Z"),
@@ -22,7 +27,7 @@ fn a_logs_root_missing_during_the_backfill_stores_zero_days() {
     );
     assert!(days[0].1.rows.is_empty(), "{:?}", days[0].1.rows);
     assert!(
-        days[0].1.claude_absent,
+        days[0].1.is_absent(Provider::Claude),
         "a zero day written while the folder was away must be marked, \
              so it is recaptured when the folder appears"
     );
@@ -34,9 +39,7 @@ fn an_unreadable_logs_root_during_the_backfill_stores_no_complete_days() {
     let root = TempRoot::new("root-denied-backfill");
     let _denied = DeniedFolder::new(&root.path);
     let days = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         utc("2026-11-22T00:00:00Z"),
@@ -129,7 +132,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
         memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
-    let mut watch = LogsWatch::new(root.path.clone(), None, sender);
+    let mut watch = Watches::new(source.watch_specs(), sender);
     source
         .cold_scan()
         .expect("a missing folder reads as no Claude, not as an error");
@@ -139,16 +142,16 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
         .backfill_dates;
     let since = day_bounds(dates[0], &Utc).0;
     let in_flight = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         since,
         &dates,
     );
     assert!(
-        in_flight.iter().all(|(_, day)| day.claude_absent),
+        in_flight
+            .iter()
+            .all(|(_, day)| day.is_absent(Provider::Claude)),
         "the fixture must start with the folder away"
     );
     old_log(&root);
@@ -163,7 +166,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
             .as_ref()
             .and_then(|ledger| ledger.stored_day(*date, &Utc));
         assert!(
-            stored.is_none_or(|day| !day.claude_absent),
+            stored.is_none_or(|day| !day.is_absent(Provider::Claude)),
             "{date} stayed marked absent in the ledger although the folder was back"
         );
     }
@@ -200,7 +203,7 @@ fn a_logs_folder_that_appears_after_this_weeks_days_were_captured_is_not_left_at
         memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
-    let mut watch = LogsWatch::new(root.path.clone(), None, sender);
+    let mut watch = Watches::new(source.watch_specs(), sender);
     source
         .cold_scan()
         .expect("a missing folder reads as no Claude, not as an error");
@@ -241,7 +244,7 @@ fn a_logs_folder_that_appears_after_the_backfill_ran_is_not_left_at_zero() {
         memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
-    let mut watch = LogsWatch::new(root.path.clone(), None, sender);
+    let mut watch = Watches::new(source.watch_specs(), sender);
     source
         .cold_scan()
         .expect("a missing folder reads as no Claude, not as an error");

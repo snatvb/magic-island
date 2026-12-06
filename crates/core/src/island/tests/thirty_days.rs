@@ -1,6 +1,7 @@
+use crate::session::script::{Script, Step};
 use chrono::TimeDelta;
+use std::collections::BTreeSet;
 
-use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     OPUS, assistant, dollars, finished, full_ledger, ledgered_in, push, share_prices, tz, usage,
     utc, within,
@@ -50,10 +51,12 @@ fn a_session_known_only_to_the_ledger_is_a_cold_row_on_thirty_days() {
 fn a_stored_ledger_day_wins_and_memory_fills_the_days_it_lacks() {
     let now = "2026-12-02T12:00:00Z";
     let mut mixed = Session::new(Provider::Claude, "mixed".to_string());
+    let mut mixed_script = Script::default();
     push(
         &mut mixed,
+        &mut mixed_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-11-20T09:59:00Z"),
             },
             assistant(
@@ -63,7 +66,7 @@ fn a_stored_ledger_day_wins_and_memory_fills_the_days_it_lacks() {
                 true,
                 dollars(5),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-01T09:59:00Z"),
             },
             assistant(
@@ -93,7 +96,7 @@ fn a_stored_ledger_day_wins_and_memory_fills_the_days_it_lacks() {
                 unreported: usage(dollars(3)),
                 reported_usd: 0.0,
             }],
-            claude_absent: false,
+            absent: BTreeSet::new(),
             sessions: Vec::new(),
         },
     );
@@ -163,10 +166,12 @@ fn a_hidden_session_known_only_to_the_ledger_counts_without_a_row() {
 fn an_unknown_day_leaves_the_month_empty_and_rows_keep_what_is_known() {
     let now = "2026-12-02T12:00:00Z";
     let mut kept = Session::new(Provider::Claude, "kept".to_string());
+    let mut kept_script = Script::default();
     push(
         &mut kept,
+        &mut kept_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-11-13T09:59:00Z"),
             },
             assistant(
@@ -176,7 +181,7 @@ fn an_unknown_day_leaves_the_month_empty_and_rows_keep_what_is_known() {
                 true,
                 dollars(2),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
             },
             assistant(

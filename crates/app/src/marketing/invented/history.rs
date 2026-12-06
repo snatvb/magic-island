@@ -1,5 +1,5 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use magic_island_core::claude::record::ClaudeRecord;
+use magic_island_agent_claude::record::ClaudeRecord;
 use magic_island_core::ledger::{Ledger, LedgerDay, LedgerRow, day_bounds};
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_core::session::{Provider, Session};
@@ -89,14 +89,11 @@ fn history_row(prices: &PriceTable, provider: Provider, model: &str, spend: f64)
 fn history_day(prices: &PriceTable, date: NaiveDate, usd: f64) -> LedgerDay {
     let (start, end) = day_bounds(date, &Utc);
     LedgerDay {
-        start,
-        end,
         rows: HISTORY_SPLIT
             .iter()
             .map(|(provider, model, share)| history_row(prices, *provider, model, usd * share))
             .collect(),
-        claude_absent: false,
-        sessions: Vec::new(),
+        ..LedgerDay::empty(start, end)
     }
 }
 

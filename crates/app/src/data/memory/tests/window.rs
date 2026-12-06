@@ -1,5 +1,6 @@
 use crate::data::tests::*;
 use crate::data::*;
+use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_core::period::Period;
 use magic_island_core::session::Provider;
 use std::sync::atomic::Ordering;
@@ -49,14 +50,14 @@ fn forget_old_drops_sessions_past_the_seven_days_and_keeps_the_current_row() {
 fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
     let root = TempRoot::new("opencode-uptime");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "long",
         ms("2026-11-29T23:50:00Z"),
         None,
         ms("2026-11-29T23:55:00Z"),
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 4.0,
             input: 1_000_000,
             output: 0,
@@ -75,7 +76,9 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
     );
 
     let (seconds, clock) = movable_clock(utc("2026-11-29T23:56:00Z"));
-    let mut since_sunday = root.source(clock).with_opencode(db.clone());
+    let mut since_sunday = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     since_sunday.cold_scan().expect("the scan succeeds");
     seconds.store(utc("2026-11-30T00:01:00Z").timestamp(), Ordering::SeqCst);
     since_sunday.forget_old();
@@ -93,10 +96,12 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
         "2026-11-30T00:03:00Z",
     );
     seconds.store(utc("2026-11-30T00:05:00Z").timestamp(), Ordering::SeqCst);
-    since_sunday.read_opencode(OpencodeRead::New);
+    since_sunday.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-30T00:05:00Z"));
-    let mut since_monday = root.source(clock).with_opencode(db.clone());
+    let mut since_monday = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     since_monday.cold_scan().expect("the scan succeeds");
 
     let row_cost = |source: &DataSource<Utc>| {
@@ -126,22 +131,22 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
 fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     let root = TempRoot::new("opencode-forget");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "idle_old",
         ms("2026-11-23T05:00:00Z"),
         Some(ms("2026-11-23T05:05:00Z")),
         ms("2026-11-23T05:05:00Z"),
     );
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "idle",
         ms("2026-11-25T05:00:00Z"),
         Some(ms("2026-11-25T05:05:00Z")),
         ms("2026-11-25T05:05:00Z"),
     );
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "live",
         ms("2026-11-30T11:55:00Z"),
@@ -150,7 +155,9 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     );
     drop(connection);
     let (seconds, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
-    let mut source = root.source(clock).with_opencode(db);
+    let mut source = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     source.cold_scan().expect("the scan succeeds");
     let before = source.snapshot();
     assert_eq!(before.rows.len(), 2, "{:?}", before.rows);
@@ -175,14 +182,14 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
 fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
     let root = TempRoot::new("rollover-unpriced");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "s",
         ms("2026-11-19T12:00:00Z"),
         Some(ms("2026-11-19T12:01:00Z")),
         ms("2026-11-19T12:01:00Z"),
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 0.0,
             input: 0,
             output: 0,
@@ -200,7 +207,9 @@ fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
         "2026-11-19T12:01:00Z",
     );
     let (seconds, clock) = movable_clock(utc("2026-11-20T10:05:00Z"));
-    let mut running = root.source(clock).with_opencode(db.clone());
+    let mut running = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     running.cold_scan().expect("the scan succeeds");
 
     completed_opus_answer(
@@ -218,10 +227,12 @@ fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
             .expect("the session resumes");
     seconds.store(utc("2026-11-25T10:05:00Z").timestamp(), Ordering::SeqCst);
     running.forget_old();
-    running.read_opencode(OpencodeRead::New);
+    running.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut restarted = root.source(clock).with_opencode(db);
+    let mut restarted = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     restarted.cold_scan().expect("the restart reads");
 
     assert!(
@@ -241,15 +252,15 @@ fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
 fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
     let root = TempRoot::new("k5d-second-read");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let sunday = ms("2026-11-29T10:00:00Z");
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "long",
         sunday,
         Some(sunday + 1_000),
         sunday + 1_000,
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 4.0,
             input: 1_000_000,
             output: 0,
@@ -260,7 +271,7 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
         },
     );
     let million = r#"{"input":1000000,"output":0}"#;
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "sun",
         "long",
@@ -271,13 +282,15 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
     );
 
     let (seconds, clock) = movable_clock(utc("2026-11-29T12:00:00Z"));
-    let mut source = root.source(clock).with_opencode(db.clone());
+    let mut source = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     source.cold_scan().expect("the Sunday scan reads");
     let sunday_row = k5d_row_cost(&source);
     assert!(within(sunday_row, 4.0), "Sunday row: {sunday_row:?}");
 
     let monday = ms("2026-11-30T08:00:00Z");
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "mon",
         "long",
@@ -295,7 +308,7 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
         .expect("the session runs on Monday");
     seconds.store(utc("2026-11-30T09:00:00Z").timestamp(), Ordering::SeqCst);
     source.forget_old();
-    source.read_opencode(OpencodeRead::New);
+    source.read_all_agents();
     let monday_row = k5d_row_cost(&source);
     assert!(within(monday_row, 8.0), "Monday row: {monday_row:?}");
 
@@ -304,7 +317,9 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
     let week = source.snapshot().week_usd;
 
     let (_, clock) = movable_clock(utc("2026-11-30T09:00:00Z"));
-    let mut restarted = root.source(clock).with_opencode(db.clone());
+    let mut restarted = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     restarted.cold_scan().expect("the restart reads");
     let restarted_row = k5d_row_cost(&restarted);
     eprintln!(
@@ -328,15 +343,15 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
 fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
     let root = TempRoot::new("k5d-resumed");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let october = ms("2026-10-10T10:00:00Z");
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "old",
         october,
         Some(october + 1_000),
         october + 1_000,
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 4.0,
             input: 1_000_000,
             output: 0,
@@ -347,7 +362,7 @@ fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
         },
     );
     let million = r#"{"input":1000000,"output":0}"#;
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "oct",
         "old",
@@ -358,11 +373,13 @@ fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
     );
 
     let (seconds, clock) = movable_clock(utc("2026-11-25T09:00:00Z"));
-    let mut running = root.source(clock).with_opencode(db.clone());
+    let mut running = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     running.cold_scan().expect("the Wednesday start reads");
 
     let now = ms("2026-11-25T10:00:00Z");
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "nov",
         "old",
@@ -380,10 +397,12 @@ fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
         .expect("the session runs again on Wednesday");
     seconds.store(utc("2026-11-25T10:05:00Z").timestamp(), Ordering::SeqCst);
     running.forget_old();
-    running.read_opencode(OpencodeRead::New);
+    running.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut restarted = root.source(clock).with_opencode(db);
+    let mut restarted = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     restarted.cold_scan().expect("the restart reads");
 
     let running_row = k5d_row_cost(&running);

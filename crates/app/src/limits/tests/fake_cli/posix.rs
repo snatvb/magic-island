@@ -2,13 +2,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{Step, TempDir};
-use crate::limits::UsageCommand;
+use magic_island_core::agent::ProbeCommand;
 
-pub fn command(dir: &TempDir, _name: &str, steps: &[Step]) -> UsageCommand {
+pub fn command(dir: &TempDir, _name: &str, steps: &[Step]) -> ProbeCommand {
     let pid_file = dir.path.join("pid.txt");
     let mut lines = vec![format!("echo $$ > {}", quote_path(&pid_file))];
     lines.extend(steps.iter().map(render));
-    UsageCommand {
+    ProbeCommand {
         program: PathBuf::from("sh"),
         args: vec!["-c".to_string(), lines.join("\n")],
         working_dir: dir.path.clone(),

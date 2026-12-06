@@ -1,5 +1,5 @@
 pub mod activation;
-pub mod claude;
+pub mod agent;
 pub mod color;
 pub mod cursor;
 pub mod hover;
@@ -10,15 +10,12 @@ pub mod menu;
 pub mod model_name;
 pub mod money;
 pub mod motion;
-pub mod opencode;
 pub mod period;
 pub mod pricing;
-pub mod scan;
 pub mod screen;
 pub mod session;
 pub mod settings;
 pub mod spring;
-pub mod store;
 pub mod tail;
 #[cfg(test)]
 mod test_zone;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/win", "crates/mac", "crates/app"]
+members = ["crates/core", "crates/win", "crates/mac", "crates/app", "crates/agent-claude", "crates/agent-opencode"]
 exclude = ["vendor/softbuffer"]
 
 [workspace.package]
@@ -9,6 +9,8 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+magic-island-agent-claude = { path = "crates/agent-claude" }
+magic-island-agent-opencode = { path = "crates/agent-opencode" }
 magic-island-core = { path = "crates/core" }
 magic-island-win = { path = "crates/win" }
 magic-island-mac = { path = "crates/mac" }

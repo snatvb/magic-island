@@ -1,14 +1,19 @@
 use crate::data::tests::*;
 use crate::data::*;
+use chrono::TimeDelta;
+use magic_island_agent_opencode::OpenCodeSpec;
+use magic_island_core::period::memory_floor;
 use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 
 fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
     let root = TempRoot::new(name);
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-29T23:00:00Z"),
@@ -26,7 +31,7 @@ fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
     let (seconds, clock) = movable_clock(evening);
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: filled_ledger(
@@ -41,7 +46,7 @@ fn opencode_midnight(name: &str, finished: &str, read_at: &str) {
 
     completed_opus_answer(&connection, "m2", "s1", "2026-11-29T23:59:40Z", finished);
     seconds.store(utc(read_at).timestamp(), Ordering::SeqCst);
-    source.read_opencode(OpencodeRead::New);
+    source.read_all_agents();
     seconds.store(utc("2026-11-30T00:31:00Z").timestamp(), Ordering::SeqCst);
     source.maintain_ledger();
 
@@ -75,11 +80,11 @@ fn an_opencode_answer_read_before_midnight_stays_in_sunday() {
 fn opencode_lock(name: &str, locked: bool) {
     let root = TempRoot::new(name);
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     connection
         .execute_batch("pragma journal_mode = delete")
         .expect("the journal switches to delete");
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-22T10:00:00Z"),
@@ -97,7 +102,7 @@ fn opencode_lock(name: &str, locked: bool) {
     let (_, clock) = movable_clock(now);
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: filled_ledger(
@@ -144,26 +149,26 @@ fn a_backfill_without_an_opencode_lock_reads_opencode() {
 
 fn locked_opencode_db(root: &TempRoot) -> (PathBuf, rusqlite::Connection) {
     let db = root.path.join("opencode.db");
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     connection
         .execute_batch("pragma journal_mode = delete;")
         .expect("rollback journal");
     let at = ms("2026-11-22T10:00:00Z");
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "ses_far",
         at,
         Some(at + 60_000),
         at + 60_000,
     );
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "m_far",
         "ses_far",
         "assistant",
         at,
         at + 1_000,
-        &crate::opencode_source::fixtures::answer_data(
+        &magic_island_agent_opencode::fixtures::answer_data(
             at,
             Some(at + 1_000),
             "claude-opus-5-5",
@@ -179,7 +184,7 @@ fn month_with_opencode(root: &TempRoot, db: &Path) -> DataSource<Utc> {
     let (_, clock) = movable_clock(now);
     let mut source = root
         .source(clock)
-        .with_opencode(db.to_path_buf())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.to_path_buf())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[far_day()]),
@@ -253,7 +258,7 @@ fn backfill_month_with_db(name: &str, db: Option<&str>) -> Option<f64> {
     if let Some(file) = db {
         let path = root.path.join("oc").join(file);
         fs::create_dir_all(path.parent().expect("a parent")).expect("the folder exists");
-        source = source.with_opencode(path);
+        source = source.with_agent(Arc::new(OpenCodeSpec::new(path)));
     }
     let mut source = source.with_ledger(LedgerConfig {
         path: None,
@@ -287,29 +292,35 @@ fn a_run_without_any_opencode_backfills_the_claude_days() {
 fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
     let root = TempRoot::new(name);
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let created = "2026-11-30T23:50:00Z";
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms(created),
         None,
         ms(created),
     );
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "m1",
         "s1",
         "assistant",
         ms(created),
         ms(created),
-        &crate::opencode_source::fixtures::answer_data(ms(created), None, "claude-opus-5-5", 0, 0),
+        &magic_island_agent_opencode::fixtures::answer_data(
+            ms(created),
+            None,
+            "claude-opus-5-5",
+            0,
+            0,
+        ),
     );
     let evening = utc("2026-11-30T23:55:00Z");
     let (seconds, clock) = movable_clock(evening);
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: filled_ledger(
@@ -327,7 +338,7 @@ fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
                 "update session_message set time_updated = ?1, data = ?2 where id = 'm1'",
                 rusqlite::params![
                     ms(at),
-                    crate::opencode_source::fixtures::answer_data(
+                    magic_island_agent_opencode::fixtures::answer_data(
                         ms(created),
                         Some(ms(at)),
                         "claude-opus-5-5",
@@ -349,14 +360,14 @@ fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
     if early {
         seconds.store(utc(completed).timestamp(), Ordering::SeqCst);
         finish(completed);
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
     }
     seconds.store(utc(capture).timestamp(), Ordering::SeqCst);
     source.maintain_ledger();
     if !early {
         seconds.store(utc(completed).timestamp(), Ordering::SeqCst);
         finish(completed);
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
     }
     let now = utc("2026-12-01T01:00:00Z");
     seconds.store(now.timestamp(), Ordering::SeqCst);
@@ -389,8 +400,8 @@ fn opencode_only(name: &str, ledger: Ledger, days: i64) -> (Option<f64>, f64, us
     let root = TempRoot::missing(name);
     let folder = TempRoot::new(&format!("{name}-oc"));
     let db = folder.path.join("opencode.db");
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-30T10:00:00Z"),
@@ -409,7 +420,7 @@ fn opencode_only(name: &str, ledger: Ledger, days: i64) -> (Option<f64>, f64, us
     let (seconds, clock) = movable_clock(start);
     let mut source = root
         .source(clock)
-        .with_opencode(db)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)))
         .with_ledger(LedgerConfig {
             path: None,
             ledger,
