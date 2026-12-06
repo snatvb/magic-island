@@ -2435,6 +2435,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-island-agent-codex"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "magic-island-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "magic-island-agent-opencode"
 version = "0.2.0"
 dependencies = [
