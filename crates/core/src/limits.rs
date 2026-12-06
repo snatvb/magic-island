@@ -11,9 +11,25 @@ pub enum LimitKind {
     Month,
 }
 
+const PLAN_WINDOWS: [LimitKind; 3] = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month];
+
 impl LimitKind {
     pub fn per_model(&self) -> bool {
         matches!(self, LimitKind::SevenDayModel(_))
+    }
+
+    pub fn minutes(&self) -> u32 {
+        match self {
+            LimitKind::FiveHour => 5 * 60,
+            LimitKind::SevenDay | LimitKind::SevenDayModel(_) => 7 * 24 * 60,
+            LimitKind::Month => 30 * 24 * 60,
+        }
+    }
+
+    pub fn of_plan_window(minutes: u32) -> Option<LimitKind> {
+        PLAN_WINDOWS
+            .into_iter()
+            .find(|kind| kind.minutes() == minutes)
     }
 }
 
@@ -110,8 +126,6 @@ mod tests {
 
     const NOW: &str = "2026-11-30T12:00:00+00:00";
     const RESETS_OK: &str = "2026-12-01T12:00:00+00:00";
-    const FIVE_HOUR_MINUTES: u32 = 300;
-    const SEVEN_DAY_MINUTES: u32 = 10080;
 
     fn utc(instant: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(instant)
@@ -141,7 +155,7 @@ mod tests {
         window(
             LimitKind::FiveHour,
             used_percent,
-            FIVE_HOUR_MINUTES,
+            LimitKind::FiveHour.minutes(),
             resets_at,
         )
     }
@@ -150,9 +164,28 @@ mod tests {
         window(
             LimitKind::SevenDay,
             used_percent,
-            SEVEN_DAY_MINUTES,
+            LimitKind::SevenDay.minutes(),
             resets_at,
         )
+    }
+
+    #[test]
+    fn each_kind_has_its_window_length() {
+        let rows = [
+            (LimitKind::FiveHour, 300, Some(LimitKind::FiveHour)),
+            (LimitKind::SevenDay, 10080, Some(LimitKind::SevenDay)),
+            (
+                LimitKind::SevenDayModel("opus".to_string()),
+                10080,
+                Some(LimitKind::SevenDay),
+            ),
+            (LimitKind::Month, 43200, Some(LimitKind::Month)),
+        ];
+        for (kind, minutes, plan_window) in rows {
+            assert_eq!(kind.minutes(), minutes, "{kind:?}");
+            assert_eq!(LimitKind::of_plan_window(minutes), plan_window, "{kind:?}");
+        }
+        assert_eq!(LimitKind::of_plan_window(60), None);
     }
 
     #[test]
@@ -237,7 +270,7 @@ mod tests {
             window(
                 LimitKind::SevenDayModel("opus".to_string()),
                 23.0,
-                SEVEN_DAY_MINUTES,
+                LimitKind::SevenDay.minutes(),
                 RESETS_OK,
             ),
             five_hour(23.0, RESETS_OK),
