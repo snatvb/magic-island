@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,7 +9,7 @@ use chrono::{DateTime, Utc};
 use crate::names::{ThreadNames, index_path};
 use crate::store::CodexStore;
 use magic_island_core::agent::{
-    Agent, AgentError, ChangeFilter, ChangeKind, ReadReport, ReadWindow, WatchSpec,
+    Agent, AgentError, ChangeFilter, ChangeKind, FileReads, ReadReport, ReadWindow, WatchSpec,
 };
 use magic_island_core::files::modified_since;
 use magic_island_core::session::{Provider, Session};
@@ -38,7 +37,7 @@ pub struct CodexAgent {
     home: PathBuf,
     store: CodexStore,
     names: ThreadNames,
-    failed_reads: HashSet<PathBuf>,
+    reads: FileReads,
 }
 
 impl CodexAgent {
@@ -47,24 +46,13 @@ impl CodexAgent {
             home,
             store: CodexStore::new(),
             names: ThreadNames::default(),
-            failed_reads: HashSet::new(),
-        }
-    }
-
-    fn note_log_read(&mut self, path: &Path, outcome: io::Result<bool>) {
-        match outcome {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                self.failed_reads.insert(path.to_path_buf());
-            }
-            _ => {
-                self.failed_reads.remove(path);
-            }
+            reads: FileReads::default(),
         }
     }
 
     fn ingest_logged(&mut self, path: &Path) {
         let outcome = self.store.ingest(path);
-        self.note_log_read(path, outcome);
+        self.reads.note(path, &outcome);
     }
 
     fn apply_thread_names(&mut self) {
@@ -122,7 +110,7 @@ impl Agent for CodexAgent {
     }
 
     fn read_window(&mut self, window: ReadWindow) -> Result<ReadReport, AgentError> {
-        self.failed_reads.clear();
+        self.reads.clear();
         let since = SystemTime::from(window.since);
         let mut paths = rollout_paths(&sessions_dir(&self.home), since)?;
         paths.extend(rollout_paths(&archived_dir(&self.home), since)?);
@@ -150,13 +138,13 @@ impl Agent for CodexAgent {
     }
 
     fn retry_failed(&mut self) {
-        for path in self.failed_reads.clone() {
+        for path in self.reads.to_retry() {
             self.ingest_logged(&path);
         }
     }
 
     fn complete(&self) -> bool {
-        self.failed_reads.is_empty()
+        self.reads.complete()
     }
 }
 

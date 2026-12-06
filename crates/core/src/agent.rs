@@ -1,4 +1,6 @@
+mod file_reads;
 mod program;
+pub use file_reads::*;
 pub use program::*;
 
 use std::fmt;
