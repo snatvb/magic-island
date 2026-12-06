@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use super::*;
 use crate::record::CodexMeta;
 use magic_island_core::pricing::TokenUsage;
+use magic_island_core::session::{Provider, Session};
 
 enum Step {
     Record(Lane, CodexRecord),
@@ -154,4 +155,34 @@ fn answer_fields_follow_lane_state() {
         }
         assert_eq!(last, expected, "{name}");
     }
+}
+
+#[test]
+fn a_subagent_keeps_the_waiting_main_turn_running_past_ten_minutes() {
+    let sub = Lane::Subagent("sub".to_string());
+    let mut steps = vec![
+        (Lane::Main, turn_context("gpt-test", Speed::Standard)),
+        (Lane::Main, CodexRecord::TaskStarted { at: at("10:00:00") }),
+        (Lane::Main, usage_record("10:01:00", "resp_p1")),
+        (sub.clone(), turn_context("gpt-test", Speed::Standard)),
+        (sub.clone(), CodexRecord::TaskStarted { at: at("10:01:00") }),
+    ];
+    for (minute, response_id) in [(4, "c1"), (7, "c2"), (10, "c3"), (13, "c4"), (16, "c5")] {
+        steps.push((
+            sub.clone(),
+            usage_record(&format!("10:{minute:02}:00"), response_id),
+        ));
+    }
+    steps.push((Lane::Main, CodexRecord::Input { at: at("10:16:00") }));
+    steps.push((Lane::Main, usage_record("10:17:00", "resp_p2")));
+    let mut session = Session::new(Provider::Codex, "session".to_string());
+    let mut log = CodexLog::default();
+    for (lane, record) in steps {
+        session.apply_events(log.events(&lane, record));
+    }
+    assert_eq!(
+        session.turn().running_since(at("10:18:00")),
+        Some(at("10:00:00"))
+    );
+    assert_eq!(session.running_since(at("10:18:00")), Some(at("10:00:00")));
 }

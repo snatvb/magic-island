@@ -26,6 +26,12 @@ struct TurnContext {
 
 impl CodexLog {
     pub fn events(&mut self, lane: &Lane, record: CodexRecord) -> Vec<SessionEvent> {
+        let mut events: Vec<SessionEvent> = waiting_main_touch(lane, &record).into_iter().collect();
+        events.extend(self.record_events(lane, record));
+        events
+    }
+
+    fn record_events(&mut self, lane: &Lane, record: CodexRecord) -> Vec<SessionEvent> {
         match record {
             CodexRecord::Meta(meta) => main_cwd(lane, meta.cwd),
             CodexRecord::TurnContext { model, speed, .. } => self.turn_context(lane, model, speed),
@@ -95,6 +101,25 @@ impl CodexLog {
             completed: Some(at),
         };
         vec![SessionEvent::Answer(answer), touch]
+    }
+}
+
+fn waiting_main_touch(lane: &Lane, record: &CodexRecord) -> Option<SessionEvent> {
+    if *lane == Lane::Main {
+        return None;
+    }
+    let at = record_at(record)?;
+    Some(turn(&Lane::Main, TurnEvent::Touch(at)))
+}
+
+fn record_at(record: &CodexRecord) -> Option<DateTime<Utc>> {
+    match record {
+        CodexRecord::TurnContext { at, .. }
+        | CodexRecord::TaskStarted { at }
+        | CodexRecord::TaskEnded { at }
+        | CodexRecord::Input { at }
+        | CodexRecord::Usage { at, .. } => Some(*at),
+        CodexRecord::Meta(_) | CodexRecord::Ignored => None,
     }
 }
 
