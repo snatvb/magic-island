@@ -122,7 +122,9 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let mut sessions = Vec::new();
         let mut failure = None;
         for slot in &mut self.agents {
-            match slot.agent.read_window(window) {
+            let outcome = slot.agent.read_window(window);
+            log_agent_warning(slot.agent.as_mut());
+            match outcome {
                 Ok(report) => {
                     files += report.files;
                     sessions.extend(report.sessions.map(|count| (slot.spec.provider(), count)));

@@ -1,9 +1,9 @@
 use super::*;
-use crate::island::{Memory, SnapshotInput, build_snapshot};
-use crate::period::Period;
-use crate::pricing::PriceTable;
-use crate::settings::SpeedWindows;
 use chrono::Utc;
+use magic_island_core::island::{Memory, SnapshotInput, build_snapshot};
+use magic_island_core::period::Period;
+use magic_island_core::pricing::PriceTable;
+use magic_island_core::settings::SpeedWindows;
 
 fn stamp(text: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(text)
@@ -276,9 +276,9 @@ fn override_beats_the_reported_price() {
     let mut prices = PriceTable::embedded();
     prices.set_overrides(std::collections::BTreeMap::from([(
         "gateway/qwen3.8-flash-next".to_string(),
-        crate::pricing::ModelPrice {
+        magic_island_core::pricing::ModelPrice {
             input: 2.0,
-            ..crate::pricing::ModelPrice::default()
+            ..magic_island_core::pricing::ModelPrice::default()
         },
     )]));
     let cost = session(&store, "s1").cost_total(&prices);
@@ -848,9 +848,9 @@ fn an_own_price_never_re_prices_the_session_cost_opencode_reported() {
     let mut prices = PriceTable::embedded();
     prices.set_overrides(std::collections::BTreeMap::from([(
         "gateway/qwen3.8-flash-next".to_string(),
-        crate::pricing::ModelPrice {
+        magic_island_core::pricing::ModelPrice {
             input: 1.0,
-            ..crate::pricing::ModelPrice::default()
+            ..magic_island_core::pricing::ModelPrice::default()
         },
     )]));
     let cost = session(&store, "s1").cost_total(&prices);
@@ -901,9 +901,9 @@ fn session_totals_without_a_model_use_the_reported_cost_and_never_a_price() {
     let mut prices = PriceTable::embedded();
     prices.set_overrides(std::collections::BTreeMap::from([(
         "claude-opus-5-5".to_string(),
-        crate::pricing::ModelPrice {
+        magic_island_core::pricing::ModelPrice {
             input: 9.0,
-            ..crate::pricing::ModelPrice::default()
+            ..magic_island_core::pricing::ModelPrice::default()
         },
     )]));
     let session = session(&store, "s1");

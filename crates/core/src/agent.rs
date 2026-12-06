@@ -88,4 +88,7 @@ pub trait Agent: Send {
     fn unchanged(&self) -> bool {
         true
     }
+    fn take_warning(&mut self) -> Option<String> {
+        None
+    }
 }

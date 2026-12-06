@@ -10,7 +10,6 @@ pub mod menu;
 pub mod model_name;
 pub mod money;
 pub mod motion;
-pub mod opencode;
 pub mod period;
 pub mod pricing;
 pub mod screen;

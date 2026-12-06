@@ -35,8 +35,6 @@ mod marketing;
 mod notch_ears_tests;
 mod odometer;
 mod offscreen;
-mod opencode_agent;
-mod opencode_source;
 #[cfg(test)]
 mod pill_centre_tests;
 mod placement;

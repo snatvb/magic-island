@@ -3,9 +3,11 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::pricing::{Speed, TokenUsage};
-use crate::session::{AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals};
-use crate::turn::TurnEvent;
+use magic_island_core::pricing::{Speed, TokenUsage};
+use magic_island_core::session::{
+    AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals,
+};
+use magic_island_core::turn::TurnEvent;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenCodeAnswer {
@@ -126,7 +128,7 @@ fn touch(lane: Lane, at: DateTime<Utc>) -> SessionEvent {
     }
 }
 
-pub(crate) fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec<SessionEvent> {
+pub fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec<SessionEvent> {
     let mut events = vec![
         SessionEvent::Answer(AnswerRecord {
             lane: Lane::Main,

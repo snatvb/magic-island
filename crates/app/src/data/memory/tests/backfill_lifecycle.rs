@@ -1,5 +1,5 @@
 use super::*;
-use crate::opencode_agent::OpenCodeSpec;
+use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_core::ledger::day_bounds;
 use magic_island_core::period::memory_floor;
 use std::fs;

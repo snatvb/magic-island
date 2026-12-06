@@ -430,7 +430,7 @@ impl Session {
         index
     }
 
-    pub(crate) fn forget_answers_before(&mut self, before: DateTime<Utc>) {
+    pub fn forget_answers_before(&mut self, before: DateTime<Utc>) {
         let before = before.timestamp();
         for lane in self.answer_lanes.values_mut() {
             lane.forget_before(before);
@@ -484,7 +484,7 @@ impl Session {
         totals.into_iter().collect()
     }
 
-    pub(crate) fn absorb(&mut self, child: &Session) {
+    pub fn absorb(&mut self, child: &Session) {
         if let Some(lane) = child.answer_lanes.get(&Lane::Main) {
             for (hash, stored) in lane.in_order() {
                 let name = &child.model_ids[stored.model as usize];

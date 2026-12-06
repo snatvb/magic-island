@@ -6,10 +6,9 @@ use chrono::{DateTime, Utc};
 use magic_island_core::agent::{
     Agent, AgentError, AgentSpec, ChangeKind, History, ReadReport, ReadWindow, WatchSpec,
 };
-use magic_island_core::opencode::OpenCodeStore;
 use magic_island_core::session::{Provider, Session};
 
-use crate::opencode_source::{ChangeStamp, OpenCodeReader, OpenCodeRows, change_stamp};
+use crate::{ChangeStamp, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenCodeSpec {
@@ -62,6 +61,7 @@ pub struct OpenCodeAgent {
     reader: Option<OpenCodeReader>,
     stamp: Option<ChangeStamp>,
     warned: bool,
+    warning: Option<String>,
     #[cfg(test)]
     reads: usize,
 }
@@ -80,6 +80,7 @@ impl OpenCodeAgent {
             reader: None,
             stamp: None,
             warned: false,
+            warning: None,
             #[cfg(test)]
             reads: 0,
         }
@@ -136,7 +137,7 @@ impl OpenCodeAgent {
 
     fn warn_once(&mut self, error: &str) {
         if !self.warned {
-            log_line!("opencode: {error}");
+            self.warning = Some(format!("opencode: {error}"));
             self.warned = true;
         }
     }
@@ -195,6 +196,10 @@ impl Agent for OpenCodeAgent {
     fn unchanged(&self) -> bool {
         let current = change_stamp(&self.db);
         current.is_some() && self.stamp == current
+    }
+
+    fn take_warning(&mut self) -> Option<String> {
+        self.warning.take()
     }
 }
 
