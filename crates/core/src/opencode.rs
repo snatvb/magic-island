@@ -129,6 +129,7 @@ fn touch(lane: Lane, at: DateTime<Utc>) -> SessionEvent {
 pub(crate) fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec<SessionEvent> {
     let mut events = vec![
         SessionEvent::Answer(AnswerRecord {
+            lane: Lane::Main,
             key: answer.message_id.clone(),
             at: answer.at,
             model: answer.model.clone(),
@@ -138,10 +139,14 @@ pub(crate) fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec
             started: Some(answer.at),
             completed: answer.completed,
         }),
+        SessionEvent::Model {
+            lane: Lane::Main,
+            model: answer.model.clone(),
+        },
         touch(Lane::Main, answer.at),
     ];
     if let Some(child) = child {
-        events.push(touch(Lane::Side(child.to_string()), answer.at));
+        events.push(touch(Lane::Child(child.to_string()), answer.at));
     }
     events
 }
@@ -215,7 +220,7 @@ impl OpenCodeStore {
         let (target, lane) = match parent {
             Some(parent) => {
                 self.adopt_child(&row.id, &parent);
-                (parent, Lane::Side(row.id.clone()))
+                (parent, Lane::Child(row.id.clone()))
             }
             None => (row.id.clone(), Lane::Main),
         };

@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 
+use super::answers::key_hash;
 use super::message::StoredMessage;
 use super::{Session, unpriced_totals};
 use crate::pricing::{Speed, TokenUsage};
@@ -8,7 +9,8 @@ use crate::turn::{TurnEvent, TurnState};
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Lane {
     Main,
-    Side(String),
+    Subagent(String),
+    Child(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +21,7 @@ pub struct SessionTotals {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnswerRecord {
+    pub lane: Lane,
     pub key: String,
     pub at: DateTime<Utc>,
     pub model: String,
@@ -35,6 +38,10 @@ pub enum SessionEvent {
     Title {
         lane: Lane,
         title: String,
+    },
+    Model {
+        lane: Lane,
+        model: String,
     },
     Totals {
         lane: Lane,
@@ -53,6 +60,7 @@ pub enum SessionEvent {
         held: bool,
     },
     Answer(AnswerRecord),
+    ResetLane(Lane),
 }
 
 impl Session {
@@ -63,36 +71,35 @@ impl Session {
                 lane: Lane::Main,
                 title,
             } => self.title = Some(title),
-            SessionEvent::Title {
-                lane: Lane::Side(child),
-                title,
-            } => {
-                self.child_titles.insert(child, title);
+            SessionEvent::Title { lane, title } => {
+                self.lane_titles.insert(lane, title);
+            }
+            SessionEvent::Model {
+                lane: Lane::Main,
+                model,
+            } => self.model = Some(model),
+            SessionEvent::Model { lane, model } => {
+                self.lane_models.insert(lane, model);
             }
             SessionEvent::Totals {
                 lane: Lane::Main,
                 totals,
             } => self.totals = Some(totals.unwrap_or_else(unpriced_totals)),
-            SessionEvent::Totals {
-                lane: Lane::Side(child),
-                totals,
-            } => {
-                self.children
-                    .insert(child, totals.unwrap_or_else(unpriced_totals));
+            SessionEvent::Totals { lane, totals } => {
+                self.lane_totals
+                    .insert(lane, totals.unwrap_or_else(unpriced_totals));
             }
             SessionEvent::Turn { lane, event } => self.lane_turn(&lane).apply(event),
             SessionEvent::RestartTurn {
                 lane: Lane::Main,
                 at,
             } => self.turn = restarted_turn(at),
-            SessionEvent::RestartTurn {
-                lane: Lane::Side(child),
-                at,
-            } => {
-                self.side_turns.insert(child, restarted_turn(at));
+            SessionEvent::RestartTurn { lane, at } => {
+                self.side_turns.insert(lane, restarted_turn(at));
             }
             SessionEvent::Hold { lane, held } => self.lane_turn(&lane).hold(held),
             SessionEvent::Answer(answer) => self.store_answer(answer),
+            SessionEvent::ResetLane(lane) => self.reset_lane(lane),
         }
     }
 
@@ -102,16 +109,15 @@ impl Session {
         }
     }
 
-    fn lane_turn(&mut self, lane: &Lane) -> &mut TurnState {
+    pub(super) fn lane_turn(&mut self, lane: &Lane) -> &mut TurnState {
         match lane {
             Lane::Main => &mut self.turn,
-            Lane::Side(child) => self.side_turn(child),
+            other => self.side_turns.entry(other.clone()).or_default(),
         }
     }
 
-    fn store_answer(&mut self, answer: AnswerRecord) {
+    pub(super) fn store_answer(&mut self, answer: AnswerRecord) {
         let model = self.remember_model(&answer.model);
-        self.model = Some(answer.model);
         let stored = StoredMessage::new(
             answer.at,
             model,
@@ -121,7 +127,29 @@ impl Session {
             answer.started.map(|at| at.timestamp_millis()),
             answer.completed.map(|at| at.timestamp_millis()),
         );
-        self.answers.insert(answer.key, stored);
+        self.answer_lanes
+            .entry(answer.lane)
+            .or_default()
+            .put(key_hash(&answer.key), stored);
+    }
+
+    fn reset_lane(&mut self, lane: Lane) {
+        self.answer_lanes.remove(&lane);
+        self.claude_lanes.remove(&lane);
+        match lane {
+            Lane::Main => {
+                self.title = None;
+                self.cwd = None;
+                self.model = None;
+                self.turn = TurnState::default();
+            }
+            other => {
+                self.side_turns.remove(&other);
+                self.lane_models.remove(&other);
+                self.lane_titles.remove(&other);
+                self.lane_totals.remove(&other);
+            }
+        }
     }
 }
 

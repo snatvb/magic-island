@@ -427,7 +427,7 @@ fn a_side_turn_of_a_registered_subagent_is_not_the_sessions_own_turn() {
 fn a_side_turn_without_a_stream_counts_as_the_sessions_own_turn() {
     let mut session = new_session();
     session.apply_event(SessionEvent::Turn {
-        lane: Lane::Side("t3-member".to_string()),
+        lane: Lane::Child("t3-member".to_string()),
         event: TurnEvent::Open(at(10, 0, 0)),
     });
     assert_eq!(

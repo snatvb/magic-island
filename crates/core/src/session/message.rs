@@ -59,13 +59,6 @@ impl StoredMessage {
         }
     }
 
-    pub(super) fn extend_to(&mut self, at: DateTime<Utc>) {
-        let candidate = offset_from(self.at * 1_000, Some(at.timestamp_millis()));
-        if candidate != NO_OFFSET && candidate > self.ended_offset_ms {
-            self.ended_offset_ms = candidate;
-        }
-    }
-
     fn started_ms(&self) -> Option<i64> {
         self.moment(self.started_offset_ms)
     }

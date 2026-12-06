@@ -249,11 +249,11 @@ fn a_thread_counts_its_busy_opencode_sub_sessions_beside_the_main_turn() {
             ],
         );
         session.apply_event(SessionEvent::Turn {
-            lane: Lane::Side("ses_c1".to_string()),
+            lane: Lane::Child("ses_c1".to_string()),
             event: TurnEvent::Open(now - TimeDelta::seconds(40)),
         });
         session.apply_event(SessionEvent::Turn {
-            lane: Lane::Side("ses_c2".to_string()),
+            lane: Lane::Child("ses_c2".to_string()),
             event: TurnEvent::Open(now - TimeDelta::seconds(30)),
         });
         session
@@ -287,19 +287,19 @@ fn busy_opencode_sub_sessions_show_as_child_rows_matching_the_count() {
             ],
         );
         session.apply_event(SessionEvent::Turn {
-            lane: Lane::Side("ses_c1".to_string()),
+            lane: Lane::Child("ses_c1".to_string()),
             event: TurnEvent::Open(now - TimeDelta::seconds(40)),
         });
         session.apply_event(SessionEvent::Turn {
-            lane: Lane::Side("ses_c2".to_string()),
+            lane: Lane::Child("ses_c2".to_string()),
             event: TurnEvent::Open(now - TimeDelta::seconds(30)),
         });
         session.apply_event(SessionEvent::Title {
-            lane: Lane::Side("ses_c1".to_string()),
+            lane: Lane::Child("ses_c1".to_string()),
             title: "explore the parser".to_string(),
         });
         session.apply_event(SessionEvent::Totals {
-            lane: Lane::Side("ses_c1".to_string()),
+            lane: Lane::Child("ses_c1".to_string()),
             totals: Some(SessionTotals {
                 model: Some("gateway/qwen3.8-flash-next".to_string()),
                 reported_cost: 0.25,
