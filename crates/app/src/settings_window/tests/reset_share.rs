@@ -1,4 +1,5 @@
 use super::*;
+use magic_island_core::session::Provider;
 
 #[test]
 fn reset_position_writes_the_default_position_to_the_file() {
@@ -92,13 +93,14 @@ fn the_limits_from_control_starts_at_the_saved_source_and_saves_each_click() {
     panel.attach(&window);
     assert_eq!(
         state(&window).get_limits_from(),
-        LimitsFrom::Claude.index() as i32,
+        LimitsFrom::Agent(Provider::Claude).index() as i32,
         "the file says Claude and the control starts elsewhere"
     );
     for (index, source, word) in [
         (0, LimitsFrom::MostSpent, "most_spent"),
-        (1, LimitsFrom::Claude, "claude"),
-        (2, LimitsFrom::Codex, "codex"),
+        (1, LimitsFrom::Agent(Provider::Claude), "claude"),
+        (2, LimitsFrom::Agent(Provider::OpenCode), "opencode"),
+        (3, LimitsFrom::Agent(Provider::Codex), "codex"),
     ] {
         state(&window).invoke_limits_from_changed(index);
         assert_eq!(

@@ -17,7 +17,7 @@ macro_rules! providers {
 providers!(Claude, OpenCode, Codex);
 
 impl Provider {
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
             Provider::OpenCode => "OpenCode",
@@ -25,7 +25,7 @@ impl Provider {
         }
     }
 
-    pub fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             Provider::Claude => "claude",
             Provider::OpenCode => "opencode",

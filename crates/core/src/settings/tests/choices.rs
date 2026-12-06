@@ -115,7 +115,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     );
     assert_eq!(
         labels::<LimitsFrom>(),
-        ["Most spent", "Claude", "Codex"].map(str::to_string)
+        ["Most spent", "Claude", "OpenCode", "Codex"].map(str::to_string)
     );
     assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
     assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
@@ -170,8 +170,9 @@ fn every_limit_ring_mode_round_trips_as_a_lowercase_word() {
 fn every_limits_from_choice_round_trips_as_a_word() {
     for (word, source) in [
         ("most_spent", LimitsFrom::MostSpent),
-        ("claude", LimitsFrom::Claude),
-        ("codex", LimitsFrom::Codex),
+        ("claude", LimitsFrom::Agent(Provider::Claude)),
+        ("opencode", LimitsFrom::Agent(Provider::OpenCode)),
+        ("codex", LimitsFrom::Agent(Provider::Codex)),
     ] {
         let settings = Settings {
             limits_from: source,
@@ -187,10 +188,15 @@ fn every_limits_from_choice_round_trips_as_a_word() {
 }
 
 #[test]
-fn limits_from_maps_to_a_provider() {
-    assert_eq!(LimitsFrom::MostSpent.provider(), None);
-    assert_eq!(LimitsFrom::Claude.provider(), Some(Provider::Claude));
-    assert_eq!(LimitsFrom::Codex.provider(), Some(Provider::Codex));
+fn the_limits_source_offers_most_spent_then_every_provider() {
+    let offered: Vec<Option<Provider>> = LimitsFrom::ALL
+        .iter()
+        .map(|source| source.provider())
+        .collect();
+    let expected: Vec<Option<Provider>> = std::iter::once(None)
+        .chain(Provider::ALL.map(Some))
+        .collect();
+    assert_eq!(offered, expected);
 }
 
 #[test]
