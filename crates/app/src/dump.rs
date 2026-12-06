@@ -46,7 +46,7 @@ pub fn render_snapshot(
             render_row(&mut text, "  sub", child);
         }
     }
-    render_bars(&mut text, snapshot);
+    render_bars(&mut text, &snapshot.bars);
     render_rings(&mut text, snapshot, mode, outer);
     let _ = writeln!(
         text,
@@ -318,47 +318,6 @@ mod tests {
             text.contains(
                 "row claude running since=2026-11-25T06:05:00Z last=2026-11-25T06:12:00Z cost=$4.50 model=opus name=My thread\n  sub opencode running since=2026-11-25T06:09:00Z last=2026-11-25T06:12:00Z cost=$2.50 model=qwen3.8-flash-next name=qwen\n"
             ),
-            "{text}"
-        );
-    }
-
-    #[test]
-    fn bars_render_kind_remaining_time_left_pace_and_reset() {
-        let mut snapshot = empty_snapshot();
-        snapshot.bars = vec![
-            bar(
-                LimitKind::FiveHour,
-                40.0,
-                60.0,
-                PaceVerdict::Under,
-                "2026-11-25T10:00:00Z",
-            ),
-            bar(
-                LimitKind::SevenDay,
-                70.0,
-                50.0,
-                PaceVerdict::Ahead,
-                "2026-11-25T10:00:00Z",
-            ),
-            bar(
-                LimitKind::SevenDayModel("opus".to_string()),
-                20.0,
-                50.0,
-                PaceVerdict::OnTrack,
-                "2026-11-25T10:00:00Z",
-            ),
-        ];
-        let text = dump(&snapshot);
-        assert!(
-            text.contains("bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n"),
-            "{text}"
-        );
-        assert!(
-            text.contains("bar seven-day remaining=70.0 time_left=50.0 pace=ahead resets=2026-11-25T10:00:00Z\n"),
-            "{text}"
-        );
-        assert!(
-            text.contains("bar seven-day:opus remaining=20.0 time_left=50.0 pace=on-track resets=2026-11-25T10:00:00Z\n"),
             "{text}"
         );
     }

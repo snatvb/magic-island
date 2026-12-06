@@ -14,8 +14,8 @@ fn kind_name(kind: &LimitKind) -> String {
     }
 }
 
-pub(super) fn render_bars(text: &mut String, snapshot: &IslandSnapshot) {
-    for bar in &snapshot.bars {
+pub(super) fn render_bars(text: &mut String, bars: &[LimitBar]) {
+    for bar in bars {
         render_bar(text, bar);
     }
 }
@@ -95,5 +95,53 @@ fn render_single(text: &mut String, side: Option<&LimitRing>) {
         None => {
             let _ = writeln!(text, "ring -");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, Utc};
+
+    fn bar(kind: LimitKind, remaining: f64, time_left: f64, verdict: PaceVerdict) -> LimitBar {
+        LimitBar {
+            kind,
+            remaining_percent: remaining,
+            time_left_percent: time_left,
+            verdict,
+            resets_at: DateTime::parse_from_rfc3339("2026-11-25T10:00:00Z")
+                .expect("valid timestamp")
+                .with_timezone(&Utc),
+        }
+    }
+
+    #[test]
+    fn bars_render_kind_remaining_time_left_pace_and_reset() {
+        let mut text = String::new();
+        render_bars(
+            &mut text,
+            &[
+                bar(LimitKind::FiveHour, 40.0, 60.0, PaceVerdict::Under),
+                bar(LimitKind::SevenDay, 70.0, 50.0, PaceVerdict::Ahead),
+                bar(
+                    LimitKind::SevenDayModel("opus".to_string()),
+                    20.0,
+                    50.0,
+                    PaceVerdict::OnTrack,
+                ),
+            ],
+        );
+        assert!(
+            text.contains("bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("bar seven-day remaining=70.0 time_left=50.0 pace=ahead resets=2026-11-25T10:00:00Z\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("bar seven-day:opus remaining=20.0 time_left=50.0 pace=on-track resets=2026-11-25T10:00:00Z\n"),
+            "{text}"
+        );
     }
 }
