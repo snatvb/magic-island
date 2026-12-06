@@ -306,7 +306,7 @@ component TypeLegend inherits Rectangle {
 
 component LimitStripItem inherits Rectangle {
     in property <UsageLimit> limit;
-    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 ? Theme.purple : Theme.purple-light;
+    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 || root.limit.kind == 3 ? Theme.purple : Theme.purple-light;
     property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
     height: strip-rows.preferred-height;
     strip-rows := VerticalLayout {

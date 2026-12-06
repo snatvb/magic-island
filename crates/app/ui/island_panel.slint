@@ -61,7 +61,7 @@ component BarText inherits HorizontalLayout {
 component LimitBar inherits Rectangle {
     in property <BarView> bar;
     height: 16px;
-    property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 ? Theme.purple : Theme.purple-light;
+    property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 || root.bar.kind == 3 ? Theme.purple : Theme.purple-light;
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
     HorizontalLayout {
         spacing: 8px;
