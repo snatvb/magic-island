@@ -1,6 +1,6 @@
-import { Theme, AgentIcon, RefreshIcon } from "common.slint";
+import { Theme, AgentIcon, AgentLabel, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
-import { BarView, LegendEntry, RowView, ShareSlice } from "island_types.slint";
+import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
 
 component ShadowedText inherits Rectangle {
@@ -206,7 +206,8 @@ export component IslandPanel inherits VerticalLayout {
     in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
     in property <string> font-family;
-    in property <[BarView]> bars;
+    in property <[LimitGroupView]> limit-groups;
+    in property <bool> limits-labelled;
     in property <bool> shares-visible;
     in property <[ShareSlice]> model-slices;
     in property <[ShareSlice]> agent-slices;
@@ -241,8 +242,15 @@ export component IslandPanel inherits VerticalLayout {
         font-size: 13px;
     }
     Rectangle { height: 1px; background: Theme.fill; }
-    for bar in root.bars : LimitBar { bar: bar; }
-    if root.bars.length == 0 : Text {
+    for group in root.limit-groups : VerticalLayout {
+        spacing: 6px;
+        if root.limits-labelled : AgentLabel {
+            provider: group.provider;
+            name: group.name;
+        }
+        for bar in group.bars : LimitBar { bar: bar; }
+    }
+    if root.limit-groups.length == 0 : Text {
         text: "Limits unavailable";
         color: Theme.secondary;
         font-size: 12px;

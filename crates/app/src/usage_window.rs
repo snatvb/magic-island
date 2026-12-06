@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::data::DataEvent;
 use crate::{
     AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry,
-    UsageLimit, UsageState, UsageType,
+    UsageState, UsageType,
 };
 
 mod curve;
@@ -39,7 +39,7 @@ pub const PERIODS: [UsagePeriod; 3] = [
 pub struct UsageShared {
     window: Option<slint::Weak<AppWindow>>,
     report: Option<UsageReport>,
-    limits: Vec<UsageLimit>,
+    limits: LimitStrip,
 }
 
 pub type UsageHandle = Arc<Mutex<UsageShared>>;
@@ -89,7 +89,7 @@ impl UsagePanel {
             shared.window = Some(window.as_weak());
             shared.limits.clone()
         };
-        state(window).set_limits(model(limits));
+        show_limits(window, &limits);
         self.request(window);
     }
 

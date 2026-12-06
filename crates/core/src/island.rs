@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
 use crate::ledger::Ledger;
-use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::model_name::short_model;
 use crate::period::{Period, PeriodWindow};
 use crate::pricing::PriceTable;
@@ -12,6 +11,7 @@ use crate::settings::SpeedWindows;
 
 #[cfg(test)]
 mod fixtures;
+mod limit_bars;
 mod month;
 mod rows;
 mod speed;
@@ -19,6 +19,7 @@ mod speed;
 mod tests;
 mod threads;
 
+pub use limit_bars::*;
 pub use month::*;
 use month::{DayRule, MonthScan};
 pub use rows::*;
@@ -52,29 +53,6 @@ pub struct SessionRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct LimitBar {
-    pub kind: LimitKind,
-    pub remaining_percent: f64,
-    pub time_left_percent: f64,
-    pub verdict: PaceVerdict,
-    pub resets_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct LimitRing {
-    pub kind: LimitKind,
-    pub used_percent: f64,
-    pub time_left_percent: f64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct LimitRings {
-    pub five_hour: Option<LimitRing>,
-    pub week: Option<LimitRing>,
-    pub fuller: Option<LimitRing>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Share {
     pub label: String,
     pub usd: f64,
@@ -88,8 +66,7 @@ pub struct IslandSnapshot {
     pub combined: Option<f64>,
     pub period: Period,
     pub rows: Vec<SessionRow>,
-    pub bars: Vec<LimitBar>,
-    pub model_bars: Vec<LimitBar>,
+    pub limit_groups: Vec<LimitGroup>,
     pub rings: LimitRings,
     pub today_usd: f64,
     pub week_usd: f64,
@@ -114,7 +91,7 @@ pub struct SessionLink {
 pub struct SnapshotInput<'a, Tz: TimeZone> {
     pub links: &'a [SessionLink],
     pub prices: &'a PriceTable,
-    pub limits: &'a [LimitWindow],
+    pub limits: SnapshotLimits<'a>,
     pub now: DateTime<Utc>,
     pub tz: &'a Tz,
     pub windows: SpeedWindows,
@@ -283,43 +260,13 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
 
     let rows = ordered_rows(candidates);
 
-    let bars = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month]
-        .into_iter()
-        .filter_map(|kind| {
-            limits
-                .iter()
-                .find(|window| window.kind == kind)
-                .map(|window| limit_bar(window, now))
-        })
-        .collect();
-    let model_bars = limits
-        .iter()
-        .filter(|window| matches!(window.kind, LimitKind::SevenDayModel(_)))
-        .map(|window| limit_bar(window, now))
-        .collect();
-
-    let ring_of = |kind: LimitKind| -> Option<LimitRing> {
-        let same_kind: Vec<LimitWindow> = limits
-            .iter()
-            .filter(|window| window.kind == kind)
-            .cloned()
-            .collect();
-        most_spent(&same_kind).map(|window| limit_ring(window, now))
-    };
-    let rings = LimitRings {
-        five_hour: ring_of(LimitKind::FiveHour),
-        week: ring_of(LimitKind::SevenDay).or_else(|| ring_of(LimitKind::Month)),
-        fuller: most_spent(limits).map(|window| limit_ring(window, now)),
-    };
-
     IslandSnapshot {
         collapsed,
         live_tokens_per_second,
         combined,
         rows,
-        bars,
-        model_bars,
-        rings,
+        limit_groups: limits.groups(now),
+        rings: limits.rings(now),
         period,
         today_usd,
         week_usd,
@@ -341,31 +288,6 @@ fn window_usd(sessions: &[&Session], prices: &PriceTable, window: PeriodWindow) 
         .iter()
         .map(|session| session.cost_between(prices, window.start, window.end))
         .sum()
-}
-
-fn limit_bar(window: &LimitWindow, now: DateTime<Utc>) -> LimitBar {
-    let computed = pace(window, now);
-    LimitBar {
-        kind: window.kind.clone(),
-        remaining_percent: computed.remaining_percent,
-        time_left_percent: computed.time_left_percent,
-        verdict: computed.verdict,
-        resets_at: window.resets_at,
-    }
-}
-
-fn limit_ring(window: &LimitWindow, now: DateTime<Utc>) -> LimitRing {
-    LimitRing {
-        kind: window.kind.clone(),
-        used_percent: window.used_percent,
-        time_left_percent: pace(window, now).time_left_percent,
-    }
-}
-
-impl IslandSnapshot {
-    pub fn usage_window_bars(&self) -> Vec<LimitBar> {
-        self.bars.iter().chain(&self.model_bars).cloned().collect()
-    }
 }
 
 fn add_model_shares(

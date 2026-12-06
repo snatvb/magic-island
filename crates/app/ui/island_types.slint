@@ -24,6 +24,12 @@ export struct BarView {
     resets: string,
 }
 
+export struct LimitGroupView {
+    provider: string,
+    name: string,
+    bars: [BarView],
+}
+
 export struct ShareSlice {
     commands: string,
     colour: color,

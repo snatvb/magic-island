@@ -49,7 +49,7 @@ impl UsagePage {
     }
 
     pub fn show(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>, report: UsageReport) {
-        push_limits(&self.handle, &snapshot.usage_window_bars(), now);
+        push_limits(&self.handle, &snapshot.limit_groups, now);
         deliver(&self.handle, report);
     }
 

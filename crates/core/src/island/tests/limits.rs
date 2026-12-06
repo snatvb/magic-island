@@ -1,5 +1,9 @@
-use crate::island::fixtures::{snapshot, utc};
+use crate::island::fixtures::{snapshot, snapshot_from, utc};
 use crate::island::*;
+use crate::limits::{LimitKind, LimitWindow, PaceVerdict};
+use crate::session::Provider;
+use crate::settings::SpeedWindows;
+use std::collections::BTreeMap;
 
 fn five_hour(used_percent: f64, resets_at: &str) -> LimitWindow {
     LimitWindow {
@@ -42,6 +46,15 @@ fn fixture_windows() -> Vec<LimitWindow> {
     ]
 }
 
+fn plan_bars(snapshot: &IslandSnapshot) -> Vec<LimitBar> {
+    snapshot
+        .limit_groups
+        .iter()
+        .flat_map(LimitGroup::plan_bars)
+        .cloned()
+        .collect()
+}
+
 fn model_window(name: &str, used_percent: f64) -> LimitWindow {
     LimitWindow {
         kind: LimitKind::SevenDayModel(name.to_string()),
@@ -56,9 +69,9 @@ fn bars_follow_five_hour_then_seven_day_whatever_the_input_order() {
     let five = five_hour(50.0, "2026-11-30T14:30:00Z");
     let seven = seven_day(20.0, "2026-12-04T00:00:00Z");
     let snapshot = snapshot(&[], &[seven, five], "2026-11-30T12:00:00Z", 0);
-    assert_eq!(snapshot.bars.len(), 2);
+    assert_eq!(plan_bars(&snapshot).len(), 2);
     assert_eq!(
-        snapshot.bars[0],
+        plan_bars(&snapshot)[0],
         LimitBar {
             kind: LimitKind::FiveHour,
             remaining_percent: 50.0,
@@ -68,7 +81,7 @@ fn bars_follow_five_hour_then_seven_day_whatever_the_input_order() {
         }
     );
     assert_eq!(
-        snapshot.bars[1],
+        plan_bars(&snapshot)[1],
         LimitBar {
             kind: LimitKind::SevenDay,
             remaining_percent: 80.0,
@@ -83,8 +96,8 @@ fn bars_follow_five_hour_then_seven_day_whatever_the_input_order() {
 fn a_missing_window_is_skipped_in_bars() {
     let five = five_hour(50.0, "2026-11-30T14:30:00Z");
     let snapshot = snapshot(&[], &[five], "2026-11-30T12:00:00Z", 0);
-    assert_eq!(snapshot.bars.len(), 1);
-    assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
+    assert_eq!(plan_bars(&snapshot).len(), 1);
+    assert_eq!(plan_bars(&snapshot)[0].kind, LimitKind::FiveHour);
 }
 
 #[test]
@@ -93,17 +106,17 @@ fn a_ring_carries_the_same_time_left_as_the_bar_of_its_window() {
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
     let five_hour = snapshot.rings.five_hour.as_ref().expect("five hour ring");
     assert!(
-        (five_hour.time_left_percent - snapshot.bars[0].time_left_percent).abs() < 1e-9,
+        (five_hour.time_left_percent - plan_bars(&snapshot)[0].time_left_percent).abs() < 1e-9,
         "{:?} against {:?}",
         five_hour.time_left_percent,
-        snapshot.bars[0].time_left_percent
+        plan_bars(&snapshot)[0].time_left_percent
     );
     let week = snapshot.rings.week.as_ref().expect("week ring");
     assert!(
-        (week.time_left_percent - snapshot.bars[1].time_left_percent).abs() < 1e-9,
+        (week.time_left_percent - plan_bars(&snapshot)[1].time_left_percent).abs() < 1e-9,
         "{:?} against {:?}",
         week.time_left_percent,
-        snapshot.bars[1].time_left_percent
+        plan_bars(&snapshot)[1].time_left_percent
     );
     assert!(
         (week.time_left_percent - 100.0 * 133.0 / 168.0).abs() < 1e-3,
@@ -126,9 +139,9 @@ fn ring_shape(ring: &Option<LimitRing>) -> Option<(LimitKind, f64)> {
 fn fixture_limits_give_two_bars_and_the_five_hour_ring() {
     let limits = fixture_windows();
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
-    assert_eq!(snapshot.bars.len(), 2);
-    assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
-    assert_eq!(snapshot.bars[1].kind, LimitKind::SevenDay);
+    assert_eq!(plan_bars(&snapshot).len(), 2);
+    assert_eq!(plan_bars(&snapshot)[0].kind, LimitKind::FiveHour);
+    assert_eq!(plan_bars(&snapshot)[1].kind, LimitKind::SevenDay);
     assert_eq!(
         ring_shape(&snapshot.rings.five_hour),
         Some((LimitKind::FiveHour, 23.0))
@@ -147,7 +160,7 @@ fn the_ring_can_come_from_a_model_window() {
         model_window("fable", 95.0),
     ];
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
-    assert_eq!(snapshot.bars.len(), 2);
+    assert_eq!(plan_bars(&snapshot).len(), 2);
     assert_eq!(
         ring_shape(&snapshot.rings.fuller),
         Some((LimitKind::SevenDayModel("fable".to_string()), 95.0))
@@ -166,12 +179,15 @@ fn model_windows_reach_the_usage_window_but_not_the_island_bars() {
         model_window("fable", 95.0),
     ];
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
-    let island_kinds: Vec<LimitKind> = snapshot.bars.iter().map(|bar| bar.kind.clone()).collect();
+    let island_kinds: Vec<LimitKind> = plan_bars(&snapshot)
+        .iter()
+        .map(|bar| bar.kind.clone())
+        .collect();
     assert_eq!(island_kinds, [LimitKind::FiveHour, LimitKind::SevenDay]);
-    let usage_kinds: Vec<LimitKind> = snapshot
-        .usage_window_bars()
-        .into_iter()
-        .map(|bar| bar.kind)
+    let usage_kinds: Vec<LimitKind> = snapshot.limit_groups[0]
+        .bars
+        .iter()
+        .map(|bar| bar.kind.clone())
         .collect();
     assert_eq!(
         usage_kinds,
@@ -181,7 +197,7 @@ fn model_windows_reach_the_usage_window_but_not_the_island_bars() {
             LimitKind::SevenDayModel("fable".to_string()),
         ]
     );
-    let fable = &snapshot.model_bars[0];
+    let fable = &snapshot.limit_groups[0].bars[2];
     assert!((fable.remaining_percent - 5.0).abs() < 1e-9);
     assert_eq!(fable.resets_at, utc("2026-12-06T12:00:00+00:00"));
 }
@@ -190,7 +206,7 @@ fn model_windows_reach_the_usage_window_but_not_the_island_bars() {
 fn model_windows_alone_give_no_bars() {
     let limits = vec![model_window("opus", 90.0)];
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
-    assert!(snapshot.bars.is_empty());
+    assert!(plan_bars(&snapshot).is_empty());
     assert_eq!(
         ring_shape(&snapshot.rings.fuller),
         Some((LimitKind::SevenDayModel("opus".to_string()), 90.0))
@@ -266,8 +282,8 @@ fn month(used_percent: f64, resets_at: &str) -> LimitWindow {
 fn a_month_window_alone_is_the_only_bar_and_fills_the_week_ring() {
     let limits = vec![month(40.0, "2026-12-20T00:00:00Z")];
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
-    assert_eq!(snapshot.bars.len(), 1);
-    assert_eq!(snapshot.bars[0].kind, LimitKind::Month);
+    assert_eq!(plan_bars(&snapshot).len(), 1);
+    assert_eq!(plan_bars(&snapshot)[0].kind, LimitKind::Month);
     assert_eq!(
         ring_shape(&snapshot.rings.week),
         Some((LimitKind::Month, 40.0))
@@ -285,4 +301,79 @@ fn the_week_ring_keeps_the_seven_day_window_over_a_month() {
         ring_shape(&snapshot.rings.week),
         Some((LimitKind::SevenDay, 20.0))
     );
+}
+
+#[test]
+fn every_provider_with_windows_gets_a_group_while_the_rings_follow_the_choice() {
+    type Row = (
+        &'static [Provider],
+        Provider,
+        &'static [Provider],
+        LimitKind,
+    );
+    let rows: [Row; 3] = [
+        (
+            &[Provider::Claude],
+            Provider::Claude,
+            &[Provider::Claude],
+            LimitKind::FiveHour,
+        ),
+        (
+            &[Provider::Codex, Provider::Claude],
+            Provider::Claude,
+            &[Provider::Claude, Provider::Codex],
+            LimitKind::FiveHour,
+        ),
+        (
+            &[Provider::Claude, Provider::Codex],
+            Provider::Codex,
+            &[Provider::Claude, Provider::Codex],
+            LimitKind::Month,
+        ),
+    ];
+    for (reporting, choice, expected_groups, expected_fuller) in rows {
+        let by_provider: BTreeMap<Provider, Vec<LimitWindow>> = reporting
+            .iter()
+            .map(|provider| (*provider, provider_windows(*provider)))
+            .collect();
+        let limits = SnapshotLimits {
+            by_provider: &by_provider,
+            rings_from: Some(choice),
+        };
+        let snapshot = snapshot_from(
+            &[],
+            limits,
+            "2026-11-30T12:00:00Z",
+            0,
+            SpeedWindows::default(),
+        );
+        let groups: Vec<Provider> = snapshot
+            .limit_groups
+            .iter()
+            .map(|group| group.provider)
+            .collect();
+        assert_eq!(groups, expected_groups, "{choice:?}");
+        let claude = &snapshot.limit_groups[0];
+        let claude_kinds: Vec<LimitKind> = claude.bars.iter().map(|bar| bar.kind.clone()).collect();
+        assert_eq!(
+            claude_kinds,
+            [
+                LimitKind::FiveHour,
+                LimitKind::SevenDay,
+                LimitKind::SevenDayModel("fable".to_string()),
+            ]
+        );
+        assert_eq!(
+            snapshot.rings.fuller.map(|ring| ring.kind),
+            Some(expected_fuller),
+            "{choice:?}"
+        );
+    }
+}
+
+fn provider_windows(provider: Provider) -> Vec<LimitWindow> {
+    match provider {
+        Provider::Codex => vec![month(40.0, "2026-12-20T00:00:00Z")],
+        _ => fixture_windows(),
+    }
 }

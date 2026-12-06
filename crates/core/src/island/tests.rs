@@ -13,7 +13,7 @@ fn nothing_at_all_gives_an_empty_idle_snapshot() {
     let snapshot = snapshot(&[], &[], "2026-11-30T12:00:00Z", 0);
     assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
     assert!(snapshot.rows.is_empty());
-    assert!(snapshot.bars.is_empty());
+    assert!(snapshot.limit_groups.is_empty());
     assert_eq!(snapshot.rings, LimitRings::default());
     assert!(within(snapshot.today_usd, 0.0));
     assert!(within(snapshot.week_usd, 0.0));

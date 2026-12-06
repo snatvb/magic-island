@@ -1,10 +1,13 @@
 use super::*;
+use limit_strip::limit_groups;
+
+mod limit_strip;
 use crate::IslandWindow;
 use crate::Theme;
 use crate::app_window::Page;
 use crate::bridge;
 use chrono::{DateTime, Utc};
-use magic_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitRings};
+use magic_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitGroup, LimitRings};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::settings::{SharePeriod, ShareRings};
 use magic_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
@@ -1385,82 +1388,13 @@ fn bar(
     }
 }
 
-fn limit_bars() -> Vec<LimitBar> {
-    vec![
-        bar(LimitKind::FiveHour, 89.0, 25.0, "2026-12-04T13:26:00Z"),
-        bar(LimitKind::SevenDay, 64.0, 60.0, "2026-12-08T12:00:00Z"),
-        bar(
-            LimitKind::SevenDayModel("fable".to_string()),
-            42.0,
-            40.0,
-            "2026-12-06T12:30:00Z",
-        ),
-    ]
-}
-
-fn window_with_limits(bars: &[LimitBar]) -> (AppWindow, UsageHandle) {
-    let window = fresh_window();
-    let handle = usage_handle();
-    handle.lock().unwrap().window = Some(window.as_weak());
-    push_limits(&handle, bars, clock());
-    (window, handle)
-}
-
-#[test]
-fn the_strip_shows_one_compact_item_per_limit_bar() {
-    let (window, _) = window_with_limits(&limit_bars());
-    let limits = state(&window).get_limits();
-    assert_eq!(limits.row_count(), 3);
-    let five = limits.row_data(0).expect("the 5 h item");
-    assert_eq!(five.name, "5 h");
-    assert_eq!(five.resets, "26m");
-    assert_eq!(five.left_line, "89 % left · +11 % in 26m");
-    assert_eq!(five.remaining, 89.0);
-    assert_eq!(five.time_left, 25.0);
-    assert!(!five.low);
-    assert_eq!(limits.row_data(1).expect("the week item").name, "Week");
-    let model = limits.row_data(2).expect("the model week item");
-    assert_eq!(model.name, "Week · Fable");
-    assert_eq!(model.resets, "1d 23h");
-    assert_eq!(model.left_line, "42 % left · +58 % in 1d 23h");
-}
-
-#[test]
-fn a_new_snapshot_updates_the_limits_of_the_open_window() {
-    let (window, handle) = window_with_limits(&limit_bars());
-    let mut drained = limit_bars();
-    drained[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
-    push_limits(&handle, &drained, clock());
-    let five = state(&window)
-        .get_limits()
-        .row_data(0)
-        .expect("the 5 h item");
-    assert_eq!(five.left_line, "8 % left · +92 % in 1h 5m");
-    assert!(five.low, "8 % left must read as low");
-}
-
-#[test]
-fn the_strip_names_the_limits_as_not_known_yet() {
-    let (window, _) = window_with_limits(&[]);
-    assert_eq!(state(&window).get_limits().row_count(), 0);
-    state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
-    let ink = (130..170).any(|y| {
-        (SIDEBAR + 20..SIDEBAR + 160).any(|x| {
-            let pixel = &buffer[y * (712 + SIDEBAR) + x];
-            pixel.r.max(pixel.g).max(pixel.b) > 60
-        })
-    });
-    assert!(ink, "the strip shows no 'Limits not known yet' line");
-}
-
 #[test]
 fn the_strip_is_visible_above_the_content_at_the_real_size() {
     let window = shown(report());
     state(&window).set_loading(false);
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
-    push_limits(&handle, &limit_bars(), clock());
+    push_limits(&handle, &limit_groups(), clock());
     let buffer = crate::test_platform::render_last_window_to_buffer((712 + SIDEBAR) as u32, 620);
     let orange = |x: usize, y: usize| {
         let pixel = &buffer[y * (712 + SIDEBAR) + x];
@@ -1510,7 +1444,7 @@ fn window_at(
     let window = fresh_window();
     let handle = usage_handle();
     handle.lock().unwrap().window = Some(window.as_weak());
-    push_limits(&handle, &limit_bars(), clock());
+    push_limits(&handle, &limit_groups(), clock());
     state(&window).set_loading(false);
     state(&window).set_requested_period(period_index(report.period));
     render(&window, report);
@@ -1648,52 +1582,6 @@ fn the_tab_switch_offers_only_cost_and_tokens() {
         lit.is_empty(),
         "something is drawn right of the Cost · Tokens switch: {:?}",
         &lit[..lit.len().min(5)]
-    );
-}
-
-#[test]
-fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
-    let mut snapshot = plain_snapshot();
-    let mut bars = limit_bars();
-    snapshot.model_bars = bars.split_off(2);
-    snapshot.bars = bars;
-    let window = fresh_window();
-    let handle = usage_handle();
-    handle.lock().unwrap().window = Some(window.as_weak());
-    push_limits(&handle, &snapshot.usage_window_bars(), clock());
-    assert_eq!(
-        state(&window)
-            .get_limits()
-            .row_data(2)
-            .expect("the model week")
-            .name,
-        "Week · Fable"
-    );
-    state(&window).set_loading(false);
-    let buffer = crate::test_platform::render_last_window_to_buffer((560 + SIDEBAR) as u32, 700);
-    let five_hour_bar = (110..180)
-        .find(|&y| {
-            let pixel = &buffer[y * (560 + SIDEBAR) + SIDEBAR + 24];
-            pixel.r > 200 && pixel.g > 100 && pixel.b < 90
-        })
-        .expect("no 5 h bar in the strip");
-    let row = five_hour_bar + 2;
-    let mut bars: Vec<(usize, usize)> = Vec::new();
-    for x in SIDEBAR..(560 + SIDEBAR) {
-        if brightness(&buffer[row * (560 + SIDEBAR) + x]) <= 30 {
-            continue;
-        }
-        match bars.last_mut() {
-            Some(bar) if x <= bar.1 + 3 => bar.1 = x,
-            _ => bars.push((x, x)),
-        }
-    }
-    assert_eq!(bars.len(), 3, "the strip row shows {bars:?}");
-    let header_right = window.get_refresh_right().round() as usize;
-    assert!(
-        bars[2].1 < header_right,
-        "the third bar ends at {} past the header edge {header_right}",
-        bars[2].1
     );
 }
 
@@ -1873,7 +1761,7 @@ fn full_render_scrolled(
     report: &UsageReport,
     hovered: Option<usize>,
     scroll: f32,
-    limits: &[LimitBar],
+    limits: &[LimitGroup],
 ) -> Vec<slint::Rgb8Pixel> {
     let (window, panel) = attached(report, 1);
     push_limits(&panel.handle, limits, clock());
@@ -1980,7 +1868,7 @@ fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
         .window()
         .dispatch_event(WindowEvent::PointerExited);
     screen.redraw();
-    let first = limit_bars();
+    let first = limit_groups();
     push_limits(&screen.panel.handle, &first, clock());
     screen.redraw();
     assert_same_pixels(
@@ -1988,8 +1876,8 @@ fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
         &full_render_scrolled(&report, None, 0.0, &first),
         "after the first limits",
     );
-    let mut later = limit_bars();
-    later[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
+    let mut later = limit_groups();
+    later[0].bars[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
     for _ in 0..3 {
         push_limits(&screen.panel.handle, &later, clock());
         screen.redraw();
@@ -2158,8 +2046,7 @@ fn plain_snapshot() -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
-        bars: Vec::new(),
-        model_bars: Vec::new(),
+        limit_groups: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 12.5,
         week_usd: 120.0,

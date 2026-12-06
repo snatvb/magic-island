@@ -35,7 +35,7 @@ fn the_snapshot_shows_the_most_spent_provider() {
             snapshot.rings.fuller.as_ref().map(|ring| ring.used_percent),
             expected
         );
-        assert_eq!(snapshot.bars.is_empty(), expected.is_none());
+        assert_eq!(snapshot.limit_groups.is_empty(), expected.is_none());
     }
 }
 
@@ -81,8 +81,8 @@ fn set_limits_shows_a_ring_and_a_bar() {
     );
 
     let snapshot = source.snapshot();
-    assert_eq!(snapshot.bars.len(), 1);
-    assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);
+    assert_eq!(snapshot.limit_groups[0].bars.len(), 1);
+    assert_eq!(snapshot.limit_groups[0].bars[0].kind, LimitKind::FiveHour);
     let five_hour = snapshot.rings.five_hour.as_ref().expect("five hour ring");
     assert_eq!(five_hour.kind, LimitKind::FiveHour);
     assert_eq!(five_hour.used_percent, 60.0);
@@ -118,7 +118,7 @@ fn replacing_limits_with_an_empty_list_empties_the_snapshot() {
     source.set_limits(Provider::Claude, Vec::new());
 
     let snapshot = source.snapshot();
-    assert!(snapshot.bars.is_empty());
+    assert!(snapshot.limit_groups.is_empty());
     assert_eq!(snapshot.rings, LimitRings::default());
 }
 
@@ -147,7 +147,7 @@ fn a_limits_event_delivers_a_ring() {
         fuller.time_left_percent
     );
     assert_eq!(updated.rings.week, None);
-    assert_eq!(updated.bars.len(), 1);
+    assert_eq!(updated.limit_groups[0].bars.len(), 1);
     drop(events);
     handle.join().expect("the loop thread ends");
 }

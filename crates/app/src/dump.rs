@@ -46,7 +46,7 @@ pub fn render_snapshot(
             render_row(&mut text, "  sub", child);
         }
     }
-    render_bars(&mut text, &snapshot.bars);
+    render_bars(&mut text, &snapshot.limit_groups);
     render_rings(&mut text, snapshot, mode, outer);
     let _ = writeln!(
         text,
@@ -157,7 +157,7 @@ fn join_token_shares(shares: &[Share]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
+    use magic_island_core::island::{LimitBar, LimitGroup, LimitRing, LimitRings, SessionRow};
     use magic_island_core::limits::{LimitKind, PaceVerdict};
     use magic_island_core::session::Provider;
     use magic_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
@@ -218,8 +218,7 @@ mod tests {
             live_tokens_per_second: None,
             combined: None,
             rows,
-            bars: Vec::new(),
-            model_bars: Vec::new(),
+            limit_groups: Vec::new(),
             rings: LimitRings::default(),
             today_usd: 0.0,
             week_usd: 0.0,
@@ -676,13 +675,14 @@ mod tests {
             total_usd: 4.50,
             count: 1,
         };
-        snapshot.bars = vec![bar(
+        let five_hour = bar(
             LimitKind::FiveHour,
             40.0,
             60.0,
             PaceVerdict::Under,
             "2026-11-25T10:00:00Z",
-        )];
+        );
+        snapshot.limit_groups = vec![LimitGroup::new(Provider::Claude, vec![five_hour])];
         snapshot.rings.fuller = Some(LimitRing {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,

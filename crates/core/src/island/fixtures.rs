@@ -1,6 +1,7 @@
 use crate::island::*;
 use crate::ledger::summarize_day;
 use crate::ledger::{Ledger, day_bounds};
+use crate::limits::LimitWindow;
 use crate::period::Period;
 use crate::pricing::{ModelPrice, Speed, TokenUsage};
 use crate::session::script::{Reply, Script, Step};
@@ -151,6 +152,21 @@ pub(crate) fn snapshot_with_windows(
     offset: i32,
     windows: SpeedWindows,
 ) -> IslandSnapshot {
+    let claude_only = BTreeMap::from([(Provider::Claude, limits.to_vec())]);
+    let limits = SnapshotLimits {
+        by_provider: &claude_only,
+        rings_from: Some(Provider::Claude),
+    };
+    snapshot_from(sessions, limits, now, offset, windows)
+}
+
+pub(crate) fn snapshot_from(
+    sessions: &[Session],
+    limits: SnapshotLimits,
+    now: &str,
+    offset: i32,
+    windows: SpeedWindows,
+) -> IslandSnapshot {
     build_snapshot(
         sessions,
         SnapshotInput {
@@ -267,7 +283,7 @@ pub(crate) fn linked_in(
         SnapshotInput {
             links,
             prices: &prices(),
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: utc(now),
             tz: &tz(0),
             windows: SpeedWindows::default(),
@@ -333,7 +349,7 @@ pub(crate) fn share_snapshot(sessions: &[Session], now: &str) -> IslandSnapshot 
         SnapshotInput {
             links: &[],
             prices: &share_prices(),
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: utc(now),
             tz: &tz(0),
             windows: SpeedWindows::default(),

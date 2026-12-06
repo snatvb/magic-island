@@ -21,9 +21,11 @@ use crate::{IslandWindow, RowView};
 
 mod collapsed;
 mod expanded;
+mod limit_groups;
 mod ring;
 pub use collapsed::*;
 pub use expanded::*;
+pub use limit_groups::*;
 pub use ring::*;
 
 pub const UNKNOWN_TOTAL: &str = "—";
@@ -123,7 +125,8 @@ impl IslandOdometers {
         self.sync_rows(view);
         island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
         island.set_rows_empty_text(view.empty_text.as_str().into());
-        island.set_bars(model_of(&view.bars, Clone::clone));
+        island.set_limit_groups(model_of(&view.limits.groups, slint_group));
+        island.set_limits_labelled(view.limits.labelled);
         self.today.update(&view.today);
         self.week.update(&view.week);
         self.month.update(&view.month);

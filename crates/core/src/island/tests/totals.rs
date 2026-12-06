@@ -203,7 +203,7 @@ fn a_message_exactly_at_the_seven_day_and_day_start_is_counted() {
         SnapshotInput {
             links: &[],
             prices: &random_prices(),
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: utc("2026-12-02T12:00:00Z"),
             tz: &tz(0),
             windows: SpeedWindows::default(),
@@ -277,7 +277,7 @@ fn claude_and_opencode_labels_merge_by_short_name() {
         SnapshotInput {
             links: &[],
             prices: &random_prices(),
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now,
             tz: &tz(0),
             windows: SpeedWindows::default(),

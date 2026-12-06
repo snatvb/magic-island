@@ -11,6 +11,12 @@ pub enum LimitKind {
     Month,
 }
 
+impl LimitKind {
+    pub fn per_model(&self) -> bool {
+        matches!(self, LimitKind::SevenDayModel(_))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LimitWindow {
     pub kind: LimitKind,

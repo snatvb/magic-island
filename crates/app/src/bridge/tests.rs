@@ -1,10 +1,11 @@
 mod empty_text;
 mod icons;
+mod limit_bars;
 mod mark_edge;
 
 use super::*;
+use crate::OdometerGlyph;
 use crate::presence_driver::{presence_frame, presence_target};
-use crate::{BarView, OdometerGlyph};
 use chrono::TimeDelta;
 use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
@@ -30,8 +31,7 @@ fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
-        bars: Vec::new(),
-        model_bars: Vec::new(),
+        limit_groups: Vec::new(),
         rings,
         today_usd: 0.0,
         week_usd: 0.0,
@@ -2308,7 +2308,7 @@ fn limit_bar(
 fn expanded(rows: Vec<SessionRow>, bars: Vec<LimitBar>) -> ExpandedView {
     let snapshot = IslandSnapshot {
         rows,
-        bars,
+        limit_groups: limit_bars::claude_groups(bars),
         ..snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default())
     };
     expanded_view(
@@ -2632,58 +2632,6 @@ fn a_running_row_draws_its_speed_inside_the_panel_next_to_a_long_elided_name() {
     );
 }
 
-#[test]
-fn a_bar_names_its_window_and_when_it_resets() {
-    let bars = expanded(
-        Vec::new(),
-        vec![limit_bar(
-            LimitKind::FiveHour,
-            38.0,
-            55.0,
-            "2026-11-25T09:05:00Z",
-        )],
-    )
-    .bars;
-    assert_eq!(
-        bars,
-        vec![BarView {
-            label: "Claude 5h".into(),
-            left: "38% left".into(),
-            kind: 0,
-            low: false,
-            remaining: 38.0,
-            time_left: 55.0,
-            resets: "2h 45m".into(),
-        }]
-    );
-}
-
-#[test]
-fn a_seven_day_bar_names_its_window_and_when_it_resets() {
-    let bars = expanded(
-        Vec::new(),
-        vec![limit_bar(
-            LimitKind::SevenDay,
-            77.0,
-            67.3,
-            "2026-11-30T00:59:59Z",
-        )],
-    )
-    .bars;
-    assert_eq!(
-        bars,
-        vec![BarView {
-            label: "Claude 7d".into(),
-            left: "77% left".into(),
-            kind: 1,
-            low: false,
-            remaining: 77.0,
-            time_left: 67.3,
-            resets: "4d 18h".into(),
-        }]
-    );
-}
-
 fn bar_marker_rows_showing_fill(time_left: f64) -> usize {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
@@ -2852,62 +2800,6 @@ fn the_bar_marker_has_a_one_pixel_border_on_both_sides_at_every_scale() {
             );
         }
     }
-}
-
-fn bar_with_remaining(remaining: f64) -> BarView {
-    expanded(
-        Vec::new(),
-        vec![limit_bar(
-            LimitKind::FiveHour,
-            remaining,
-            50.0,
-            "2026-11-25T09:05:00Z",
-        )],
-    )
-    .bars
-    .remove(0)
-}
-
-#[test]
-fn a_bar_names_what_is_left_in_whole_percent() {
-    assert_eq!(bar_with_remaining(62.6).left, "63% left");
-    assert_eq!(bar_with_remaining(0.0).left, "0% left");
-}
-
-#[test]
-fn an_overrun_bar_still_says_zero_percent_left() {
-    assert_eq!(bar_with_remaining(-0.4).left, "0% left");
-    assert_eq!(bar_with_remaining(-30.0).left, "0% left");
-}
-
-#[test]
-fn a_bar_turns_red_from_ten_percent_left() {
-    assert!(!bar_with_remaining(10.6).low);
-    assert!(bar_with_remaining(10.0).low);
-    assert!(bar_with_remaining(0.0).low);
-}
-
-#[test]
-fn the_bar_label_and_its_colour_agree_on_the_rounded_value() {
-    assert_eq!(bar_with_remaining(10.4).left, "10% left");
-    assert!(bar_with_remaining(10.4).low);
-    assert_eq!(bar_with_remaining(10.6).left, "11% left");
-    assert!(!bar_with_remaining(10.6).low);
-}
-
-#[test]
-fn each_limit_window_has_its_own_colour_slot() {
-    assert_eq!(bar_kind(&LimitKind::FiveHour), 0);
-    assert_eq!(bar_kind(&LimitKind::SevenDay), 1);
-    assert_eq!(bar_kind(&LimitKind::SevenDayModel("opus".to_string())), 2);
-    assert_eq!(bar_kind(&LimitKind::Month), 3);
-}
-
-#[test]
-fn a_snapshot_without_rows_or_bars_expands_to_nothing() {
-    let view = expanded(Vec::new(), Vec::new());
-    assert_eq!(view.rows, Vec::new());
-    assert_eq!(view.bars, Vec::new());
 }
 
 #[test]

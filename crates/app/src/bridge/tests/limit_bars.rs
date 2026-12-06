@@ -1,0 +1,163 @@
+use super::*;
+use crate::BarView;
+use magic_island_core::island::LimitGroup;
+
+pub(super) fn claude_groups(bars: Vec<LimitBar>) -> Vec<LimitGroup> {
+    if bars.is_empty() {
+        return Vec::new();
+    }
+    vec![LimitGroup::new(Provider::Claude, bars)]
+}
+
+fn panel_bars(bars: Vec<LimitBar>) -> Vec<BarView> {
+    expanded(Vec::new(), bars).limits.groups.remove(0).bars
+}
+
+fn panel_of(groups: Vec<LimitGroup>) -> PanelLimits {
+    let snapshot = IslandSnapshot {
+        limit_groups: groups,
+        ..snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default())
+    };
+    panel_limits(&snapshot, utc("2026-11-25T06:20:00Z"))
+}
+
+fn group(provider: Provider, kind: LimitKind) -> LimitGroup {
+    LimitGroup::new(
+        provider,
+        vec![limit_bar(kind, 50.0, 50.0, "2026-11-30T00:00:00Z")],
+    )
+}
+
+#[test]
+fn only_two_or_more_agent_groups_get_a_header_each() {
+    let one = panel_of(vec![group(Provider::Claude, LimitKind::FiveHour)]);
+    assert!(!one.labelled);
+    assert_eq!(one.groups.len(), 1);
+    let two = panel_of(vec![
+        group(Provider::Claude, LimitKind::FiveHour),
+        group(Provider::Codex, LimitKind::Month),
+    ]);
+    assert!(two.labelled);
+    let headers: Vec<(Provider, SharedString)> = two
+        .groups
+        .iter()
+        .map(|group| (group.provider, group.bars[0].label.clone()))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            (Provider::Claude, "Claude 5h".into()),
+            (Provider::Codex, "Codex 30d".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_group_of_model_windows_only_stays_out_of_the_panel() {
+    let panel = panel_of(vec![
+        group(
+            Provider::Claude,
+            LimitKind::SevenDayModel("opus".to_string()),
+        ),
+        group(Provider::Codex, LimitKind::Month),
+    ]);
+    assert!(!panel.labelled);
+    assert_eq!(panel.groups.len(), 1);
+    assert_eq!(panel.groups[0].provider, Provider::Codex);
+}
+
+#[test]
+fn a_bar_names_its_window_and_when_it_resets() {
+    let bars = panel_bars(vec![limit_bar(
+        LimitKind::FiveHour,
+        38.0,
+        55.0,
+        "2026-11-25T09:05:00Z",
+    )]);
+    assert_eq!(
+        bars,
+        vec![BarView {
+            label: "Claude 5h".into(),
+            left: "38% left".into(),
+            kind: 0,
+            low: false,
+            remaining: 38.0,
+            time_left: 55.0,
+            resets: "2h 45m".into(),
+        }]
+    );
+}
+
+#[test]
+fn a_seven_day_bar_names_its_window_and_when_it_resets() {
+    let bars = panel_bars(vec![limit_bar(
+        LimitKind::SevenDay,
+        77.0,
+        67.3,
+        "2026-11-30T00:59:59Z",
+    )]);
+    assert_eq!(
+        bars,
+        vec![BarView {
+            label: "Claude 7d".into(),
+            left: "77% left".into(),
+            kind: 1,
+            low: false,
+            remaining: 77.0,
+            time_left: 67.3,
+            resets: "4d 18h".into(),
+        }]
+    );
+}
+
+fn bar_with_remaining(remaining: f64) -> BarView {
+    panel_bars(vec![limit_bar(
+        LimitKind::FiveHour,
+        remaining,
+        50.0,
+        "2026-11-25T09:05:00Z",
+    )])
+    .remove(0)
+}
+
+#[test]
+fn a_bar_names_what_is_left_in_whole_percent() {
+    assert_eq!(bar_with_remaining(62.6).left, "63% left");
+    assert_eq!(bar_with_remaining(0.0).left, "0% left");
+}
+
+#[test]
+fn an_overrun_bar_still_says_zero_percent_left() {
+    assert_eq!(bar_with_remaining(-0.4).left, "0% left");
+    assert_eq!(bar_with_remaining(-30.0).left, "0% left");
+}
+
+#[test]
+fn a_bar_turns_red_from_ten_percent_left() {
+    assert!(!bar_with_remaining(10.6).low);
+    assert!(bar_with_remaining(10.0).low);
+    assert!(bar_with_remaining(0.0).low);
+}
+
+#[test]
+fn the_bar_label_and_its_colour_agree_on_the_rounded_value() {
+    assert_eq!(bar_with_remaining(10.4).left, "10% left");
+    assert!(bar_with_remaining(10.4).low);
+    assert_eq!(bar_with_remaining(10.6).left, "11% left");
+    assert!(!bar_with_remaining(10.6).low);
+}
+
+#[test]
+fn each_limit_window_has_its_own_colour_slot() {
+    assert_eq!(bar_kind(&LimitKind::FiveHour), 0);
+    assert_eq!(bar_kind(&LimitKind::SevenDay), 1);
+    assert_eq!(bar_kind(&LimitKind::SevenDayModel("opus".to_string())), 2);
+    assert_eq!(bar_kind(&LimitKind::Month), 3);
+}
+
+#[test]
+fn a_snapshot_without_rows_or_bars_expands_to_nothing() {
+    let view = expanded(Vec::new(), Vec::new());
+    assert_eq!(view.rows, Vec::new());
+    assert_eq!(view.limits.groups, Vec::new());
+}

@@ -17,7 +17,7 @@ pub(crate) fn ledgered_in(
         SnapshotInput {
             links: &[],
             prices: &share_prices(),
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: utc(now),
             tz: &tz(0),
             windows: SpeedWindows::default(),

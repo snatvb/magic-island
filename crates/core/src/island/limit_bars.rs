@@ -1,0 +1,127 @@
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+
+use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
+use crate::session::Provider;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitBar {
+    pub kind: LimitKind,
+    pub remaining_percent: f64,
+    pub time_left_percent: f64,
+    pub verdict: PaceVerdict,
+    pub resets_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitRing {
+    pub kind: LimitKind,
+    pub used_percent: f64,
+    pub time_left_percent: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LimitRings {
+    pub five_hour: Option<LimitRing>,
+    pub week: Option<LimitRing>,
+    pub fuller: Option<LimitRing>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitGroup {
+    pub provider: Provider,
+    pub bars: Vec<LimitBar>,
+}
+
+impl LimitGroup {
+    pub fn new(provider: Provider, bars: Vec<LimitBar>) -> LimitGroup {
+        LimitGroup { provider, bars }
+    }
+
+    pub fn plan_bars(&self) -> impl Iterator<Item = &LimitBar> {
+        self.bars.iter().filter(|bar| !bar.kind.per_model())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SnapshotLimits<'a> {
+    pub by_provider: &'a BTreeMap<Provider, Vec<LimitWindow>>,
+    pub rings_from: Option<Provider>,
+}
+
+static NO_LIMITS: BTreeMap<Provider, Vec<LimitWindow>> = BTreeMap::new();
+
+impl Default for SnapshotLimits<'_> {
+    fn default() -> Self {
+        SnapshotLimits {
+            by_provider: &NO_LIMITS,
+            rings_from: None,
+        }
+    }
+}
+
+const PLAN_KINDS: [LimitKind; 3] = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month];
+
+impl SnapshotLimits<'_> {
+    pub(super) fn groups(&self, now: DateTime<Utc>) -> Vec<LimitGroup> {
+        self.by_provider
+            .iter()
+            .filter(|(_, windows)| !windows.is_empty())
+            .map(|(provider, windows)| LimitGroup::new(*provider, provider_bars(windows, now)))
+            .collect()
+    }
+
+    pub(super) fn rings(&self, now: DateTime<Utc>) -> LimitRings {
+        let windows = self
+            .rings_from
+            .and_then(|provider| self.by_provider.get(&provider))
+            .map_or(&[][..], Vec::as_slice);
+        let ring_of = |kind: LimitKind| -> Option<LimitRing> {
+            let same_kind: Vec<LimitWindow> = windows
+                .iter()
+                .filter(|window| window.kind == kind)
+                .cloned()
+                .collect();
+            most_spent(&same_kind).map(|window| limit_ring(window, now))
+        };
+        LimitRings {
+            five_hour: ring_of(LimitKind::FiveHour),
+            week: ring_of(LimitKind::SevenDay).or_else(|| ring_of(LimitKind::Month)),
+            fuller: most_spent(windows).map(|window| limit_ring(window, now)),
+        }
+    }
+}
+
+fn provider_bars(windows: &[LimitWindow], now: DateTime<Utc>) -> Vec<LimitBar> {
+    let plan = PLAN_KINDS.iter().filter_map(|kind| {
+        windows
+            .iter()
+            .find(|window| window.kind == *kind)
+            .map(|window| limit_bar(window, now))
+    });
+    let per_model = windows
+        .iter()
+        .filter(|window| window.kind.per_model())
+        .map(|window| limit_bar(window, now));
+    plan.chain(per_model).collect()
+}
+
+fn limit_bar(window: &LimitWindow, now: DateTime<Utc>) -> LimitBar {
+    let computed = pace(window, now);
+    LimitBar {
+        kind: window.kind.clone(),
+        remaining_percent: computed.remaining_percent,
+        time_left_percent: computed.time_left_percent,
+        verdict: computed.verdict,
+        resets_at: window.resets_at,
+    }
+}
+
+fn limit_ring(window: &LimitWindow, now: DateTime<Utc>) -> LimitRing {
+    LimitRing {
+        kind: window.kind.clone(),
+        used_percent: window.used_percent,
+        time_left_percent: pace(window, now).time_left_percent,
+    }
+}

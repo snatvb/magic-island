@@ -1,5 +1,5 @@
 use crate::IslandWindow;
-use crate::bridge::{CollapsedView, ExpandedView, IslandOdometers};
+use crate::bridge::{CollapsedView, ExpandedView, IslandOdometers, PanelLimits};
 use crate::test_platform::{install, render_last_window, render_last_window_to_buffer};
 
 const WIDTH: u32 = 640;
@@ -39,7 +39,7 @@ fn empty_panel() -> ExpandedView {
     ExpandedView {
         rows: Vec::new(),
         empty_text: String::new(),
-        bars: Vec::new(),
+        limits: PanelLimits::default(),
         today: "$0.00".to_string(),
         week: "$0.00".to_string(),
         month: "$0.00".to_string(),
