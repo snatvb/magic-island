@@ -16,6 +16,7 @@ fn fresh() -> Session {
 
 fn answer(key: &str, output: u64, reported_cost: Option<f64>) -> AnswerRecord {
     AnswerRecord {
+        lane: Lane::Main,
         key: key.to_string(),
         at: at(0),
         model: OPUS.to_string(),
@@ -32,7 +33,7 @@ fn answer(key: &str, output: u64, reported_cost: Option<f64>) -> AnswerRecord {
 }
 
 fn side(child: &str) -> Lane {
-    Lane::Side(child.to_string())
+    Lane::Child(child.to_string())
 }
 
 #[test]
@@ -191,4 +192,139 @@ fn reported_cost_of_an_answer_is_kept() {
         .and_then(|answer| answer.reported)
         .expect("the answer keeps its reported cost");
     assert!((reported - 0.4).abs() < 1e-6);
+}
+
+fn subagent(agent: &str) -> Lane {
+    Lane::Subagent(agent.to_string())
+}
+
+#[test]
+fn model_event_names_the_main_session() {
+    let mut session = fresh();
+    session.apply_event(SessionEvent::Model {
+        lane: Lane::Main,
+        model: "m".to_string(),
+    });
+    assert_eq!(session.model(), Some("m"));
+}
+
+#[test]
+fn subagent_model_stays_with_its_subagent() {
+    let mut session = fresh();
+    session.apply_events([
+        SessionEvent::Turn {
+            lane: subagent("a"),
+            event: TurnEvent::Open(at(0)),
+        },
+        SessionEvent::Model {
+            lane: subagent("a"),
+            model: "m".to_string(),
+        },
+    ]);
+    let running = session.running_subagents(at(1));
+    assert_eq!(running[0].model, Some("m"));
+    assert_eq!(session.model(), None);
+}
+
+#[test]
+fn subagent_turn_is_not_the_own_turn() {
+    let mut session = fresh();
+    session.apply_event(SessionEvent::Turn {
+        lane: subagent("a"),
+        event: TurnEvent::Open(at(0)),
+    });
+    assert_eq!(session.own_running_since(at(1)), None);
+    assert_eq!(session.running_since(at(1)), Some(at(0)));
+    assert!(session.running_sub_sessions(at(1)).is_empty());
+}
+
+#[test]
+fn child_turn_is_an_own_sub_session_not_a_subagent() {
+    let mut session = fresh();
+    session.apply_event(SessionEvent::Turn {
+        lane: side("c"),
+        event: TurnEvent::Open(at(0)),
+    });
+    assert_eq!(session.own_running_since(at(1)), Some(at(0)));
+    assert!(session.running_subagents(at(1)).is_empty());
+    assert_eq!(session.running_sub_sessions(at(1))[0].agent, "c");
+}
+
+#[test]
+fn subagent_answer_costs_its_subagent_not_the_session() {
+    let mut session = fresh();
+    session.apply_event(SessionEvent::Answer(AnswerRecord {
+        lane: subagent("a"),
+        started: Some(at(0)),
+        completed: Some(at(2)),
+        ..answer("m1", 1_000, Some(0.5))
+    }));
+    assert!(session.subagent_cost("a", &PriceTable::embedded()) > 0.0);
+    assert_eq!(session.own_answer_speed(at(-60), at(60)).output_tokens, 0);
+}
+
+#[test]
+fn answer_keys_are_per_lane() {
+    let mut session = fresh();
+    session.apply_events([
+        SessionEvent::Answer(answer("k", 0, None)),
+        SessionEvent::Answer(AnswerRecord {
+            lane: subagent("a"),
+            ..answer("k", 0, None)
+        }),
+    ]);
+    assert_eq!(session.message_count(), 2);
+}
+
+#[test]
+fn reset_main_lane_clears_the_session() {
+    let mut session = fresh();
+    session.apply_events([
+        SessionEvent::Title {
+            lane: Lane::Main,
+            title: "T".to_string(),
+        },
+        SessionEvent::Cwd("/x/y".to_string()),
+        SessionEvent::Model {
+            lane: Lane::Main,
+            model: "m".to_string(),
+        },
+        SessionEvent::Turn {
+            lane: Lane::Main,
+            event: TurnEvent::Open(at(0)),
+        },
+        SessionEvent::Answer(answer("m1", 0, None)),
+        SessionEvent::ResetLane(Lane::Main),
+    ]);
+    assert_eq!(session.name(), "abcdef01");
+    assert_eq!(session.model(), None);
+    assert_eq!(session.turn().last_activity(), None);
+    assert_eq!(session.message_count(), 0);
+}
+
+#[test]
+fn reset_subagent_lane_keeps_the_other_subagent() {
+    let mut session = fresh();
+    session.apply_events([
+        SessionEvent::Turn {
+            lane: subagent("a"),
+            event: TurnEvent::Open(at(0)),
+        },
+        SessionEvent::Turn {
+            lane: subagent("b"),
+            event: TurnEvent::Open(at(0)),
+        },
+        SessionEvent::Answer(AnswerRecord {
+            lane: subagent("a"),
+            ..answer("m1", 0, None)
+        }),
+        SessionEvent::ResetLane(subagent("a")),
+    ]);
+    let names: Vec<&str> = session
+        .running_subagents(at(1))
+        .iter()
+        .map(|running| running.agent)
+        .collect();
+    assert_eq!(names, vec!["b"]);
+    assert_eq!(session.message_count(), 0);
 }

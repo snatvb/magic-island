@@ -6,9 +6,11 @@ use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
 use crate::turn::{TurnEvent, TurnState};
 
+mod answers;
 mod event;
 mod message;
 
+use answers::AnswerLane;
 pub use event::*;
 use message::*;
 
@@ -31,6 +33,15 @@ pub enum Provider {
 pub enum Stream {
     Main,
     Subagent(String),
+}
+
+impl Stream {
+    fn lane(&self) -> Lane {
+        match self {
+            Stream::Main => Lane::Main,
+            Stream::Subagent(name) => Lane::Subagent(name.clone()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -65,7 +76,7 @@ pub struct Answer<'a> {
 struct WindowEntry {
     message_id: String,
     request_id: String,
-    index: usize,
+    record: AnswerRecord,
 }
 
 impl WindowEntry {
@@ -75,11 +86,9 @@ impl WindowEntry {
 }
 
 #[derive(Debug, Default)]
-struct StreamState {
-    messages: Vec<StoredMessage>,
+struct ClaudeLane {
     window: VecDeque<WindowEntry>,
-    last_record_ms: Option<i64>,
-    model: Option<String>,
+    last_record_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -105,15 +114,17 @@ pub struct Session {
     cwd: Option<String>,
     model: Option<String>,
     turn: TurnState,
-    side_turns: BTreeMap<String, TurnState>,
-    streams: BTreeMap<Option<String>, StreamState>,
+    side_turns: BTreeMap<Lane, TurnState>,
     subagent_meta: BTreeMap<String, SubagentMeta>,
-    answers: BTreeMap<String, StoredMessage>,
+    answer_lanes: BTreeMap<Lane, AnswerLane>,
     totals: Option<SessionTotals>,
-    children: BTreeMap<String, SessionTotals>,
-    child_titles: BTreeMap<String, String>,
+    lane_titles: BTreeMap<Lane, String>,
+    lane_totals: BTreeMap<Lane, SessionTotals>,
+    lane_models: BTreeMap<Lane, String>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
+    claude_lanes: BTreeMap<Lane, ClaudeLane>,
+    claude_next_key: u64,
     hidden: bool,
 }
 
@@ -127,22 +138,68 @@ impl Session {
             model: None,
             turn: TurnState::default(),
             side_turns: BTreeMap::new(),
-            streams: BTreeMap::new(),
             subagent_meta: BTreeMap::new(),
-            answers: BTreeMap::new(),
+            answer_lanes: BTreeMap::new(),
             totals: None,
-            children: BTreeMap::new(),
-            child_titles: BTreeMap::new(),
+            lane_titles: BTreeMap::new(),
+            lane_totals: BTreeMap::new(),
+            lane_models: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
+            claude_lanes: BTreeMap::new(),
+            claude_next_key: 0,
             hidden: false,
         }
     }
 
     pub fn apply(&mut self, stream: &Stream, line: ClaudeLine) {
-        match stream {
-            Stream::Main => self.apply_main(line),
-            Stream::Subagent(name) => self.apply_subagent(name, line),
+        let lane = stream.lane();
+        if lane == Lane::Main
+            && self.cwd.is_none()
+            && let Some(cwd) = line.cwd.filter(|cwd| !cwd.is_empty())
+        {
+            self.apply_event(SessionEvent::Cwd(cwd));
+        }
+        let touched = record_at(&line.record);
+        if lane != Lane::Main
+            && let Some(at) = touched
+        {
+            self.turn.apply(TurnEvent::Touch(at));
+        }
+        match line.record {
+            ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
+                self.lane_turn(&lane).apply(TurnEvent::Open(at));
+            }
+            ClaudeRecord::Interrupt { at } => {
+                self.lane_turn(&lane).apply(TurnEvent::Close(at));
+            }
+            ClaudeRecord::Assistant(message) => {
+                let merged = self.count_message(&lane, &message);
+                self.lane_turn(&lane)
+                    .apply(assistant_event(&message, merged));
+                if message.model != SYNTHETIC_MODEL {
+                    self.apply_event(SessionEvent::Model {
+                        lane: lane.clone(),
+                        model: message.model,
+                    });
+                }
+            }
+            ClaudeRecord::Title(title) => {
+                if lane == Lane::Main {
+                    self.apply_event(SessionEvent::Title {
+                        lane: Lane::Main,
+                        title,
+                    });
+                }
+            }
+            ClaudeRecord::Ignored { at } => {
+                if let Some(at) = at {
+                    self.lane_turn(&lane).apply(TurnEvent::Touch(at));
+                }
+            }
+        }
+        if let Some(at) = touched {
+            self.claude_lane(&lane).last_record_at = Some(at);
         }
     }
 
@@ -193,66 +250,86 @@ impl Session {
         self.turn.running_since(now).or_else(|| {
             self.side_turns
                 .iter()
-                .filter(|(name, _)| !self.streams.contains_key(&Some((**name).clone())))
+                .filter(|(lane, _)| matches!(lane, Lane::Child(_)))
                 .filter_map(|(_, turn)| turn.running_since(now))
                 .min()
         })
     }
 
     pub fn running_subagents(&self, now: DateTime<Utc>) -> Vec<SubagentRunning<'_>> {
-        self.streams
+        self.side_turns
             .iter()
-            .filter_map(|(key, state)| {
-                let agent = key.as_deref()?;
-                let meta = self.subagent_meta.get(agent);
-                if meta.is_some_and(|meta| meta.finished) {
-                    return None;
-                }
-                let turn = self.side_turns.get(agent)?;
-                let running_since = turn.running_since(now)?;
-                let name = meta
-                    .and_then(|meta| meta.description.as_deref())
-                    .filter(|description| !description.is_empty())
-                    .unwrap_or("subagent")
-                    .to_string();
-                Some(SubagentRunning {
-                    agent,
-                    name,
-                    model: state
-                        .model
-                        .as_deref()
-                        .or_else(|| meta.and_then(|meta| meta.model.as_deref())),
-                    running_since,
-                    last_activity: turn.last_activity(),
-                })
-            })
+            .filter_map(|(lane, turn)| self.subagent_run(lane, turn, now))
             .collect()
+    }
+
+    fn subagent_run<'a>(
+        &'a self,
+        lane: &'a Lane,
+        turn: &TurnState,
+        now: DateTime<Utc>,
+    ) -> Option<SubagentRunning<'a>> {
+        let Lane::Subagent(agent) = lane else {
+            return None;
+        };
+        let meta = self.subagent_meta.get(agent);
+        if meta.is_some_and(|meta| meta.finished) {
+            return None;
+        }
+        let running_since = turn.running_since(now)?;
+        let name = meta
+            .and_then(|meta| meta.description.as_deref())
+            .filter(|description| !description.is_empty())
+            .unwrap_or("subagent")
+            .to_string();
+        Some(SubagentRunning {
+            agent,
+            name,
+            model: self
+                .lane_models
+                .get(lane)
+                .map(String::as_str)
+                .or_else(|| meta.and_then(|meta| meta.model.as_deref())),
+            running_since,
+            last_activity: turn.last_activity(),
+        })
     }
 
     pub fn running_sub_sessions(&self, now: DateTime<Utc>) -> Vec<SubagentRunning<'_>> {
         self.side_turns
             .iter()
-            .filter(|(id, _)| !self.streams.contains_key(&Some((*id).clone())))
-            .filter_map(|(id, turn)| {
-                let totals = self.children.get(id);
-                Some(SubagentRunning {
-                    agent: id,
-                    name: self
-                        .child_titles
-                        .get(id)
-                        .cloned()
-                        .unwrap_or_else(|| SUB_SESSION_NAME.to_string()),
-                    model: totals.and_then(|totals| totals.model.as_deref()),
-                    running_since: turn.running_since(now)?,
-                    last_activity: turn.last_activity(),
-                })
-            })
+            .filter_map(|(lane, turn)| self.sub_session_run(lane, turn, now))
             .collect()
     }
 
+    fn sub_session_run<'a>(
+        &'a self,
+        lane: &'a Lane,
+        turn: &TurnState,
+        now: DateTime<Utc>,
+    ) -> Option<SubagentRunning<'a>> {
+        let Lane::Child(id) = lane else {
+            return None;
+        };
+        Some(SubagentRunning {
+            agent: id,
+            name: self
+                .lane_titles
+                .get(lane)
+                .cloned()
+                .unwrap_or_else(|| SUB_SESSION_NAME.to_string()),
+            model: self
+                .lane_totals
+                .get(lane)
+                .and_then(|totals| totals.model.as_deref()),
+            running_since: turn.running_since(now)?,
+            last_activity: turn.last_activity(),
+        })
+    }
+
     pub fn sub_session_cost(&self, child: &str) -> f64 {
-        self.children
-            .get(child)
+        self.lane_totals
+            .get(&Lane::Child(child.to_string()))
             .map_or(0.0, |totals| totals.reported_cost)
     }
 
@@ -290,7 +367,7 @@ impl Session {
     }
 
     fn agent_total(&self) -> Option<f64> {
-        if self.totals.is_none() && self.children.is_empty() {
+        if self.totals.is_none() && self.lane_totals.is_empty() {
             return None;
         }
         self.all_totals()
@@ -327,12 +404,7 @@ impl Session {
 
     pub fn own_answer_speed(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> AnswerSpeed {
         let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
-        let main = self
-            .streams
-            .get(&None)
-            .into_iter()
-            .flat_map(|state| &state.messages);
-        answer_speed_over(main.chain(self.answers.values()), from, to)
+        answer_speed_over(self.lane_messages(Lane::Main), from, to)
     }
 
     pub fn subagent_answer_speed(
@@ -342,24 +414,17 @@ impl Session {
         to: DateTime<Utc>,
     ) -> AnswerSpeed {
         let (from, to) = (from.timestamp_millis(), to.timestamp_millis());
-        let state = self.streams.get(&Some(agent.to_string()));
         answer_speed_over(
-            state.into_iter().flat_map(|state| &state.messages),
+            self.lane_messages(Lane::Subagent(agent.to_string())),
             from,
             to,
         )
     }
 
     pub fn subagent_cost(&self, agent: &str, prices: &PriceTable) -> f64 {
-        self.streams
-            .get(&Some(agent.to_string()))
-            .map_or(0.0, |state| {
-                state
-                    .messages
-                    .iter()
-                    .map(|message| self.message_cost(prices, message))
-                    .sum()
-            })
+        self.lane_messages(Lane::Subagent(agent.to_string()))
+            .map(|message| self.message_cost(prices, message))
+            .sum()
     }
 
     pub fn overlap_weighted_output_tokens_between(
@@ -447,135 +512,54 @@ impl Session {
     }
 
     pub fn reset_stream(&mut self, stream: &Stream) {
-        match stream {
-            Stream::Main => {
-                self.streams.remove(&None);
-                self.title = None;
-                self.cwd = None;
-                self.model = None;
-                self.turn = TurnState::default();
-            }
-            Stream::Subagent(name) => {
-                self.streams.remove(&Some(name.clone()));
-                self.side_turns.remove(name);
-            }
-        }
+        self.apply_event(SessionEvent::ResetLane(stream.lane()));
     }
 
-    fn apply_main(&mut self, line: ClaudeLine) {
-        if self.cwd.is_none()
-            && let Some(cwd) = line.cwd.filter(|cwd| !cwd.is_empty())
-        {
-            self.cwd = Some(cwd);
-        }
-        let touched = record_at(&line.record);
-        match line.record {
-            ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
-                self.turn.apply(TurnEvent::Open(at));
-            }
-            ClaudeRecord::Interrupt { at } => {
-                self.turn.apply(TurnEvent::Close(at));
-            }
-            ClaudeRecord::Assistant(message) => {
-                let merged = self.count_message(None, &message);
-                self.turn.apply(assistant_event(&message, merged));
-                if message.model != SYNTHETIC_MODEL {
-                    self.model = Some(message.model);
-                }
-            }
-            ClaudeRecord::Title(title) => {
-                self.title = Some(title);
-            }
-            ClaudeRecord::Ignored { at } => {
-                if let Some(at) = at {
-                    self.turn.apply(TurnEvent::Touch(at));
-                }
-            }
-        }
-        self.note_record(None, touched);
+    fn claude_lane(&mut self, lane: &Lane) -> &mut ClaudeLane {
+        self.claude_lanes.entry(lane.clone()).or_default()
     }
 
-    fn apply_subagent(&mut self, name: &str, line: ClaudeLine) {
-        let touched = record_at(&line.record);
-        if let Some(at) = touched {
-            self.turn.apply(TurnEvent::Touch(at));
-        }
-        match line.record {
-            ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
-                self.side_turn(name).apply(TurnEvent::Open(at));
-            }
-            ClaudeRecord::Interrupt { at } => {
-                self.side_turn(name).apply(TurnEvent::Close(at));
-            }
-            ClaudeRecord::Assistant(message) => {
-                let merged = self.count_message(Some(name), &message);
-                self.side_turn(name)
-                    .apply(assistant_event(&message, merged));
-            }
-            ClaudeRecord::Title(_) => {}
-            ClaudeRecord::Ignored { at } => {
-                if let Some(at) = at {
-                    self.side_turn(name).apply(TurnEvent::Touch(at));
-                }
-            }
-        }
-        self.note_record(Some(name), touched);
-    }
-
-    fn note_record(&mut self, key: Option<&str>, at: Option<DateTime<Utc>>) {
-        if let Some(at) = at {
-            self.streams
-                .entry(key.map(str::to_string))
-                .or_default()
-                .last_record_ms = Some(at.timestamp_millis());
-        }
-    }
-
-    fn side_turn(&mut self, name: &str) -> &mut TurnState {
-        self.side_turns.entry(name.to_string()).or_default()
-    }
-
-    fn count_message(&mut self, key: Option<&str>, message: &AssistantMessage) -> bool {
-        let model = self.remember_model(&message.model);
-        let state = self.streams.entry(key.map(str::to_string)).or_default();
-        if message.model != SYNTHETIC_MODEL {
-            state.model = Some(message.model.clone());
-        }
-        let position = state.window.iter().position(|entry| {
-            entry.same_key(
-                &message.message_id,
-                message.request_id.as_deref().unwrap_or_default(),
-            )
-        });
+    fn count_message(&mut self, lane: &Lane, message: &AssistantMessage) -> bool {
+        let request_id = message.request_id.clone().unwrap_or_default();
+        let position = self
+            .claude_lane(lane)
+            .window
+            .iter()
+            .position(|entry| entry.same_key(&message.message_id, &request_id));
         if let Some(position) = position {
-            let entry = state
+            let mut entry = self
+                .claude_lane(lane)
                 .window
                 .remove(position)
                 .expect("position comes from the same window");
-            let existing = &mut state.messages[entry.index];
-            existing.usage = existing.usage.max_each(message.usage);
-            existing.extend_to(message.at);
-            state.window.push_front(entry);
+            entry.record.usage = entry.record.usage.max_each(message.usage);
+            entry.record.completed = entry.record.completed.max(Some(message.at));
+            self.store_answer(entry.record.clone());
+            self.claude_lane(lane).window.push_front(entry);
             return true;
         }
-        let stored = StoredMessage::new(
-            message.at,
-            model,
-            message.speed,
-            message.usage,
-            None,
-            state.last_record_ms,
-            Some(message.at.timestamp_millis()),
-        );
-        let index = state.messages.len();
-        state.messages.push(stored);
-        state.window.push_front(WindowEntry {
+        let key = self.claude_next_key.to_string();
+        self.claude_next_key += 1;
+        let record = AnswerRecord {
+            lane: lane.clone(),
+            key,
+            at: message.at,
+            model: message.model.clone(),
+            speed: message.speed,
+            usage: message.usage,
+            reported_cost: None,
+            started: self.claude_lane(lane).last_record_at,
+            completed: Some(message.at),
+        };
+        self.store_answer(record.clone());
+        let window = &mut self.claude_lane(lane).window;
+        window.push_front(WindowEntry {
             message_id: message.message_id.clone(),
-            request_id: message.request_id.clone().unwrap_or_default(),
-            index,
+            request_id,
+            record,
         });
-        if state.window.len() > DEDUP_WINDOW {
-            state.window.pop_back();
+        if window.len() > DEDUP_WINDOW {
+            window.pop_back();
         }
         false
     }
@@ -592,18 +576,24 @@ impl Session {
 
     pub(crate) fn forget_answers_before(&mut self, before: DateTime<Utc>) {
         let before = before.timestamp();
-        self.answers.retain(|_, stored| stored.at >= before);
+        for lane in self.answer_lanes.values_mut() {
+            lane.forget_before(before);
+        }
     }
 
     fn all_totals(&self) -> impl Iterator<Item = &SessionTotals> {
-        self.totals.iter().chain(self.children.values())
+        self.totals.iter().chain(self.lane_totals.values())
     }
 
     fn stored_messages(&self) -> impl Iterator<Item = &StoredMessage> {
-        self.streams
-            .values()
-            .flat_map(|state| &state.messages)
-            .chain(self.answers.values())
+        self.answer_lanes.values().flat_map(AnswerLane::messages)
+    }
+
+    fn lane_messages(&self, lane: Lane) -> impl Iterator<Item = &StoredMessage> {
+        self.answer_lanes
+            .get(&lane)
+            .into_iter()
+            .flat_map(AnswerLane::messages)
     }
 
     fn total_between(&self, prices: &PriceTable, within: impl Fn(i64) -> bool) -> f64 {
@@ -639,16 +629,21 @@ impl Session {
     }
 
     pub(crate) fn absorb(&mut self, child: &Session) {
-        for (message_id, stored) in &child.answers {
-            let name = &child.model_ids[stored.model as usize];
-            let model = self.remember_model(name);
-            let moved = StoredMessage { model, ..*stored };
-            self.answers.insert(message_id.clone(), moved);
+        if let Some(lane) = child.answer_lanes.get(&Lane::Main) {
+            for (hash, stored) in lane.in_order() {
+                let name = &child.model_ids[stored.model as usize];
+                let model = self.remember_model(name);
+                self.answer_lanes
+                    .entry(Lane::Main)
+                    .or_default()
+                    .put(hash, StoredMessage { model, ..stored });
+            }
         }
-        self.side_turns.insert(child.id.clone(), child.turn);
+        self.side_turns
+            .insert(Lane::Child(child.id.clone()), child.turn);
         if let Some(title) = child.title.as_deref() {
             self.apply_event(SessionEvent::Title {
-                lane: Lane::Side(child.id.clone()),
+                lane: Lane::Child(child.id.clone()),
                 title: title.to_string(),
             });
         }
