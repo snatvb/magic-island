@@ -3,17 +3,14 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use magic_island_core::island::{
-    Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow, Share,
-};
-use magic_island_core::limits::PaceVerdict;
+use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRing, SessionRow, Share};
 use magic_island_core::money::format_usd;
 use magic_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
 
 mod limit;
-use limit::kind_name;
+use limit::{kind_name, render_bars};
 
 pub fn render_snapshot(
     snapshot: &IslandSnapshot,
@@ -49,9 +46,7 @@ pub fn render_snapshot(
             render_row(&mut text, "  sub", child);
         }
     }
-    for bar in &snapshot.bars {
-        render_bar(&mut text, bar);
-    }
+    render_bars(&mut text, snapshot);
     render_rings(&mut text, snapshot, mode, outer);
     let _ = writeln!(
         text,
@@ -116,18 +111,6 @@ fn render_row(text: &mut String, label: &str, row: &SessionRow) {
     );
 }
 
-fn render_bar(text: &mut String, bar: &LimitBar) {
-    let _ = writeln!(
-        text,
-        "bar {} remaining={:.1} time_left={:.1} pace={} resets={}",
-        kind_name(&bar.kind),
-        bar.remaining_percent,
-        bar.time_left_percent,
-        verdict_name(&bar.verdict),
-        bar.resets_at.to_rfc3339_opts(SecondsFormat::Secs, true),
-    );
-}
-
 fn render_ring(text: &mut String, ring: &LimitRing) {
     let _ = writeln!(
         text,
@@ -186,14 +169,6 @@ fn render_single(text: &mut String, side: Option<&LimitRing>) {
     }
 }
 
-fn verdict_name(verdict: &PaceVerdict) -> &'static str {
-    match verdict {
-        PaceVerdict::Ahead => "ahead",
-        PaceVerdict::OnTrack => "on-track",
-        PaceVerdict::Under => "under",
-    }
-}
-
 fn time_text(at: Option<DateTime<Utc>>) -> String {
     match at {
         Some(at) => at.to_rfc3339_opts(SecondsFormat::Secs, true),
@@ -240,8 +215,8 @@ fn join_token_shares(shares: &[Share]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::island::{LimitRings, SessionRow};
-    use magic_island_core::limits::LimitKind;
+    use magic_island_core::island::{LimitBar, LimitRings, SessionRow};
+    use magic_island_core::limits::{LimitKind, PaceVerdict};
     use magic_island_core::session::Provider;
     use magic_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
     use std::collections::BTreeSet;
