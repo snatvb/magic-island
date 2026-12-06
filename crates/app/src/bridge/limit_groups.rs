@@ -24,32 +24,42 @@ pub fn labelled<T>(groups: &[T]) -> bool {
 }
 
 pub fn panel_limits(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> PanelLimits {
-    let groups: Vec<PanelGroup> = snapshot
+    let shown: Vec<&LimitGroup> = snapshot
         .limit_groups
         .iter()
-        .map(|group| panel_group(group, now))
-        .filter(|group| !group.bars.is_empty())
+        .filter(|group| group.plan_bars().next().is_some())
         .collect();
+    let labelled = labelled(&shown);
     PanelLimits {
-        labelled: labelled(&groups),
-        groups,
+        groups: shown
+            .into_iter()
+            .map(|group| panel_group(group, labelled, now))
+            .collect(),
+        labelled,
     }
 }
 
-fn panel_group(group: &LimitGroup, now: DateTime<Utc>) -> PanelGroup {
+fn panel_group(group: &LimitGroup, labelled: bool, now: DateTime<Utc>) -> PanelGroup {
     PanelGroup {
         provider: group.provider,
         bars: group
             .plan_bars()
-            .map(|bar| bar_view(group.provider, bar, now))
+            .map(|bar| bar_view(bar_label(group.provider, &bar.kind, labelled), bar, now))
             .collect(),
     }
 }
 
-fn bar_view(provider: Provider, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
+fn bar_label(provider: Provider, kind: &LimitKind, labelled: bool) -> String {
+    if labelled {
+        return limit_label(kind).to_string();
+    }
+    format!("{} {}", provider.name(), limit_label(kind))
+}
+
+fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
     let left = shown_left(100.0 - bar.remaining_percent);
     BarView {
-        label: format!("{} {}", provider.name(), limit_label(&bar.kind)).into(),
+        label: label.into(),
         left: format!("{left}% left").into(),
         kind: bar_kind(&bar.kind),
         low: left <= LOW_LEFT,
