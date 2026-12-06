@@ -4,10 +4,11 @@ use magic_island_agent_claude::ClaudeSpec;
 use magic_island_core::agent::AgentSpec;
 use magic_island_core::settings::Settings;
 
-use super::{environment, logs_root, opencode_db};
+use super::{codex_home, environment, logs_root, opencode_db};
 use crate::cli::Options;
 use crate::limits::LimitsSource;
 use crate::platform::HOME_VAR;
+use magic_island_agent_codex::CodexSpec;
 use magic_island_agent_opencode::OpenCodeSpec;
 
 pub(super) fn agent_specs(
@@ -25,6 +26,13 @@ pub(super) fn agent_specs(
         environment,
     ) {
         specs.push(Arc::new(OpenCodeSpec::new(db)));
+    }
+    if let Some(home) = codex_home(
+        options.codex_home.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        specs.push(Arc::new(CodexSpec::new(home)));
     }
     Ok(specs)
 }

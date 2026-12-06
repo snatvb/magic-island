@@ -16,6 +16,7 @@ pub struct Options {
     pub demo_width: bool,
     pub no_tray: bool,
     pub opencode_db: Option<PathBuf>,
+    pub codex_home: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
@@ -60,6 +61,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--opencode-db" => {
                 let path = arguments.next().ok_or("--opencode-db needs a path")?;
                 options.opencode_db = Some(PathBuf::from(path));
+            }
+            "--codex-home" => {
+                let path = arguments.next().ok_or("--codex-home needs a path")?;
+                options.codex_home = Some(PathBuf::from(path));
             }
             "--t3-db" => {
                 let path = arguments.next().ok_or("--t3-db needs a path")?;
@@ -256,6 +261,7 @@ mod tests {
                 demo_width: false,
                 no_tray: false,
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
+                codex_home: None,
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
                 log_file: None,
@@ -280,6 +286,18 @@ mod tests {
     fn opencode_db_takes_a_path() {
         let options = parse_strs(&["--opencode-db", "D:\\oc.db"]).unwrap();
         assert_eq!(options.opencode_db, Some(PathBuf::from("D:\\oc.db")));
+    }
+
+    #[test]
+    fn codex_home_takes_a_path() {
+        let options = parse_strs(&["--codex-home", "D:\\codex"]).unwrap();
+        assert_eq!(options.codex_home, Some(PathBuf::from("D:\\codex")));
+    }
+
+    #[test]
+    fn codex_home_without_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--codex-home"]).unwrap_err();
+        assert!(error.contains("--codex-home"), "{error}");
     }
 
     #[test]

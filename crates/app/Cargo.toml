@@ -13,6 +13,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "bac
 png = "=0.18.1"
 magic-island-agent-claude.workspace = true
 magic-island-agent-opencode.workspace = true
+magic-island-agent-codex.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 magic-island-win.workspace = true
