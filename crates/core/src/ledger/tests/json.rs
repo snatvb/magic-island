@@ -158,3 +158,74 @@ fn a_day_reads_the_absent_providers_and_saves_them_as_a_set() {
         assert_eq!(reparsed, ledger, "{fields}");
     }
 }
+
+const KNOWN_ROW: &str = r#"{"provider":"claude","session":"s1","model":"claude-haiku-5-5","speed":"standard","long_context":false,"tokens":{"input":1000,"output":100,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"unreported":{"input":0,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"reported_usd":0.0}"#;
+const KNOWN_SESSION: &str = r#"{"provider":"claude","id":"s1","name":"Work","model":null,"last_activity":null,"hidden":false}"#;
+
+fn day_with(rows: &str, extra: &str) -> String {
+    format!(
+        r#"{{"version":3,"tiers":{{"claude-haiku-5-5":100000}},"filters":["proj-a"],"days":{{"2026-11-30":{{"start":"2026-11-30T00:00:00Z","end":"2026-12-01T00:00:00Z","rows":[{rows}]{extra}}}}}}}"#
+    )
+}
+
+#[derive(Default)]
+struct Kept {
+    rows: usize,
+    sessions: usize,
+    claude_absent: bool,
+    absent: usize,
+}
+
+#[test]
+fn a_day_drops_only_the_entries_of_an_unknown_provider() {
+    let zeta_row = KNOWN_ROW.replace("\"claude\"", "\"zeta\"");
+    let zeta_session = KNOWN_SESSION.replace("\"claude\"", "\"zeta\"");
+    let row_without_session = KNOWN_ROW.replace("\"session\":\"s1\",", "");
+    let cases = [
+        (
+            format!("{KNOWN_ROW},{zeta_row}"),
+            String::new(),
+            Some(Kept {
+                rows: 1,
+                ..Kept::default()
+            }),
+        ),
+        (
+            String::new(),
+            format!(r#","sessions":[{KNOWN_SESSION},{zeta_session}]"#),
+            Some(Kept {
+                sessions: 1,
+                ..Kept::default()
+            }),
+        ),
+        (
+            String::new(),
+            r#","absent":["claude","zeta"]"#.to_string(),
+            Some(Kept {
+                claude_absent: true,
+                absent: 1,
+                ..Kept::default()
+            }),
+        ),
+        (row_without_session, String::new(), None),
+    ];
+    for (rows, extra, expected) in cases {
+        let json = day_with(&rows, &extra);
+        let Some(expected) = expected else {
+            assert!(Ledger::from_json(&json).is_err(), "{rows}");
+            continue;
+        };
+        let ledger = Ledger::from_json(&json).expect("the day parses without the unknown entries");
+        let day = ledger
+            .stored_day(naive(2026, 11, 30), &tz(0))
+            .expect("the day");
+        assert_eq!(day.rows.len(), expected.rows, "{extra}");
+        assert_eq!(day.sessions.len(), expected.sessions, "{extra}");
+        assert_eq!(
+            day.is_absent(Provider::Claude),
+            expected.claude_absent,
+            "{extra}"
+        );
+        assert_eq!(day.absent.len(), expected.absent, "{extra}");
+    }
+}

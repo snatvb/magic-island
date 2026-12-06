@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::model_name::short_model;
@@ -32,7 +33,7 @@ pub struct LedgerSession {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(from = "StoredLedgerDay")]
+#[serde(try_from = "StoredLedgerDay")]
 pub struct LedgerDay {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -63,29 +64,64 @@ impl LedgerDay {
 struct StoredLedgerDay {
     start: DateTime<Utc>,
     end: DateTime<Utc>,
-    rows: Vec<LedgerRow>,
+    rows: Vec<serde_json::Value>,
     #[serde(default)]
-    absent: BTreeSet<Provider>,
+    absent: Vec<String>,
     #[serde(default)]
     claude_absent: bool,
     #[serde(default)]
-    sessions: Vec<LedgerSession>,
+    sessions: Vec<serde_json::Value>,
 }
 
-impl From<StoredLedgerDay> for LedgerDay {
-    fn from(stored: StoredLedgerDay) -> LedgerDay {
-        let mut absent = stored.absent;
+impl TryFrom<StoredLedgerDay> for LedgerDay {
+    type Error = String;
+
+    fn try_from(stored: StoredLedgerDay) -> Result<LedgerDay, String> {
+        let mut absent = known_providers(&stored.absent);
         if stored.claude_absent {
             absent.insert(Provider::Claude);
         }
-        LedgerDay {
+        Ok(LedgerDay {
             start: stored.start,
             end: stored.end,
-            rows: stored.rows,
+            rows: parse_known_entries(stored.rows)?,
             absent,
-            sessions: stored.sessions,
-        }
+            sessions: parse_known_entries(stored.sessions)?,
+        })
     }
+}
+
+fn parse_known_entries<T: DeserializeOwned>(
+    values: Vec<serde_json::Value>,
+) -> Result<Vec<T>, String> {
+    let mut entries = Vec::new();
+    for value in values {
+        if names_unknown_provider(&value) {
+            continue;
+        }
+        entries.push(serde_json::from_value(value).map_err(|error| error.to_string())?);
+    }
+    Ok(entries)
+}
+
+fn names_unknown_provider(value: &serde_json::Value) -> bool {
+    match value.get("provider").and_then(serde_json::Value::as_str) {
+        Some(name) => provider_named(name).is_none(),
+        None => false,
+    }
+}
+
+fn known_providers(names: &[String]) -> BTreeSet<Provider> {
+    names
+        .iter()
+        .filter_map(|name| provider_named(name))
+        .collect()
+}
+
+fn provider_named(name: &str) -> Option<Provider> {
+    Provider::ALL
+        .into_iter()
+        .find(|provider| provider.key() == name)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
