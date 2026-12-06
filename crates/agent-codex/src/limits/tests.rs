@@ -43,6 +43,14 @@ fn parses_the_windows_of_each_plan() {
             "null".to_string(),
             vec![window(LimitKind::Month, 0.0, 43200)],
         ),
+        (
+            window_json(300, "140"),
+            window_json(10080, "-5"),
+            vec![
+                window(LimitKind::FiveHour, 100.0, 300),
+                window(LimitKind::SevenDay, 0.0, 10080),
+            ],
+        ),
     ];
     for (primary, secondary, expected) in plans {
         let line = answer(&format!(

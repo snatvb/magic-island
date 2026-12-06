@@ -306,3 +306,31 @@ fn file_session_id_reads_the_uuid() {
         );
     }
 }
+
+#[test]
+fn forgetting_keeps_running_sessions_and_reads_a_dropped_file_again() {
+    let root = TempRoot::new("forget");
+    let running = root.write(
+        &rollout_name(PARENT),
+        &joined(&[main_meta(PARENT), turn_context(), task_started(3)]),
+    );
+    let finished = root.write(
+        &rollout_name(CHILD),
+        &joined(&[
+            main_meta(CHILD),
+            turn_context(),
+            task_started(3),
+            usage(4, "resp_c"),
+            task_ended(5),
+        ]),
+    );
+    let mut store = CodexStore::new();
+    ingest(&mut store, &running);
+    ingest(&mut store, &finished);
+    assert_eq!(store.forget_inactive(instant(30), instant(40)), 1);
+    let ids: Vec<&str> = store.sessions().map(|session| session.id()).collect();
+    assert_eq!(ids, vec![PARENT]);
+    root.append(&rollout_name(CHILD), &format!("{}\n", usage(50, "resp_d")));
+    assert!(ingest(&mut store, &finished));
+    assert_eq!(session(&store, CHILD).message_count(), 2);
+}
