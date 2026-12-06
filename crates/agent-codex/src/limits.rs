@@ -10,9 +10,6 @@ const PROGRAM: &str = "codex";
 const CODEX_LIMIT_ID: &str = "codex";
 const INITIALIZE_ID: u64 = 1;
 const RATE_LIMITS_ID: u64 = 2;
-const FIVE_HOUR_MINUTES: u32 = 300;
-const SEVEN_DAY_MINUTES: u32 = 10080;
-const MONTH_MINUTES: u32 = 43200;
 
 #[derive(Deserialize)]
 struct Response {
@@ -93,7 +90,7 @@ fn snapshot_windows(snapshot: &RawSnapshot) -> Vec<LimitWindow> {
 
 fn window_of(raw: &RawWindow) -> Option<LimitWindow> {
     let window_minutes = raw.window_duration_mins?;
-    let kind = kind_of(window_minutes)?;
+    let kind = LimitKind::of_plan_window(window_minutes)?;
     let used_percent = raw.used_percent?;
     let resets_at = DateTime::<Utc>::from_timestamp(raw.resets_at?, 0)?;
     Some(LimitWindow {
@@ -102,15 +99,6 @@ fn window_of(raw: &RawWindow) -> Option<LimitWindow> {
         window_minutes,
         resets_at,
     })
-}
-
-fn kind_of(window_minutes: u32) -> Option<LimitKind> {
-    match window_minutes {
-        FIVE_HOUR_MINUTES => Some(LimitKind::FiveHour),
-        SEVEN_DAY_MINUTES => Some(LimitKind::SevenDay),
-        MONTH_MINUTES => Some(LimitKind::Month),
-        _ => None,
-    }
 }
 
 fn initialize_request() -> Value {

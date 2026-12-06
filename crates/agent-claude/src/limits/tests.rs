@@ -21,7 +21,7 @@ fn five_hour(used_percent: f64, resets_at: &str) -> LimitWindow {
     window(
         LimitKind::FiveHour,
         used_percent,
-        FIVE_HOUR_MINUTES,
+        LimitKind::FiveHour.minutes(),
         resets_at,
     )
 }
@@ -30,7 +30,7 @@ fn seven_day(used_percent: f64, resets_at: &str) -> LimitWindow {
     window(
         LimitKind::SevenDay,
         used_percent,
-        SEVEN_DAY_MINUTES,
+        LimitKind::SevenDay.minutes(),
         resets_at,
     )
 }
@@ -67,7 +67,7 @@ fn parses_the_cli_answer() {
             window(
                 LimitKind::SevenDayModel("fable".to_string()),
                 0.0,
-                SEVEN_DAY_MINUTES,
+                LimitKind::SevenDay.minutes(),
                 "2026-12-06T01:00:00+00:00",
             ),
         ]
@@ -145,7 +145,12 @@ fn keeps_one_opus_window_when_model_scoped_duplicates_it() {
     let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
     assert_eq!(
         windows,
-        vec![window(opus(), 12.0, SEVEN_DAY_MINUTES, RESETS_OK)]
+        vec![window(
+            opus(),
+            12.0,
+            LimitKind::SevenDay.minutes(),
+            RESETS_OK
+        )]
     );
 }
 
@@ -173,7 +178,7 @@ fn parses_named_seven_day_sonnet() {
         vec![window(
             LimitKind::SevenDayModel("sonnet".to_string()),
             31.0,
-            SEVEN_DAY_MINUTES,
+            LimitKind::SevenDay.minutes(),
             RESETS_OK,
         )]
     );

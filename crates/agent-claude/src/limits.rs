@@ -5,9 +5,6 @@ use magic_island_core::agent::{LimitsProbe, ProbeCommand, find_program};
 use magic_island_core::limits::{LimitKind, LimitWindow, LimitsError};
 use serde::Deserialize;
 
-const FIVE_HOUR_MINUTES: u32 = 300;
-const SEVEN_DAY_MINUTES: u32 = 10080;
-
 pub const USAGE_REQUEST: &str =
     r#"{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}"#;
 
@@ -79,28 +76,16 @@ pub fn parse_claude_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
         .ok_or_else(|| LimitsError::new("no rate_limits"))?;
 
     let mut windows = Vec::new();
-    push(
-        &mut windows,
-        LimitKind::FiveHour,
-        FIVE_HOUR_MINUTES,
-        limits.five_hour,
-    );
-    push(
-        &mut windows,
-        LimitKind::SevenDay,
-        SEVEN_DAY_MINUTES,
-        limits.seven_day,
-    );
+    push(&mut windows, LimitKind::FiveHour, limits.five_hour);
+    push(&mut windows, LimitKind::SevenDay, limits.seven_day);
     push(
         &mut windows,
         LimitKind::SevenDayModel("opus".to_string()),
-        SEVEN_DAY_MINUTES,
         limits.seven_day_opus,
     );
     push(
         &mut windows,
         LimitKind::SevenDayModel("sonnet".to_string()),
-        SEVEN_DAY_MINUTES,
         limits.seven_day_sonnet,
     );
     for item in limits.model_scoped.unwrap_or_default() {
@@ -108,7 +93,6 @@ pub fn parse_claude_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
             push(
                 &mut windows,
                 LimitKind::SevenDayModel(display_name.to_lowercase()),
-                SEVEN_DAY_MINUTES,
                 Some(RawWindow {
                     utilization: item.utilization,
                     resets_at: item.resets_at,
@@ -120,12 +104,7 @@ pub fn parse_claude_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
     Ok(windows)
 }
 
-fn push(
-    windows: &mut Vec<LimitWindow>,
-    kind: LimitKind,
-    window_minutes: u32,
-    raw: Option<RawWindow>,
-) {
+fn push(windows: &mut Vec<LimitWindow>, kind: LimitKind, raw: Option<RawWindow>) {
     if windows.iter().any(|window| window.kind == kind) {
         return;
     }
@@ -135,8 +114,8 @@ fn push(
     {
         windows.push(LimitWindow {
             used_percent: raw.utilization.unwrap_or(0.0).clamp(0.0, 100.0),
+            window_minutes: kind.minutes(),
             kind,
-            window_minutes,
             resets_at: resets_at.with_timezone(&Utc),
         });
     }
