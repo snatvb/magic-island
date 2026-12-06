@@ -1,6 +1,7 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, AgentIcon, RefreshIcon } from "common.slint";
 import { ScrollView } from "std-widgets.slint";
-import { UsageState, UsageEntry, UsageAgent, UsageType, ChartLayer, ChartTipRow, ChartTick, UsageLimit } from "usage_state.slint";
+import { UsageState, UsageEntry, UsageAgent, UsageType, ChartLayer, ChartTipRow, ChartTick } from "usage_state.slint";
+import { LimitStrip } from "usage_limits.slint";
 
 component Cell inherits Rectangle {
     in property <string> value;
@@ -304,68 +305,6 @@ component TypeLegend inherits Rectangle {
     }
 }
 
-component LimitStripItem inherits Rectangle {
-    in property <UsageLimit> limit;
-    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 || root.limit.kind == 3 ? Theme.purple : Theme.purple-light;
-    property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
-    height: strip-rows.preferred-height;
-    strip-rows := VerticalLayout {
-        width: 100%;
-        alignment: start;
-        spacing: 3px;
-        HorizontalLayout {
-            Text {
-                text: root.limit.name + " · ";
-                color: Theme.secondary;
-                font-size: 11px;
-            }
-            VerticalLayout {
-                alignment: center;
-                RefreshIcon {
-                    width: 10px;
-                    height: 10px;
-                    ink: Theme.secondary;
-                }
-            }
-            Text {
-                text: " " + root.limit.resets;
-                color: Theme.secondary;
-                font-size: 11px;
-                horizontal-stretch: 1;
-                overflow: elide;
-            }
-        }
-        Rectangle {
-            height: 6px;
-            border-radius: 3px;
-            background: Theme.fill;
-            clip: true;
-            Rectangle {
-                x: 0px;
-                width: parent.width * root.filled;
-                background: root.ink;
-            }
-            Rectangle {
-                x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
-                width: 4px;
-                height: 100%;
-                background: Theme.ground;
-                Rectangle {
-                    x: 1px;
-                    width: 2px;
-                    background: Theme.label;
-                }
-            }
-        }
-        Text {
-            text: root.limit.left-line;
-            color: Theme.secondary;
-            font-size: 11px;
-            overflow: elide;
-        }
-    }
-}
-
 export component UsagePage inherits Rectangle {
     property <length> margin: 20px;
     out property <length> chart-x: for-chart.absolute-position.x;
@@ -465,20 +404,8 @@ export component UsagePage inherits Rectangle {
             }
         }
         Rectangle { height: 20px; }
-        HorizontalLayout {
-            height: 44px;
+        LimitStrip {
             padding-right: root.margin;
-            spacing: 12px;
-            for item in UsageState.limits : LimitStripItem {
-                limit: item;
-                horizontal-stretch: 1;
-            }
-            if UsageState.limits.length == 0 : Text {
-                text: "Limits not known yet";
-                color: Theme.secondary;
-                font-size: 12px;
-                vertical-alignment: center;
-            }
         }
         Rectangle { height: 16px; }
         scroll := ScrollView {

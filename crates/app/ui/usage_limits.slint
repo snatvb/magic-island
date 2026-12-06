@@ -1,0 +1,79 @@
+import { Theme, RefreshIcon } from "common.slint";
+import { UsageState, UsageLimit } from "usage_state.slint";
+
+component LimitStripItem inherits Rectangle {
+    in property <UsageLimit> limit;
+    property <color> ink: root.limit.low ? Theme.red : root.limit.kind == 0 ? Theme.orange : root.limit.kind == 1 || root.limit.kind == 3 ? Theme.purple : Theme.purple-light;
+    property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
+    height: strip-rows.preferred-height;
+    strip-rows := VerticalLayout {
+        width: 100%;
+        alignment: start;
+        spacing: 3px;
+        HorizontalLayout {
+            Text {
+                text: root.limit.name + " · ";
+                color: Theme.secondary;
+                font-size: 11px;
+            }
+            VerticalLayout {
+                alignment: center;
+                RefreshIcon {
+                    width: 10px;
+                    height: 10px;
+                    ink: Theme.secondary;
+                }
+            }
+            Text {
+                text: " " + root.limit.resets;
+                color: Theme.secondary;
+                font-size: 11px;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.fill;
+            clip: true;
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.filled;
+                background: root.ink;
+            }
+            Rectangle {
+                x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
+                width: 4px;
+                height: 100%;
+                background: Theme.ground;
+                Rectangle {
+                    x: 1px;
+                    width: 2px;
+                    background: Theme.label;
+                }
+            }
+        }
+        Text {
+            text: root.limit.left-line;
+            color: Theme.secondary;
+            font-size: 11px;
+            overflow: elide;
+        }
+    }
+}
+
+export component LimitStrip inherits HorizontalLayout {
+    height: 44px;
+    spacing: 12px;
+    for item in UsageState.limits : LimitStripItem {
+        limit: item;
+        horizontal-stretch: 1;
+    }
+    if UsageState.limits.length == 0 : Text {
+        text: "Limits not known yet";
+        color: Theme.secondary;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+}

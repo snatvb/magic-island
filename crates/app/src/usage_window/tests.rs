@@ -3,11 +3,11 @@ use crate::IslandWindow;
 use crate::Theme;
 use crate::app_window::Page;
 use crate::bridge;
-use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRings};
+use chrono::{DateTime, Utc};
+use magic_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitRings};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::settings::{SharePeriod, ShareRings};
 use magic_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
-
 use slint::platform::WindowEvent;
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::cell::Cell;

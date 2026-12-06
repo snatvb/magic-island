@@ -3,14 +3,12 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, NaiveDateTime, Utc};
-use magic_island_core::island::LimitBar;
+use chrono::NaiveDateTime;
 use magic_island_core::money::round_to_cents;
 use magic_island_core::session::Provider;
 use magic_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left};
 use crate::data::DataEvent;
 use crate::{
     AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry,
@@ -21,7 +19,8 @@ mod curve;
 use curve::outline;
 
 mod limit_name;
-use limit_name::limit_name;
+mod limits;
+pub use limits::*;
 
 mod palette;
 use palette::{Palette, palette, provider_colour};
@@ -181,34 +180,6 @@ impl UsagePanel {
         state(window).set_tip_rows(model(tip.rows));
         state(window).set_tip_total(SharedString::from(tip.total.as_str()));
     }
-}
-
-pub fn push_limits(handle: &UsageHandle, bars: &[LimitBar], now: DateTime<Utc>) {
-    let mut shared = handle.lock().unwrap();
-    shared.limits = limit_rows(bars, now);
-    if let Some(window) = shared.window.as_ref().and_then(slint::Weak::upgrade) {
-        state(&window).set_limits(model(shared.limits.clone()));
-    }
-}
-
-fn limit_rows(bars: &[LimitBar], now: DateTime<Utc>) -> Vec<UsageLimit> {
-    bars.iter()
-        .map(|bar| {
-            let name = limit_name(&bar.kind);
-            let resets = format_reset(bar.resets_at - now);
-            let left = shown_left(100.0 - bar.remaining_percent);
-            let refill = format!("+{} % in {resets}", 100.0 - left);
-            UsageLimit {
-                name: SharedString::from(name.as_str()),
-                resets: SharedString::from(resets.as_str()),
-                left_line: SharedString::from(format!("{left} % left · {refill}").as_str()),
-                remaining: bar.remaining_percent as f32,
-                time_left: bar.time_left_percent as f32,
-                kind: bar_kind(&bar.kind),
-                low: left <= LOW_LEFT,
-            }
-        })
-        .collect()
 }
 
 pub fn deliver(handle: &UsageHandle, report: UsageReport) {
