@@ -98,19 +98,27 @@ fn drain_backfill(rx: &Receiver<Vec<(NaiveDate, LedgerDay)>>) -> Vec<(NaiveDate,
     days
 }
 
-fn redeliver_incomplete_usage<Tz: TimeZone>(
-    source: &mut DataSource<Tz>,
-    pending: &mut Option<UsagePeriod>,
+fn deliver_usage(
+    report: UsageReport,
+    pending: &mut Option<UsageReport>,
     on_usage: &mut impl FnMut(UsageReport),
 ) {
-    let Some(period) = *pending else {
+    *pending = (!report.complete).then(|| report.clone());
+    on_usage(report);
+}
+
+fn redeliver_incomplete_usage<Tz: TimeZone>(
+    source: &mut DataSource<Tz>,
+    pending: &mut Option<UsageReport>,
+    on_usage: &mut impl FnMut(UsageReport),
+) {
+    let Some(sent) = pending.as_ref() else {
         return;
     };
-    let report = source.usage_report(period);
-    if report.complete {
-        *pending = None;
+    let report = source.usage_report(sent.period);
+    if report != *sent {
+        deliver_usage(report, pending, on_usage);
     }
-    on_usage(report);
 }
 
 fn read_batch<Tz: TimeZone>(source: &mut DataSource<Tz>, changes: &Changes) -> (usize, bool) {
@@ -240,7 +248,7 @@ pub fn run_loop<Tz>(
     let (backfill_tx, backfill_rx) = mpsc::channel();
     source.attach_backfill_tx(backfill_tx);
     source.start_ledger_backfill();
-    let mut pending_usage: Option<UsagePeriod> = None;
+    let mut pending_usage: Option<UsageReport> = None;
     loop {
         let is_polling = polling(&last, &source);
         let base = if is_polling {
@@ -297,7 +305,7 @@ pub fn run_loop<Tz>(
                         last = snapshot;
                     }
                 }
-                if days_added {
+                if days_added || maintained {
                     redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
                 }
                 continue;
@@ -363,9 +371,8 @@ pub fn run_loop<Tz>(
         }
         if let Some(period) = usage_request {
             let report = source.usage_report(period);
-            pending_usage = if report.complete { None } else { Some(period) };
-            on_usage(report);
-        } else if days_added {
+            deliver_usage(report, &mut pending_usage, &mut on_usage);
+        } else if days_added || maintained {
             redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
         }
         let snapshot = source.snapshot();

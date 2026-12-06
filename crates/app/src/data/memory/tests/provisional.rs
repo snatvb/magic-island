@@ -302,3 +302,105 @@ fn a_restart_before_the_rebuild_completes_still_shows_the_old_days() {
     let month = restarted.snapshot().month_usd;
     assert!(month.is_some_and(|usd| within(usd, 12.0)), "{month:?}");
 }
+
+fn retiered_ledger_file(root: &TempRoot) -> PathBuf {
+    let mut stored = Ledger::new(BTreeMap::from([(OLD_MODEL.to_string(), 1)]), Vec::new());
+    let mut date = day_of("2026-11-02T00:00:00Z");
+    while date <= day_of("2026-12-01T00:00:00Z") {
+        let (start, end) = day_bounds(date, &Utc);
+        stored.insert(
+            date,
+            LedgerDay {
+                rows: old_rows(1_000_000),
+                ..LedgerDay::empty(start, end)
+            },
+        );
+        date = date.succ_opt().expect("a next day");
+    }
+    let path = ledger_file(root, "retiered");
+    fs::write(&path, stored.to_json()).expect("the old ledger file is written");
+    path
+}
+
+#[cfg(unix)]
+fn saved_with_current_tiers(path: &Path) -> bool {
+    let tiers = PriceTable::embedded().tiers();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        let saved = fs::read_to_string(path)
+            .ok()
+            .and_then(|text| Ledger::from_json(&text).ok());
+        if saved.is_some_and(|ledger| ledger.fits(&tiers, &[])) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    false
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("the mode is set");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
+    let root = TempRoot::new("provisional-settled-by-maintenance");
+    root.write(
+        "p/far.jsonl",
+        &dated_session("2026-11-22", "msg_far"),
+        Some(epoch("2026-11-22T10:01:00Z")),
+    );
+    root.write(
+        "p/near.jsonl",
+        &dated_session("2026-12-01", "msg_near"),
+        Some(epoch("2026-12-01T10:01:00Z")),
+    );
+    let ledger_path = retiered_ledger_file(&root);
+    let mut source = started_source(&root, &ledger_path);
+    assert_eq!(source.provisional_days(), 29);
+    source.run_ledger_backfill_sync();
+    let near = root.path.join("p/near.jsonl");
+    set_mode(&near, 0o000);
+    source.read_changed(Provider::Claude, vec![near.clone()]);
+    assert!(source.usage_report(UsagePeriod::Days30).recounting);
+
+    let (events, receiver) = std::sync::mpsc::channel();
+    let (reports, reports_rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        run_loop(
+            source,
+            receiver,
+            LoopTimings {
+                idle_rebuild: std::time::Duration::from_millis(100),
+                ..LoopTimings::default()
+            },
+            |_| {},
+            |_| {},
+            move |report| {
+                let _ = reports.send(report);
+            },
+        );
+    });
+    events
+        .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+        .unwrap();
+    let first = reports_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the first report arrives");
+    assert!(first.recounting, "this week's days are still old guesses");
+
+    set_mode(&near, 0o644);
+    assert!(
+        saved_with_current_tiers(&ledger_path),
+        "maintenance settles the recount and saves the ledger"
+    );
+    let settled = reports_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the settled recount reaches the open window");
+    assert!(!settled.recounting);
+    drop(events);
+    handle.join().expect("the loop thread ends");
+}
