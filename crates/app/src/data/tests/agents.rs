@@ -66,6 +66,10 @@ impl Agent for FakeAgent {
         true
     }
 
+    fn absent(&self) -> bool {
+        false
+    }
+
     fn sessions(&self) -> Box<dyn Iterator<Item = &Session> + '_> {
         Box::new(std::iter::empty())
     }
