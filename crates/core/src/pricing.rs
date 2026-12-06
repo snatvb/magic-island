@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 mod embedded;
+mod family;
 
 const PER_MILLION: f64 = 1_000_000.0;
 
@@ -369,22 +370,6 @@ impl PriceTable {
             Some(reported) if reported > 0.0 => Some(reported),
             _ => self.cost_usd(model_id, usage, speed),
         }
-    }
-
-    pub fn family_of(&self, model_id: &str) -> Option<&str> {
-        self.family_match(model_id).map(|(family, _entry)| family)
-    }
-
-    fn family_match(&self, model_id: &str) -> Option<(&str, &Entry)> {
-        let lowered = model_id.to_lowercase();
-        self.families
-            .iter()
-            .filter(|(family, _target)| lowered.contains(family.as_str()))
-            .find_map(|(family, target)| {
-                self.models
-                    .get(target)
-                    .map(|entry| (family.as_str(), entry))
-            })
     }
 
     fn override_for(&self, model_id: &str) -> Option<&ModelPrice> {
