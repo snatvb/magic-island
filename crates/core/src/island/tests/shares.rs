@@ -1,23 +1,22 @@
-use crate::claude::SessionLog;
-use crate::claude::record::{AssistantMessage, ClaudeRecord};
 use crate::island::fixtures::{
     OPUS, answer, assistant, dollars, finished, labels, push, share_snapshot, share_sum, token_sum,
     tokens, utc, within,
 };
 use crate::island::*;
-use crate::opencode::answer_events;
 use crate::pricing::{Speed, TokenUsage};
+use crate::session::script::reported_events;
+use crate::session::script::{Reply, Script, Step};
 use crate::session::{Lane, SessionEvent, SessionTotals};
 
 #[test]
 fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
     let mut session = Session::new(Provider::Claude, "mix".to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:58:00Z"),
             },
             assistant(
@@ -27,11 +26,11 @@ fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
                 true,
                 dollars(1),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
             },
             assistant(utc("2026-12-02T10:00:00Z"), "msg_1", OPUS, true, dollars(1)),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-11-30T09:59:00Z"),
             },
             assistant(
@@ -41,7 +40,7 @@ fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
                 true,
                 dollars(1),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-11-27T09:59:00Z"),
             },
             assistant(
@@ -77,16 +76,16 @@ fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
 #[test]
 fn model_shares_merge_by_short_label_and_order_by_money_then_label() {
     let mut session = Session::new(Provider::Claude, "mixed".to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
             },
             assistant(utc("2026-12-02T10:00:00Z"), "msg_1", OPUS, true, dollars(2)),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-01T09:59:00Z"),
             },
             assistant(
@@ -96,7 +95,7 @@ fn model_shares_merge_by_short_label_and_order_by_money_then_label() {
                 true,
                 dollars(1),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-01T10:59:00Z"),
             },
             assistant(
@@ -106,7 +105,7 @@ fn model_shares_merge_by_short_label_and_order_by_money_then_label() {
                 true,
                 dollars(2),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-01T11:59:00Z"),
             },
             assistant(
@@ -128,8 +127,8 @@ fn model_shares_merge_by_short_label_and_order_by_money_then_label() {
 #[test]
 fn opencode_week_shares_follow_the_model_of_each_answer() {
     let mut session = Session::new(Provider::OpenCode, "ses_oc".to_string());
-    session.apply_events(answer_events(
-        &answer(
+    session.apply_events(reported_events(
+        answer(
             "gateway/claude-opus-5-5",
             "m1",
             utc("2026-12-02T10:00:00Z"),
@@ -137,8 +136,8 @@ fn opencode_week_shares_follow_the_model_of_each_answer() {
         ),
         None,
     ));
-    session.apply_events(answer_events(
-        &answer(
+    session.apply_events(reported_events(
+        answer(
             "gateway/claude-sonnet-5-5",
             "m2",
             utc("2026-11-26T00:00:00Z"),
@@ -146,8 +145,8 @@ fn opencode_week_shares_follow_the_model_of_each_answer() {
         ),
         None,
     ));
-    session.apply_events(answer_events(
-        &answer(
+    session.apply_events(reported_events(
+        answer(
             "gateway/claude-haiku-5-5",
             "m3",
             utc("2026-11-25T23:59:59Z"),
@@ -165,8 +164,8 @@ fn opencode_week_shares_follow_the_model_of_each_answer() {
 #[test]
 fn today_shares_use_the_answers_money_never_the_agents_session_total() {
     let mut session = Session::new(Provider::OpenCode, "ses_oc".to_string());
-    session.apply_events(answer_events(
-        &answer(
+    session.apply_events(reported_events(
+        answer(
             "gateway/claude-opus-5-5",
             "m1",
             utc("2026-12-02T10:00:00Z"),
@@ -174,8 +173,8 @@ fn today_shares_use_the_answers_money_never_the_agents_session_total() {
         ),
         None,
     ));
-    session.apply_events(answer_events(
-        &answer(
+    session.apply_events(reported_events(
+        answer(
             "gateway/claude-sonnet-5-5",
             "m2",
             utc("2026-11-30T10:00:00Z"),
@@ -206,8 +205,8 @@ fn today_shares_use_the_answers_money_never_the_agents_session_total() {
 fn agent_shares_split_both_windows_between_claude_and_opencode() {
     let claude = finished("cl", OPUS, utc("2026-12-02T10:00:00Z"), 2);
     let mut oc = Session::new(Provider::OpenCode, "ses_oc".to_string());
-    oc.apply_events(answer_events(
-        &answer(
+    oc.apply_events(reported_events(
+        answer(
             "gateway/claude-opus-5-5",
             "m1",
             utc("2026-12-01T10:00:00Z"),
@@ -215,8 +214,8 @@ fn agent_shares_split_both_windows_between_claude_and_opencode() {
         ),
         None,
     ));
-    oc.apply_events(answer_events(
-        &answer(
+    oc.apply_events(reported_events(
+        answer(
             "gateway/claude-sonnet-5-5",
             "m2",
             utc("2026-12-02T09:00:00Z"),
@@ -237,18 +236,12 @@ fn agent_shares_split_both_windows_between_claude_and_opencode() {
     assert!(within(snapshot.today_usd, 3.0));
 }
 
-fn assistant_full(
-    at: DateTime<Utc>,
-    message_id: &str,
-    model: &str,
-    usage: TokenUsage,
-) -> ClaudeRecord {
-    ClaudeRecord::Assistant(AssistantMessage {
+fn assistant_full(at: DateTime<Utc>, message_id: &str, model: &str, usage: TokenUsage) -> Step {
+    Step::Reply(Reply {
         at,
-        message_id: message_id.to_string(),
-        request_id: Some("req_1".to_string()),
+        key: message_id.to_string(),
         model: model.to_string(),
-        stop_reason: Some("end_turn".to_string()),
+        closes: true,
         usage,
         speed: Speed::Standard,
     })
@@ -257,12 +250,12 @@ fn assistant_full(
 #[test]
 fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_money() {
     let mut session = Session::new(Provider::Claude, "tok".to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
             },
             assistant_full(
@@ -271,7 +264,7 @@ fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_
                 OPUS,
                 tokens(500, 0, 1_000_000, 5_000, 5_000),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-01T09:59:00Z"),
             },
             assistant_full(
@@ -298,12 +291,12 @@ fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_
 #[test]
 fn token_shares_keep_a_zero_money_unpriced_model() {
     let mut session = Session::new(Provider::Claude, "mixed".to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:58:00Z"),
             },
             assistant(
@@ -313,7 +306,7 @@ fn token_shares_keep_a_zero_money_unpriced_model() {
                 true,
                 dollars(1),
             ),
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
             },
             assistant(
