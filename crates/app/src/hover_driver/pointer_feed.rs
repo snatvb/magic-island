@@ -31,6 +31,10 @@ pub struct PointerFeed {
 }
 
 impl PointerFeed {
+    pub fn pointing(&self) -> bool {
+        self.pointing
+    }
+
     pub fn feed(
         &mut self,
         target: &impl PointerTarget,

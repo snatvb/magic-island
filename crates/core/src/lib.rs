@@ -1,6 +1,7 @@
 pub mod activation;
 pub mod claude;
 pub mod color;
+pub mod cursor;
 pub mod hover;
 pub mod island;
 pub mod ledger;

@@ -2,17 +2,19 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use magic_island_core::cursor::{CursorFacts, ShownCursor, island_cursor};
 use magic_island_core::hover::{CollapsedRect, HoverMotion, pointer_inside};
 use magic_island_core::motion::Side;
 use magic_island_core::screen::ScreenRect;
 
 use crate::platform::{
-    cursor_position, drag_modifier_pressed, set_click_through, set_pointing_cursor, window_origin,
+    cursor_position, drag_modifier_pressed, set_click_through, set_island_cursor, window_origin,
     window_shown,
 };
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
+use crate::drag::drag_in_progress;
 use crate::placement::Placed;
 use crate::position::island_screen_rect;
 
@@ -98,6 +100,7 @@ impl HoverDriver {
         let poll_frames = frames.clone();
         let poll_placed = placed;
         let mut pointer_feed = PointerFeed::default();
+        let mut shown_cursor = ShownCursor::default();
         let poll = Rc::new(Timer::default());
         let poll_self = Rc::downgrade(&poll);
         poll.start(TimerMode::Repeated, POLL_NEAR, move || {
@@ -132,10 +135,17 @@ impl HoverDriver {
                     poll_frames.restart();
                 }
             }
-            let (inside, _) = reported.get();
+            let (inside, modifier_held) = reported.get();
             let local = inside.then(|| window_local(origin, placed.scale, cursor));
-            if let Some(pointing) = pointer_feed.feed(&island, local) {
-                set_pointing_cursor(pointing);
+            pointer_feed.feed(&island, local);
+            let wanted = island_cursor(CursorFacts {
+                pointer_inside: inside,
+                modifier_held,
+                dragging: drag_in_progress(),
+                wants_pointing: pointer_feed.pointing(),
+            });
+            if let Some(kind) = shown_cursor.change_to(wanted) {
+                set_island_cursor(kind);
             }
             let window = island_screen_rect(
                 origin,
