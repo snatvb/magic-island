@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
+use magic_island_core::claude::SessionLog;
 use magic_island_core::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use magic_island_core::island::{IslandSnapshot, Memory, SnapshotInput, build_snapshot};
 use magic_island_core::limits::{LimitKind, LimitWindow};
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
-use magic_island_core::session::{Provider, Session, Stream};
+use magic_island_core::session::{Lane, Provider, Session};
 use magic_island_core::settings::{Settings, SpeedWindow};
 use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
@@ -193,14 +194,16 @@ fn session_with(
     records: impl IntoIterator<Item = ClaudeRecord>,
 ) -> Session {
     let mut session = Session::new(provider, id);
+    let mut log = SessionLog::default();
     for record in records {
-        session.apply(
-            &Stream::Main,
+        let events = log.events(
+            &Lane::Main,
             ClaudeLine {
                 cwd: Some(format!("/work/{project}")),
                 record,
             },
         );
+        session.apply_events(events);
     }
     session
 }

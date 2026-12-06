@@ -94,7 +94,7 @@ fn main_log_classifies_as_main() {
         classify(&root.path, "p1/s1.jsonl", &[]),
         LogFile::Session {
             session_id: "s1".to_string(),
-            stream: Stream::Main,
+            stream: Lane::Main,
             hidden: false,
         }
     );
@@ -107,7 +107,7 @@ fn subagent_log_classifies_as_subagent() {
         classify(&root.path, "p1/s1/subagents/a1.jsonl", &[]),
         LogFile::Session {
             session_id: "s1".to_string(),
-            stream: Stream::Subagent("a1".to_string()),
+            stream: Lane::Subagent("a1".to_string()),
             hidden: false,
         }
     );
@@ -151,7 +151,7 @@ fn filtered_slug_classifies_as_a_hidden_main_session() {
         classify(&root.path, &format!("{slug}/s1.jsonl"), &[TITLE_FILTER]),
         LogFile::Session {
             session_id: "s1".to_string(),
-            stream: Stream::Main,
+            stream: Lane::Main,
             hidden: true,
         }
     );
@@ -168,7 +168,7 @@ fn filter_is_case_sensitive() {
         ),
         LogFile::Session {
             session_id: "s1".to_string(),
-            stream: Stream::Main,
+            stream: Lane::Main,
             hidden: false,
         }
     );
@@ -513,7 +513,7 @@ fn empty_filter_matches_nothing() {
         classify(&root.path, "p1/s1.jsonl", &[""]),
         LogFile::Session {
             session_id: "s1".to_string(),
-            stream: Stream::Main,
+            stream: Lane::Main,
             hidden: false,
         }
     );

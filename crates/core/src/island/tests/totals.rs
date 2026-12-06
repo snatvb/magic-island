@@ -1,7 +1,8 @@
+use crate::claude::SessionLog;
 use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
-    OPUS, assert_shares_well_formed, assistant, dollars, finished, push, push_subagent,
-    random_prices, running, snapshot, tz, usage, utc, within,
+    OPUS, assert_shares_well_formed, assistant, dollars, finished, finished_in, push,
+    push_subagent, random_prices, running, snapshot, tz, usage, utc, within,
 };
 use crate::island::*;
 use crate::opencode::{OpenCodeAnswer, answer_events};
@@ -10,8 +11,10 @@ use crate::period::memory_floor;
 #[test]
 fn totals_split_at_local_midnight_within_the_week() {
     let mut mixed = Session::new(Provider::Claude, "mix".to_string());
+    let mut mixed_log = SessionLog::default();
     push(
         &mut mixed,
+        &mut mixed_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-12-01T08:59:00Z"),
@@ -41,8 +44,10 @@ fn totals_split_at_local_midnight_within_the_week() {
 fn a_hidden_session_adds_money_without_a_row_and_without_running_state() {
     let visible = finished("visible", OPUS, utc("2026-12-02T11:00:00Z"), 1);
     let mut secret = running("title", OPUS, utc("2026-12-02T11:58:00Z"), 4);
+    let mut secret_log = SessionLog::default();
     push_subagent(
         &mut secret,
+        &mut secret_log,
         "a",
         [
             ClaudeRecord::Prompt {
@@ -244,9 +249,11 @@ fn claude_and_opencode_labels_merge_by_short_name() {
         },
         None,
     ));
-    let mut cl2 = finished("cl2", OPUS, utc("2026-12-02T08:00:00Z"), 3);
+    let mut cl2_log = SessionLog::default();
+    let mut cl2 = finished_in(&mut cl2_log, "cl2", OPUS, utc("2026-12-02T08:00:00Z"), 3);
     push(
         &mut cl2,
+        &mut cl2_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-12-02T08:30:00Z"),

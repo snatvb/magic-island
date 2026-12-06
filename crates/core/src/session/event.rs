@@ -135,7 +135,6 @@ impl Session {
 
     fn reset_lane(&mut self, lane: Lane) {
         self.answer_lanes.remove(&lane);
-        self.claude_lanes.remove(&lane);
         match lane {
             Lane::Main => {
                 self.title = None;

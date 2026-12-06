@@ -1,8 +1,9 @@
 use super::*;
+use crate::claude::SessionLog;
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::opencode::{OpenCodeAnswer, answer_events};
 use crate::pricing::{ModelPrice, Tier};
-use crate::session::Stream;
+use crate::session::Lane;
 use chrono::{FixedOffset, NaiveDateTime};
 
 const OPUS: &str = "claude-opus-5-5";
@@ -109,14 +110,15 @@ fn usage(input: u64, output: u64) -> TokenUsage {
 
 fn claude(
     session: &mut Session,
+    log: &mut SessionLog,
     at: DateTime<Utc>,
     message_id: &str,
     model: &str,
     speed: Speed,
     tokens: TokenUsage,
 ) {
-    session.apply(
-        &Stream::Main,
+    session.apply_events(log.events(
+        &Lane::Main,
         ClaudeLine {
             cwd: None,
             record: ClaudeRecord::Assistant(AssistantMessage {
@@ -129,7 +131,7 @@ fn claude(
                 speed,
             }),
         },
-    );
+    ));
 }
 
 fn opencode(
@@ -156,8 +158,10 @@ fn opencode(
 
 fn sessions() -> Vec<Session> {
     let mut claude_session = Session::new(Provider::Claude, "s1".to_string());
+    let mut claude_session_log = SessionLog::default();
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-11-30T00:00:00Z"),
         "msg_6",
         OPUS,
@@ -166,6 +170,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-11-30T10:00:00Z"),
         "msg_1",
         OPUS,
@@ -174,6 +179,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-11-30T11:00:00Z"),
         "msg_2",
         OPUS,
@@ -182,6 +188,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-11-30T12:00:00Z"),
         "msg_3",
         HAIKU,
@@ -190,6 +197,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-12-01T09:00:00Z"),
         "msg_4",
         HAIKU,
@@ -198,6 +206,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-12-01T10:00:00Z"),
         "msg_5",
         SONNET,
@@ -206,6 +215,7 @@ fn sessions() -> Vec<Session> {
     );
     claude(
         &mut claude_session,
+        &mut claude_session_log,
         utc("2026-12-01T10:00:01Z"),
         "msg_5",
         SONNET,
@@ -590,8 +600,10 @@ fn answers_split_into_rows_by_speed_and_long_context() {
     let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
     for (name, first_speed, second_speed, first_input, second_input, expected_rows) in cases {
         let mut session = Session::new(Provider::Claude, "s1".to_string());
+        let mut session_log = SessionLog::default();
         claude(
             &mut session,
+            &mut session_log,
             utc("2026-11-30T10:00:00Z"),
             "msg_a",
             HAIKU,
@@ -600,6 +612,7 @@ fn answers_split_into_rows_by_speed_and_long_context() {
         );
         claude(
             &mut session,
+            &mut session_log,
             utc("2026-11-30T11:00:00Z"),
             "msg_b",
             HAIKU,
@@ -620,8 +633,10 @@ fn an_answer_at_the_day_start_counts_and_one_at_the_day_end_does_not() {
     let prices = PriceTable::embedded();
     let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
     let mut session = Session::new(Provider::Claude, "s1".to_string());
+    let mut session_log = SessionLog::default();
     claude(
         &mut session,
+        &mut session_log,
         start,
         "msg_start",
         HAIKU,
@@ -630,6 +645,7 @@ fn an_answer_at_the_day_start_counts_and_one_at_the_day_end_does_not() {
     );
     claude(
         &mut session,
+        &mut session_log,
         end,
         "msg_end",
         HAIKU,
@@ -648,8 +664,10 @@ fn a_day_without_answers_has_no_rows() {
     let prices = PriceTable::embedded();
     let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
     let mut later = Session::new(Provider::Claude, "s1".to_string());
+    let mut later_log = SessionLog::default();
     claude(
         &mut later,
+        &mut later_log,
         utc("2026-12-02T00:00:00Z"),
         "msg_late",
         HAIKU,

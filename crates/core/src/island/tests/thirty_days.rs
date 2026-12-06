@@ -1,3 +1,4 @@
+use crate::claude::SessionLog;
 use chrono::TimeDelta;
 
 use crate::claude::record::ClaudeRecord;
@@ -50,8 +51,10 @@ fn a_session_known_only_to_the_ledger_is_a_cold_row_on_thirty_days() {
 fn a_stored_ledger_day_wins_and_memory_fills_the_days_it_lacks() {
     let now = "2026-12-02T12:00:00Z";
     let mut mixed = Session::new(Provider::Claude, "mixed".to_string());
+    let mut mixed_log = SessionLog::default();
     push(
         &mut mixed,
+        &mut mixed_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-11-20T09:59:00Z"),
@@ -163,8 +166,10 @@ fn a_hidden_session_known_only_to_the_ledger_counts_without_a_row() {
 fn an_unknown_day_leaves_the_month_empty_and_rows_keep_what_is_known() {
     let now = "2026-12-02T12:00:00Z";
     let mut kept = Session::new(Provider::Claude, "kept".to_string());
+    let mut kept_log = SessionLog::default();
     push(
         &mut kept,
+        &mut kept_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-11-13T09:59:00Z"),

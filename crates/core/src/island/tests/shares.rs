@@ -1,3 +1,4 @@
+use crate::claude::SessionLog;
 use crate::claude::record::{AssistantMessage, ClaudeRecord};
 use crate::island::fixtures::{
     OPUS, answer, assistant, dollars, finished, labels, push, share_snapshot, share_sum, token_sum,
@@ -11,8 +12,10 @@ use crate::session::{Lane, SessionEvent, SessionTotals};
 #[test]
 fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
     let mut session = Session::new(Provider::Claude, "mix".to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-12-02T09:58:00Z"),
@@ -74,8 +77,10 @@ fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
 #[test]
 fn model_shares_merge_by_short_label_and_order_by_money_then_label() {
     let mut session = Session::new(Provider::Claude, "mixed".to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
@@ -252,8 +257,10 @@ fn assistant_full(
 #[test]
 fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_money() {
     let mut session = Session::new(Provider::Claude, "tok".to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
@@ -291,8 +298,10 @@ fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_
 #[test]
 fn token_shares_keep_a_zero_money_unpriced_model() {
     let mut session = Session::new(Provider::Claude, "mixed".to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: utc("2026-12-02T09:58:00Z"),
