@@ -80,6 +80,10 @@ impl Agent for ClaudeAgent {
         self.store.root().is_dir()
     }
 
+    fn absent(&self) -> bool {
+        !self.present()
+    }
+
     fn sessions(&self) -> Box<dyn Iterator<Item = &Session> + '_> {
         Box::new(self.store.sessions())
     }

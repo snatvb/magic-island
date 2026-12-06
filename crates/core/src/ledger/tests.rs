@@ -5,6 +5,7 @@ use crate::session::Lane;
 use crate::session::script::reported_events;
 use crate::session::script::{Reply, Script, Step};
 use chrono::{FixedOffset, NaiveDateTime};
+use std::collections::BTreeSet;
 
 const OPUS: &str = "claude-opus-5-5";
 const SONNET: &str = "claude-sonnet-5-5";
@@ -531,7 +532,7 @@ fn tiers_lists_the_built_in_long_context_thresholds() {
 fn absent_day() -> LedgerDay {
     let (start, end) = day_bounds(naive(2026, 12, 2), &tz(0));
     LedgerDay {
-        claude_absent: true,
+        absent: BTreeSet::from([Provider::Claude]),
         ..LedgerDay::empty(start, end)
     }
 }
@@ -539,17 +540,37 @@ fn absent_day() -> LedgerDay {
 #[test]
 fn drop_claude_absent_leaves_real_days_and_reports_whether_anything_left() {
     let mut ledger = json_ledger();
-    assert!(!ledger.drop_claude_absent());
+    assert!(!ledger.drop_absent(Provider::Claude));
     ledger.insert(naive(2026, 12, 2), absent_day());
     assert!(
         ledger
             .missing(naive(2026, 12, 2), naive(2026, 12, 3), &tz(0))
             .is_empty()
     );
-    assert!(ledger.drop_claude_absent());
+    assert!(ledger.drop_absent(Provider::Claude));
     assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
     assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
     assert!(ledger.stored_day(naive(2026, 12, 1), &tz(0)).is_some());
+}
+
+#[test]
+fn drop_absent_removes_only_days_absent_for_that_provider() {
+    let mut ledger = json_ledger();
+    ledger.insert(naive(2026, 12, 2), absent_day());
+    assert!(!ledger.drop_absent(Provider::OpenCode));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_some());
+    let (start, end) = day_bounds(naive(2026, 12, 3), &tz(0));
+    ledger.insert(
+        naive(2026, 12, 3),
+        LedgerDay {
+            absent: BTreeSet::from([Provider::Claude, Provider::OpenCode]),
+            ..LedgerDay::empty(start, end)
+        },
+    );
+    assert!(ledger.drop_absent(Provider::Claude));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 12, 3), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
 }
 
 #[test]

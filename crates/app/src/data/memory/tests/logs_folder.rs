@@ -27,7 +27,7 @@ fn a_logs_root_missing_during_the_backfill_stores_zero_days() {
     );
     assert!(days[0].1.rows.is_empty(), "{:?}", days[0].1.rows);
     assert!(
-        days[0].1.claude_absent,
+        days[0].1.is_absent(Provider::Claude),
         "a zero day written while the folder was away must be marked, \
              so it is recaptured when the folder appears"
     );
@@ -149,7 +149,9 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
         &dates,
     );
     assert!(
-        in_flight.iter().all(|(_, day)| day.claude_absent),
+        in_flight
+            .iter()
+            .all(|(_, day)| day.is_absent(Provider::Claude)),
         "the fixture must start with the folder away"
     );
     old_log(&root);
@@ -164,7 +166,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
             .as_ref()
             .and_then(|ledger| ledger.stored_day(*date, &Utc));
         assert!(
-            stored.is_none_or(|day| !day.claude_absent),
+            stored.is_none_or(|day| !day.is_absent(Provider::Claude)),
             "{date} stayed marked absent in the ledger although the folder was back"
         );
     }

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::island::fixtures::{
     OPUS, assistant, dollars, finished, full_ledger, labels, month_sessions, month_snapshot, push,
     share_prices, share_sum, snapshot, token_sum, tokens, tz, usage, utc, within,
@@ -95,7 +97,7 @@ fn fill_month_ignores_days_outside_the_month_window() {
             unreported: TokenUsage::default(),
             reported_usd: 0.0,
         }],
-        claude_absent: false,
+        absent: BTreeSet::new(),
         sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-02T12:00:00Z").date_naive(), outside.clone());
@@ -254,7 +256,7 @@ fn month_token_shares_follow_stored_ledger_rows_and_memory_days() {
             unreported: TokenUsage::default(),
             reported_usd: 0.0,
         }],
-        claude_absent: false,
+        absent: BTreeSet::new(),
         sessions: Vec::new(),
     };
     ledger.insert(utc("2026-11-24T12:00:00Z").date_naive(), stored_day);

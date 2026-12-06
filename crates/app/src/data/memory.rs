@@ -156,7 +156,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let Some(ledger) = self.ledger.as_ref() else {
             return Vec::new();
         };
-        let claude_absent = self.claude_present() == Some(false);
+        let absent = self.providers_absent(true);
         let mut days = Vec::new();
         for date in dates {
             if ledger.contains_day(*date, &self.tz) {
@@ -164,7 +164,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             }
             let (start, end) = day_bounds(*date, &self.tz);
             let mut day = summarize_day(self.sessions(), &self.prices, start, end);
-            day.claude_absent = claude_absent;
+            day.absent = absent.clone();
             days.push((*date, day));
         }
         days
@@ -175,7 +175,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             return false;
         }
         let prune = self.retention_date();
-        let claude_present = self.claude_present() == Some(true);
+        let present = self.providers_absent(false);
         let changed = {
             let Some(ledger) = self.ledger.as_mut() else {
                 return false;
@@ -186,7 +186,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 if ledger.contains_day(date, tz) {
                     continue;
                 }
-                if day.claude_absent && claude_present {
+                if day.absent.iter().any(|provider| present.contains(provider)) {
                     continue;
                 }
                 ledger.insert(date, day);

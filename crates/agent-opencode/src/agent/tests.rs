@@ -65,6 +65,12 @@ fn a_missing_db_is_empty_and_visits_nothing() {
 }
 
 #[test]
+fn a_missing_db_is_not_absent() {
+    let dir = TempDir::new("absent-flag");
+    assert!(!OpenCodeAgent::new(dir.db("absent")).absent());
+}
+
+#[test]
 fn a_parent_session_with_an_answer_is_visited_once() {
     let dir = TempDir::new("parent-answer");
     let path = dir.db("parent");

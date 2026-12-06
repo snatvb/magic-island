@@ -42,11 +42,8 @@ fn outdated_ledger_file_with(root: &TempRoot, mut old: Ledger, days: &[(&str, u6
         old.insert(
             date,
             LedgerDay {
-                start,
-                end,
                 rows: old_rows(input),
-                claude_absent: false,
-                sessions: Vec::new(),
+                ..LedgerDay::empty(start, end)
             },
         );
     }
