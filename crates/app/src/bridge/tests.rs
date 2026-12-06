@@ -2900,6 +2900,7 @@ fn each_limit_window_has_its_own_colour_slot() {
     assert_eq!(bar_kind(&LimitKind::FiveHour), 0);
     assert_eq!(bar_kind(&LimitKind::SevenDay), 1);
     assert_eq!(bar_kind(&LimitKind::SevenDayModel("opus".to_string())), 2);
+    assert_eq!(bar_kind(&LimitKind::Month), 3);
 }
 
 #[test]
