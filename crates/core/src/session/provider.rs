@@ -1,20 +1,20 @@
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    Claude,
-    OpenCode,
+macro_rules! providers {
+    ($($variant:ident),+) => {
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+        )]
+        #[serde(rename_all = "lowercase")]
+        pub enum Provider {
+            $($variant),+
+        }
+
+        impl Provider {
+            pub const ALL: [Provider; [$(Provider::$variant),+].len()] = [$(Provider::$variant),+];
+        }
+    };
 }
 
-impl Provider {
-    pub const ALL: [Provider; 2] = [Provider::Claude, Provider::OpenCode];
-}
-
-// Fails to build when a variant is missing from ALL.
-const _: () = match Provider::Claude {
-    Provider::Claude | Provider::OpenCode => (),
-};
+providers!(Claude, OpenCode);
 
 impl Provider {
     pub fn name(self) -> &'static str {
