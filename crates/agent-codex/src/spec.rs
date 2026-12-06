@@ -93,7 +93,8 @@ fn owner_groups(paths: Vec<PathBuf>) -> Result<Vec<OwnerGroup>, AgentError> {
     let mut position_by_owner: HashMap<String, usize> = HashMap::new();
     for path in paths {
         let owner = match file_owner(&path) {
-            Ok(owner) => owner,
+            Ok(Some(owner)) => owner,
+            Ok(None) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(AgentError::new(error.to_string())),
         };
