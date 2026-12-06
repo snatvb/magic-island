@@ -109,6 +109,26 @@ fn opencode_db_without_any_environment_is_none() {
 }
 
 #[test]
+fn codex_home_prefers_the_flag() {
+    let home = codex_home(
+        Some(Path::new("D:\\codex")),
+        Some(Path::new("D:\\l")),
+        env(&[("CODEX_HOME", "D:\\other"), ("USERPROFILE", "C:\\Users\\u")]),
+    );
+    assert_eq!(home, Some(path("D:\\codex")));
+}
+
+#[test]
+fn codex_home_without_the_flag_is_none_when_logs_dir_is_given() {
+    let home = codex_home(
+        None,
+        Some(Path::new("D:\\l")),
+        env(&[("CODEX_HOME", "D:\\codex"), ("USERPROFILE", "C:\\Users\\u")]),
+    );
+    assert_eq!(home, None);
+}
+
+#[test]
 fn t3_db_prefers_the_flag() {
     let db = t3_db(
         Some(Path::new("D:\\t3.sqlite")),
@@ -280,6 +300,19 @@ fn macos_data_paths_live_under_home_and_library() {
             opencode_db(None, None, env(&home)),
             Some("/Users/u/.local/share/opencode/opencode.db"),
         ),
+        (
+            codex_home(
+                None,
+                None,
+                env(&[("CODEX_HOME", "/codex"), ("HOME", "/Users/u")]),
+            ),
+            Some("/codex"),
+        ),
+        (
+            codex_home(None, None, env(&[("CODEX_HOME", ""), ("HOME", "/Users/u")])),
+            Some("/Users/u/.codex"),
+        ),
+        (codex_home(None, None, env(&home)), Some("/Users/u/.codex")),
         (
             t3_db(None, None, env(&home)),
             Some("/Users/u/.t3/userdata/statev2.sqlite"),

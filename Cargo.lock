@@ -2412,6 +2412,7 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "magic-island-agent-claude",
+ "magic-island-agent-codex",
  "magic-island-agent-opencode",
  "magic-island-core",
  "magic-island-mac",

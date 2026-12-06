@@ -43,6 +43,24 @@ pub fn opencode_db(
     )
 }
 
+pub fn codex_home(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if logs_dir_flag.is_some() {
+        return None;
+    }
+    if let Some(codex_home) = non_empty(&env, "CODEX_HOME") {
+        return Some(codex_home);
+    }
+    let home = non_empty(&env, HOME_VAR)?;
+    Some(home.join(".codex"))
+}
+
 pub fn t3_db(
     flag: Option<&Path>,
     logs_dir_flag: Option<&Path>,
