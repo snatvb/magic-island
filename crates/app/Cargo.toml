@@ -12,6 +12,7 @@ rusqlite = { version = "=0.43.0", features = ["bundled"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
 png = "=0.18.1"
 magic-island-agent-claude.workspace = true
+magic-island-agent-opencode.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 magic-island-win.workspace = true
@@ -25,4 +26,5 @@ slint-build = "=1.19.1"
 winresource = { version = "=0.1.34", default-features = false }
 
 [dev-dependencies]
+magic-island-agent-opencode = { workspace = true, features = ["fixtures"] }
 slint = { version = "=1.19.1", default-features = false, features = ["unstable-fontique-012"] }

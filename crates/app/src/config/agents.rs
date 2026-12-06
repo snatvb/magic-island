@@ -6,7 +6,7 @@ use magic_island_core::settings::Settings;
 
 use super::{environment, logs_root, opencode_db};
 use crate::cli::Options;
-use crate::opencode_agent::OpenCodeSpec;
+use magic_island_agent_opencode::OpenCodeSpec;
 
 pub(super) fn agent_specs(
     options: &Options,

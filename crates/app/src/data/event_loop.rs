@@ -15,6 +15,12 @@ use magic_island_core::usage::{UsagePeriod, UsageReport};
 
 use super::*;
 
+pub(super) fn log_agent_warning(agent: &mut dyn Agent) {
+    if let Some(warning) = agent.take_warning() {
+        log_line!("{warning}");
+    }
+}
+
 const BACKFILL_POLL: Duration = Duration::from_millis(100);
 const SPEED_REBUILD: Duration = Duration::from_secs(5);
 
@@ -117,7 +123,9 @@ fn read_batch<Tz: TimeZone>(source: &mut DataSource<Tz>, changes: &Changes) -> (
             continue;
         }
         let paths = changed.into_iter().flatten().cloned().collect();
-        count += slot.agent.read_changes(paths, window);
+        let read = slot.agent.read_changes(paths, window);
+        log_agent_warning(slot.agent.as_mut());
+        count += read;
         polled |= slot.agent.polls();
     }
     (count, polled)
@@ -130,6 +138,7 @@ pub(super) fn poll_agents<Tz: TimeZone>(source: &mut DataSource<Tz>, timings: Lo
     for slot in &mut source.agents {
         if slot.agent.polls() && slot.agent.present() && !slot.agent.unchanged() {
             slot.agent.read_changes(Vec::new(), window);
+            log_agent_warning(slot.agent.as_mut());
             read = true;
         }
     }
@@ -168,6 +177,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let window = self.scan_window();
         for slot in &mut self.agents {
             slot.agent.read_changes(Vec::new(), window);
+            log_agent_warning(slot.agent.as_mut());
         }
     }
 
@@ -177,7 +187,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.agents
             .iter_mut()
             .find(|slot| slot.spec.provider() == provider)
-            .map_or(0, |slot| slot.agent.read_changes(paths, window))
+            .map_or(0, |slot| {
+                let read = slot.agent.read_changes(paths, window);
+                log_agent_warning(slot.agent.as_mut());
+                read
+            })
     }
 
     #[cfg(test)]

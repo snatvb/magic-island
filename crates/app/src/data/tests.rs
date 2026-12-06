@@ -1,21 +1,21 @@
 mod agents;
 use super::*;
 use crate::dump::render_snapshot;
-use crate::opencode_agent::OpenCodeSpec;
-use crate::opencode_source::OpenCodeReader;
 use crate::t3_source::read_links;
 use chrono::Days;
 use chrono::TimeDelta;
 use magic_island_agent_claude::ClaudeSpec;
 use magic_island_agent_claude::scan::cold_scan_paths;
 use magic_island_agent_claude::store::SessionStore;
+use magic_island_agent_opencode::OpenCodeReader;
+use magic_island_agent_opencode::OpenCodeSpec;
+use magic_island_agent_opencode::OpenCodeStore;
 use magic_island_core::agent::AgentError;
 use magic_island_core::agent::AgentSpec;
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::island::{Collapsed, LimitRings};
 use magic_island_core::ledger::day_bounds;
 use magic_island_core::limits::LimitKind;
-use magic_island_core::opencode::OpenCodeStore;
 use magic_island_core::period::Period;
 use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;
@@ -2049,14 +2049,14 @@ pub(super) fn completed_opus_answer(
     created: &str,
     updated: &str,
 ) {
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         connection,
         id,
         session,
         "assistant",
         ms(created),
         ms(updated),
-        &crate::opencode_source::fixtures::answer_data(
+        &magic_island_agent_opencode::fixtures::answer_data(
             ms(created),
             Some(ms(updated)),
             "claude-opus-5-5",
@@ -2070,8 +2070,8 @@ pub(super) fn completed_opus_answer(
 fn a_cold_scan_reads_an_opencode_database_into_the_snapshot() {
     let root = TempRoot::new("opencode-scan");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2106,14 +2106,14 @@ fn a_cold_scan_reads_an_opencode_database_into_the_snapshot() {
 fn an_opencode_change_event_brings_a_new_answer_into_the_snapshot() {
     let root = TempRoot::new("opencode-loop");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
     let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(initial.rows.is_empty(), "{:?}", initial.rows);
 
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2146,14 +2146,14 @@ fn an_opencode_change_event_brings_a_new_answer_into_the_snapshot() {
 fn the_maintenance_tick_reads_the_opencode_database_without_events() {
     let root = TempRoot::new("opencode-maintenance");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
     let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 100));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(initial.rows.is_empty(), "{:?}", initial.rows);
 
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2187,7 +2187,7 @@ fn a_running_agent_pulls_a_new_opencode_answer_in_without_an_event() {
         None,
     );
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
     let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
@@ -2199,7 +2199,7 @@ fn a_running_agent_pulls_a_new_opencode_answer_in_without_an_event() {
         Some(utc("2026-11-25T10:00:00Z"))
     );
 
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:04:00Z"),
@@ -2230,8 +2230,8 @@ fn a_running_agent_pulls_a_new_opencode_answer_in_without_an_event() {
 fn an_opencode_session_going_idle_shows_in_the_snapshot_without_an_event() {
     let root = TempRoot::new("opencode-poll-idle");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2282,11 +2282,11 @@ fn an_idle_island_never_reads_the_opencode_database() {
         None,
     );
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     connection
         .execute_batch("pragma journal_mode = delete")
         .expect("the journal switches to delete");
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2347,8 +2347,8 @@ fn an_opencode_database_created_after_the_island_started_is_read() {
     source.cold_scan().expect("the scan succeeds");
     assert!(within(source.snapshot().today_usd, 0.0));
 
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2377,11 +2377,11 @@ fn an_opencode_database_created_after_the_island_started_is_read() {
 fn a_week_read_that_fails_on_a_lock_keeps_the_opencode_data_already_shown() {
     let root = TempRoot::new("opencode-week-lock");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     connection
         .execute_batch("pragma journal_mode = delete")
         .expect("the journal switches to delete");
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2418,11 +2418,11 @@ fn a_week_read_that_fails_on_a_lock_keeps_the_opencode_data_already_shown() {
 fn opencode_data_resumes_after_a_lock_longer_than_the_busy_timeout() {
     let root = TempRoot::new("opencode-resume");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     connection
         .execute_batch("pragma journal_mode = delete")
         .expect("the journal switches to delete");
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "s1",
         ms("2026-11-25T10:00:00Z"),
@@ -2469,11 +2469,11 @@ fn opencode_data_resumes_after_a_lock_longer_than_the_busy_timeout() {
 fn a_week_without_opencode_activity_stores_no_sessions() {
     let root = TempRoot::new("opencode-history");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, true);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     connection.execute_batch("begin").expect("the batch starts");
     for session in 0..1_500_i64 {
         let at = ms("2026-06-01T00:00:00Z") + session * 3_600_000;
-        crate::opencode_source::fixtures::insert_session(
+        magic_island_agent_opencode::fixtures::insert_session(
             &connection,
             &format!("old{session}"),
             at,
@@ -2537,19 +2537,19 @@ fn a_write_to_the_wal_file_reaches_the_loop_as_an_opencode_change() {
 }
 
 fn months_long_fixture(path: &Path, answers: i64, content: usize) {
-    let connection = crate::opencode_source::fixtures::create_fixture_db(path, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(path, false);
     connection.execute_batch("begin").expect("the batch starts");
     let start = ms("2026-08-01T00:00:00Z");
     let end = ms("2026-11-25T10:00:00Z");
     let step = (end - start) / answers;
     let text = "q".repeat(content);
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "long",
         start,
         Some(end + 1),
         end + 1,
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 0.002 * answers as f64,
             input: 1200 * answers,
             output: 300 * answers,
@@ -2564,7 +2564,7 @@ fn months_long_fixture(path: &Path, answers: i64, content: usize) {
         let data = format!(
             r#"{{"time":{{"created":{at},"completed":{at}}},"model":{{"id":"qwen3.8-flash-next","providerID":"gateway"}},"cost":0.002,"tokens":{{"input":1200,"output":300,"cache":{{"read":9000,"write":0}}}},"content":[{{"type":"text","text":"{text}"}}]}}"#
         );
-        crate::opencode_source::fixtures::insert_answer(
+        magic_island_agent_opencode::fixtures::insert_answer(
             &connection,
             &format!("msg_{a:026}"),
             "long",
@@ -2573,7 +2573,7 @@ fn months_long_fixture(path: &Path, answers: i64, content: usize) {
             at,
             &data,
         );
-        crate::opencode_source::fixtures::insert_answer(
+        magic_island_agent_opencode::fixtures::insert_answer(
             &connection,
             &format!("usr_{a:026}"),
             "long",
@@ -2617,15 +2617,15 @@ pub(super) fn k5d_opus() -> &'static str {
 fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
     let root = TempRoot::new(name);
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let started = ms("2026-11-29T23:59:00Z");
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "cross",
         started,
         None,
         ms(session_updated),
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 0.0,
             input: 0,
             output: 0,
@@ -2636,7 +2636,7 @@ fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
         },
     );
     let million = r#"{"input":1000000,"output":0}"#;
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "a1",
         "cross",
@@ -2719,15 +2719,15 @@ fn an_answer_streaming_over_midnight_in_a_session_touched_after_it_is_counted() 
 fn an_own_price_never_moves_a_row_whose_answers_are_outside_the_period() {
     let root = TempRoot::new("k5e-reprice");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let old = ms("2026-11-10T10:00:00Z");
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "old",
         ms("2026-11-25T10:04:00Z"),
         Some(ms("2026-11-25T10:05:00Z")),
         ms("2026-11-25T10:05:00Z"),
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 4.0,
             input: 1_000_000,
             output: 0,
@@ -2737,7 +2737,7 @@ fn an_own_price_never_moves_a_row_whose_answers_are_outside_the_period() {
             model: Some(r#"{"id":"qwen3.8-flash-next"}"#),
         },
     );
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "oct",
         "old",
@@ -2794,17 +2794,17 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
     .join("\n");
     root.write("p/long.jsonl", &log, None);
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let old = ms("2026-11-27T10:00:00Z");
     let now = ms("2026-11-30T10:00:00Z");
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "oc",
         now,
         Some(now + 1_000),
         now + 1_000,
     );
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "old",
         "oc",
@@ -2819,7 +2819,7 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
             "0",
         ),
     );
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         &connection,
         "new",
         "oc",
@@ -2880,15 +2880,15 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
 fn a_model_priced_only_in_the_session_totals_is_labelled_priced_by_the_agent() {
     let root = TempRoot::new("k5e-labels");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let now = ms("2026-11-30T10:00:00Z");
-    crate::opencode_source::fixtures::insert_session_with_totals(
+    magic_island_agent_opencode::fixtures::insert_session_with_totals(
         &connection,
         "oc",
         now,
         Some(now + 1_000),
         now + 1_000,
-        &crate::opencode_source::fixtures::FixtureTotals {
+        &magic_island_agent_opencode::fixtures::FixtureTotals {
             cost: 5.0,
             input: 1_000_000,
             output: 0,
@@ -2992,21 +2992,27 @@ fn a_forty_thousand_answer_session_since_august_stores_only_the_seven_day_answer
 fn twenty_new_reads_of_a_loaded_opencode_database_are_measured() {
     let root = TempRoot::new("opencode-poll-cost");
     let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let at = ms("2026-11-25T10:00:00Z");
     connection.execute_batch("begin").expect("the batch starts");
     for session in 0..50 {
         let id = format!("s{session}");
-        crate::opencode_source::fixtures::insert_session(&connection, &id, at, Some(at), at);
+        magic_island_agent_opencode::fixtures::insert_session(&connection, &id, at, Some(at), at);
         for answer in 0..100 {
-            crate::opencode_source::fixtures::insert_answer(
+            magic_island_agent_opencode::fixtures::insert_answer(
                 &connection,
                 &format!("m{session}_{answer:03}"),
                 &id,
                 "assistant",
                 at,
                 at,
-                &crate::opencode_source::fixtures::answer_data(at, None, "claude-opus-5-5", 1, 0),
+                &magic_island_agent_opencode::fixtures::answer_data(
+                    at,
+                    None,
+                    "claude-opus-5-5",
+                    1,
+                    0,
+                ),
             );
         }
     }
@@ -3055,8 +3061,8 @@ fn linked_fixture(name: &str) -> LinkedFixture {
         None,
     );
     let opencode = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&opencode, true);
-    crate::opencode_source::fixtures::insert_session(
+    let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&opencode, true);
+    magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "ses_qwen",
         ms("2026-11-25T10:02:00Z"),
@@ -3195,12 +3201,13 @@ fn a_link_updated_inside_the_seven_days_is_used() {
 fn linked_source_without_the_child(name: &str) -> (LinkedFixture, rusqlite::Connection) {
     let fixture = linked_fixture(name);
     fs::remove_file(&fixture.opencode).unwrap();
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&fixture.opencode, true);
+    let connection =
+        magic_island_agent_opencode::fixtures::create_fixture_db(&fixture.opencode, true);
     (fixture, connection)
 }
 
 fn add_the_child(connection: &rusqlite::Connection) {
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         connection,
         "ses_qwen",
         ms("2026-11-25T10:02:00Z"),
@@ -3633,14 +3640,14 @@ const CHECKPOINT_MODES: [&str; 5] = [
 
 fn numbered_answer(connection: &rusqlite::Connection, session: &str, n: i64) {
     let created = ms("2026-11-25T10:03:00Z") + n * 10;
-    crate::opencode_source::fixtures::insert_answer(
+    magic_island_agent_opencode::fixtures::insert_answer(
         connection,
         &format!("n_{session}_{n:06}"),
         session,
         "assistant",
         created,
         created + 5,
-        &crate::opencode_source::fixtures::answer_data(
+        &magic_island_agent_opencode::fixtures::answer_data(
             created,
             Some(created + 5),
             "claude-opus-5-5",
@@ -3674,8 +3681,8 @@ fn polls_until_today(source: &mut DataSource<Utc>, expected: f64, limit: usize) 
 fn every_opencode_commit_is_noticed_through_every_checkpoint_mode() {
     let root = TempRoot::new("opencode-poll-checkpoints");
     let db = opencode_db_in(&root);
-    let writer = crate::opencode_source::fixtures::create_fixture_db(&db, false);
-    crate::opencode_source::fixtures::insert_session(
+    let writer = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
+    magic_island_agent_opencode::fixtures::insert_session(
         &writer,
         "s1",
         ms("2026-11-25T10:02:00Z"),
@@ -3712,7 +3719,7 @@ fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
     writer.execute_batch("begin").expect("the batch starts");
     for session in 0..50_i64 {
         let id = format!("s{session}");
-        crate::opencode_source::fixtures::insert_session(
+        magic_island_agent_opencode::fixtures::insert_session(
             writer,
             &id,
             ms("2026-11-25T10:00:00Z"),
@@ -3720,14 +3727,14 @@ fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
             ms("2026-11-25T10:01:00Z"),
         );
         for answer in 0..1_000_i64 {
-            crate::opencode_source::fixtures::insert_answer(
+            magic_island_agent_opencode::fixtures::insert_answer(
                 writer,
                 &format!("m{session}_{answer:04}"),
                 &id,
                 "assistant",
                 ms("2026-11-25T10:00:00Z"),
                 ms("2026-11-25T10:00:30Z"),
-                &crate::opencode_source::fixtures::answer_data(
+                &magic_island_agent_opencode::fixtures::answer_data(
                     ms("2026-11-25T10:00:00Z"),
                     Some(ms("2026-11-25T10:00:30Z")),
                     "claude-opus-5-5",
@@ -3744,7 +3751,7 @@ fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
 fn a_commit_landing_during_an_opencode_read_is_picked_up_by_the_next_poll() {
     let root = TempRoot::new("opencode-poll-mid-read");
     let db = opencode_db_in(&root);
-    let writer = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let writer = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     many_finished_opencode_sessions(&writer);
     let mut landed_inside_a_read = 0;
     let mut missed = Vec::new();
@@ -3796,13 +3803,13 @@ fn a_late_t3_link_folds_on_a_poll_of_an_unchanged_opencode_database() {
         None,
     );
     let db = opencode_db_in(&root);
-    let writer = crate::opencode_source::fixtures::create_fixture_db(&db, false);
+    let writer = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
     let t3_path = root.path.join("statev2.sqlite");
     let t3 = create_t3_db(&t3_path);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z").with_t3(t3_path.clone());
     source.cold_scan().expect("the scan succeeds");
     let timings = poll_timings(50);
-    crate::opencode_source::fixtures::insert_session(
+    magic_island_agent_opencode::fixtures::insert_session(
         &writer,
         "ses_kid",
         ms("2026-11-25T10:04:00Z"),
@@ -3848,8 +3855,8 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
         None,
     );
     let db = opencode_db_in(&root);
-    let writer = crate::opencode_source::fixtures::create_fixture_db(&db, false);
-    crate::opencode_source::fixtures::insert_session(
+    let writer = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
+    magic_island_agent_opencode::fixtures::insert_session(
         &writer,
         "s1",
         ms("2026-11-25T10:02:00Z"),
@@ -3899,10 +3906,10 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
 
 #[test]
 fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
-    use crate::opencode_source::fixtures::{
+    use crate::t3_source::fixtures::{Thread, create_t3_db, insert_link};
+    use magic_island_agent_opencode::fixtures::{
         answer_data, create_fixture_db, insert_answer, insert_session,
     };
-    use crate::t3_source::fixtures::{Thread, create_t3_db, insert_link};
     let root = TempRoot::new("late-link-published");
     root.write(
         "p/parent.jsonl",

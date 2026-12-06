@@ -1,8 +1,6 @@
 use super::{OpenCodeAgent, OpenCodeSpec};
-use crate::opencode_source::fixtures;
-use crate::opencode_source::fixtures::{
-    answer_data, create_fixture_db, insert_answer, insert_session,
-};
+use crate::fixtures;
+use crate::fixtures::{answer_data, create_fixture_db, insert_answer, insert_session};
 use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::agent::{Agent, AgentError, AgentSpec, ChangeKind, History, ReadWindow};
 use magic_island_core::island::LEDGER_GRACE_SECONDS;
@@ -240,4 +238,38 @@ fn a_poll_of_an_unchanged_opencode_database_does_not_read_it() {
         "a poll of a changed database did not consult the reader exactly once"
     );
     drop(connection);
+}
+
+#[test]
+fn a_failing_read_warns_once_until_a_good_read() {
+    let root = TempDir::new("opencode-warn");
+    let db = root.db("opencode");
+    fs::write(&db, "not a sqlite database").unwrap();
+    let mut agent = OpenCodeAgent::new(db.clone());
+    let window = window_at("2026-11-25T10:05:00Z");
+    agent
+        .read_window(window)
+        .expect("the read reports no error");
+    let warning = agent.take_warning().expect("the first failure warns");
+    assert!(warning.starts_with("opencode: "), "{warning}");
+    assert_eq!(agent.take_warning(), None);
+    agent
+        .read_window(window)
+        .expect("the read reports no error");
+    assert_eq!(agent.take_warning(), None);
+    fs::remove_file(&db).unwrap();
+    drop(fixtures::create_fixture_db(&db, false));
+    agent
+        .read_window(window)
+        .expect("the read reports no error");
+    assert_eq!(agent.take_warning(), None);
+    fs::write(&db, "not a sqlite database").unwrap();
+    agent
+        .read_window(window)
+        .expect("the read reports no error");
+    assert!(
+        agent
+            .take_warning()
+            .is_some_and(|warning| warning.starts_with("opencode: "))
+    );
 }

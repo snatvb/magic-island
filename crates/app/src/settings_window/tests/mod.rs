@@ -2,8 +2,8 @@ use super::*;
 use crate::app_window::Page;
 use crate::data::SpeedWindowSwitches;
 use chrono::{DateTime, Utc};
+use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
-use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_core::pricing::TokenUsage;
 use magic_island_core::settings::{
