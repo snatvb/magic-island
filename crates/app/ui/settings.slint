@@ -46,6 +46,11 @@ export component SettingsPage inherits Rectangle {
                 period-changed(index) => {
                     SettingsState.period-changed(index);
                 }
+                limits-from: SettingsState.limits-from;
+                limits-from-options: SettingsState.limits-from-options;
+                limits-from-changed(index) => {
+                    SettingsState.limits-from-changed(index);
+                }
                 limit-ring: SettingsState.limit-ring;
                 limit-ring-options: SettingsState.limit-ring-options;
                 limit-ring-changed(index) => {

@@ -296,7 +296,7 @@ fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
 
 fn speed_mode_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = speed_mode_segment_x(window, 1.0);
-    for step in 0..200 {
+    for step in 0..240 {
         let y = 40.0 + step as f32 * 2.0;
         click(window, x, y);
         if !panel.settings.borrow().show_speed {

@@ -6,8 +6,9 @@ use std::sync::atomic::Ordering;
 use magic_island_core::period::Period;
 use magic_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
-    LimitRingMode, OUTER_RING, OuterRing, PERIOD, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS,
-    Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, TimeMark, labels,
+    LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, ROW_SPEED_WINDOW,
+    SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK,
+    TimeMark, labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -52,6 +53,14 @@ impl SettingsPanel {
             |window, options| state(window).set_share_period_options(options),
             |window, callback| state(window).on_share_period_changed(callback),
             SettingsPanel::set_share_period,
+        );
+        self.bind_choice(
+            window,
+            &LIMITS_FROM,
+            |window, value| state(window).set_limits_from(value),
+            |window, options| state(window).set_limits_from_options(options),
+            |window, callback| state(window).on_limits_from_changed(callback),
+            SettingsPanel::set_limits_from,
         );
         self.bind_choice(
             window,
@@ -388,6 +397,16 @@ impl SettingsPanel {
         });
         if let Some(window) = self.shown() {
             state(&window).set_period(i32::from(self.rings.switches.speed.period().index()));
+        }
+        self.wake_data_loop();
+    }
+
+    fn set_limits_from(&self, source: LimitsFrom) {
+        self.choose(&LIMITS_FROM, source, |rings, source| {
+            rings.switches.speed.set_limits_from(source);
+        });
+        if let Some(window) = self.shown() {
+            state(&window).set_limits_from(i32::from(source.index()));
         }
         self.wake_data_loop();
     }

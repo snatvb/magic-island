@@ -232,7 +232,7 @@ fn a_click_on_the_dimmed_period_control_changes_nothing() {
     let window = AppWindow::new().expect("settings window on the software platform");
     window.set_page(Page::Settings);
     panel.attach(&window);
-    crate::test_platform::render_last_window(720, 800);
+    crate::test_platform::render_last_window(720, 900);
     let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
     click(&window, period_segment_x(&window, 0.0), y);
     let live = panel.settings.borrow().share_period;
@@ -290,7 +290,7 @@ fn a_click_on_the_dimmed_outer_ring_control_changes_nothing() {
 
 fn island_window_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = island_window_segment_x(window, 5.0);
-    for step in 0..240 {
+    for step in 0..300 {
         let y = 40.0 + step as f32 * 2.0;
         click(window, x, y);
         keep_island_window_live(window, panel);
@@ -311,7 +311,7 @@ fn keep_island_window_live(window: &AppWindow, panel: &SettingsPanel) {
 }
 
 fn island_window_row_y_at(window: &AppWindow, panel: &SettingsPanel, x: f32) -> Option<f32> {
-    for step in 0..240 {
+    for step in 0..300 {
         let y = 40.0 + step as f32 * 2.0;
         click(window, x, y);
         keep_island_window_live(window, panel);
@@ -355,7 +355,7 @@ fn the_island_window_row_fits_the_minimum_width_and_a_click_on_the_five_second_s
     let window = AppWindow::new().expect("settings window on the software platform");
     window.set_page(Page::Settings);
     panel.attach(&window);
-    crate::test_platform::render_last_window(SIDEBAR_WIDTH + 560, 620);
+    crate::test_platform::render_last_window(SIDEBAR_WIDTH + 560, 680);
     let y = island_window_row_y_at(&window, &panel, island_window_segment_x(&window, 5.0))
         .expect("the last segment of the Island window control is clickable at the minimum width");
     click(&window, island_window_segment_x(&window, 0.0), y);
