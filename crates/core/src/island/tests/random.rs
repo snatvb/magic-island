@@ -1,3 +1,4 @@
+use crate::claude::SessionLog;
 use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     assert_shares_well_formed, assistant, push, push_subagent, random_prices, tz, usage, utc,
@@ -68,6 +69,7 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
             sessions.push(session);
         } else {
             let mut session = Session::new(Provider::Claude, format!("cl_{index}"));
+            let mut session_log = SessionLog::default();
             for message in 0..(1 + rng.below(12)) {
                 let at = now - TimeDelta::seconds(rng.below(span) as i64);
                 let model = CLAUDE_MODELS[rng.below(CLAUDE_MODELS.len() as u64) as usize];
@@ -84,9 +86,9 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
                     ),
                 ];
                 if rng.below(4) == 0 {
-                    push_subagent(&mut session, "agent-a", records);
+                    push_subagent(&mut session, &mut session_log, "agent-a", records);
                 } else {
-                    push(&mut session, records);
+                    push(&mut session, &mut session_log, records);
                 }
             }
             sessions.push(session);

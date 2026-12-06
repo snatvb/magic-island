@@ -6,15 +6,16 @@ use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 
+use crate::claude::SessionLog;
 use crate::claude::record::{ClaudeLine, ClaudeRecord, parse_line};
-use crate::session::{Provider, Session, Stream, SubagentMeta};
+use crate::session::{Lane, Provider, Session, SubagentMeta};
 use crate::tail::{LineTail, TailStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogFile {
     Session {
         session_id: String,
-        stream: Stream,
+        stream: Lane,
         hidden: bool,
     },
     SubagentMeta {
@@ -44,7 +45,7 @@ pub fn classify_path(root: &Path, path: &Path, filters: &[String]) -> LogFile {
         [_, file] => match jsonl_stem(file) {
             Some(session_id) => LogFile::Session {
                 session_id,
-                stream: Stream::Main,
+                stream: Lane::Main,
                 hidden,
             },
             None => LogFile::NotALog,
@@ -53,7 +54,7 @@ pub fn classify_path(root: &Path, path: &Path, filters: &[String]) -> LogFile {
             match jsonl_stem(file) {
                 Some(agent) => LogFile::Session {
                     session_id: session_id.to_string_lossy().into_owned(),
-                    stream: Stream::Subagent(agent),
+                    stream: Lane::Subagent(agent),
                     hidden,
                 },
                 None => match meta_stem(file) {
@@ -148,15 +149,20 @@ pub struct IngestStats {
 
 struct TrackedFile {
     session_id: String,
-    stream: Stream,
+    stream: Lane,
     tail: LineTail,
     needs_reset: bool,
+}
+
+struct TrackedSession {
+    session: Session,
+    log: SessionLog,
 }
 
 pub struct SessionStore {
     root: PathBuf,
     filters: Vec<String>,
-    sessions: HashMap<String, Session>,
+    sessions: HashMap<String, TrackedSession>,
     files: HashMap<PathBuf, TrackedFile>,
     owners: HashMap<u64, u32>,
     session_ids: Vec<String>,
@@ -190,7 +196,10 @@ impl SessionStore {
         };
         self.sessions
             .entry(session_id.to_string())
-            .or_insert_with(|| Session::new(Provider::Claude, session_id.to_string()));
+            .or_insert_with(|| TrackedSession {
+                session: Session::new(Provider::Claude, session_id.to_string()),
+                log: SessionLog::default(),
+            });
         index
     }
 
@@ -214,11 +223,11 @@ impl SessionStore {
                 agent,
                 hidden,
             } => {
-                return Ok(self.sessions.get_mut(&session_id).is_some_and(|session| {
+                return Ok(self.sessions.get_mut(&session_id).is_some_and(|tracked| {
                     if hidden {
-                        session.set_hidden();
+                        tracked.session.set_hidden();
                     }
-                    session.set_subagent_meta(&agent, read_meta(path))
+                    tracked.session.set_subagent_meta(&agent, read_meta(path))
                 }));
             }
             LogFile::NotALog => return Ok(false),
@@ -244,17 +253,18 @@ impl SessionStore {
             entry.needs_reset = false;
             restarted
         };
-        let session = sessions
+        let tracked = sessions
             .get_mut(&session_id)
             .expect("session created above");
         if hidden {
-            session.set_hidden();
+            tracked.session.set_hidden();
         }
         if restarted {
-            session.reset_stream(&stream);
-            if stream == Stream::Main {
+            let reset = tracked.log.reset(&stream);
+            tracked.session.apply_event(reset);
+            if stream == Lane::Main {
                 for other in files.values_mut() {
-                    if other.session_id == session_id && other.stream != Stream::Main {
+                    if other.session_id == session_id && other.stream != Lane::Main {
                         other.tail = LineTail::new();
                         other.needs_reset = true;
                     }
@@ -272,17 +282,18 @@ impl SessionStore {
                 Ok(parsed) => {
                     let ClaudeLine { cwd, record } = parsed;
                     let record = claim_record(record, owner, owners);
-                    session.apply(&stream, ClaudeLine { cwd, record });
+                    let events = tracked.log.events(&stream, ClaudeLine { cwd, record });
+                    tracked.session.apply_events(events);
                     applied = true;
                 }
                 Err(_) => stats.skipped_lines += 1,
             }
         })?;
         let meta_changed = match &stream {
-            Stream::Subagent(agent) => {
-                session.set_subagent_meta(agent, read_meta(&path.with_extension("meta.json")))
-            }
-            Stream::Main => false,
+            Lane::Subagent(agent) => tracked
+                .session
+                .set_subagent_meta(agent, read_meta(&path.with_extension("meta.json"))),
+            Lane::Main | Lane::Child(_) => false,
         };
         Ok(applied || restarted || status == TailStatus::Restarted || meta_changed)
     }
@@ -291,6 +302,7 @@ impl SessionStore {
         let stale: Vec<String> = self
             .sessions
             .values()
+            .map(|tracked| &tracked.session)
             .filter(|session| {
                 session.running_since(now).is_none()
                     && session.last_activity().is_none_or(|last| last < before)
@@ -316,13 +328,15 @@ impl SessionStore {
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
-        self.sessions.values()
+        self.sessions.values().map(|tracked| &tracked.session)
     }
 
     pub fn take_session(&mut self, session_id: &str) -> Option<Session> {
         self.files
             .retain(|_, tracked| tracked.session_id != session_id);
-        self.sessions.remove(session_id)
+        self.sessions
+            .remove(session_id)
+            .map(|tracked| tracked.session)
     }
 
     pub fn stats(&self) -> IngestStats {

@@ -1,3 +1,4 @@
+use crate::claude::SessionLog;
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::island::*;
 use crate::ledger::summarize_day;
@@ -5,11 +6,13 @@ use crate::ledger::{Ledger, day_bounds};
 use crate::opencode::OpenCodeAnswer;
 use crate::period::Period;
 use crate::pricing::{ModelPrice, Speed, TokenUsage};
-use crate::session::{Stream, SubagentMeta};
+use crate::session::{Lane, SubagentMeta};
 use chrono::FixedOffset;
 
 mod ledgered;
 pub(crate) use ledgered::{ledgered_in, month_snapshot};
+mod monthly;
+pub(crate) use monthly::month_sessions;
 
 pub(crate) const OPUS: &str = "claude-opus-5-5";
 
@@ -49,20 +52,25 @@ pub(crate) fn line(record: ClaudeRecord) -> ClaudeLine {
     ClaudeLine { cwd: None, record }
 }
 
-pub(crate) fn push(session: &mut Session, records: impl IntoIterator<Item = ClaudeRecord>) {
+pub(crate) fn push(
+    session: &mut Session,
+    log: &mut SessionLog,
+    records: impl IntoIterator<Item = ClaudeRecord>,
+) {
     for record in records {
-        session.apply(&Stream::Main, line(record));
+        session.apply_events(log.events(&Lane::Main, line(record)));
     }
 }
 
 pub(crate) fn push_subagent(
     session: &mut Session,
+    log: &mut SessionLog,
     name: &str,
     records: impl IntoIterator<Item = ClaudeRecord>,
 ) {
-    let stream = Stream::Subagent(name.to_string());
+    let lane = Lane::Subagent(name.to_string());
     for record in records {
-        session.apply(&stream, line(record));
+        session.apply_events(log.events(&lane, line(record)));
     }
 }
 
@@ -85,9 +93,20 @@ pub(crate) fn assistant(
 }
 
 pub(crate) fn finished(id: &str, model: &str, at: DateTime<Utc>, usd: u64) -> Session {
+    finished_in(&mut SessionLog::default(), id, model, at, usd)
+}
+
+pub(crate) fn finished_in(
+    log: &mut SessionLog,
+    id: &str,
+    model: &str,
+    at: DateTime<Utc>,
+    usd: u64,
+) -> Session {
     let mut session = Session::new(Provider::Claude, id.to_string());
     push(
         &mut session,
+        log,
         [
             ClaudeRecord::Prompt {
                 at: at - TimeDelta::seconds(1),
@@ -100,8 +119,10 @@ pub(crate) fn finished(id: &str, model: &str, at: DateTime<Utc>, usd: u64) -> Se
 
 pub(crate) fn running(id: &str, model: &str, last: DateTime<Utc>, usd: u64) -> Session {
     let mut session = Session::new(Provider::Claude, id.to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: last - TimeDelta::minutes(2),
@@ -113,7 +134,11 @@ pub(crate) fn running(id: &str, model: &str, last: DateTime<Utc>, usd: u64) -> S
 }
 
 pub(crate) fn titled(mut session: Session, name: &str) -> Session {
-    push(&mut session, [ClaudeRecord::Title(name.to_string())]);
+    push(
+        &mut session,
+        &mut SessionLog::default(),
+        [ClaudeRecord::Title(name.to_string())],
+    );
     session
 }
 
@@ -177,8 +202,10 @@ pub(crate) fn running_with_output(
     output: u64,
 ) -> Session {
     let mut session = Session::new(provider, id.to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt { at: started },
             answer_at(ended, "msg_1", false, output),
@@ -208,8 +235,10 @@ pub(crate) fn link(child: (Provider, &str), parent: (Provider, &str)) -> Session
 
 pub(crate) fn opencode_running(id: &str, last: DateTime<Utc>, usd: u64) -> Session {
     let mut session = Session::new(Provider::OpenCode, id.to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: last - TimeDelta::minutes(2),
@@ -222,8 +251,10 @@ pub(crate) fn opencode_running(id: &str, last: DateTime<Utc>, usd: u64) -> Sessi
 
 pub(crate) fn opencode_finished(id: &str, at: DateTime<Utc>, usd: u64) -> Session {
     let mut session = Session::new(Provider::OpenCode, id.to_string());
+    let mut session_log = SessionLog::default();
     push(
         &mut session,
+        &mut session_log,
         [
             ClaudeRecord::Prompt {
                 at: at - TimeDelta::seconds(1),
@@ -280,58 +311,6 @@ pub(crate) fn child_of_parent() -> [SessionLink; 1] {
         (Provider::OpenCode, "ses_child"),
         (Provider::Claude, "parent"),
     )]
-}
-
-pub(crate) fn month_sessions() -> Vec<Session> {
-    let mut old = Session::new(Provider::Claude, "old".to_string());
-    push(
-        &mut old,
-        [
-            ClaudeRecord::Prompt {
-                at: utc("2026-11-24T09:59:00Z"),
-            },
-            assistant(
-                utc("2026-11-24T10:00:00Z"),
-                "msg_old",
-                OPUS,
-                true,
-                dollars(2),
-            ),
-        ],
-    );
-    let mut recent = Session::new(Provider::OpenCode, "recent".to_string());
-    push(
-        &mut recent,
-        [
-            ClaudeRecord::Prompt {
-                at: utc("2026-12-01T09:59:00Z"),
-            },
-            assistant(
-                utc("2026-12-01T10:00:00Z"),
-                "msg_recent",
-                "claude-sonnet-5-5",
-                true,
-                dollars(1),
-            ),
-        ],
-    );
-    let mut open_today = Session::new(Provider::Claude, "today".to_string());
-    push(
-        &mut open_today,
-        [
-            ClaudeRecord::Prompt {
-                at: utc("2026-12-02T09:59:00Z"),
-            },
-            assistant(
-                utc("2026-12-02T10:00:00Z"),
-                "msg_today",
-                OPUS,
-                true,
-                dollars(1),
-            ),
-        ],
-    );
-    vec![old, recent, open_today]
 }
 
 pub(crate) fn full_ledger(sessions: &[Session], now: &str) -> Ledger {

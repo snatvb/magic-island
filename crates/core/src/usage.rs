@@ -408,13 +408,14 @@ fn hour_buckets<Tz: TimeZone>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::claude::SessionLog;
     use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
     use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, build_snapshot};
     use crate::ledger::LedgerDay;
     use crate::opencode::{OpenCodeAnswer, answer_events};
     use crate::period::Period;
     use crate::pricing::{ModelPrice, Speed};
-    use crate::session::Stream;
+    use crate::session::Lane;
     use crate::settings::SpeedWindows;
     use crate::test_zone::Seasonal;
     use chrono::{FixedOffset, NaiveDate};
@@ -484,13 +485,14 @@ mod tests {
 
     fn claude(
         session: &mut Session,
+        log: &mut SessionLog,
         at: DateTime<Utc>,
         message_id: &str,
         model: &str,
         dollars_in: u64,
     ) {
-        session.apply(
-            &Stream::Main,
+        session.apply_events(log.events(
+            &Lane::Main,
             ClaudeLine {
                 cwd: None,
                 record: ClaudeRecord::Assistant(AssistantMessage {
@@ -503,7 +505,7 @@ mod tests {
                     speed: Speed::Standard,
                 }),
             },
-        );
+        ));
     }
 
     fn opencode(
@@ -567,13 +569,13 @@ mod tests {
         }
     }
 
-    fn daily_session(now: DateTime<Utc>, days: i64) -> Session {
+    fn daily_session(log: &mut SessionLog, now: DateTime<Utc>, days: i64) -> Session {
         let today = now.date_naive();
         let mut session = Session::new(Provider::Claude, "daily".to_string());
         for offset in 0..days {
             let date = add_days(today, -offset);
             let noon = day_bounds(date, &tz(0)).0 + TimeDelta::hours(12);
-            claude(&mut session, noon, &format!("msg_{offset}"), OPUS, 1);
+            claude(&mut session, log, noon, &format!("msg_{offset}"), OPUS, 1);
         }
         session
     }
@@ -613,8 +615,10 @@ mod tests {
 
     fn hourly_sessions() -> Vec<Session> {
         let mut claude_session = Session::new(Provider::Claude, "s1".to_string());
+        let mut claude_session_log = SessionLog::default();
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-01T13:30:00Z"),
             "msg_c",
             OPUS,
@@ -622,6 +626,7 @@ mod tests {
         );
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-11-30T23:30:00Z"),
             "msg_d",
             OPUS,
@@ -629,6 +634,7 @@ mod tests {
         );
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-02T11:30:00Z"),
             "msg_a",
             OPUS,
@@ -636,6 +642,7 @@ mod tests {
         );
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-02T12:05:00Z"),
             "msg_b",
             OPUS,
@@ -726,8 +733,10 @@ mod tests {
     #[test]
     fn day_points_use_stored_ledger_days_and_the_memory_for_the_rest() {
         let mut claude_session = Session::new(Provider::Claude, "s".to_string());
+        let mut claude_session_log = SessionLog::default();
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-01T10:00:00Z"),
             "m1",
             OPUS,
@@ -735,6 +744,7 @@ mod tests {
         );
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-02T10:00:00Z"),
             "m2",
             OPUS,
@@ -784,7 +794,7 @@ mod tests {
     #[test]
     fn a_missing_day_is_unknown_and_makes_the_report_incomplete() {
         let now = utc("2026-12-02T12:00:00Z");
-        let daily = daily_session(now, 30);
+        let daily = daily_session(&mut SessionLog::default(), now, 30);
         let report = usage_report(
             [&daily].into_iter(),
             &empty_ledger(&flat_prices()),
@@ -824,11 +834,19 @@ mod tests {
     #[test]
     fn the_thirty_day_report_totals_what_the_island_month_computes() {
         let now = utc("2026-12-02T18:00:00Z");
-        let mut daily = daily_session(now, 30);
+        let mut daily_log = SessionLog::default();
+        let mut daily = daily_session(&mut daily_log, now, 30);
         for offset in 30..32 {
             let date = add_days(now.date_naive(), -offset);
             let noon = day_bounds(date, &tz(0)).0 + TimeDelta::hours(12);
-            claude(&mut daily, noon, &format!("msg_old_{offset}"), OPUS, 50);
+            claude(
+                &mut daily,
+                &mut daily_log,
+                noon,
+                &format!("msg_old_{offset}"),
+                OPUS,
+                50,
+            );
         }
         let ledger = empty_ledger(&flat_prices());
         let memory = Memory {
@@ -1257,8 +1275,10 @@ mod tests {
     #[test]
     fn models_and_providers_order_by_money_and_their_shares_add_up_to_a_hundred_percent() {
         let mut claude_session = Session::new(Provider::Claude, "s".to_string());
+        let mut claude_session_log = SessionLog::default();
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-02T10:00:00Z"),
             "m1",
             OPUS,
@@ -1266,6 +1286,7 @@ mod tests {
         );
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-02T10:30:00Z"),
             "m2",
             HAIKU,
@@ -1273,6 +1294,7 @@ mod tests {
         );
         claude(
             &mut claude_session,
+            &mut claude_session_log,
             utc("2026-12-02T11:00:00Z"),
             "m3",
             SONNET,
@@ -1329,7 +1351,7 @@ mod tests {
     #[test]
     fn the_breakdown_lists_known_points_newest_first_without_the_unknown_ones() {
         let now = utc("2026-12-02T12:00:00Z");
-        let daily = daily_session(now, 30);
+        let daily = daily_session(&mut SessionLog::default(), now, 30);
         let report = usage_report(
             [&daily].into_iter(),
             &empty_ledger(&flat_prices()),
@@ -1411,9 +1433,31 @@ mod tests {
     fn the_hourly_points_survive_a_spring_forward_day() {
         let seasonal = Seasonal::new("2026-03-28T22:00:00", 2, 3);
         let mut session = Session::new(Provider::Claude, "dst".to_string());
-        claude(&mut session, utc("2026-03-28T21:30:00Z"), "m1", OPUS, 1);
-        claude(&mut session, utc("2026-03-28T22:30:00Z"), "m2", OPUS, 2);
-        claude(&mut session, utc("2026-03-29T03:15:00Z"), "m3", OPUS, 3);
+        let mut session_log = SessionLog::default();
+        claude(
+            &mut session,
+            &mut session_log,
+            utc("2026-03-28T21:30:00Z"),
+            "m1",
+            OPUS,
+            1,
+        );
+        claude(
+            &mut session,
+            &mut session_log,
+            utc("2026-03-28T22:30:00Z"),
+            "m2",
+            OPUS,
+            2,
+        );
+        claude(
+            &mut session,
+            &mut session_log,
+            utc("2026-03-29T03:15:00Z"),
+            "m3",
+            OPUS,
+            3,
+        );
         let report = usage_report(
             [&session].into_iter(),
             &empty_ledger(&flat_prices()),

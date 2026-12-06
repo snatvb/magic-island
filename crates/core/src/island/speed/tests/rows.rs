@@ -1,3 +1,4 @@
+use crate::claude::SessionLog;
 use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     answer_at, child_of_parent, link, linked, push, push_subagent, running_with_output, snapshot,
@@ -60,8 +61,10 @@ fn a_running_row_reports_its_tokens_per_second_and_an_idle_row_reports_none() {
     );
     let idle = {
         let mut session = Session::new(Provider::Claude, "idle".to_string());
+        let mut session_log = SessionLog::default();
         push(
             &mut session,
+            &mut session_log,
             [
                 ClaudeRecord::Prompt {
                     at: now - TimeDelta::seconds(40),
@@ -229,8 +232,10 @@ fn combined_ignores_an_idle_root_and_counts_only_the_running_child() {
     let now = utc("2026-12-02T12:00:00Z");
     let root = {
         let mut session = Session::new(Provider::Claude, "parent".to_string());
+        let mut session_log = SessionLog::default();
         push(
             &mut session,
+            &mut session_log,
             [
                 ClaudeRecord::Prompt {
                     at: now - TimeDelta::minutes(2),
@@ -266,8 +271,10 @@ fn combined_adds_the_subagents_own_speed_and_the_parents_speed_from_its_main_str
         now - TimeDelta::seconds(10),
         1_200,
     );
+    let mut parent_log = SessionLog::default();
     push_subagent(
         &mut parent,
+        &mut parent_log,
         "agent-a1",
         [
             ClaudeRecord::Prompt {
@@ -304,8 +311,10 @@ fn combined_keeps_each_running_agents_run_speed_when_its_last_answer_left_the_wi
         now - TimeDelta::seconds(10),
         1_200,
     );
+    let mut parent_log = SessionLog::default();
     push_subagent(
         &mut parent,
+        &mut parent_log,
         "agent-a1",
         [
             ClaudeRecord::Prompt {

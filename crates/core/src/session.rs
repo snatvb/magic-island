@@ -1,10 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 
-use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
-use crate::turn::{TurnEvent, TurnState};
+use crate::turn::TurnState;
 
 mod answers;
 mod event;
@@ -14,11 +13,8 @@ use answers::AnswerLane;
 pub use event::*;
 use message::*;
 
-const DEDUP_WINDOW: usize = 16;
-const SYNTHETIC_MODEL: &str = "<synthetic>";
 const ID_NAME_PREFIX: usize = 8;
 const SUB_SESSION_NAME: &str = "sub-session";
-const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "refusal"];
 
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -27,21 +23,6 @@ const TURN_CLOSERS: [&str; 4] = ["end_turn", "stop_sequence", "max_tokens", "ref
 pub enum Provider {
     Claude,
     OpenCode,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Stream {
-    Main,
-    Subagent(String),
-}
-
-impl Stream {
-    fn lane(&self) -> Lane {
-        match self {
-            Stream::Main => Lane::Main,
-            Stream::Subagent(name) => Lane::Subagent(name.clone()),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -70,25 +51,6 @@ pub struct Answer<'a> {
     pub speed: Speed,
     pub usage: &'a TokenUsage,
     pub reported: Option<f64>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct WindowEntry {
-    message_id: String,
-    request_id: String,
-    record: AnswerRecord,
-}
-
-impl WindowEntry {
-    fn same_key(&self, message_id: &str, request_id: &str) -> bool {
-        self.message_id == message_id && self.request_id == request_id
-    }
-}
-
-#[derive(Debug, Default)]
-struct ClaudeLane {
-    window: VecDeque<WindowEntry>,
-    last_record_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -123,8 +85,6 @@ pub struct Session {
     lane_models: BTreeMap<Lane, String>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
-    claude_lanes: BTreeMap<Lane, ClaudeLane>,
-    claude_next_key: u64,
     hidden: bool,
 }
 
@@ -146,60 +106,7 @@ impl Session {
             lane_models: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
-            claude_lanes: BTreeMap::new(),
-            claude_next_key: 0,
             hidden: false,
-        }
-    }
-
-    pub fn apply(&mut self, stream: &Stream, line: ClaudeLine) {
-        let lane = stream.lane();
-        if lane == Lane::Main
-            && self.cwd.is_none()
-            && let Some(cwd) = line.cwd.filter(|cwd| !cwd.is_empty())
-        {
-            self.apply_event(SessionEvent::Cwd(cwd));
-        }
-        let touched = record_at(&line.record);
-        if lane != Lane::Main
-            && let Some(at) = touched
-        {
-            self.turn.apply(TurnEvent::Touch(at));
-        }
-        match line.record {
-            ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
-                self.lane_turn(&lane).apply(TurnEvent::Open(at));
-            }
-            ClaudeRecord::Interrupt { at } => {
-                self.lane_turn(&lane).apply(TurnEvent::Close(at));
-            }
-            ClaudeRecord::Assistant(message) => {
-                let merged = self.count_message(&lane, &message);
-                self.lane_turn(&lane)
-                    .apply(assistant_event(&message, merged));
-                if message.model != SYNTHETIC_MODEL {
-                    self.apply_event(SessionEvent::Model {
-                        lane: lane.clone(),
-                        model: message.model,
-                    });
-                }
-            }
-            ClaudeRecord::Title(title) => {
-                if lane == Lane::Main {
-                    self.apply_event(SessionEvent::Title {
-                        lane: Lane::Main,
-                        title,
-                    });
-                }
-            }
-            ClaudeRecord::Ignored { at } => {
-                if let Some(at) = at {
-                    self.lane_turn(&lane).apply(TurnEvent::Touch(at));
-                }
-            }
-        }
-        if let Some(at) = touched {
-            self.claude_lane(&lane).last_record_at = Some(at);
         }
     }
 
@@ -511,59 +418,6 @@ impl Session {
         self.stored_messages().count()
     }
 
-    pub fn reset_stream(&mut self, stream: &Stream) {
-        self.apply_event(SessionEvent::ResetLane(stream.lane()));
-    }
-
-    fn claude_lane(&mut self, lane: &Lane) -> &mut ClaudeLane {
-        self.claude_lanes.entry(lane.clone()).or_default()
-    }
-
-    fn count_message(&mut self, lane: &Lane, message: &AssistantMessage) -> bool {
-        let request_id = message.request_id.clone().unwrap_or_default();
-        let position = self
-            .claude_lane(lane)
-            .window
-            .iter()
-            .position(|entry| entry.same_key(&message.message_id, &request_id));
-        if let Some(position) = position {
-            let mut entry = self
-                .claude_lane(lane)
-                .window
-                .remove(position)
-                .expect("position comes from the same window");
-            entry.record.usage = entry.record.usage.max_each(message.usage);
-            entry.record.completed = entry.record.completed.max(Some(message.at));
-            self.store_answer(entry.record.clone());
-            self.claude_lane(lane).window.push_front(entry);
-            return true;
-        }
-        let key = self.claude_next_key.to_string();
-        self.claude_next_key += 1;
-        let record = AnswerRecord {
-            lane: lane.clone(),
-            key,
-            at: message.at,
-            model: message.model.clone(),
-            speed: message.speed,
-            usage: message.usage,
-            reported_cost: None,
-            started: self.claude_lane(lane).last_record_at,
-            completed: Some(message.at),
-        };
-        self.store_answer(record.clone());
-        let window = &mut self.claude_lane(lane).window;
-        window.push_front(WindowEntry {
-            message_id: message.message_id.clone(),
-            request_id,
-            record,
-        });
-        if window.len() > DEDUP_WINDOW {
-            window.pop_back();
-        }
-        false
-    }
-
     fn remember_model(&mut self, model: &str) -> u32 {
         if let Some(index) = self.model_indexes.get(model) {
             return *index;
@@ -657,32 +511,8 @@ fn unpriced_totals() -> SessionTotals {
     }
 }
 
-fn assistant_event(message: &AssistantMessage, merged: bool) -> TurnEvent {
-    let closing = TURN_CLOSERS
-        .iter()
-        .any(|reason| message.stop_reason.as_deref() == Some(reason));
-    if closing {
-        TurnEvent::Close(message.at)
-    } else if merged {
-        TurnEvent::Touch(message.at)
-    } else {
-        TurnEvent::Open(message.at)
-    }
-}
-
 fn last_path_component(cwd: &str) -> Option<&str> {
     cwd.split(['\\', '/']).rfind(|part| !part.is_empty())
-}
-
-fn record_at(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
-    match record {
-        ClaudeRecord::Prompt { at }
-        | ClaudeRecord::ToolResult { at }
-        | ClaudeRecord::Interrupt { at } => Some(*at),
-        ClaudeRecord::Assistant(message) => Some(message.at),
-        ClaudeRecord::Title(_) => None,
-        ClaudeRecord::Ignored { at } => *at,
-    }
 }
 
 #[cfg(test)]

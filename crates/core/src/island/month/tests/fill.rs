@@ -1,3 +1,4 @@
+use crate::claude::SessionLog;
 use crate::island::fixtures::{
     OPUS, assistant, dollars, finished, full_ledger, labels, month_sessions, month_snapshot, push,
     share_prices, share_sum, snapshot, token_sum, tokens, tz, usage, utc, within,
@@ -151,11 +152,13 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
     let now = utc("2026-12-02T18:00:00Z");
     let today = now.date_naive();
     let mut daily = Session::new(Provider::Claude, "daily".to_string());
+    let mut daily_log = SessionLog::default();
     for offset in 0..30 {
         let date = add_days(today, -offset);
         let noon = day_bounds(date, &tz(0)).0 + TimeDelta::hours(12);
         push(
             &mut daily,
+            &mut daily_log,
             [assistant(
                 noon,
                 &format!("msg_{offset}"),
@@ -170,6 +173,7 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
         let noon = day_bounds(date, &tz(0)).0 + TimeDelta::hours(12);
         push(
             &mut daily,
+            &mut daily_log,
             [assistant(
                 noon,
                 &format!("msg_old_{offset}"),

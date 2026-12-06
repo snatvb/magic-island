@@ -1,5 +1,6 @@
 mod subagents;
 
+use crate::claude::SessionLog;
 use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     OPUS, finished, link, linked, opencode_running, push, push_subagent, running, running_collapse,
@@ -70,8 +71,10 @@ fn sub_rows_and_t3_children_are_ordered_together_by_their_start() {
         finished("parent", OPUS, utc("2026-12-02T11:40:00Z"), 2),
         "thread",
     );
+    let mut parent_log = SessionLog::default();
     push_subagent(
         &mut parent,
+        &mut parent_log,
         "agent-early",
         [ClaudeRecord::Prompt {
             at: utc("2026-12-02T11:51:00Z"),
@@ -79,6 +82,7 @@ fn sub_rows_and_t3_children_are_ordered_together_by_their_start() {
     );
     push_subagent(
         &mut parent,
+        &mut parent_log,
         "agent-late",
         [ClaudeRecord::Prompt {
             at: utc("2026-12-02T11:55:00Z"),
@@ -163,8 +167,10 @@ fn equal_activity_breaks_ties_by_name() {
 #[test]
 fn a_session_without_model_shows_an_empty_model() {
     let mut silent = Session::new(Provider::Claude, "silent".to_string());
+    let mut silent_log = SessionLog::default();
     push(
         &mut silent,
+        &mut silent_log,
         [ClaudeRecord::Prompt {
             at: utc("2026-11-30T10:00:00Z"),
         }],

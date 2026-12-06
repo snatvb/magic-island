@@ -1,5 +1,9 @@
 use super::*;
+use crate::claude::SYNTHETIC_MODEL;
+use crate::claude::SessionLog;
+use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::opencode::{OpenCodeAnswer, answer_events};
+use crate::turn::TurnEvent;
 use chrono::TimeDelta;
 
 const ID: &str = "abcdef0123456789";
@@ -21,20 +25,25 @@ fn line(record: ClaudeRecord) -> ClaudeLine {
     ClaudeLine { cwd: None, record }
 }
 
-fn apply_main(session: &mut Session, records: impl IntoIterator<Item = ClaudeRecord>) {
+fn apply_main(
+    session: &mut Session,
+    log: &mut SessionLog,
+    records: impl IntoIterator<Item = ClaudeRecord>,
+) {
     for record in records {
-        session.apply(&Stream::Main, line(record));
+        session.apply_events(log.events(&Lane::Main, line(record)));
     }
 }
 
 fn apply_subagent(
     session: &mut Session,
+    log: &mut SessionLog,
     name: &str,
     records: impl IntoIterator<Item = ClaudeRecord>,
 ) {
-    let stream = Stream::Subagent(name.to_string());
+    let lane = Lane::Subagent(name.to_string());
     for record in records {
-        session.apply(&stream, line(record));
+        session.apply_events(log.events(&lane, line(record)));
     }
 }
 
@@ -85,8 +94,10 @@ fn within(cost: f64, expected: f64) -> bool {
 #[test]
 fn same_message_id_with_another_request_id_is_a_new_message() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(10, 0, 0),
@@ -113,8 +124,10 @@ fn same_message_id_with_another_request_id_is_a_new_message() {
 fn every_final_stop_reason_closes_the_turn() {
     for reason in ["end_turn", "stop_sequence", "max_tokens", "refusal"] {
         let mut session = new_session();
+        let mut log = SessionLog::default();
         apply_main(
             &mut session,
+            &mut log,
             [
                 ClaudeRecord::Prompt { at: at(10, 0, 0) },
                 assistant(at(10, 0, 1), "msg_1", None, OPUS, Some(reason), usage(0, 0)),
@@ -127,8 +140,10 @@ fn every_final_stop_reason_closes_the_turn() {
 #[test]
 fn tool_use_and_tool_result_turn_closes_on_end_turn() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -157,8 +172,10 @@ fn tool_use_and_tool_result_turn_closes_on_end_turn() {
 #[test]
 fn turn_stays_open_without_closing_assistant() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -181,8 +198,10 @@ fn turn_stays_open_without_closing_assistant() {
 #[test]
 fn repeated_streaming_record_merges_usage() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(10, 0, 0),
@@ -213,8 +232,10 @@ fn repeated_streaming_record_merges_usage() {
 #[test]
 fn late_duplicate_of_closed_message_does_not_reopen_turn() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -242,8 +263,10 @@ fn late_duplicate_of_closed_message_does_not_reopen_turn() {
 #[test]
 fn streaming_duplicates_close_on_the_final_record() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -279,18 +302,21 @@ fn streaming_duplicates_close_on_the_final_record() {
 #[test]
 fn reset_one_subagent_keeps_the_other() {
     let mut session = new_session();
-    apply_subagent(&mut session, "a", [plain(at(10, 0, 0), "msg_1")]);
-    apply_subagent(&mut session, "b", [plain(at(10, 0, 0), "msg_1")]);
+    let mut log = SessionLog::default();
+    apply_subagent(&mut session, &mut log, "a", [plain(at(10, 0, 0), "msg_1")]);
+    apply_subagent(&mut session, &mut log, "b", [plain(at(10, 0, 0), "msg_1")]);
     assert_eq!(session.message_count(), 2);
-    session.reset_stream(&Stream::Subagent("a".to_string()));
+    session.apply_event(log.reset(&Lane::Subagent("a".to_string())));
     assert_eq!(session.message_count(), 1);
 }
 
 #[test]
 fn merge_keeps_the_maximum_usage() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(10, 0, 0),
@@ -321,22 +347,24 @@ fn merge_keeps_the_maximum_usage() {
 #[test]
 fn window_hit_moves_the_key_to_the_front() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     let mut records: Vec<ClaudeRecord> = vec![plain(at(10, 0, 0), "msg_1")];
     records.extend((2..=16).map(|number| plain(at(10, 0, 0), &format!("msg_{number}"))));
     records.push(plain(at(10, 1, 0), "msg_1"));
     records.push(plain(at(10, 1, 1), "msg_17"));
     records.push(plain(at(10, 1, 2), "msg_1"));
-    apply_main(&mut session, records);
+    apply_main(&mut session, &mut log, records);
     assert_eq!(session.message_count(), 17);
 }
 
 #[test]
 fn name_keeps_the_first_cwd() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     for cwd in ["J:\\a", "J:\\b"] {
         let mut with_cwd = line(ClaudeRecord::Ignored { at: None });
         with_cwd.cwd = Some(cwd.to_string());
-        session.apply(&Stream::Main, with_cwd);
+        session.apply_events(log.events(&Lane::Main, with_cwd));
     }
     assert_eq!(session.name(), "a");
 }
@@ -344,37 +372,46 @@ fn name_keeps_the_first_cwd() {
 #[test]
 fn key_evicted_from_window_counts_as_new_message() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     let mut records: Vec<ClaudeRecord> = vec![plain(at(10, 0, 0), "msg_1")];
     records.extend((2..=17).map(|number| plain(at(10, 0, 0), &format!("msg_{number}"))));
     records.push(plain(at(10, 1, 0), "msg_1"));
-    apply_main(&mut session, records);
+    apply_main(&mut session, &mut log, records);
     assert_eq!(session.message_count(), 18);
 }
 
 #[test]
 fn key_still_in_window_merges() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     let mut records: Vec<ClaudeRecord> = vec![plain(at(10, 0, 0), "msg_1")];
     records.extend((2..=16).map(|number| plain(at(10, 0, 0), &format!("msg_{number}"))));
     records.push(plain(at(10, 1, 0), "msg_1"));
-    apply_main(&mut session, records);
+    apply_main(&mut session, &mut log, records);
     assert_eq!(session.message_count(), 16);
 }
 
 #[test]
 fn same_key_in_two_streams_counts_twice() {
     let mut session = new_session();
-    apply_main(&mut session, [plain(at(10, 0, 0), "msg_1")]);
-    apply_subagent(&mut session, "a", [plain(at(10, 0, 0), "msg_1")]);
+    let mut log = SessionLog::default();
+    apply_main(&mut session, &mut log, [plain(at(10, 0, 0), "msg_1")]);
+    apply_subagent(&mut session, &mut log, "a", [plain(at(10, 0, 0), "msg_1")]);
     assert_eq!(session.message_count(), 2);
 }
 
 #[test]
 fn subagent_closing_message_does_not_close_main_turn() {
     let mut session = new_session();
-    apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 0) }]);
+    let mut log = SessionLog::default();
+    apply_main(
+        &mut session,
+        &mut log,
+        [ClaudeRecord::Prompt { at: at(10, 0, 0) }],
+    );
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [assistant(
             at(10, 0, 30),
@@ -395,8 +432,10 @@ fn subagent_closing_message_does_not_close_main_turn() {
 #[test]
 fn subagent_prompt_does_not_open_main_turn() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [ClaudeRecord::Prompt { at: at(10, 5, 0) }],
     );
@@ -406,8 +445,10 @@ fn subagent_prompt_does_not_open_main_turn() {
 #[test]
 fn a_side_turn_of_a_registered_subagent_is_not_the_sessions_own_turn() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_subagent(
         &mut session,
+        &mut log,
         "agent-1",
         [ClaudeRecord::Prompt { at: at(10, 0, 0) }],
     );
@@ -440,8 +481,10 @@ fn a_side_turn_without_a_stream_counts_as_the_sessions_own_turn() {
 #[test]
 fn subagent_run_keeps_session_running_after_main_turn_closed() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -456,6 +499,7 @@ fn subagent_run_keeps_session_running_after_main_turn_closed() {
     );
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [
             ClaudeRecord::Prompt { at: at(10, 1, 0) },
@@ -468,8 +512,10 @@ fn subagent_run_keeps_session_running_after_main_turn_closed() {
 #[test]
 fn subagent_closing_message_stops_the_session() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -484,6 +530,7 @@ fn subagent_closing_message_stops_the_session() {
     );
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [
             ClaudeRecord::Prompt { at: at(10, 1, 0) },
@@ -493,6 +540,7 @@ fn subagent_closing_message_stops_the_session() {
     assert_eq!(session.running_since(at(10, 3, 0)), Some(at(10, 1, 0)));
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [assistant(
             at(10, 4, 0),
@@ -510,15 +558,22 @@ fn subagent_closing_message_stops_the_session() {
 #[test]
 fn main_turn_start_wins_and_the_side_turn_takes_over_after_it() {
     let mut session = new_session();
-    apply_main(&mut session, [ClaudeRecord::Prompt { at: at(9, 59, 0) }]);
+    let mut log = SessionLog::default();
+    apply_main(
+        &mut session,
+        &mut log,
+        [ClaudeRecord::Prompt { at: at(9, 59, 0) }],
+    );
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [ClaudeRecord::Prompt { at: at(10, 1, 0) }],
     );
     assert_eq!(session.running_since(at(10, 1, 30)), Some(at(9, 59, 0)));
     apply_main(
         &mut session,
+        &mut log,
         [assistant(
             at(10, 2, 0),
             "msg_1",
@@ -534,8 +589,10 @@ fn main_turn_start_wins_and_the_side_turn_takes_over_after_it() {
 #[test]
 fn subagent_silent_for_ten_minutes_is_not_running() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [ClaudeRecord::Prompt { at: at(10, 1, 0) }],
     );
@@ -546,8 +603,10 @@ fn subagent_silent_for_ten_minutes_is_not_running() {
 #[test]
 fn subagent_records_keep_an_open_main_turn_alive_but_never_reopen_a_closed_one() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -562,6 +621,7 @@ fn subagent_records_keep_an_open_main_turn_alive_but_never_reopen_a_closed_one()
     );
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [
             ClaudeRecord::Prompt { at: at(10, 1, 0) },
@@ -580,9 +640,15 @@ fn subagent_records_keep_an_open_main_turn_alive_but_never_reopen_a_closed_one()
 #[test]
 fn a_foreground_subagent_keeps_the_waiting_main_turn_running_past_ten_minutes() {
     let mut session = new_session();
-    apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 0) }]);
+    let mut log = SessionLog::default();
+    apply_main(
+        &mut session,
+        &mut log,
+        [ClaudeRecord::Prompt { at: at(10, 0, 0) }],
+    );
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [
             ClaudeRecord::Prompt { at: at(10, 1, 0) },
@@ -600,7 +666,12 @@ fn a_foreground_subagent_keeps_the_waiting_main_turn_running_past_ten_minutes() 
 #[test]
 fn claude_main_turn_still_idles_out_after_ten_minutes() {
     let mut session = new_session();
-    apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 0) }]);
+    let mut log = SessionLog::default();
+    apply_main(
+        &mut session,
+        &mut log,
+        [ClaudeRecord::Prompt { at: at(10, 0, 0) }],
+    );
     assert_eq!(session.running_since(at(10, 9, 59)), Some(at(10, 0, 0)));
     assert_eq!(session.running_since(at(10, 10, 0)), None);
 }
@@ -608,8 +679,10 @@ fn claude_main_turn_still_idles_out_after_ten_minutes() {
 #[test]
 fn last_title_wins() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Title("A".to_string()),
             ClaudeRecord::Title("B".to_string()),
@@ -621,9 +694,10 @@ fn last_title_wins() {
 #[test]
 fn name_comes_from_last_cwd_component() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     let mut with_cwd = line(ClaudeRecord::Ignored { at: None });
     with_cwd.cwd = Some("J:\\proj\\demo\\".to_string());
-    session.apply(&Stream::Main, with_cwd);
+    session.apply_events(log.events(&Lane::Main, with_cwd));
     assert_eq!(session.name(), "demo");
 }
 
@@ -635,8 +709,10 @@ fn name_falls_back_to_id_prefix() {
 #[test]
 fn synthetic_message_keeps_model_but_shows_in_models_seen() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(10, 0, 0),
@@ -667,8 +743,10 @@ fn synthetic_message_keeps_model_but_shows_in_models_seen() {
 fn unpriced_model_is_listed_and_costs_nothing() {
     let prices = PriceTable::embedded();
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(10, 0, 0),
@@ -703,8 +781,10 @@ fn unpriced_model_is_listed_and_costs_nothing() {
 fn cost_between_selects_by_second() {
     let prices = PriceTable::embedded();
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(9, 0, 0),
@@ -737,8 +817,10 @@ fn cost_between_selects_by_second() {
 fn cost_between_includes_from_and_excludes_to() {
     let prices = PriceTable::embedded();
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(10, 0, 0),
@@ -766,8 +848,10 @@ fn cost_between_includes_from_and_excludes_to() {
 fn cost_by_model_between_groups_the_window_money_by_model() {
     let prices = PriceTable::embedded();
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(9, 0, 0),
@@ -806,15 +890,17 @@ fn cost_by_model_between_groups_the_window_money_by_model() {
 #[test]
 fn reset_main_keeps_subagent_messages() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Title("A".to_string()),
             plain(at(10, 0, 0), "msg_1"),
         ],
     );
-    apply_subagent(&mut session, "a", [plain(at(10, 0, 0), "msg_2")]);
-    session.reset_stream(&Stream::Main);
+    apply_subagent(&mut session, &mut log, "a", [plain(at(10, 0, 0), "msg_2")]);
+    session.apply_event(log.reset(&Lane::Main));
     assert_eq!(session.message_count(), 1);
     assert_eq!(session.name(), "abcdef01");
     assert_eq!(session.model(), None);
@@ -824,20 +910,23 @@ fn reset_main_keeps_subagent_messages() {
 #[test]
 fn reset_subagent_keeps_main_messages() {
     let mut session = new_session();
-    apply_main(&mut session, [plain(at(10, 0, 0), "msg_1")]);
+    let mut log = SessionLog::default();
+    apply_main(&mut session, &mut log, [plain(at(10, 0, 0), "msg_1")]);
     apply_subagent(
         &mut session,
+        &mut log,
         "a",
         [plain(at(10, 0, 0), "msg_2"), plain(at(10, 0, 1), "msg_3")],
     );
-    session.reset_stream(&Stream::Subagent("a".to_string()));
+    session.apply_event(log.reset(&Lane::Subagent("a".to_string())));
     assert_eq!(session.message_count(), 1);
 }
 
 #[test]
 fn ignored_without_time_never_touches_turn() {
     let mut session = new_session();
-    apply_main(&mut session, [ClaudeRecord::Ignored { at: None }]);
+    let mut log = SessionLog::default();
+    apply_main(&mut session, &mut log, [ClaudeRecord::Ignored { at: None }]);
     assert_eq!(session.turn().last_activity(), None);
 }
 
@@ -867,8 +956,10 @@ fn opencode_answer(
 #[test]
 fn answer_speed_runs_from_the_record_before_it_to_the_last_merged_line() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -927,8 +1018,10 @@ fn answer_speed_runs_from_the_record_before_it_to_the_last_merged_line() {
 #[test]
 fn an_answer_without_a_preceding_record_has_no_duration_yet_feeds_the_island() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [assistant(
             at(10, 0, 0),
             "msg_1",
@@ -1011,8 +1104,10 @@ fn the_island_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
 #[test]
 fn the_row_window_closes_at_five_minutes_and_skips_answers_without_a_usable_duration() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             assistant(
                 at(9, 58, 0),
@@ -1077,8 +1172,10 @@ fn the_row_window_closes_at_five_minutes_and_skips_answers_without_a_usable_dura
 #[test]
 fn an_error_answer_without_output_tokens_is_neither_row_speed_nor_island_output() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -1133,7 +1230,8 @@ fn short_answers_feed_the_island_but_only_long_answers_move_the_row_speed() {
         lines.push(ClaudeRecord::ToolResult { at: clock });
     }
     let mut session = new_session();
-    apply_main(&mut session, lines);
+    let mut log = SessionLog::default();
+    apply_main(&mut session, &mut log, lines);
     let speed = session.answer_speed_between(clock - TimeDelta::minutes(5), clock);
     assert_eq!(speed.output_tokens, 2_400);
     assert_eq!(speed.answer_ms, 30_000, "only the two long answers count");
@@ -1151,8 +1249,10 @@ fn short_answers_feed_the_island_but_only_long_answers_move_the_row_speed() {
 #[test]
 fn subagent_records_never_move_the_start_of_a_main_stream_answer() {
     let mut session = new_session();
+    let mut log = SessionLog::default();
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::Prompt { at: at(10, 0, 0) },
             assistant(
@@ -1167,12 +1267,18 @@ fn subagent_records_never_move_the_start_of_a_main_stream_answer() {
     );
     apply_subagent(
         &mut session,
+        &mut log,
         "agent-1",
         [ClaudeRecord::Prompt { at: at(10, 0, 6) }],
     );
-    apply_main(&mut session, [ClaudeRecord::Prompt { at: at(10, 0, 7) }]);
+    apply_main(
+        &mut session,
+        &mut log,
+        [ClaudeRecord::Prompt { at: at(10, 0, 7) }],
+    );
     apply_subagent(
         &mut session,
+        &mut log,
         "agent-1",
         [assistant(
             at(10, 0, 26),
@@ -1185,6 +1291,7 @@ fn subagent_records_never_move_the_start_of_a_main_stream_answer() {
     );
     apply_main(
         &mut session,
+        &mut log,
         [
             ClaudeRecord::ToolResult { at: at(10, 1, 0) },
             assistant(
@@ -1209,8 +1316,10 @@ fn subagent_records_never_move_the_start_of_a_main_stream_answer() {
 fn the_row_window_counts_answers_overlapping_it_not_only_those_ending_in_it() {
     let started_before_window = {
         let mut session = new_session();
+        let mut log = SessionLog::default();
         apply_main(
             &mut session,
+            &mut log,
             [
                 ClaudeRecord::Prompt { at: at(9, 59, 40) },
                 assistant(
@@ -1227,8 +1336,10 @@ fn the_row_window_counts_answers_overlapping_it_not_only_those_ending_in_it() {
     };
     let ended_after_window = {
         let mut session = new_session();
+        let mut log = SessionLog::default();
         apply_main(
             &mut session,
+            &mut log,
             [
                 ClaudeRecord::Prompt { at: at(9, 59, 40) },
                 assistant(
@@ -1245,8 +1356,10 @@ fn the_row_window_counts_answers_overlapping_it_not_only_those_ending_in_it() {
     };
     let touched_the_start_edge = {
         let mut session = new_session();
+        let mut log = SessionLog::default();
         apply_main(
             &mut session,
+            &mut log,
             [
                 ClaudeRecord::Prompt { at: at(9, 59, 35) },
                 assistant(
@@ -1309,7 +1422,8 @@ fn provider_and_id_are_reported() {
 #[test]
 fn claude_stored_messages_have_no_reported_cost() {
     let mut session = new_session();
-    apply_main(&mut session, [plain(at(10, 0, 0), "msg_1")]);
+    let mut log = SessionLog::default();
+    apply_main(&mut session, &mut log, [plain(at(10, 0, 0), "msg_1")]);
     assert!(
         session
             .stored_messages()
