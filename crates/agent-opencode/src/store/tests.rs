@@ -530,6 +530,31 @@ fn child_first_seen_top_level_keeps_its_run_when_moved_into_parent() {
 }
 
 #[test]
+fn a_child_moved_into_its_parent_keeps_its_title_and_late_activity() {
+    let mut store = OpenCodeStore::default();
+    store.apply_session(row(
+        "c1",
+        None,
+        None,
+        Some("explore"),
+        Some(at(10, 0)),
+        None,
+    ));
+    store.apply_answer(OpenCodeAnswer {
+        at: at(11, 5),
+        completed: Some(at(11, 6)),
+        ..answer("c1", "m1", "test-model", usage(10, 5), 0.0)
+    });
+    store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+    let parent = session(&store, "p1");
+    let children = parent.running_sub_sessions(at(11, 10));
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].agent, "c1");
+    assert_eq!(children[0].name, "explore");
+    assert_eq!(children[0].running_since, at(10, 0));
+}
+
+#[test]
 fn forget_inactive_drops_only_the_stale_idle_session() {
     let mut store = OpenCodeStore::default();
     store.apply_session(row(
