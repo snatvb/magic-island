@@ -3,6 +3,7 @@ use chrono::TimeZone;
 use magic_island_core::island::{IslandSnapshot, Memory, SnapshotInput, build_snapshot};
 use magic_island_core::limits::{LimitWindow, most_spent};
 use magic_island_core::period::memory_floor;
+use magic_island_core::settings::LimitsFrom;
 
 use super::DataSource;
 
@@ -25,7 +26,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             SnapshotInput {
                 links,
                 prices: &self.prices,
-                limits: self.shown_limits(),
+                limits: self.shown_limits(self.speed.limits_from()),
                 now,
                 tz: &self.tz,
                 windows: self.speed.windows(),
@@ -36,7 +37,17 @@ impl<Tz: TimeZone> DataSource<Tz> {
         )
     }
 
-    fn shown_limits(&self) -> &[LimitWindow] {
+    fn shown_limits(&self, source: LimitsFrom) -> &[LimitWindow] {
+        self.chosen_limits(source)
+            .unwrap_or_else(|| self.most_spent_limits())
+    }
+
+    fn chosen_limits(&self, source: LimitsFrom) -> Option<&[LimitWindow]> {
+        let windows = self.limits.get(&source.provider()?)?;
+        (!windows.is_empty()).then_some(windows.as_slice())
+    }
+
+    fn most_spent_limits(&self) -> &[LimitWindow] {
         let mut shown: Option<(f64, &[LimitWindow])> = None;
         for windows in self.limits.values() {
             let spent = most_spent(windows).map_or(f64::NEG_INFINITY, |window| window.used_percent);

@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use magic_island_core::period::Period;
 use magic_island_core::settings::{
-    Choice, ISLAND_SPEED_DEFAULT, IslandSpeedMode, ROW_SPEED_DEFAULT, Settings, SpeedWindow,
-    SpeedWindows,
+    Choice, ISLAND_SPEED_DEFAULT, IslandSpeedMode, LimitsFrom, ROW_SPEED_DEFAULT, Settings,
+    SpeedWindow, SpeedWindows,
 };
 
 #[derive(Clone, Debug)]
@@ -14,6 +14,7 @@ pub struct SpeedWindowSwitches {
     mode: Arc<AtomicU8>,
     shown: Arc<AtomicBool>,
     period: Arc<AtomicU8>,
+    limits_from: Arc<AtomicU8>,
 }
 
 impl SpeedWindowSwitches {
@@ -24,6 +25,7 @@ impl SpeedWindowSwitches {
             mode: Arc::new(AtomicU8::new(IslandSpeedMode::default().index())),
             shown: Arc::new(AtomicBool::new(false)),
             period: Arc::new(AtomicU8::new(Period::default().index())),
+            limits_from: Arc::new(AtomicU8::new(LimitsFrom::default().index())),
         }
     }
 
@@ -34,6 +36,7 @@ impl SpeedWindowSwitches {
             mode: Arc::new(AtomicU8::new(settings.island_speed_mode.index())),
             shown: Arc::new(AtomicBool::new(settings.show_speed)),
             period: Arc::new(AtomicU8::new(settings.period.index())),
+            limits_from: Arc::new(AtomicU8::new(settings.limits_from.index())),
         }
     }
 
@@ -75,6 +78,17 @@ impl SpeedWindowSwitches {
 
     pub fn set_period(&self, period: Period) {
         self.period.store(period.index(), Ordering::Relaxed);
+    }
+
+    pub fn limits_from(&self) -> LimitsFrom {
+        LimitsFrom::from_index_or(
+            self.limits_from.load(Ordering::Relaxed),
+            LimitsFrom::default(),
+        )
+    }
+
+    pub fn set_limits_from(&self, source: LimitsFrom) {
+        self.limits_from.store(source.index(), Ordering::Relaxed);
     }
 
     pub fn windows(&self) -> SpeedWindows {

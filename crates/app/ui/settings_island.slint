@@ -4,6 +4,8 @@ import { Dropdown } from "dropdown.slint";
 export component IslandSettingsCard inherits Rectangle {
     in property <int> period;
     in property <[string]> period-options;
+    in property <int> limits-from;
+    in property <[string]> limits-from-options;
     in property <int> limit-ring;
     in property <[string]> limit-ring-options;
     in property <int> outer-ring;
@@ -29,6 +31,7 @@ export component IslandSettingsCard inherits Rectangle {
     out property <length> island-window-control-x: for-island-window.absolute-position.x;
     out property <length> island-window-control-width: for-island-window.width;
     callback period-changed(int);
+    callback limits-from-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback time-mark-changed(int);
@@ -61,6 +64,32 @@ export component IslandSettingsCard inherits Rectangle {
                 selected: root.period;
                 chosen(index) => {
                     root.period-changed(index);
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Limits from";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            SegmentedChoice {
+                width: 280px;
+                selected: root.limits-from;
+                options: root.limits-from-options;
+                chosen(index) => {
+                    root.limits-from-changed(index);
                 }
             }
         }

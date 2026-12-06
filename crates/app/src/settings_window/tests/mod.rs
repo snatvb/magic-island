@@ -7,7 +7,7 @@ use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot
 use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_core::pricing::TokenUsage;
 use magic_island_core::settings::{
-    Choice, IslandSize, IslandSpeedMode, LimitRingMode, OuterRing, Placement, Position,
+    Choice, IslandSize, IslandSpeedMode, LimitRingMode, LimitsFrom, OuterRing, Placement, Position,
     SharePeriod, ShareRings, SpeedWindow, SpeedWindows, TimeMark,
 };
 use slint::platform::{PointerEventButton, WindowEvent};

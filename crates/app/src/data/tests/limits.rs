@@ -1,5 +1,7 @@
 use super::*;
 
+use magic_island_core::settings::LimitsFrom;
+
 type Row = (&'static [(Provider, Option<f64>)], Option<f64>);
 
 #[test]
@@ -34,6 +36,32 @@ fn the_snapshot_shows_the_most_spent_provider() {
             expected
         );
         assert_eq!(snapshot.bars.is_empty(), expected.is_none());
+    }
+}
+
+#[test]
+fn the_limits_setting_picks_the_shown_provider() {
+    type Pick = (&'static [(Provider, f64)], LimitsFrom, f64);
+    let root = TempRoot::new("limits-setting");
+    let both: &[(Provider, f64)] = &[(Provider::Claude, 30.0), (Provider::Codex, 70.0)];
+    let rows: [Pick; 4] = [
+        (both, LimitsFrom::MostSpent, 70.0),
+        (both, LimitsFrom::Claude, 30.0),
+        (both, LimitsFrom::Codex, 70.0),
+        (&[(Provider::Codex, 70.0)], LimitsFrom::Claude, 70.0),
+    ];
+    for (limits, choice, expected) in rows {
+        let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
+        let speed = SpeedWindowSwitches::default();
+        speed.set_limits_from(choice);
+        let mut source = root.source(clock).with_speed_switches(speed);
+        for (provider, used) in limits {
+            source.set_limits(*provider, vec![five_hour_used(*used)]);
+        }
+
+        let snapshot = source.snapshot();
+
+        assert_eq!(ring_used(&snapshot), Some(expected), "{choice:?}");
     }
 }
 

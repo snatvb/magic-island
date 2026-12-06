@@ -82,6 +82,54 @@ fn a_broken_file_reports_that_the_share_rings_choice_was_not_saved() {
 }
 
 #[test]
+fn the_limits_from_control_starts_at_the_saved_source_and_saves_each_click() {
+    crate::test_platform::install();
+    let scratch = Scratch::new("limits-from-segments");
+    let path = scratch.file("session_filters = []\nlimits_from = \"claude\"\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+    let window = AppWindow::new().expect("settings window on the software platform");
+    window.set_page(Page::Settings);
+    panel.attach(&window);
+    assert_eq!(
+        state(&window).get_limits_from(),
+        LimitsFrom::Claude.index() as i32,
+        "the file says Claude and the control starts elsewhere"
+    );
+    for (index, source, word) in [
+        (0, LimitsFrom::MostSpent, "most_spent"),
+        (1, LimitsFrom::Claude, "claude"),
+        (2, LimitsFrom::Codex, "codex"),
+    ] {
+        state(&window).invoke_limits_from_changed(index);
+        assert_eq!(
+            panel.settings.borrow().limits_from,
+            source,
+            "segment {index}"
+        );
+        assert_eq!(
+            panel.rings.switches.speed.limits_from(),
+            source,
+            "segment {index}"
+        );
+        assert_eq!(
+            state(&window).get_limits_from(),
+            index,
+            "segment {index} did not move the highlight"
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(&format!("limits_from = \"{word}\"")),
+            "segment {index}: {text}"
+        );
+        assert_eq!(
+            Settings::from_toml(&text).unwrap().limits_from,
+            source,
+            "segment {index}"
+        );
+    }
+}
+
+#[test]
 fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
     crate::test_platform::install();
     let scratch = Scratch::new("limit-ring-segments");

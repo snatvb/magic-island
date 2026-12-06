@@ -1,4 +1,5 @@
 use super::*;
+use crate::session::Provider;
 
 #[test]
 fn the_ring_and_period_choices_take_their_segment_indices() {
@@ -93,6 +94,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     choice_shape::<ShareRings>("share_rings");
     choice_shape::<SharePeriod>("share_period");
     choice_shape::<LimitRingMode>("limit_ring");
+    choice_shape::<LimitsFrom>("limits_from");
     choice_shape::<OuterRing>("outer_ring");
     choice_shape::<TimeMark>("time_mark");
     choice_shape::<IslandSpeedMode>("island_speed_mode");
@@ -110,6 +112,10 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     assert_eq!(
         labels::<LimitRingMode>(),
         ["Both", "5 h", "Week", "Fuller", "Off"].map(str::to_string)
+    );
+    assert_eq!(
+        labels::<LimitsFrom>(),
+        ["Most spent", "Claude", "Codex"].map(str::to_string)
     );
     assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
     assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
@@ -132,6 +138,7 @@ fn every_stored_default_is_the_default_of_its_choice() {
     assert_eq!(SHARE_RINGS.default, ShareRings::default());
     assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
     assert_eq!(LIMIT_RING.default, LimitRingMode::default());
+    assert_eq!(LIMITS_FROM.default, LimitsFrom::default());
     assert_eq!(OUTER_RING.default, OuterRing::default());
     assert_eq!(TIME_MARK.default, TimeMark::default());
     assert_eq!(ISLAND_SPEED_MODE.default, IslandSpeedMode::default());
@@ -157,6 +164,33 @@ fn every_limit_ring_mode_round_trips_as_a_lowercase_word() {
         assert!(text.contains(&format!("limit_ring = \"{word}\"")), "{text}");
         assert_eq!(Settings::from_toml(&text).unwrap().limit_ring, mode);
     }
+}
+
+#[test]
+fn every_limits_from_choice_round_trips_as_a_word() {
+    for (word, source) in [
+        ("most_spent", LimitsFrom::MostSpent),
+        ("claude", LimitsFrom::Claude),
+        ("codex", LimitsFrom::Codex),
+    ] {
+        let settings = Settings {
+            limits_from: source,
+            ..Settings::default()
+        };
+        let text = settings.to_toml();
+        assert!(
+            text.contains(&format!("limits_from = \"{word}\"")),
+            "{text}"
+        );
+        assert_eq!(Settings::from_toml(&text).unwrap().limits_from, source);
+    }
+}
+
+#[test]
+fn limits_from_maps_to_a_provider() {
+    assert_eq!(LimitsFrom::MostSpent.provider(), None);
+    assert_eq!(LimitsFrom::Claude.provider(), Some(Provider::Claude));
+    assert_eq!(LimitsFrom::Codex.provider(), Some(Provider::Codex));
 }
 
 #[test]
@@ -206,15 +240,17 @@ fn a_file_without_the_ring_keys_reads_both_and_five_hour() {
     let empty = Settings::from_toml("").unwrap();
     assert_eq!(empty.limit_ring, LimitRingMode::Both);
     assert_eq!(empty.outer_ring, OuterRing::FiveHour);
+    assert_eq!(empty.limits_from, LimitsFrom::MostSpent);
 }
 
 #[test]
 fn an_unknown_ring_word_or_type_reads_the_default_without_breaking_the_file() {
-    let text = "limit_ring = \"spiral\"\nouter_ring = 7\n";
+    let text = "limit_ring = \"spiral\"\nouter_ring = 7\nlimits_from = \"gemini\"\n";
     let settings =
         Settings::from_toml(text).expect("an unknown ring value must not break the file");
     assert_eq!(settings.limit_ring, LimitRingMode::Both);
     assert_eq!(settings.outer_ring, OuterRing::FiveHour);
+    assert_eq!(settings.limits_from, LimitsFrom::MostSpent);
 }
 
 #[test]

@@ -40,6 +40,14 @@ pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
     default: LimitRingMode::Both,
 };
 
+pub const LIMITS_FROM: Stored<LimitsFrom> = Stored {
+    key: "limits_from",
+    retired: &[],
+    not_saved: "the limits source was not saved",
+    field: |settings| &mut settings.limits_from,
+    default: LimitsFrom::MostSpent,
+};
+
 pub const OUTER_RING: Stored<OuterRing> = Stored {
     key: "outer_ring",
     retired: &[],

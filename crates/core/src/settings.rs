@@ -89,6 +89,8 @@ pub struct Settings {
     #[serde(default, serialize_with = "serialize_choice")]
     pub limit_ring: LimitRingMode,
     #[serde(default, serialize_with = "serialize_choice")]
+    pub limits_from: LimitsFrom,
+    #[serde(default, serialize_with = "serialize_choice")]
     pub outer_ring: OuterRing,
     #[serde(default, serialize_with = "serialize_choice")]
     pub time_mark: TimeMark,
@@ -138,6 +140,8 @@ struct RawSettings {
     period: Option<toml::Value>,
     #[serde(default)]
     limit_ring: Option<toml::Value>,
+    #[serde(default)]
+    limits_from: Option<toml::Value>,
     #[serde(default)]
     outer_ring: Option<toml::Value>,
     #[serde(default)]
@@ -204,6 +208,7 @@ impl From<RawSettings> for Settings {
             share_period,
             period: Period::read(raw.period.as_ref()).unwrap_or_default(),
             limit_ring: LimitRingMode::read(raw.limit_ring.as_ref()).unwrap_or_default(),
+            limits_from: LimitsFrom::read(raw.limits_from.as_ref()).unwrap_or_default(),
             outer_ring: OuterRing::read(raw.outer_ring.as_ref()).unwrap_or_default(),
             time_mark: TimeMark::read(raw.time_mark.as_ref()).unwrap_or_default(),
             show_speed: bool_flag(raw.show_speed.as_ref()),
@@ -249,6 +254,7 @@ impl Default for Settings {
             share_period: SharePeriod::default(),
             period: Period::default(),
             limit_ring: LimitRingMode::default(),
+            limits_from: LimitsFrom::default(),
             outer_ring: OuterRing::default(),
             time_mark: TimeMark::On,
             show_speed: false,

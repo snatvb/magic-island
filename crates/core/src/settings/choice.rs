@@ -1,4 +1,5 @@
 use crate::period::Period;
+use crate::session::Provider;
 
 pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
@@ -142,6 +143,37 @@ impl Choice for LimitRingMode {
             LimitRingMode::Week => "week",
             LimitRingMode::Fuller => "fuller",
             LimitRingMode::Off => "off",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum LimitsFrom {
+    #[default]
+    MostSpent,
+    Claude,
+    Codex,
+}
+
+impl Choice for LimitsFrom {
+    const ALL: &'static [Self] = &[LimitsFrom::MostSpent, LimitsFrom::Claude, LimitsFrom::Codex];
+    const LABELS: &'static [&'static str] = &["Most spent", "Claude", "Codex"];
+
+    fn word(self) -> &'static str {
+        match self {
+            LimitsFrom::MostSpent => "most_spent",
+            LimitsFrom::Claude => "claude",
+            LimitsFrom::Codex => "codex",
+        }
+    }
+}
+
+impl LimitsFrom {
+    pub fn provider(self) -> Option<Provider> {
+        match self {
+            LimitsFrom::MostSpent => None,
+            LimitsFrom::Claude => Some(Provider::Claude),
+            LimitsFrom::Codex => Some(Provider::Codex),
         }
     }
 }

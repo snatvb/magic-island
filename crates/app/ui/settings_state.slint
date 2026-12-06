@@ -12,6 +12,8 @@ export global SettingsState {
     in property <int> share-period: 1;
     in property <[string]> share-period-options;
     in property <bool> share-period-dimmed;
+    in property <int> limits-from: 0;
+    in property <[string]> limits-from-options;
     in property <int> limit-ring: 0;
     in property <[string]> limit-ring-options;
     in property <int> outer-ring: 0;
@@ -63,6 +65,7 @@ export global SettingsState {
     callback share-rings-changed(int);
     callback period-changed(int);
     callback share-period-changed(int);
+    callback limits-from-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
     callback time-mark-changed(int);
