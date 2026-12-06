@@ -98,9 +98,7 @@ pub trait Agent: Send {
     fn read_changes(&mut self, paths: Vec<PathBuf>, window: ReadWindow) -> usize;
     fn forget_inactive(&mut self, before: DateTime<Utc>, now: DateTime<Utc>) -> usize;
     fn retry_failed(&mut self) {}
-    fn absent(&self) -> bool {
-        false
-    }
+    fn absent(&self) -> bool;
     fn complete(&self) -> bool {
         true
     }

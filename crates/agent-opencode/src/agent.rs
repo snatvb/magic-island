@@ -168,6 +168,10 @@ impl Agent for OpenCodeAgent {
         self.db.is_file()
     }
 
+    fn absent(&self) -> bool {
+        false
+    }
+
     fn sessions(&self) -> Box<dyn Iterator<Item = &Session> + '_> {
         Box::new(self.store.sessions())
     }
