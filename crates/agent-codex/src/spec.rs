@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use crate::agent::{CodexAgent, archived_dir, rollout_paths, sessions_dir};
 use crate::limits::CodexLimits;
 use crate::names::{ThreadNames, index_path};
-use crate::store::{CodexStore, file_owner, file_session_id};
+use crate::store::{CodexStore, file_owner};
 use magic_island_core::agent::{Agent, AgentError, AgentSpec, History, LimitsProbe};
 use magic_island_core::session::{Lane, Provider, Session, SessionEvent};
 
@@ -63,8 +63,7 @@ impl AgentSpec for CodexSpec {
         let mut names = ThreadNames::default();
         let _ = names.read(&index_path(&self.home));
         let mut store = CodexStore::new();
-        for mut group in owner_groups(paths)? {
-            group.own_file_first();
+        for group in owner_groups(paths)? {
             ingest_group(&mut store, &group.paths)?;
             if let Some(mut session) = store.take_session(&group.owner) {
                 apply_thread_name(&mut session, &names);
@@ -78,14 +77,6 @@ impl AgentSpec for CodexSpec {
 struct OwnerGroup {
     owner: String,
     paths: Vec<PathBuf>,
-}
-
-impl OwnerGroup {
-    fn own_file_first(&mut self) {
-        let owner = self.owner.as_str();
-        self.paths
-            .sort_by_key(|path| file_session_id(path).as_deref() != Some(owner));
-    }
 }
 
 fn owner_groups(paths: Vec<PathBuf>) -> Result<Vec<OwnerGroup>, AgentError> {
