@@ -334,3 +334,44 @@ fn forgetting_keeps_running_sessions_and_reads_a_dropped_file_again() {
     assert!(ingest(&mut store, &finished));
     assert_eq!(session(&store, CHILD).message_count(), 2);
 }
+
+pub(crate) const GRANDCHILD: &str = "0c6f2d3e-4a5b-7c6d-8e9f-1a2b3c4d5e6f";
+
+#[test]
+fn a_nested_subagent_joins_the_root_session_in_any_read_order() {
+    let orders: [[usize; 3]; 4] = [[0, 1, 2], [2, 1, 0], [0, 2, 1], [2, 0, 1]];
+    for order in orders {
+        let root = TempRoot::new("nested");
+        let files = [
+            root.write(
+                &rollout_name(PARENT),
+                &joined(&[main_meta(PARENT), turn_context(), usage(3, "resp_p")]),
+            ),
+            root.write(
+                &rollout_name(CHILD),
+                &joined(&[
+                    child_meta(CHILD, PARENT, "Ada"),
+                    turn_context(),
+                    usage(4, "resp_c"),
+                ]),
+            ),
+            root.write(
+                &rollout_name(GRANDCHILD),
+                &joined(&[
+                    child_meta(GRANDCHILD, CHILD, "Bob"),
+                    turn_context(),
+                    usage(5, "resp_g"),
+                ]),
+            ),
+        ];
+        let mut store = CodexStore::new();
+        for index in order {
+            ingest(&mut store, &files[index]);
+        }
+        let sessions: Vec<(&str, usize)> = store
+            .sessions()
+            .map(|session| (session.id(), session.message_count()))
+            .collect();
+        assert_eq!(sessions, vec![(PARENT, 3)], "{order:?}");
+    }
+}

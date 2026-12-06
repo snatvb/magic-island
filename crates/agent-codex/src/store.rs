@@ -24,12 +24,18 @@ pub fn file_session_id(path: &Path) -> Option<String> {
     Some(id.to_string())
 }
 
-pub fn file_owner(path: &Path) -> io::Result<Option<String>> {
-    let own_id = own_id(path)?;
+pub struct RolloutIds {
+    pub own: String,
+    pub owner: String,
+}
+
+pub fn rollout_ids(path: &Path) -> io::Result<Option<RolloutIds>> {
+    let own = own_id(path)?;
     let Some(CodexRecord::Meta(meta)) = first_record(path)? else {
         return Ok(None);
     };
-    Ok(Some(owner_id(&own_id, &meta)))
+    let owner = owner_id(&own, &meta);
+    Ok(Some(RolloutIds { own, owner }))
 }
 
 fn own_id(path: &Path) -> io::Result<String> {
@@ -95,6 +101,7 @@ impl FileRoute {
     fn apply(
         &mut self,
         sessions: &mut HashMap<String, TrackedSession>,
+        files: &HashMap<PathBuf, TrackedFile>,
         record: CodexRecord,
     ) -> bool {
         let mut changed = false;
@@ -102,7 +109,11 @@ impl FileRoute {
             let CodexRecord::Meta(meta) = &record else {
                 return false;
             };
-            changed = self.adopt(sessions, meta);
+            changed = self.adopt(
+                sessions,
+                root_session_id(files, &owner_id(&self.own_id, meta)),
+                meta,
+            );
         }
         let Some(owner) = &self.owner else {
             return changed;
@@ -114,8 +125,12 @@ impl FileRoute {
         changed
     }
 
-    fn adopt(&mut self, sessions: &mut HashMap<String, TrackedSession>, meta: &CodexMeta) -> bool {
-        let session_id = owner_id(&self.own_id, meta);
+    fn adopt(
+        &mut self,
+        sessions: &mut HashMap<String, TrackedSession>,
+        session_id: String,
+        meta: &CodexMeta,
+    ) -> bool {
         let tracked = sessions
             .entry(session_id.clone())
             .or_insert_with(|| TrackedSession {
@@ -132,6 +147,25 @@ impl FileRoute {
         self.owner = Some(FileOwner { session_id, lane });
         meta_changed
     }
+
+    fn stub_session_id(&self, sessions: &HashMap<String, TrackedSession>) -> Option<String> {
+        let owner = self.owner.as_ref()?;
+        let joined_another = owner.session_id != self.own_id;
+        let stub_exists = sessions.contains_key(&self.own_id);
+        (joined_another && stub_exists).then(|| self.own_id.clone())
+    }
+}
+
+fn root_session_id(files: &HashMap<PathBuf, TrackedFile>, owner: &str) -> String {
+    for file in files.values() {
+        if file.route.own_id != owner {
+            continue;
+        }
+        if let Some(session_id) = file.route.session_id() {
+            return session_id.to_string();
+        }
+    }
+    owner.to_string()
 }
 
 impl FileOwner {
@@ -164,23 +198,33 @@ impl CodexStore {
 
     pub fn ingest(&mut self, path: &Path) -> io::Result<bool> {
         let size = fs::metadata(path)?.len();
-        if !self.files.contains_key(path) {
-            let route = FileRoute {
-                own_id: own_id(path)?,
-                owner: None,
-            };
-            let file = TrackedFile {
-                route,
+        let mut file = match self.files.remove(path) {
+            Some(file) => file,
+            None => TrackedFile {
+                route: FileRoute {
+                    own_id: own_id(path)?,
+                    owner: None,
+                },
                 tail: LineTail::new(),
-            };
-            self.files.insert(path.to_path_buf(), file);
+            },
+        };
+        let read = self.read_file(&mut file, path, size);
+        let stub = file.route.stub_session_id(&self.sessions);
+        self.files.insert(path.to_path_buf(), file);
+        let changed = read?;
+        match stub {
+            Some(stub) => self.move_stub_files(&stub).map(|_| true),
+            None => Ok(changed),
         }
+    }
+
+    fn read_file(&mut self, file: &mut TrackedFile, path: &Path, size: u64) -> io::Result<bool> {
         let CodexStore {
             sessions,
             files,
             skipped_lines,
         } = self;
-        let TrackedFile { route, tail } = files.get_mut(path).expect("tracked above");
+        let TrackedFile { route, tail } = file;
         let restarted = size < tail.offset();
         if restarted {
             route.reset_lane(sessions);
@@ -191,11 +235,25 @@ impl CodexStore {
                 return;
             }
             match parse_line(line) {
-                Ok(record) => applied |= route.apply(sessions, record),
+                Ok(record) => applied |= route.apply(sessions, files, record),
                 Err(_) => *skipped_lines += 1,
             }
         })?;
         Ok(restarted || applied)
+    }
+
+    fn move_stub_files(&mut self, stub: &str) -> io::Result<()> {
+        let paths: Vec<PathBuf> = self
+            .files
+            .iter()
+            .filter(|(_, file)| file.route.session_id() == Some(stub))
+            .map(|(path, _)| path.clone())
+            .collect();
+        self.drop_session(stub);
+        for path in &paths {
+            self.ingest(path)?;
+        }
+        Ok(())
     }
 
     pub fn skipped_lines(&self) -> u64 {

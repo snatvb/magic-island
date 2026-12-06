@@ -5,7 +5,8 @@ use chrono::Duration;
 
 use crate::names::tests::index_line;
 use crate::store::tests::{
-    CHILD, PARENT, TempRoot, child_meta, joined, main_meta, rollout_name, turn_context, usage,
+    CHILD, GRANDCHILD, PARENT, TempRoot, child_meta, joined, main_meta, rollout_name, turn_context,
+    usage,
 };
 
 fn since() -> DateTime<Utc> {
@@ -50,6 +51,50 @@ fn history_visits_one_session_per_owner_with_the_subagent_inside() {
     let (history, seen) = visited_sessions(&spec);
     assert!(!history.absent);
     assert_eq!(seen, vec![(PARENT.to_string(), 2)]);
+}
+
+fn write_aged(root: &TempRoot, id: &str, lines: &[String], age_minutes: i64) {
+    let path = root.write(&format!("sessions/{}", rollout_name(id)), &joined(lines));
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified((Utc::now() - Duration::minutes(age_minutes)).into())
+        .unwrap();
+}
+
+#[test]
+fn history_visits_a_nested_subagent_inside_the_root_session() {
+    let root = TempRoot::new("spec-nested");
+    write_aged(
+        &root,
+        PARENT,
+        &[main_meta(PARENT), turn_context(), usage(3, "resp_p")],
+        20,
+    );
+    write_aged(
+        &root,
+        CHILD,
+        &[
+            child_meta(CHILD, PARENT, "Ada"),
+            turn_context(),
+            usage(4, "resp_c"),
+        ],
+        10,
+    );
+    write_aged(
+        &root,
+        GRANDCHILD,
+        &[
+            child_meta(GRANDCHILD, CHILD, "Bob"),
+            turn_context(),
+            usage(5, "resp_g"),
+        ],
+        30,
+    );
+    let spec = CodexSpec::new(root.path.clone());
+    let (_, seen) = visited_sessions(&spec);
+    assert_eq!(seen, vec![(PARENT.to_string(), 3)]);
 }
 
 #[test]
