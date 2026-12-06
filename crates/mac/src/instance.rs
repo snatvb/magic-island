@@ -4,7 +4,16 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 pub struct InstanceGuard {
-    _lock: File,
+    lock: File,
+}
+
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        // A process spawned concurrently shares the open file description until its exec, so close alone can leave the lock held.
+        unsafe {
+            libc::flock(self.lock.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
 }
 
 pub fn claim_instance(name: &str) -> io::Result<Option<InstanceGuard>> {
@@ -18,7 +27,7 @@ fn claim_in(dir: &Path, name: &str) -> io::Result<Option<InstanceGuard>> {
         .open(lock_path(dir, name))?;
     let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
     if locked {
-        return Ok(Some(InstanceGuard { _lock: file }));
+        return Ok(Some(InstanceGuard { lock: file }));
     }
     let error = io::Error::last_os_error();
     if error.kind() == io::ErrorKind::WouldBlock {
