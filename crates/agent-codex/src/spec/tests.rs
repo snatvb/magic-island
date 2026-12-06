@@ -1,0 +1,66 @@
+use super::*;
+use std::fs;
+
+use chrono::Duration;
+
+use crate::store::tests::{
+    CHILD, PARENT, TempRoot, child_meta, joined, main_meta, rollout_name, turn_context, usage,
+};
+
+fn since() -> DateTime<Utc> {
+    Utc::now() - Duration::hours(1)
+}
+
+fn visited_sessions(spec: &CodexSpec) -> (History, Vec<(String, usize)>) {
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    let history = spec
+        .history(since(), &mut |session: &Session| {
+            seen.push((session.id().to_string(), session.message_count()));
+        })
+        .unwrap();
+    (history, seen)
+}
+
+#[test]
+fn history_without_a_sessions_folder_is_absent() {
+    let root = TempRoot::new("spec-absent");
+    let spec = CodexSpec::new(root.path.clone());
+    let (history, seen) = visited_sessions(&spec);
+    assert!(history.absent);
+    assert!(seen.is_empty());
+}
+
+#[test]
+fn history_visits_one_session_per_owner_with_the_subagent_inside() {
+    let root = TempRoot::new("spec-owners");
+    root.write(
+        &format!("sessions/{}", rollout_name(PARENT)),
+        &joined(&[main_meta(PARENT), turn_context(), usage(3, "resp_p")]),
+    );
+    root.write(
+        &format!("sessions/{}", rollout_name(CHILD)),
+        &joined(&[
+            child_meta(CHILD, PARENT, "Ada"),
+            turn_context(),
+            usage(6, "resp_c"),
+        ]),
+    );
+    let spec = CodexSpec::new(root.path.clone());
+    let (history, seen) = visited_sessions(&spec);
+    assert!(!history.absent);
+    assert_eq!(seen, vec![(PARENT.to_string(), 2)]);
+}
+
+#[test]
+fn history_visits_archived_sessions() {
+    let root = TempRoot::new("spec-archived");
+    fs::create_dir_all(root.path.join("sessions")).unwrap();
+    root.write(
+        &format!("archived_sessions/{}", rollout_name(CHILD)),
+        &joined(&[main_meta(CHILD), turn_context(), usage(3, "resp_a")]),
+    );
+    let spec = CodexSpec::new(root.path.clone());
+    let (history, seen) = visited_sessions(&spec);
+    assert!(!history.absent);
+    assert_eq!(seen, vec![(CHILD.to_string(), 1)]);
+}
