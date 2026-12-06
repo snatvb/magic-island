@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::sync::Arc;
+use std::time::Duration;
 
 use slint::ComponentHandle;
 use slint::fontique_012::fontique;
@@ -72,4 +73,9 @@ pub fn render_last_window_to_buffer(width: u32, height: u32) -> Vec<slint::Rgb8P
         redraw_into(&window, &mut buffer, width, height);
     }
     buffer
+}
+
+pub fn finish_animations() {
+    crate::offscreen::set_virtual_time(crate::offscreen::now() + Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
 }

@@ -119,16 +119,14 @@ fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
 }
 
 #[test]
-fn the_strip_heads_each_agent_only_when_two_agents_report_limits() {
+fn the_strip_heads_each_agent_with_its_name() {
     let (window, handle) = window_with_limits(&limit_groups());
-    assert!(!state(&window).get_limits_labelled());
     let mut both = limit_groups();
     both.push(LimitGroup::new(
         Provider::Codex,
         vec![bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z")],
     ));
     push_limits(&handle, &both, clock());
-    assert!(state(&window).get_limits_labelled());
     let groups = state(&window).get_limit_groups();
     let names: Vec<(SharedString, SharedString)> = groups
         .iter()
@@ -144,5 +142,41 @@ fn the_strip_heads_each_agent_only_when_two_agents_report_limits() {
     assert_eq!(
         strip_limits(&window, 1).row_data(0).expect("month").name,
         "Month"
+    );
+}
+
+#[test]
+fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
+    let report = ridge_report();
+    let mut screen = ReusedScreen::open(&report);
+    for index in [3, 9, 20] {
+        pointer_to(&screen.window, over_point(&screen.window, index, 30));
+        screen.redraw();
+    }
+    screen
+        .window
+        .window()
+        .dispatch_event(WindowEvent::PointerExited);
+    screen.redraw();
+    let first = limit_groups();
+    push_limits(&screen.panel.handle, &first, clock());
+    screen.redraw();
+    crate::test_platform::finish_animations();
+    screen.redraw();
+    assert_same_pixels(
+        &screen.pixels,
+        &full_render_scrolled(&report, None, 0.0, &first),
+        "after the first limits",
+    );
+    let mut later = limit_groups();
+    later[0].bars[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
+    for _ in 0..3 {
+        push_limits(&screen.panel.handle, &later, clock());
+        screen.redraw();
+    }
+    assert_same_pixels(
+        &screen.pixels,
+        &full_render_scrolled(&report, None, 0.0, &later),
+        "after later limits",
     );
 }

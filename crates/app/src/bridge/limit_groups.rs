@@ -10,7 +10,6 @@ use super::{LOW_LEFT, format_reset, model_of, shown_left};
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PanelLimits {
     pub groups: Vec<PanelGroup>,
-    pub labelled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -19,41 +18,25 @@ pub struct PanelGroup {
     pub bars: Vec<BarView>,
 }
 
-pub fn labelled<T>(groups: &[T]) -> bool {
-    groups.len() > 1
-}
-
 pub fn panel_limits(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> PanelLimits {
-    let shown: Vec<&LimitGroup> = snapshot
-        .limit_groups
-        .iter()
-        .filter(|group| group.plan_bars().next().is_some())
-        .collect();
-    let labelled = labelled(&shown);
     PanelLimits {
-        groups: shown
-            .into_iter()
-            .map(|group| panel_group(group, labelled, now))
+        groups: snapshot
+            .limit_groups
+            .iter()
+            .filter(|group| group.plan_bars().next().is_some())
+            .map(|group| panel_group(group, now))
             .collect(),
-        labelled,
     }
 }
 
-fn panel_group(group: &LimitGroup, labelled: bool, now: DateTime<Utc>) -> PanelGroup {
+fn panel_group(group: &LimitGroup, now: DateTime<Utc>) -> PanelGroup {
     PanelGroup {
         provider: group.provider,
         bars: group
             .plan_bars()
-            .map(|bar| bar_view(bar_label(group.provider, &bar.kind, labelled), bar, now))
+            .map(|bar| bar_view(limit_label(&bar.kind).to_string(), bar, now))
             .collect(),
     }
-}
-
-fn bar_label(provider: Provider, kind: &LimitKind, labelled: bool) -> String {
-    if labelled {
-        return limit_label(kind).to_string();
-    }
-    format!("{} {}", provider.name(), limit_label(kind))
 }
 
 fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
