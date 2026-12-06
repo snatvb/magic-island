@@ -283,7 +283,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
 
     let rows = ordered_rows(candidates);
 
-    let bars = [LimitKind::FiveHour, LimitKind::SevenDay]
+    let bars = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month]
         .into_iter()
         .filter_map(|kind| {
             limits
@@ -308,7 +308,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     };
     let rings = LimitRings {
         five_hour: ring_of(LimitKind::FiveHour),
-        week: ring_of(LimitKind::SevenDay),
+        week: ring_of(LimitKind::SevenDay).or_else(|| ring_of(LimitKind::Month)),
         fuller: most_spent(limits).map(|window| limit_ring(window, now)),
     };
 

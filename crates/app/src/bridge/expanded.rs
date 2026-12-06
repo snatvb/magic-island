@@ -318,6 +318,7 @@ pub fn limit_label(kind: &LimitKind) -> &'static str {
     match kind {
         LimitKind::FiveHour => "5h",
         LimitKind::SevenDay | LimitKind::SevenDayModel(_) => "7d",
+        LimitKind::Month => "30d",
     }
 }
 
@@ -359,6 +360,7 @@ pub fn bar_kind(kind: &LimitKind) -> i32 {
         LimitKind::FiveHour => 0,
         LimitKind::SevenDay => 1,
         LimitKind::SevenDayModel(_) => 2,
+        LimitKind::Month => 3,
     }
 }
 

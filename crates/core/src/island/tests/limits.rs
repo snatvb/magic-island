@@ -252,3 +252,37 @@ fn a_model_window_never_fills_the_week_ring() {
     assert_eq!(snapshot.rings.five_hour.unwrap().used_percent, 10.0);
     assert_eq!(snapshot.rings.fuller.unwrap().used_percent, 95.0);
 }
+
+fn month(used_percent: f64, resets_at: &str) -> LimitWindow {
+    LimitWindow {
+        kind: LimitKind::Month,
+        used_percent,
+        window_minutes: 43200,
+        resets_at: utc(resets_at),
+    }
+}
+
+#[test]
+fn a_month_window_alone_is_the_only_bar_and_fills_the_week_ring() {
+    let limits = vec![month(40.0, "2026-12-20T00:00:00Z")];
+    let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+    assert_eq!(snapshot.bars.len(), 1);
+    assert_eq!(snapshot.bars[0].kind, LimitKind::Month);
+    assert_eq!(
+        ring_shape(&snapshot.rings.week),
+        Some((LimitKind::Month, 40.0))
+    );
+}
+
+#[test]
+fn the_week_ring_keeps_the_seven_day_window_over_a_month() {
+    let limits = vec![
+        seven_day(20.0, "2026-12-03T00:00:00Z"),
+        month(80.0, "2026-12-20T00:00:00Z"),
+    ];
+    let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+    assert_eq!(
+        ring_shape(&snapshot.rings.week),
+        Some((LimitKind::SevenDay, 20.0))
+    );
+}
