@@ -1,3 +1,4 @@
+mod agents;
 mod atomic;
 mod carry_over;
 mod paths;
@@ -11,11 +12,8 @@ pub use paths::*;
 pub use save::*;
 
 use std::path::Path;
-use std::sync::Arc;
 
 use chrono::{Local, Utc};
-use magic_island_core::agent::AgentSpec;
-use magic_island_core::claude::ClaudeSpec;
 use magic_island_core::ledger::Ledger;
 use magic_island_core::period::memory_floor;
 use magic_island_core::pricing::PriceTable;
@@ -23,7 +21,6 @@ use magic_island_core::settings::Settings;
 
 use crate::cli::Options;
 use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
-use crate::opencode_agent::OpenCodeSpec;
 
 #[derive(Debug)]
 pub struct LoadedSettings {
@@ -65,28 +62,11 @@ pub fn clock_from_options(options: &Options) -> Clock {
     }
 }
 
-fn agent_specs(options: &Options, settings: &Settings) -> Result<Vec<Arc<dyn AgentSpec>>, String> {
-    let root = logs_root(options.logs_dir.as_deref(), environment)
-        .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
-    let mut specs: Vec<Arc<dyn AgentSpec>> = vec![Arc::new(ClaudeSpec::new(
-        root,
-        settings.session_filters.clone(),
-    ))];
-    if let Some(db) = opencode_db(
-        options.opencode_db.as_deref(),
-        options.logs_dir.as_deref(),
-        environment,
-    ) {
-        specs.push(Arc::new(OpenCodeSpec::new(db)));
-    }
-    Ok(specs)
-}
-
 pub fn source_from_options(
     options: &Options,
     settings: &Settings,
 ) -> Result<DataSource<Local>, String> {
-    let specs = agent_specs(options, settings)?;
+    let specs = agents::agent_specs(options, settings)?;
     let mut prices = PriceTable::embedded();
     prices.set_overrides(settings.prices.clone());
     let clock = clock_from_options(options);
