@@ -176,6 +176,12 @@ export component SettingsPage inherits Rectangle {
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
+                    Text {
+                        text: "To move the island, hold " + SettingsState.drag-keys + " and drag it. It snaps to the corners and edges.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
                     if SettingsState.menu-bar-available : VerticalLayout {
                         spacing: 6px;
                         HorizontalLayout {

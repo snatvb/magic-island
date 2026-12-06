@@ -2,13 +2,13 @@ use std::io;
 use std::rc::Rc;
 
 use magic_island_core::settings::{Placement, Position};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString};
 
 use super::{SettingsPanel, state};
 use crate::AppWindow;
 use crate::config;
 use crate::placement::replace_from_settings;
-use crate::platform::HAS_MENU_BAR;
+use crate::platform::{DRAG_KEYS, HAS_MENU_BAR};
 
 impl SettingsPanel {
     pub(super) fn bind_position(self: &Rc<Self>, window: &AppWindow) {
@@ -21,6 +21,7 @@ impl SettingsPanel {
             for_menu_bar.set_menu_bar(on);
         });
         state(window).set_menu_bar_available(menu_bar_switch_available(HAS_MENU_BAR));
+        state(window).set_drag_keys(SharedString::from(DRAG_KEYS));
         self.refresh_menu_bar_switch();
     }
 
