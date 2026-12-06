@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use magic_island_core::island::LimitBar;
-use magic_island_core::limits::LimitKind;
 use magic_island_core::money::round_to_cents;
 use magic_island_core::session::Provider;
 use magic_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
@@ -20,6 +19,9 @@ use crate::{
 
 mod curve;
 use curve::outline;
+
+mod limit_name;
+use limit_name::limit_name;
 
 mod palette;
 use palette::{Palette, palette, provider_colour};
@@ -207,22 +209,6 @@ fn limit_rows(bars: &[LimitBar], now: DateTime<Utc>) -> Vec<UsageLimit> {
             }
         })
         .collect()
-}
-
-fn limit_name(kind: &LimitKind) -> String {
-    match kind {
-        LimitKind::FiveHour => "5 h".to_string(),
-        LimitKind::SevenDay => "Week".to_string(),
-        LimitKind::SevenDayModel(name) => format!("Week · {}", capitalised(name)),
-    }
-}
-
-fn capitalised(name: &str) -> String {
-    let mut characters = name.chars();
-    match characters.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
-        None => String::new(),
-    }
 }
 
 pub fn deliver(handle: &UsageHandle, report: UsageReport) {

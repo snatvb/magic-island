@@ -6,11 +6,14 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use magic_island_core::island::{
     Collapsed, IslandSnapshot, LimitBar, LimitRing, SessionRow, Share,
 };
-use magic_island_core::limits::{LimitKind, PaceVerdict};
+use magic_island_core::limits::PaceVerdict;
 use magic_island_core::money::format_usd;
 use magic_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
+
+mod limit;
+use limit::kind_name;
 
 pub fn render_snapshot(
     snapshot: &IslandSnapshot,
@@ -183,14 +186,6 @@ fn render_single(text: &mut String, side: Option<&LimitRing>) {
     }
 }
 
-fn kind_name(kind: &LimitKind) -> String {
-    match kind {
-        LimitKind::FiveHour => "five-hour".to_string(),
-        LimitKind::SevenDay => "seven-day".to_string(),
-        LimitKind::SevenDayModel(model) => format!("seven-day:{model}"),
-    }
-}
-
 fn verdict_name(verdict: &PaceVerdict) -> &'static str {
     match verdict {
         PaceVerdict::Ahead => "ahead",
@@ -246,6 +241,7 @@ fn join_token_shares(shares: &[Share]) -> String {
 mod tests {
     use super::*;
     use magic_island_core::island::{LimitRings, SessionRow};
+    use magic_island_core::limits::LimitKind;
     use magic_island_core::session::Provider;
     use magic_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
     use std::collections::BTreeSet;
