@@ -1,6 +1,6 @@
 use super::*;
-use crate::claude::SessionLog;
 use crate::model_name::short_model;
+use crate::session::script::Script;
 
 const V2_LEDGER: &str = r#"{"version":2,"tiers":{},"filters":[],"days":{"2026-11-30":{"start":"2026-11-30T00:00:00Z","end":"2026-12-01T00:00:00Z","rows":[{"provider":"claude","model":"claude-opus-5-5","speed":"standard","long_context":false,"tokens":{"input":1,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"unreported":{"input":1,"output":0,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0},"reported_usd":0.0}]}}}"#;
 
@@ -14,13 +14,13 @@ fn day(date: NaiveDate, sessions: &[Session]) -> LedgerDay {
 
 fn two_sessions_one_model() -> Vec<Session> {
     let mut first = Session::new(Provider::Claude, "a".to_string());
-    let mut first_log = SessionLog::default();
+    let mut first_script = Script::default();
     let mut second = Session::new(Provider::Claude, "b".to_string());
-    let mut second_log = SessionLog::default();
+    let mut second_script = Script::default();
     let at = utc("2026-11-30T10:00:00Z");
     claude(
         &mut first,
-        &mut first_log,
+        &mut first_script,
         at,
         "msg_a",
         OPUS,
@@ -29,7 +29,7 @@ fn two_sessions_one_model() -> Vec<Session> {
     );
     claude(
         &mut second,
-        &mut second_log,
+        &mut second_script,
         at,
         "msg_b",
         OPUS,
@@ -55,10 +55,10 @@ fn the_day_table_names_each_session_with_answers_that_day() {
     let prices = PriceTable::embedded();
     let mut sessions = sessions();
     let mut late = Session::new(Provider::Claude, "late".to_string());
-    let mut late_log = SessionLog::default();
+    let mut late_script = Script::default();
     claude(
         &mut late,
-        &mut late_log,
+        &mut late_script,
         utc("2026-12-02T08:00:00Z"),
         "msg_late",
         HAIKU,
@@ -93,11 +93,11 @@ fn the_day_table_names_each_session_with_answers_that_day() {
 #[test]
 fn a_hidden_session_keeps_its_totals_and_is_marked_in_the_table() {
     let mut hidden = Session::new(Provider::Claude, "secret".to_string());
-    let mut hidden_log = SessionLog::default();
+    let mut hidden_script = Script::default();
     hidden.set_hidden();
     claude(
         &mut hidden,
-        &mut hidden_log,
+        &mut hidden_script,
         utc("2026-11-30T10:00:00Z"),
         "msg_secret",
         HAIKU,

@@ -2,7 +2,7 @@ use super::*;
 use crate::claude::SYNTHETIC_MODEL;
 use crate::claude::SessionLog;
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::opencode::{OpenCodeAnswer, answer_events};
+use crate::session::script::reported_events;
 use crate::turn::TurnEvent;
 use chrono::TimeDelta;
 
@@ -941,15 +941,17 @@ fn opencode_answer(
     at: DateTime<Utc>,
     completed: Option<DateTime<Utc>>,
     output: u64,
-) -> OpenCodeAnswer {
-    OpenCodeAnswer {
-        session_id: ID.to_string(),
-        message_id: message_id.to_string(),
+) -> AnswerRecord {
+    AnswerRecord {
+        lane: Lane::Main,
+        key: message_id.to_string(),
         at,
-        completed,
         model: OPUS.to_string(),
+        speed: Speed::Standard,
         usage: usage(0, output),
-        reported_cost: 0.0,
+        reported_cost: None,
+        started: Some(at),
+        completed,
     }
 }
 
@@ -1046,8 +1048,8 @@ fn an_answer_without_a_preceding_record_has_no_duration_yet_feeds_the_island() {
 #[test]
 fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
     let mut session = Session::new(Provider::OpenCode, ID.to_string());
-    session.apply_events(answer_events(
-        &opencode_answer("m1", at(10, 0, 0), None, 1_000),
+    session.apply_events(reported_events(
+        opencode_answer("m1", at(10, 0, 0), None, 1_000),
         None,
     ));
     assert_eq!(
@@ -1061,8 +1063,8 @@ fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
         0.0,
         "an answer without completed is not an ended one"
     );
-    session.apply_events(answer_events(
-        &opencode_answer("m1", at(10, 0, 0), Some(at(10, 0, 10)), 1_000),
+    session.apply_events(reported_events(
+        opencode_answer("m1", at(10, 0, 0), Some(at(10, 0, 10)), 1_000),
         None,
     ));
     assert!(within(
@@ -1082,12 +1084,12 @@ fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
 fn the_island_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
     let mut session = Session::new(Provider::OpenCode, ID.to_string());
     let now = at(10, 1, 0);
-    session.apply_events(answer_events(
-        &opencode_answer("edge", at(10, 0, 0), Some(at(10, 0, 0)), 60),
+    session.apply_events(reported_events(
+        opencode_answer("edge", at(10, 0, 0), Some(at(10, 0, 0)), 60),
         None,
     ));
-    session.apply_events(answer_events(
-        &opencode_answer(
+    session.apply_events(reported_events(
+        opencode_answer(
             "gone",
             at(10, 0, 0),
             Some(stamp("2026-11-30T10:00:00.000Z") - chrono::TimeDelta::milliseconds(1)),

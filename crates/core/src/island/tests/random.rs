@@ -1,10 +1,11 @@
-use crate::claude::SessionLog;
-use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     assert_shares_well_formed, assistant, push, push_subagent, random_prices, tz, usage, utc,
 };
 use crate::island::*;
-use crate::opencode::{OpenCodeAnswer, answer_events};
+use crate::pricing::Speed;
+use crate::session::script::reported_events;
+use crate::session::script::{Script, Step};
+use crate::session::{AnswerRecord, Lane};
 
 struct Rng(u64);
 
@@ -44,7 +45,7 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
     for index in 0..count {
         if rng.below(3) == 0 {
             let id = format!("ses_{index}");
-            let mut session = Session::new(Provider::OpenCode, id.clone());
+            let mut session = Session::new(Provider::OpenCode, id);
             for answer in 0..(1 + rng.below(12)) {
                 let at = now - TimeDelta::seconds(rng.below(span) as i64);
                 let reported = if rng.below(2) == 0 {
@@ -52,16 +53,18 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
                 } else {
                     rng.below(5000) as f64 / 1000.0
                 };
-                session.apply_events(answer_events(
-                    &OpenCodeAnswer {
-                        session_id: id.clone(),
-                        message_id: format!("m{index}_{answer}"),
+                session.apply_events(reported_events(
+                    AnswerRecord {
+                        lane: Lane::Main,
+                        key: format!("m{index}_{answer}"),
                         at,
-                        completed: Some(at),
                         model: OPENCODE_MODELS[rng.below(OPENCODE_MODELS.len() as u64) as usize]
                             .to_string(),
+                        speed: Speed::Standard,
                         usage: usage(rng.below(3_000_000)),
-                        reported_cost: reported,
+                        reported_cost: Some(reported).filter(|cost| *cost > 0.0),
+                        started: Some(at),
+                        completed: Some(at),
                     },
                     None,
                 ));
@@ -69,12 +72,12 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
             sessions.push(session);
         } else {
             let mut session = Session::new(Provider::Claude, format!("cl_{index}"));
-            let mut session_log = SessionLog::default();
+            let mut session_script = Script::default();
             for message in 0..(1 + rng.below(12)) {
                 let at = now - TimeDelta::seconds(rng.below(span) as i64);
                 let model = CLAUDE_MODELS[rng.below(CLAUDE_MODELS.len() as u64) as usize];
                 let records = [
-                    ClaudeRecord::Prompt {
+                    Step::Prompt {
                         at: at - TimeDelta::seconds(1),
                     },
                     assistant(
@@ -86,9 +89,9 @@ fn random_sessions(rng: &mut Rng, now: DateTime<Utc>, count: usize) -> Vec<Sessi
                     ),
                 ];
                 if rng.below(4) == 0 {
-                    push_subagent(&mut session, &mut session_log, "agent-a", records);
+                    push_subagent(&mut session, &mut session_script, "agent-a", records);
                 } else {
-                    push(&mut session, &mut session_log, records);
+                    push(&mut session, &mut session_script, records);
                 }
             }
             sessions.push(session);

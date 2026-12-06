@@ -1,12 +1,10 @@
-use crate::claude::SessionLog;
-use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
 use crate::island::*;
 use crate::ledger::summarize_day;
 use crate::ledger::{Ledger, day_bounds};
-use crate::opencode::OpenCodeAnswer;
 use crate::period::Period;
 use crate::pricing::{ModelPrice, Speed, TokenUsage};
-use crate::session::{Lane, SubagentMeta};
+use crate::session::script::{Reply, Script, Step};
+use crate::session::{AnswerRecord, Lane, SubagentMeta};
 use chrono::FixedOffset;
 
 mod ledgered;
@@ -48,29 +46,25 @@ pub(crate) fn usage(input: u64) -> TokenUsage {
     }
 }
 
-pub(crate) fn line(record: ClaudeRecord) -> ClaudeLine {
-    ClaudeLine { cwd: None, record }
-}
-
 pub(crate) fn push(
     session: &mut Session,
-    log: &mut SessionLog,
-    records: impl IntoIterator<Item = ClaudeRecord>,
+    script: &mut Script,
+    records: impl IntoIterator<Item = Step>,
 ) {
     for record in records {
-        session.apply_events(log.events(&Lane::Main, line(record)));
+        session.apply_events(script.events(&Lane::Main, record));
     }
 }
 
 pub(crate) fn push_subagent(
     session: &mut Session,
-    log: &mut SessionLog,
+    script: &mut Script,
     name: &str,
-    records: impl IntoIterator<Item = ClaudeRecord>,
+    records: impl IntoIterator<Item = Step>,
 ) {
     let lane = Lane::Subagent(name.to_string());
     for record in records {
-        session.apply_events(log.events(&lane, line(record)));
+        session.apply_events(script.events(&lane, record));
     }
 }
 
@@ -80,24 +74,23 @@ pub(crate) fn assistant(
     model: &str,
     closing: bool,
     input: u64,
-) -> ClaudeRecord {
-    ClaudeRecord::Assistant(AssistantMessage {
+) -> Step {
+    Step::Reply(Reply {
         at,
-        message_id: message_id.to_string(),
-        request_id: Some("req_1".to_string()),
+        key: message_id.to_string(),
         model: model.to_string(),
-        stop_reason: closing.then(|| "end_turn".to_string()),
+        closes: closing,
         usage: usage(input),
         speed: Speed::Standard,
     })
 }
 
 pub(crate) fn finished(id: &str, model: &str, at: DateTime<Utc>, usd: u64) -> Session {
-    finished_in(&mut SessionLog::default(), id, model, at, usd)
+    finished_in(&mut Script::default(), id, model, at, usd)
 }
 
 pub(crate) fn finished_in(
-    log: &mut SessionLog,
+    script: &mut Script,
     id: &str,
     model: &str,
     at: DateTime<Utc>,
@@ -106,9 +99,9 @@ pub(crate) fn finished_in(
     let mut session = Session::new(Provider::Claude, id.to_string());
     push(
         &mut session,
-        log,
+        script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: at - TimeDelta::seconds(1),
             },
             assistant(at, "msg_1", model, true, dollars(usd)),
@@ -119,12 +112,12 @@ pub(crate) fn finished_in(
 
 pub(crate) fn running(id: &str, model: &str, last: DateTime<Utc>, usd: u64) -> Session {
     let mut session = Session::new(Provider::Claude, id.to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: last - TimeDelta::minutes(2),
             },
             assistant(last, "msg_1", model, false, dollars(usd)),
@@ -136,8 +129,8 @@ pub(crate) fn running(id: &str, model: &str, last: DateTime<Utc>, usd: u64) -> S
 pub(crate) fn titled(mut session: Session, name: &str) -> Session {
     push(
         &mut session,
-        &mut SessionLog::default(),
-        [ClaudeRecord::Title(name.to_string())],
+        &mut Script::default(),
+        [Step::Title(name.to_string())],
     );
     session
 }
@@ -174,18 +167,12 @@ pub(crate) fn snapshot_with_windows(
     )
 }
 
-pub(crate) fn answer_at(
-    at: DateTime<Utc>,
-    message_id: &str,
-    closing: bool,
-    output: u64,
-) -> ClaudeRecord {
-    ClaudeRecord::Assistant(AssistantMessage {
+pub(crate) fn answer_at(at: DateTime<Utc>, message_id: &str, closing: bool, output: u64) -> Step {
+    Step::Reply(Reply {
         at,
-        message_id: message_id.to_string(),
-        request_id: Some("req_1".to_string()),
+        key: message_id.to_string(),
         model: OPUS.to_string(),
-        stop_reason: closing.then(|| "end_turn".to_string()),
+        closes: closing,
         usage: TokenUsage {
             output,
             ..TokenUsage::default()
@@ -202,12 +189,12 @@ pub(crate) fn running_with_output(
     output: u64,
 ) -> Session {
     let mut session = Session::new(provider, id.to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt { at: started },
+            Step::Prompt { at: started },
             answer_at(ended, "msg_1", false, output),
         ],
     );
@@ -235,12 +222,12 @@ pub(crate) fn link(child: (Provider, &str), parent: (Provider, &str)) -> Session
 
 pub(crate) fn opencode_running(id: &str, last: DateTime<Utc>, usd: u64) -> Session {
     let mut session = Session::new(Provider::OpenCode, id.to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: last - TimeDelta::minutes(2),
             },
             assistant(last, "msg_1", OPUS, false, dollars(usd)),
@@ -251,12 +238,12 @@ pub(crate) fn opencode_running(id: &str, last: DateTime<Utc>, usd: u64) -> Sessi
 
 pub(crate) fn opencode_finished(id: &str, at: DateTime<Utc>, usd: u64) -> Session {
     let mut session = Session::new(Provider::OpenCode, id.to_string());
-    let mut session_log = SessionLog::default();
+    let mut session_script = Script::default();
     push(
         &mut session,
-        &mut session_log,
+        &mut session_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: at - TimeDelta::seconds(1),
             },
             assistant(at, "msg_1", OPUS, true, dollars(usd)),
@@ -365,15 +352,17 @@ pub(crate) fn share_sum(shares: &[Share]) -> f64 {
     shares.iter().map(|share| share.usd).sum()
 }
 
-pub(crate) fn answer(model: &str, message_id: &str, at: DateTime<Utc>, usd: u64) -> OpenCodeAnswer {
-    OpenCodeAnswer {
-        session_id: "ses_oc".to_string(),
-        message_id: message_id.to_string(),
+pub(crate) fn answer(model: &str, message_id: &str, at: DateTime<Utc>, usd: u64) -> AnswerRecord {
+    AnswerRecord {
+        lane: Lane::Main,
+        key: message_id.to_string(),
         at,
-        completed: Some(at),
         model: model.to_string(),
+        speed: Speed::Standard,
         usage: usage(dollars(usd)),
-        reported_cost: 0.0,
+        reported_cost: None,
+        started: Some(at),
+        completed: Some(at),
     }
 }
 

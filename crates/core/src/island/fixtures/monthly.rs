@@ -2,12 +2,12 @@ use super::*;
 
 pub(crate) fn month_sessions() -> Vec<Session> {
     let mut old = Session::new(Provider::Claude, "old".to_string());
-    let mut old_log = SessionLog::default();
+    let mut old_script = Script::default();
     push(
         &mut old,
-        &mut old_log,
+        &mut old_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-11-24T09:59:00Z"),
             },
             assistant(
@@ -20,12 +20,12 @@ pub(crate) fn month_sessions() -> Vec<Session> {
         ],
     );
     let mut recent = Session::new(Provider::OpenCode, "recent".to_string());
-    let mut recent_log = SessionLog::default();
+    let mut recent_script = Script::default();
     push(
         &mut recent,
-        &mut recent_log,
+        &mut recent_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-01T09:59:00Z"),
             },
             assistant(
@@ -38,12 +38,12 @@ pub(crate) fn month_sessions() -> Vec<Session> {
         ],
     );
     let mut open_today = Session::new(Provider::Claude, "today".to_string());
-    let mut open_today_log = SessionLog::default();
+    let mut open_today_script = Script::default();
     push(
         &mut open_today,
-        &mut open_today_log,
+        &mut open_today_script,
         [
-            ClaudeRecord::Prompt {
+            Step::Prompt {
                 at: utc("2026-12-02T09:59:00Z"),
             },
             assistant(

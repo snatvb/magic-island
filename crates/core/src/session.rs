@@ -8,6 +8,8 @@ use crate::turn::TurnState;
 mod answers;
 mod event;
 mod message;
+#[cfg(test)]
+pub(crate) mod script;
 
 use answers::AnswerLane;
 pub use event::*;

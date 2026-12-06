@@ -1,9 +1,8 @@
-use crate::claude::SessionLog;
-use crate::claude::record::ClaudeRecord;
 use crate::island::fixtures::{
     answer_at, push, running_with_output, snapshot, snapshot_with_windows, utc, within,
 };
 use crate::island::*;
+use crate::session::script::{Script, Step};
 use crate::settings::SpeedWindow;
 
 #[test]
@@ -40,12 +39,12 @@ fn the_island_speed_is_out_while_nothing_runs_or_the_minute_counted_nothing() {
     let now = utc("2026-12-02T12:00:00Z");
     let closed = {
         let mut session = Session::new(Provider::Claude, "a".to_string());
-        let mut session_log = SessionLog::default();
+        let mut session_script = Script::default();
         push(
             &mut session,
-            &mut session_log,
+            &mut session_script,
             [
-                ClaudeRecord::Prompt {
+                Step::Prompt {
                     at: now - TimeDelta::seconds(40),
                 },
                 answer_at(now - TimeDelta::seconds(20), "msg_1", true, 1_000),
@@ -321,12 +320,12 @@ fn combined_is_out_when_no_row_has_a_speed_although_the_throughput_counted_the_t
     assert_eq!(running.combined, None);
     let closed = {
         let mut session = Session::new(Provider::Claude, "closed".to_string());
-        let mut session_log = SessionLog::default();
+        let mut session_script = Script::default();
         push(
             &mut session,
-            &mut session_log,
+            &mut session_script,
             [
-                ClaudeRecord::Prompt {
+                Step::Prompt {
                     at: now - TimeDelta::seconds(40),
                 },
                 answer_at(now - TimeDelta::seconds(20), "msg_1", true, 1_000),
