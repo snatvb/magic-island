@@ -14,13 +14,14 @@ macro_rules! providers {
     };
 }
 
-providers!(Claude, OpenCode);
+providers!(Claude, OpenCode, Codex);
 
 impl Provider {
     pub fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude",
             Provider::OpenCode => "OpenCode",
+            Provider::Codex => "Codex",
         }
     }
 
@@ -28,6 +29,7 @@ impl Provider {
         match self {
             Provider::Claude => "claude",
             Provider::OpenCode => "opencode",
+            Provider::Codex => "codex",
         }
     }
 }
