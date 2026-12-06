@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
+mod embedded;
+
 const PER_MILLION: f64 = 1_000_000.0;
 
 #[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
@@ -228,11 +230,6 @@ enum Resolved<'a> {
 }
 
 impl PriceTable {
-    pub fn embedded() -> PriceTable {
-        Self::from_json(include_str!("../prices/claude.json"))
-            .expect("prices/claude.json must be valid")
-    }
-
     pub fn from_json(json: &str) -> Result<PriceTable, serde_json::Error> {
         let file: PriceFile = serde_json::from_str(json)?;
         Ok(PriceTable {
