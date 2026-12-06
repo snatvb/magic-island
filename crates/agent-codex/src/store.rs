@@ -24,37 +24,21 @@ pub fn file_session_id(path: &Path) -> Option<String> {
     Some(id.to_string())
 }
 
-pub fn file_owner(path: &Path) -> io::Result<String> {
-    Ok(owner_of(path)?.session_id)
-}
-
-struct Owner {
-    session_id: String,
-    subagent: Option<CodexMeta>,
-}
-
-impl Owner {
-    fn main(session_id: String) -> Owner {
-        Owner {
-            session_id,
-            subagent: None,
-        }
-    }
-}
-
-fn owner_of(path: &Path) -> io::Result<Owner> {
-    let own_id = file_session_id(path)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rollout file has no name"))?;
+pub fn file_owner(path: &Path) -> io::Result<Option<String>> {
+    let own_id = own_id(path)?;
     let Some(CodexRecord::Meta(meta)) = first_record(path)? else {
-        return Ok(Owner::main(own_id));
+        return Ok(None);
     };
-    match meta.parent.clone() {
-        Some(parent) => Ok(Owner {
-            session_id: parent,
-            subagent: Some(meta),
-        }),
-        None => Ok(Owner::main(own_id)),
-    }
+    Ok(Some(owner_id(&own_id, &meta)))
+}
+
+fn own_id(path: &Path) -> io::Result<String> {
+    file_session_id(path)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rollout file has no name"))
+}
+
+fn owner_id(own_id: &str, meta: &CodexMeta) -> String {
+    meta.parent.clone().unwrap_or_else(|| own_id.to_string())
 }
 
 fn first_record(path: &Path) -> io::Result<Option<CodexRecord>> {
@@ -64,9 +48,9 @@ fn first_record(path: &Path) -> io::Result<Option<CodexRecord>> {
     Ok(parse_line(&line).ok())
 }
 
-fn lane_of(subagent: Option<&CodexMeta>) -> Lane {
-    match subagent {
-        Some(meta) => Lane::Subagent(meta.id.clone()),
+fn lane_of(meta: &CodexMeta) -> Lane {
+    match meta.parent {
+        Some(_) => Lane::Subagent(meta.id.clone()),
         None => Lane::Main,
     }
 }
@@ -80,9 +64,85 @@ fn subagent_meta(meta: &CodexMeta) -> SubagentMeta {
 }
 
 struct TrackedFile {
+    route: FileRoute,
+    tail: LineTail,
+}
+
+struct FileRoute {
+    own_id: String,
+    owner: Option<FileOwner>,
+}
+
+struct FileOwner {
     session_id: String,
     lane: Lane,
-    tail: LineTail,
+}
+
+impl FileRoute {
+    fn session_id(&self) -> Option<&str> {
+        self.owner.as_ref().map(|owner| owner.session_id.as_str())
+    }
+
+    fn reset_lane(&self, sessions: &mut HashMap<String, TrackedSession>) {
+        let Some(owner) = &self.owner else {
+            return;
+        };
+        let tracked = owner.tracked(sessions);
+        let reset = tracked.log.reset(&owner.lane);
+        tracked.session.apply_event(reset);
+    }
+
+    fn apply(
+        &mut self,
+        sessions: &mut HashMap<String, TrackedSession>,
+        record: CodexRecord,
+    ) -> bool {
+        let mut changed = false;
+        if self.owner.is_none() {
+            let CodexRecord::Meta(meta) = &record else {
+                return false;
+            };
+            changed = self.adopt(sessions, meta);
+        }
+        let Some(owner) = &self.owner else {
+            return changed;
+        };
+        let tracked = owner.tracked(sessions);
+        let events = tracked.log.events(&owner.lane, record);
+        changed |= !events.is_empty();
+        tracked.session.apply_events(events);
+        changed
+    }
+
+    fn adopt(&mut self, sessions: &mut HashMap<String, TrackedSession>, meta: &CodexMeta) -> bool {
+        let session_id = owner_id(&self.own_id, meta);
+        let tracked = sessions
+            .entry(session_id.clone())
+            .or_insert_with(|| TrackedSession {
+                session: Session::new(Provider::Codex, session_id.clone()),
+                log: CodexLog::default(),
+            });
+        let lane = lane_of(meta);
+        let meta_changed = match lane {
+            Lane::Main => false,
+            _ => tracked
+                .session
+                .set_subagent_meta(&meta.id, subagent_meta(meta)),
+        };
+        self.owner = Some(FileOwner { session_id, lane });
+        meta_changed
+    }
+}
+
+impl FileOwner {
+    fn tracked<'a>(
+        &self,
+        sessions: &'a mut HashMap<String, TrackedSession>,
+    ) -> &'a mut TrackedSession {
+        sessions
+            .get_mut(&self.session_id)
+            .expect("session registered with its file owner")
+    }
 }
 
 struct TrackedSession {
@@ -104,69 +164,38 @@ impl CodexStore {
 
     pub fn ingest(&mut self, path: &Path) -> io::Result<bool> {
         let size = fs::metadata(path)?.len();
-        let mut changed = false;
         if !self.files.contains_key(path) {
-            changed = self.track_file(path, owner_of(path)?);
+            let route = FileRoute {
+                own_id: own_id(path)?,
+                owner: None,
+            };
+            let file = TrackedFile {
+                route,
+                tail: LineTail::new(),
+            };
+            self.files.insert(path.to_path_buf(), file);
         }
         let CodexStore {
             sessions,
             files,
             skipped_lines,
         } = self;
-        let file = files.get_mut(path).expect("tracked above");
-        let tracked = sessions
-            .get_mut(&file.session_id)
-            .expect("session registered with its file");
-        let restarted = size < file.tail.offset();
+        let TrackedFile { route, tail } = files.get_mut(path).expect("tracked above");
+        let restarted = size < tail.offset();
         if restarted {
-            let reset = tracked.log.reset(&file.lane);
-            tracked.session.apply_event(reset);
+            route.reset_lane(sessions);
         }
         let mut applied = false;
-        file.tail.read_new_lines(path, |line| {
+        tail.read_new_lines(path, |line| {
             if line.is_empty() {
                 return;
             }
             match parse_line(line) {
-                Ok(record) => {
-                    let events = tracked.log.events(&file.lane, record);
-                    applied |= !events.is_empty();
-                    tracked.session.apply_events(events);
-                }
+                Ok(record) => applied |= route.apply(sessions, record),
                 Err(_) => *skipped_lines += 1,
             }
         })?;
-        Ok(changed || restarted || applied)
-    }
-
-    fn track_file(&mut self, path: &Path, owner: Owner) -> bool {
-        let Owner {
-            session_id,
-            subagent,
-        } = owner;
-        let tracked = self
-            .sessions
-            .entry(session_id.clone())
-            .or_insert_with(|| TrackedSession {
-                session: Session::new(Provider::Codex, session_id.clone()),
-                log: CodexLog::default(),
-            });
-        let meta_changed = match &subagent {
-            Some(meta) => tracked
-                .session
-                .set_subagent_meta(&meta.id, subagent_meta(meta)),
-            None => false,
-        };
-        let lane = lane_of(subagent.as_ref());
-        self.files.insert(
-            path.to_path_buf(),
-            TrackedFile {
-                session_id,
-                lane,
-                tail: LineTail::new(),
-            },
-        );
-        meta_changed
+        Ok(restarted || applied)
     }
 
     pub fn skipped_lines(&self) -> u64 {
@@ -209,7 +238,8 @@ impl CodexStore {
     }
 
     fn drop_session(&mut self, id: &str) -> Option<Session> {
-        self.files.retain(|_, file| file.session_id != id);
+        self.files
+            .retain(|_, file| file.route.session_id() != Some(id));
         self.sessions.remove(id).map(|tracked| tracked.session)
     }
 }

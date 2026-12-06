@@ -204,6 +204,36 @@ fn a_subagent_before_its_parent_creates_the_parent_session() {
 }
 
 #[test]
+fn a_subagent_file_seen_before_its_meta_line_joins_its_parent() {
+    let child_lines = joined(&[
+        child_meta(CHILD, PARENT, "Ada"),
+        turn_context(),
+        task_started(5),
+        usage(6, "resp_c"),
+    ]);
+    let half_meta = child_lines.len() / 4;
+    for (name, first_write) in [("empty", 0), ("half meta line", half_meta)] {
+        let root = TempRoot::new("subagent-late-meta");
+        let parent = root.write(
+            &rollout_name(PARENT),
+            &joined(&[main_meta(PARENT), turn_context(), usage(3, "resp_p")]),
+        );
+        let child = root.write(&rollout_name(CHILD), &child_lines[..first_write]);
+        let mut store = CodexStore::new();
+        ingest(&mut store, &parent);
+        ingest(&mut store, &child);
+        root.append(&rollout_name(CHILD), &child_lines[first_write..]);
+        ingest(&mut store, &child);
+        assert_eq!(store.sessions().count(), 1, "{name}");
+        let session = session(&store, PARENT);
+        assert_eq!(session.message_count(), 2, "{name}");
+        let running = session.running_subagents(instant(7));
+        assert_eq!(running.len(), 1, "{name}");
+        assert_eq!(running[0].name, "Ada", "{name}");
+    }
+}
+
+#[test]
 fn appended_lines_are_read_once() {
     let root = TempRoot::new("appended");
     let path = root.write(
