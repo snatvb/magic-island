@@ -8,6 +8,7 @@ pub enum LimitKind {
     FiveHour,
     SevenDay,
     SevenDayModel(String),
+    Month,
 }
 
 #[derive(Clone, Debug, PartialEq)]
