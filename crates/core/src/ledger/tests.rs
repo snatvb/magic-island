@@ -1,6 +1,6 @@
 use super::*;
 use crate::claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::opencode::OpenCodeAnswer;
+use crate::opencode::{OpenCodeAnswer, answer_events};
 use crate::pricing::{ModelPrice, Tier};
 use crate::session::Stream;
 use chrono::{FixedOffset, NaiveDateTime};
@@ -140,15 +140,18 @@ fn opencode(
     tokens: TokenUsage,
     reported: f64,
 ) {
-    session.apply_opencode(&OpenCodeAnswer {
-        session_id: session.id().to_string(),
-        message_id: message_id.to_string(),
-        at,
-        completed: None,
-        model: model.to_string(),
-        usage: tokens,
-        reported_cost: reported,
-    });
+    session.apply_events(answer_events(
+        &OpenCodeAnswer {
+            session_id: session.id().to_string(),
+            message_id: message_id.to_string(),
+            at,
+            completed: None,
+            model: model.to_string(),
+            usage: tokens,
+            reported_cost: reported,
+        },
+        None,
+    ));
 }
 
 fn sessions() -> Vec<Session> {

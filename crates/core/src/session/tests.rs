@@ -1,4 +1,5 @@
 use super::*;
+use crate::opencode::{OpenCodeAnswer, answer_events};
 use chrono::TimeDelta;
 
 const ID: &str = "abcdef0123456789";
@@ -425,7 +426,10 @@ fn a_side_turn_of_a_registered_subagent_is_not_the_sessions_own_turn() {
 #[test]
 fn a_side_turn_without_a_stream_counts_as_the_sessions_own_turn() {
     let mut session = new_session();
-    session.apply_side_turn("t3-member", TurnEvent::Open(at(10, 0, 0)));
+    session.apply_event(SessionEvent::Turn {
+        lane: Lane::Side("t3-member".to_string()),
+        event: TurnEvent::Open(at(10, 0, 0)),
+    });
     assert_eq!(
         session.own_running_since(at(10, 0, 5)),
         Some(at(10, 0, 0)),
@@ -949,7 +953,10 @@ fn an_answer_without_a_preceding_record_has_no_duration_yet_feeds_the_island() {
 #[test]
 fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
     let mut session = Session::new(Provider::OpenCode, ID.to_string());
-    session.apply_opencode(&opencode_answer("m1", at(10, 0, 0), None, 1_000));
+    session.apply_events(answer_events(
+        &opencode_answer("m1", at(10, 0, 0), None, 1_000),
+        None,
+    ));
     assert_eq!(
         session
             .answer_speed_between(at(9, 55, 0), at(10, 0, 10))
@@ -961,11 +968,9 @@ fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
         0.0,
         "an answer without completed is not an ended one"
     );
-    session.apply_opencode(&opencode_answer(
-        "m1",
-        at(10, 0, 0),
-        Some(at(10, 0, 10)),
-        1_000,
+    session.apply_events(answer_events(
+        &opencode_answer("m1", at(10, 0, 0), Some(at(10, 0, 10)), 1_000),
+        None,
     ));
     assert!(within(
         session
@@ -984,17 +989,18 @@ fn an_opencode_answer_starts_at_created_and_counts_only_once_completed() {
 fn the_island_window_counts_an_answer_ending_exactly_sixty_seconds_back() {
     let mut session = Session::new(Provider::OpenCode, ID.to_string());
     let now = at(10, 1, 0);
-    session.apply_opencode(&opencode_answer(
-        "edge",
-        at(10, 0, 0),
-        Some(at(10, 0, 0)),
-        60,
+    session.apply_events(answer_events(
+        &opencode_answer("edge", at(10, 0, 0), Some(at(10, 0, 0)), 60),
+        None,
     ));
-    session.apply_opencode(&opencode_answer(
-        "gone",
-        at(10, 0, 0),
-        Some(stamp("2026-11-30T10:00:00.000Z") - chrono::TimeDelta::milliseconds(1)),
-        600,
+    session.apply_events(answer_events(
+        &opencode_answer(
+            "gone",
+            at(10, 0, 0),
+            Some(stamp("2026-11-30T10:00:00.000Z") - chrono::TimeDelta::milliseconds(1)),
+            600,
+        ),
+        None,
     ));
     assert_eq!(
         session.overlap_weighted_output_tokens_between(now - chrono::TimeDelta::seconds(60), now),

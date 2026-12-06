@@ -9,8 +9,9 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
 
 use magic_island_core::opencode::{
-    OpenCodeAnswer, OpenCodeSessionRow, SessionTotals, parse_answer, parse_session_model,
+    OpenCodeAnswer, OpenCodeSessionRow, parse_answer, parse_session_model,
 };
+use magic_island_core::session::SessionTotals;
 
 const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated, cost, model from session_v2 where time_updated >= ?1";
 const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and time_created >= ?1";
@@ -445,8 +446,9 @@ mod tests {
         is_opencode_change, open_read_only,
     };
     use chrono::{DateTime, Utc};
-    use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow, SessionTotals};
+    use magic_island_core::opencode::{OpenCodeAnswer, OpenCodeSessionRow};
     use magic_island_core::pricing::TokenUsage;
+    use magic_island_core::session::SessionTotals;
     use rusqlite::{Connection, params};
     use std::fs;
     use std::path::{Path, PathBuf};
