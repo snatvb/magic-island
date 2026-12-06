@@ -6,6 +6,7 @@ slint::include_modules!();
 mod log;
 
 mod about;
+mod agent_colour;
 mod app_window;
 mod bridge;
 mod cli;

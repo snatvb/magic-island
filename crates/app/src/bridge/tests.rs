@@ -2987,7 +2987,7 @@ fn exactly_four_models_are_all_shown_with_the_palette_in_order() {
         .collect();
     assert_eq!(agents, ["Claude", "OpenCode"]);
     assert_eq!(view.agent_slices[0].colour, (0xe0, 0x7a, 0x4f));
-    assert_eq!(view.agent_slices[1].colour, (0xdd, 0xdd, 0xdd));
+    assert_eq!(view.agent_slices[1].colour, (0x0a, 0x84, 0xff));
 }
 
 #[test]

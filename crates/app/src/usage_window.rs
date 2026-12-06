@@ -23,7 +23,7 @@ mod limits;
 pub use limits::*;
 
 mod palette;
-use palette::{Palette, palette, provider_colour};
+use palette::{Palette, palette};
 
 fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
@@ -240,9 +240,9 @@ fn render(window: &AppWindow, report: &UsageReport) {
         "Cost by type"
     }));
     let colours = palette(window);
-    state(window).set_agents(model(agent_rows(report, tokens, &colours)));
+    state(window).set_agents(model(agent_rows(report, tokens)));
     let view = chart_view(window);
-    state(window).set_layers(model(chart_layers(report, tokens, &colours, view)));
+    state(window).set_layers(model(chart_layers(report, tokens, view)));
     state(window).set_ticks(model(chart_ticks(&chart_axis(report, tokens), tokens)));
     let labels = x_labels(report);
     state(window).set_x_left(SharedString::from(labels.0.as_str()));
@@ -255,7 +255,6 @@ fn render(window: &AppWindow, report: &UsageReport) {
         report,
         state(window).get_breakdown_choice() == 0,
         tokens,
-        &colours,
     )));
 }
 
@@ -469,12 +468,7 @@ fn level_y(value: f64, axis: &ChartAxis, view: ChartView) -> f64 {
     view.height - value / axis.top * view.height
 }
 
-pub(crate) fn chart_layers(
-    report: &UsageReport,
-    tokens: bool,
-    palette: &Palette,
-    view: ChartView,
-) -> Vec<ChartLayer> {
+pub(crate) fn chart_layers(report: &UsageReport, tokens: bool, view: ChartView) -> Vec<ChartLayer> {
     let count = report.points.len();
     if count == 0 {
         return Vec::new();
@@ -506,7 +500,7 @@ pub(crate) fn chart_layers(
             ChartLayer {
                 fill_commands: SharedString::from(fill.join(" ").as_str()),
                 stroke_commands: SharedString::from(stroke.join(" ").as_str()),
-                colour: provider_colour(palette, provider),
+                colour: crate::agent_colour::of(provider),
             }
         })
         .collect()
@@ -693,7 +687,7 @@ fn percent(value: f64) -> String {
     format!("{value:.1} %")
 }
 
-fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageAgent> {
+fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> {
     report
         .providers
         .iter()
@@ -716,7 +710,7 @@ fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usag
                     }
                     .as_str(),
                 ),
-                colour: provider_colour(palette, share.provider),
+                colour: crate::agent_colour::of(share.provider),
             }
         })
         .collect()
@@ -813,12 +807,7 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
         .collect()
 }
 
-fn breakdown_rows(
-    report: &UsageReport,
-    by_model: bool,
-    tokens: bool,
-    palette: &Palette,
-) -> Vec<UsageEntry> {
+fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<UsageEntry> {
     if by_model {
         return report
             .models
@@ -836,7 +825,7 @@ fn breakdown_rows(
                     if tokens { &count } else { &money },
                     &share_text,
                     if tokens { &money } else { &count },
-                    provider_colour(palette, share.provider),
+                    crate::agent_colour::of(share.provider),
                     true,
                 )
             })
