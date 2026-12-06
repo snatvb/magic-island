@@ -3,14 +3,14 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRing, SessionRow, Share};
+use magic_island_core::island::{Collapsed, IslandSnapshot, SessionRow, Share};
 use magic_island_core::money::format_usd;
 use magic_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
 
 mod limit;
-use limit::{render_bars, render_ring, side_line};
+use limit::{render_bars, render_rings};
 
 pub fn render_snapshot(
     snapshot: &IslandSnapshot,
@@ -111,48 +111,6 @@ fn render_row(text: &mut String, label: &str, row: &SessionRow) {
     );
 }
 
-fn render_rings(
-    text: &mut String,
-    snapshot: &IslandSnapshot,
-    mode: LimitRingMode,
-    outer: OuterRing,
-) {
-    let rings = &snapshot.rings;
-    match mode {
-        LimitRingMode::Off => {
-            let _ = writeln!(text, "ring -");
-        }
-        LimitRingMode::Both => {
-            let (outer_side, inner_side) = match outer {
-                OuterRing::FiveHour => (rings.five_hour.as_ref(), rings.week.as_ref()),
-                OuterRing::Week => (rings.week.as_ref(), rings.five_hour.as_ref()),
-            };
-            if outer_side.is_none() && inner_side.is_none() {
-                let _ = writeln!(text, "ring -");
-            } else {
-                let _ = writeln!(
-                    text,
-                    "ring outer={} inner={}",
-                    side_line(outer_side),
-                    side_line(inner_side)
-                );
-            }
-        }
-        LimitRingMode::FiveHour => render_single(text, rings.five_hour.as_ref()),
-        LimitRingMode::Week => render_single(text, rings.week.as_ref()),
-        LimitRingMode::Fuller => render_single(text, rings.fuller.as_ref()),
-    }
-}
-
-fn render_single(text: &mut String, side: Option<&LimitRing>) {
-    match side {
-        Some(ring) => render_ring(text, ring),
-        None => {
-            let _ = writeln!(text, "ring -");
-        }
-    }
-}
-
 fn time_text(at: Option<DateTime<Utc>>) -> String {
     match at {
         Some(at) => at.to_rfc3339_opts(SecondsFormat::Secs, true),
@@ -199,7 +157,7 @@ fn join_token_shares(shares: &[Share]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::island::{LimitBar, LimitRings, SessionRow};
+    use magic_island_core::island::{LimitBar, LimitRing, LimitRings, SessionRow};
     use magic_island_core::limits::{LimitKind, PaceVerdict};
     use magic_island_core::session::Provider;
     use magic_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
