@@ -2671,7 +2671,7 @@ fn the_bar_marker_runs_the_full_height_of_the_bar_even_under_the_text() {
     for (time_left, place) in [
         (92.0, "under the '96% left' text"),
         (50.0, "away from the text"),
-        (9.0, "under the 'Claude 5h' label"),
+        (9.0, "under the '5h' label"),
     ] {
         assert_eq!(
             bar_marker_rows_showing_fill(time_left),

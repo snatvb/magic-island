@@ -29,16 +29,14 @@ fn group(provider: Provider, kind: LimitKind) -> LimitGroup {
 }
 
 #[test]
-fn only_two_or_more_agent_groups_get_a_header_each() {
+fn bars_under_their_agent_header_name_only_the_window() {
     let one = panel_of(vec![group(Provider::Claude, LimitKind::FiveHour)]);
-    assert!(!one.labelled);
     assert_eq!(one.groups.len(), 1);
-    assert_eq!(one.groups[0].bars[0].label, "Claude 5h");
+    assert_eq!(one.groups[0].bars[0].label, "5h");
     let two = panel_of(vec![
         group(Provider::Claude, LimitKind::FiveHour),
         group(Provider::Codex, LimitKind::Month),
     ]);
-    assert!(two.labelled);
     let headers: Vec<(Provider, SharedString)> = two
         .groups
         .iter()
@@ -62,7 +60,6 @@ fn a_group_of_model_windows_only_stays_out_of_the_panel() {
         ),
         group(Provider::Codex, LimitKind::Month),
     ]);
-    assert!(!panel.labelled);
     assert_eq!(panel.groups.len(), 1);
     assert_eq!(panel.groups[0].provider, Provider::Codex);
 }
@@ -78,7 +75,7 @@ fn a_bar_names_its_window_and_when_it_resets() {
     assert_eq!(
         bars,
         vec![BarView {
-            label: "Claude 5h".into(),
+            label: "5h".into(),
             left: "38% left".into(),
             kind: 0,
             low: false,
@@ -100,7 +97,7 @@ fn a_seven_day_bar_names_its_window_and_when_it_resets() {
     assert_eq!(
         bars,
         vec![BarView {
-            label: "Claude 7d".into(),
+            label: "7d".into(),
             left: "77% left".into(),
             kind: 1,
             low: false,

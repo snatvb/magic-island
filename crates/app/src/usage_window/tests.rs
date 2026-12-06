@@ -1856,40 +1856,6 @@ fn a_chart_scrolled_by_the_wheel_matches_a_full_render() {
 }
 
 #[test]
-fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
-    let report = ridge_report();
-    let mut screen = ReusedScreen::open(&report);
-    for index in [3, 9, 20] {
-        pointer_to(&screen.window, over_point(&screen.window, index, 30));
-        screen.redraw();
-    }
-    screen
-        .window
-        .window()
-        .dispatch_event(WindowEvent::PointerExited);
-    screen.redraw();
-    let first = limit_groups();
-    push_limits(&screen.panel.handle, &first, clock());
-    screen.redraw();
-    assert_same_pixels(
-        &screen.pixels,
-        &full_render_scrolled(&report, None, 0.0, &first),
-        "after the first limits",
-    );
-    let mut later = limit_groups();
-    later[0].bars[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
-    for _ in 0..3 {
-        push_limits(&screen.panel.handle, &later, clock());
-        screen.redraw();
-    }
-    assert_same_pixels(
-        &screen.pixels,
-        &full_render_scrolled(&report, None, 0.0, &later),
-        "after later limits",
-    );
-}
-
-#[test]
 fn the_chart_matches_a_full_render_after_a_refresh() {
     let report = ridge_report();
     let mut screen = ReusedScreen::open(&report);

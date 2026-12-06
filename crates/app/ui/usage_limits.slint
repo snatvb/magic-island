@@ -71,7 +71,7 @@ component LimitRow inherits HorizontalLayout {
         limit: item;
         horizontal-stretch: 1;
     }
-    if UsageState.limits-labelled && root.limits.length < 3 : Rectangle {
+    if root.limits.length < 3 : Rectangle {
         horizontal-stretch: 3 - root.limits.length;
     }
 }
@@ -80,7 +80,7 @@ export component LimitStrip inherits VerticalLayout {
     spacing: 10px;
     for group in UsageState.limit-groups : VerticalLayout {
         spacing: 6px;
-        if UsageState.limits-labelled : AgentLabel {
+        AgentLabel {
             provider: group.provider;
             name: group.name;
         }

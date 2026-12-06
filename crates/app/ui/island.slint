@@ -50,7 +50,6 @@ export component IslandWindow inherits Window {
     in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
     in property <[LimitGroupView]> limit-groups;
-    in property <bool> limits-labelled;
     in property <[OdometerGlyph]> today-glyphs;
     in property <[OdometerGlyph]> week-glyphs;
     in property <[OdometerGlyph]> month-glyphs;
@@ -87,6 +86,7 @@ export component IslandWindow inherits Window {
     callback snapshot-arrived();
     default-font-family: AppFont.family;
     property <length> panel-padding: 14px;
+    property <length> pill-side-padding: 6px;
     property <length> separator-height: 1px;
     property <bool> details-below: root.v-align < 0.5;
     out property <length> footer-width: panel.footer-width;
@@ -216,13 +216,13 @@ export component IslandWindow inherits Window {
                 width: parent.width;
                 height: self.preferred-height;
                 padding: root.panel-padding;
-                spacing: 6px;
+                padding-top: root.details-below ? root.pill-side-padding : root.panel-padding;
+                padding-bottom: root.details-below ? root.panel-padding : root.pill-side-padding;
                 rows: root.rows;
                 rows-empty-text: root.rows-empty-text;
                 rows-speed-column: root.rows-speed-column;
                 font-family: root.default-font-family;
                 limit-groups: root.limit-groups;
-                limits-labelled: root.limits-labelled;
                 shares-visible: root.shares-visible;
                 model-slices: root.model-slices;
                 agent-slices: root.agent-slices;

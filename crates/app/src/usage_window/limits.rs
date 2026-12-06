@@ -5,7 +5,7 @@ use slint::SharedString;
 
 use super::limit_name::limit_name;
 use super::{UsageHandle, model, state};
-use crate::bridge::{LOW_LEFT, bar_kind, format_reset, labelled, shown_left};
+use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left};
 use crate::{AppWindow, UsageLimit, UsageLimitGroup};
 
 #[derive(Clone, Default)]
@@ -32,7 +32,6 @@ pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Ut
 pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip) {
     let groups = strip.groups.iter().map(slint_group).collect();
     state(window).set_limit_groups(model(groups));
-    state(window).set_limits_labelled(labelled(&strip.groups));
 }
 
 fn slint_group(group: &StripGroup) -> UsageLimitGroup {
