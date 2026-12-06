@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 
 use super::*;
-use crate::agent::{Agent, ChangeKind, ReadWindow};
+use magic_island_core::agent::{Agent, ChangeKind, ReadWindow};
 
 struct TempDir(PathBuf);
 

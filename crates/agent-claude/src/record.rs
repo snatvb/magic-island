@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::pricing::{Speed, TokenUsage};
+use magic_island_core::pricing::{Speed, TokenUsage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClaudeLine {
@@ -250,7 +250,7 @@ fn read_user_content(content: Option<&Value>) -> UserContent<'_> {
 mod tests {
     use super::*;
 
-    const FIXTURE: &str = include_str!("../../tests/fixtures/claude/records.jsonl");
+    const FIXTURE: &str = include_str!("../tests/fixtures/records.jsonl");
 
     fn parse(line: &str) -> ClaudeRecord {
         parse_line(line).expect("line parses").record

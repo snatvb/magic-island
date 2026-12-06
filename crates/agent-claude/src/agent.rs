@@ -7,12 +7,12 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 
-use crate::agent::{
+use crate::scan::{cold_scan_paths, ingest_order};
+use crate::store::SessionStore;
+use magic_island_core::agent::{
     Agent, AgentError, ChangeFilter, ChangeKind, ReadReport, ReadWindow, WatchSpec,
 };
-use crate::scan::{cold_scan_paths, ingest_order};
-use crate::session::{Provider, Session};
-use crate::store::SessionStore;
+use magic_island_core::session::{Provider, Session};
 
 pub struct ClaudeAgent {
     store: SessionStore,

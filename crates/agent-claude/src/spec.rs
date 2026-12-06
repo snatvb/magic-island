@@ -4,11 +4,11 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 
-use crate::agent::{Agent, AgentError, AgentSpec, History};
-use crate::claude::ClaudeAgent;
+use crate::ClaudeAgent;
 use crate::scan::{cold_scan_paths, group_by_stream};
-use crate::session::{Provider, Session};
 use crate::store::SessionStore;
+use magic_island_core::agent::{Agent, AgentError, AgentSpec, History};
+use magic_island_core::session::{Provider, Session};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaudeSpec {

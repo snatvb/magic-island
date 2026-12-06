@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, VecDeque};
 use chrono::{DateTime, Utc};
 
 use super::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use crate::session::{AnswerRecord, Lane, SessionEvent};
-use crate::turn::TurnEvent;
+use magic_island_core::session::{AnswerRecord, Lane, SessionEvent};
+use magic_island_core::turn::TurnEvent;
 
 const DEDUP_WINDOW: usize = 16;
 pub(crate) const SYNTHETIC_MODEL: &str = "<synthetic>";
@@ -188,3 +188,6 @@ fn record_at(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod session_tests;

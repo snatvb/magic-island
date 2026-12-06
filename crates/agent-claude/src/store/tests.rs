@@ -80,7 +80,7 @@ fn within(cost: f64, expected: f64) -> bool {
 }
 
 fn total_cost(store: &SessionStore) -> f64 {
-    let prices = crate::pricing::PriceTable::embedded();
+    let prices = magic_island_core::pricing::PriceTable::embedded();
     store
         .sessions()
         .map(|session| session.cost_total(&prices))
@@ -890,7 +890,7 @@ fn a_forgotten_session_returns_with_its_whole_file_re_read() {
     assert!(ingest(&mut store, &main));
     let session = main_session(&store, "s1");
     assert_eq!(session.message_count(), 2);
-    let prices = crate::pricing::PriceTable::embedded();
+    let prices = magic_island_core::pricing::PriceTable::embedded();
     let cost = session.cost_between(&prices, stamp(BEFORE), stamp(NOW));
     assert!(within(cost, 4.0), "{cost:?}");
 }

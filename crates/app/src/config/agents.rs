@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use magic_island_agent_claude::ClaudeSpec;
 use magic_island_core::agent::AgentSpec;
-use magic_island_core::claude::ClaudeSpec;
 use magic_island_core::settings::Settings;
 
 use super::{environment, logs_root, opencode_db};

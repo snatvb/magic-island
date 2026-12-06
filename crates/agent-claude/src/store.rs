@@ -6,10 +6,10 @@ use std::path::{Component, Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 
-use crate::claude::SessionLog;
-use crate::claude::record::{ClaudeLine, ClaudeRecord, parse_line};
-use crate::session::{Lane, Provider, Session, SubagentMeta};
-use crate::tail::{LineTail, TailStatus};
+use crate::SessionLog;
+use crate::record::{ClaudeLine, ClaudeRecord, parse_line};
+use magic_island_core::session::{Lane, Provider, Session, SubagentMeta};
+use magic_island_core::tail::{LineTail, TailStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogFile {

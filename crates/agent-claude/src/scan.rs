@@ -4,8 +4,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::session::Lane;
 use crate::store::{LogFile, classify_path};
+use magic_island_core::session::Lane;
 
 pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Vec<PathBuf>> {
     let mut directories = vec![root.to_path_buf()];
