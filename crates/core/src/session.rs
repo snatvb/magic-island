@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use crate::pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
 use crate::turn::TurnState;
 
+mod activity;
 mod answers;
 mod event;
 mod message;
@@ -139,25 +140,6 @@ impl Session {
         &self.turn
     }
 
-    pub fn running_since(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        self.turn.running_since(now).or_else(|| {
-            self.side_turns
-                .values()
-                .filter_map(|turn| turn.running_since(now))
-                .min()
-        })
-    }
-
-    pub fn own_running_since(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        self.turn.running_since(now).or_else(|| {
-            self.side_turns
-                .iter()
-                .filter(|(lane, _)| matches!(lane, Lane::Child(_)))
-                .filter_map(|(_, turn)| turn.running_since(now))
-                .min()
-        })
-    }
-
     pub fn running_subagents(&self, now: DateTime<Utc>) -> Vec<SubagentRunning<'_>> {
         self.side_turns
             .iter()
@@ -249,18 +231,6 @@ impl Session {
 
     pub fn subagent_meta(&self, agent: &str) -> Option<&SubagentMeta> {
         self.subagent_meta.get(agent)
-    }
-
-    pub fn last_activity(&self) -> Option<DateTime<Utc>> {
-        self.turn
-            .last_activity()
-            .into_iter()
-            .chain(
-                self.side_turns
-                    .values()
-                    .filter_map(TurnState::last_activity),
-            )
-            .max()
     }
 
     pub fn cost_total(&self, prices: &PriceTable) -> f64 {
