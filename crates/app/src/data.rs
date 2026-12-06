@@ -48,7 +48,7 @@ pub struct DataSource<Tz: TimeZone> {
     agents: Vec<AgentSlot>,
     t3: Option<T3Part>,
     prices: PriceTable,
-    limits: Vec<LimitWindow>,
+    limits: BTreeMap<Provider, Vec<LimitWindow>>,
     speed: SpeedWindowSwitches,
     clock: Clock,
     tz: Tz,
@@ -77,7 +77,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             agents: Vec::new(),
             t3: None,
             prices,
-            limits: Vec::new(),
+            limits: BTreeMap::new(),
             speed: SpeedWindowSwitches::default(),
             clock,
             tz,
@@ -157,8 +157,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
         })
     }
 
-    pub fn set_limits(&mut self, limits: Vec<LimitWindow>) {
-        self.limits = limits;
+    pub fn set_limits(&mut self, provider: Provider, windows: Vec<LimitWindow>) {
+        self.limits.insert(provider, windows);
     }
 
     pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
@@ -236,7 +236,10 @@ pub enum DataEvent {
         paths: Vec<PathBuf>,
     },
     Refresh,
-    Limits(Vec<LimitWindow>),
+    Limits {
+        provider: Provider,
+        windows: Vec<LimitWindow>,
+    },
     Prices(BTreeMap<String, ModelPrice>),
     ViewChanged,
     UsageRequested(UsagePeriod),

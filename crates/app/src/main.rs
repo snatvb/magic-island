@@ -242,8 +242,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let sources = config::limit_sources(&options, &loaded.settings);
         match &options.fake_limits {
             Some(path) => match limits::read_first_fake_limits(path, &sources) {
-                Ok(windows) => {
-                    let _ = data_events.send(DataEvent::Limits(windows));
+                Ok((provider, windows)) => {
+                    let _ = data_events.send(DataEvent::Limits { provider, windows });
                 }
                 Err(error) => log_line!("limits: {error}"),
             },
@@ -396,14 +396,14 @@ fn apply_dump_limits(
     }
     if let Some(path) = &options.fake_limits {
         match limits::read_first_fake_limits(path, sources) {
-            Ok(windows) => source.set_limits(windows),
+            Ok((provider, windows)) => source.set_limits(provider, windows),
             Err(error) => log_line!("limits: {error}"),
         }
         return;
     }
     for limit_source in sources {
         match limits::fetch_source(limit_source, limits::FetchTimings::default()) {
-            Ok(windows) => source.set_limits(windows),
+            Ok(windows) => source.set_limits(limit_source.provider, windows),
             Err(error) => log_line!("limits: {error}"),
         }
     }

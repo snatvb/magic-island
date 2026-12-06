@@ -50,8 +50,12 @@ impl LimitsProbe for FakeProbe {
     }
 }
 
-fn source(locate: impl Fn() -> Option<ProbeCommand> + Send + Sync + 'static) -> LimitsSource {
+fn source(
+    provider: Provider,
+    locate: impl Fn() -> Option<ProbeCommand> + Send + Sync + 'static,
+) -> LimitsSource {
     LimitsSource {
+        provider,
         probe: Arc::new(FakeProbe::new(locate)),
     }
 }
