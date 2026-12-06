@@ -11,9 +11,7 @@ use std::sync::mpsc;
 fn a_logs_root_missing_during_the_backfill_stores_zero_days() {
     let root = TempRoot::missing("root-missing");
     let days = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         utc("2026-11-22T00:00:00Z"),
@@ -38,9 +36,7 @@ fn an_unreadable_logs_root_during_the_backfill_stores_no_complete_days() {
     let root = TempRoot::new("root-denied-backfill");
     let _denied = DeniedFolder::new(&root.path);
     let days = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         utc("2026-11-22T00:00:00Z"),
@@ -143,9 +139,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
         .backfill_dates;
     let since = day_bounds(dates[0], &Utc).0;
     let in_flight = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         since,

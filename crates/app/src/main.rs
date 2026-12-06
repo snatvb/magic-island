@@ -28,6 +28,7 @@ mod main_menu;
 mod marketing;
 mod odometer;
 mod offscreen;
+mod opencode_agent;
 mod opencode_source;
 #[cfg(test)]
 mod pill_centre_tests;

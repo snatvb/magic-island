@@ -1,4 +1,5 @@
 pub mod activation;
+pub mod agent;
 pub mod claude;
 pub mod color;
 pub mod hover;

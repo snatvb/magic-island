@@ -1,5 +1,6 @@
 use super::*;
 use crate::data::backfill::collect_backfill_days;
+use crate::data::tests::claude_specs;
 use magic_island_core::period::memory_floor;
 use std::fs;
 use std::sync::atomic::Ordering;
@@ -121,9 +122,7 @@ fn backfill_days_never_overwrite_a_day_the_ledger_already_has() {
     let now = utc("2026-12-02T12:00:00Z");
     let day = utc("2026-11-22T00:00:00Z").date_naive();
     let full = collect_backfill_days(
-        &root.path,
-        &[],
-        None,
+        &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
         utc("2026-11-22T00:00:00Z"),
