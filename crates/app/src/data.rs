@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -137,12 +137,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         if let Some(error) = failure {
             return Err(error);
         }
-        let folder_returned = self.claude_present() == Some(true);
-        let dropped = folder_returned
-            && self
-                .ledger
-                .as_mut()
-                .is_some_and(|ledger| ledger.drop_claude_absent());
+        let present = self.providers_absent(false);
+        let dropped = self
+            .ledger
+            .as_mut()
+            .is_some_and(|ledger| drop_returned(ledger, &present));
         if dropped {
             self.save_ledger();
         }
@@ -173,11 +172,12 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.agents.iter().flat_map(|slot| slot.agent.sessions())
     }
 
-    fn claude_present(&self) -> Option<bool> {
+    fn providers_absent(&self, absent: bool) -> BTreeSet<Provider> {
         self.agents
             .iter()
-            .find(|slot| slot.spec.provider() == Provider::Claude)
-            .map(|slot| slot.agent.present())
+            .filter(|slot| slot.agent.absent() == absent)
+            .map(|slot| slot.spec.provider())
+            .collect()
     }
 
     fn running_turns(&self, now: DateTime<Utc>) -> Vec<DateTime<Utc>> {
@@ -227,6 +227,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
         report.complete &= !report.recounting;
         report
     }
+}
+
+fn drop_returned(ledger: &mut Ledger, present: &BTreeSet<Provider>) -> bool {
+    let mut dropped = false;
+    for provider in present {
+        dropped |= ledger.drop_absent(*provider);
+    }
+    dropped
 }
 
 #[derive(Debug, Clone, PartialEq)]

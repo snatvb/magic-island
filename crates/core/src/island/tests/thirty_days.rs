@@ -1,5 +1,6 @@
 use crate::session::script::{Script, Step};
 use chrono::TimeDelta;
+use std::collections::BTreeSet;
 
 use crate::island::fixtures::{
     OPUS, assistant, dollars, finished, full_ledger, ledgered_in, push, share_prices, tz, usage,
@@ -95,7 +96,7 @@ fn a_stored_ledger_day_wins_and_memory_fills_the_days_it_lacks() {
                 unreported: usage(dollars(3)),
                 reported_usd: 0.0,
             }],
-            claude_absent: false,
+            absent: BTreeSet::new(),
             sessions: Vec::new(),
         },
     );

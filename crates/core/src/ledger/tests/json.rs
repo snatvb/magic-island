@@ -75,7 +75,7 @@ pub(super) fn json_ledger() -> Ledger {
                     reported_usd: 0.0,
                 },
             ],
-            claude_absent: false,
+            absent: BTreeSet::new(),
             sessions: Vec::new(),
         },
     );
@@ -94,7 +94,7 @@ pub(super) fn json_ledger() -> Ledger {
                 unreported: TokenUsage::default(),
                 reported_usd: 0.03,
             }],
-            claude_absent: false,
+            absent: BTreeSet::new(),
             sessions: Vec::new(),
         },
     );
@@ -112,7 +112,49 @@ fn an_absent_day_survives_the_saved_json_and_an_unmarked_day_needs_no_flag() {
         !legacy
             .stored_day(naive(2026, 11, 30), &tz(0))
             .expect("the day")
-            .claude_absent
+            .is_absent(Provider::Claude)
     );
     assert_eq!(legacy, json_ledger());
+}
+
+fn ledger_with_day_fields(fields: &str) -> String {
+    format!(
+        r#"{{"version":3,"tiers":{{"claude-haiku-5-5":100000}},"filters":["proj-a"],"days":{{"2026-11-30":{{"start":"2026-11-30T00:00:00Z","end":"2026-12-01T00:00:00Z","rows":[]{fields},"sessions":[]}}}}}}"#
+    )
+}
+
+#[test]
+fn a_day_reads_the_absent_providers_and_saves_them_as_a_set() {
+    let cases: [(&str, bool, bool, Option<&str>); 4] = [
+        (
+            r#","claude_absent":true"#,
+            true,
+            false,
+            Some(r#""absent":["claude"]"#),
+        ),
+        (r#","claude_absent":false"#, false, false, None),
+        (
+            r#","absent":["claude","opencode"]"#,
+            true,
+            true,
+            Some(r#""absent":["claude","opencode"]"#),
+        ),
+        ("", false, false, None),
+    ];
+    for (fields, claude, opencode, written) in cases {
+        let ledger = Ledger::from_json(&ledger_with_day_fields(fields)).expect("the day parses");
+        let day = ledger
+            .stored_day(naive(2026, 11, 30), &tz(0))
+            .expect("the day");
+        assert_eq!(day.is_absent(Provider::Claude), claude, "{fields}");
+        assert_eq!(day.is_absent(Provider::OpenCode), opencode, "{fields}");
+        let saved = ledger.to_json();
+        assert!(!saved.contains("claude_absent"), "{fields}");
+        match written {
+            Some(fragment) => assert!(saved.contains(fragment), "{fields}"),
+            None => assert!(!saved.contains("\"absent\""), "{fields}"),
+        }
+        let reparsed = Ledger::from_json(&saved).expect("the saved json parses");
+        assert_eq!(reparsed, ledger, "{fields}");
+    }
 }

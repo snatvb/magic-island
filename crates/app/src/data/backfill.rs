@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
@@ -5,7 +6,6 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use magic_island_core::agent::AgentSpec;
 use magic_island_core::ledger::{DayTotals, LedgerDay, day_bounds};
 use magic_island_core::pricing::PriceTable;
-use magic_island_core::session::Provider;
 
 pub(super) fn collect_backfill_days<Tz: TimeZone>(
     specs: &[Arc<dyn AgentSpec>],
@@ -21,7 +21,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
             (*date, DayTotals::new(start, end))
         })
         .collect();
-    let mut claude_absent = false;
+    let mut absent = BTreeSet::new();
     for spec in specs {
         let history = spec.history(since, &mut |session| {
             for (_, day) in &mut totals {
@@ -30,7 +30,9 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
         });
         match history {
             Ok(history) => {
-                claude_absent |= spec.provider() == Provider::Claude && history.absent;
+                if history.absent {
+                    absent.insert(spec.provider());
+                }
             }
             Err(error) => {
                 log_line!("ledger backfill: {error}");
@@ -41,7 +43,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
     let mut days = Vec::with_capacity(totals.len());
     for (date, day_totals) in totals {
         let mut day = day_totals.finish();
-        day.claude_absent = claude_absent;
+        day.absent = absent.clone();
         days.push((date, day));
     }
     days
@@ -51,6 +53,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
 mod tests {
     use super::*;
     use crate::data::tests::{TempRoot, assistant, claude_specs};
+    use magic_island_core::session::Provider;
 
     const OPUS: &str = "claude-opus-5-5";
     const DAY_START: &str = "2026-11-30T10:00:00.000Z";
@@ -168,7 +171,7 @@ mod tests {
         let days = backfill(&root);
         assert_eq!(days.len(), 2);
         for (_, day) in &days {
-            assert!(day.claude_absent);
+            assert!(day.is_absent(Provider::Claude));
             assert!(day.rows.is_empty());
         }
     }

@@ -120,3 +120,10 @@ fn present_follows_the_logs_folder() {
     assert!(agent_for(&dir.0).present());
     assert!(!agent_for(&dir.0.join("absent")).present());
 }
+
+#[test]
+fn absent_follows_the_logs_folder() {
+    let dir = TempDir::new("absent");
+    assert!(!agent_for(&dir.0).absent());
+    assert!(agent_for(&dir.0.join("absent")).absent());
+}
