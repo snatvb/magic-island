@@ -3,6 +3,8 @@ use super::fake_cli::{
 };
 use super::*;
 
+const PROBE_VAR: &str = "MAGIC_ISLAND_PROBE_HOME";
+
 #[test]
 fn a_grandchild_holding_stdout_is_killed_on_timeout() {
     let _serial = one_fake_at_a_time();
@@ -191,21 +193,26 @@ fn fetch_writes_the_request_reads_the_answer_and_exits_cleanly() {
     let dir = TempDir::new("answer");
     let request_file = dir.path.join("request.txt");
     let cwd_file = dir.path.join("cwd.txt");
-    let command = fake(
+    let env_file = dir.path.join("env.txt");
+    let mut command = fake(
         &dir,
         "answer",
         &[
             Step::ReadRequestInto(request_file.clone()),
             Step::RecordCwd(cwd_file.clone()),
+            Step::RecordEnv(PROBE_VAR.to_string(), env_file.clone()),
             Step::Print("noise before the answer".to_string()),
             Step::Print(ANSWER.to_string()),
             Step::ReadUntilClosed,
         ],
     );
+    command.env = vec![(PROBE_VAR.to_string(), "probe home".into())];
 
     let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
+    let env = fs::read_to_string(&env_file).expect("the variable was saved");
+    assert_eq!(env, "probe home");
     let request = fs::read_to_string(&request_file).expect("the request was saved");
     assert_eq!(request, USAGE_REQUEST);
     let cwd = fs::read_to_string(&cwd_file).expect("the cwd was saved");
@@ -308,8 +315,8 @@ fn a_missing_program_reports_spawn_failure() {
     let dir = TempDir::new("missing");
     let command = ProbeCommand {
         program: dir.path.join("missing.exe"),
-        args: Vec::new(),
         working_dir: dir.path.clone(),
+        ..Default::default()
     };
 
     let error =

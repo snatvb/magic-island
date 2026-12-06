@@ -24,6 +24,7 @@ pub enum Step {
     ReadRequest,
     ReadRequestInto(PathBuf),
     RecordCwd(PathBuf),
+    RecordEnv(String, PathBuf),
     Print(String),
     Flood(usize),
     ReadUntilClosed,
