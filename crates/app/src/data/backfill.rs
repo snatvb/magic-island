@@ -1,39 +1,19 @@
-use std::io;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
+use magic_island_core::agent::AgentSpec;
 use magic_island_core::ledger::{DayTotals, LedgerDay, day_bounds};
-use magic_island_core::opencode::OpenCodeStore;
 use magic_island_core::pricing::PriceTable;
-use magic_island_core::scan::{cold_scan_paths, group_by_stream};
-use magic_island_core::store::SessionStore;
-
-use crate::opencode_source::OpenCodeReader;
+use magic_island_core::session::Provider;
 
 pub(super) fn collect_backfill_days<Tz: TimeZone>(
-    root: &Path,
-    filters: &[String],
-    db: Option<&Path>,
+    specs: &[Arc<dyn AgentSpec>],
     prices: &PriceTable,
     tz: &Tz,
     since: DateTime<Utc>,
     dates: &[NaiveDate],
 ) -> Vec<(NaiveDate, LedgerDay)> {
-    let mut store = SessionStore::new(root.to_path_buf(), filters.to_vec());
-    let mut claude_absent = false;
-    let paths = match cold_scan_paths(root, SystemTime::from(since)) {
-        Ok(paths) => paths,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            claude_absent = true;
-            Vec::new()
-        }
-        Err(error) => {
-            log_line!("ledger backfill: {error}");
-            return Vec::new();
-        }
-    };
     let mut totals: Vec<(NaiveDate, DayTotals)> = dates
         .iter()
         .map(|date| {
@@ -41,27 +21,16 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
             (*date, DayTotals::new(start, end))
         })
         .collect();
-    for group in group_by_stream(root, paths) {
-        if let Err(error) = ingest_stream(&mut store, &group.paths) {
-            log_line!("ledger backfill: {error}");
-            return Vec::new();
-        }
-        if let Some(session) = store.take_session(&group.session_id) {
+    let mut claude_absent = false;
+    for spec in specs {
+        let history = spec.history(since, &mut |session| {
             for (_, day) in &mut totals {
-                day.add(std::iter::once(&session), prices);
+                day.add(std::iter::once(session), prices);
             }
-        }
-    }
-    let mut opencode = OpenCodeStore::default();
-    if let Some(db) = db.filter(|db| db.is_file()) {
-        match OpenCodeReader::new(db.to_path_buf(), since).read_since(since) {
-            Ok(rows) => {
-                for row in rows.sessions {
-                    opencode.apply_session(row);
-                }
-                for row in rows.answers {
-                    opencode.apply_answer(row);
-                }
+        });
+        match history {
+            Ok(history) => {
+                claude_absent |= spec.provider() == Provider::Claude && history.absent;
             }
             Err(error) => {
                 log_line!("ledger backfill: {error}");
@@ -70,8 +39,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
         }
     }
     let mut days = Vec::with_capacity(totals.len());
-    for (date, mut day_totals) in totals {
-        day_totals.add(opencode.sessions(), prices);
+    for (date, day_totals) in totals {
         let mut day = day_totals.finish();
         day.claude_absent = claude_absent;
         days.push((date, day));
@@ -79,21 +47,10 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
     days
 }
 
-fn ingest_stream(store: &mut SessionStore, paths: &[PathBuf]) -> io::Result<()> {
-    for path in paths {
-        if let Err(error) = store.ingest(path)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(error);
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::tests::{TempRoot, assistant};
+    use crate::data::tests::{TempRoot, assistant, claude_specs};
 
     const OPUS: &str = "claude-opus-5-5";
     const DAY_START: &str = "2026-11-30T10:00:00.000Z";
@@ -113,9 +70,7 @@ mod tests {
 
     fn backfill(root: &TempRoot) -> Vec<(NaiveDate, LedgerDay)> {
         collect_backfill_days(
-            &root.path,
-            &[],
-            None,
+            &claude_specs(&root.path),
             &PriceTable::embedded(),
             &Utc,
             since(),

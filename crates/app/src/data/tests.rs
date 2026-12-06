@@ -4,6 +4,8 @@ use crate::opencode_source::OpenCodeReader;
 use crate::t3_source::read_links;
 use chrono::Days;
 use chrono::TimeDelta;
+use magic_island_core::agent::AgentSpec;
+use magic_island_core::claude::ClaudeSpec;
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::island::{Collapsed, LimitRings};
 use magic_island_core::ledger::day_bounds;
@@ -66,6 +68,11 @@ impl Drop for TempRoot {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+pub(crate) fn claude_specs(root: &Path) -> Vec<Arc<dyn AgentSpec>> {
+    let claude: Arc<dyn AgentSpec> = Arc::new(ClaudeSpec::new(root.to_path_buf(), Vec::new()));
+    vec![claude]
 }
 
 pub(super) fn utc(instant: &str) -> DateTime<Utc> {

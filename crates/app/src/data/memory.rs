@@ -1,16 +1,19 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
+use magic_island_core::agent::AgentSpec;
 use magic_island_core::island::{LEDGER_GRACE_SECONDS, LedgerSyncPlan, ledger_sync_plan};
 use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds, summarize_day};
 use magic_island_core::period::memory_floor;
 
 use super::DataSource;
 use super::backfill::collect_backfill_days;
+use crate::opencode_agent::OpenCodeSpec;
 
 impl<Tz: TimeZone> DataSource<Tz> {
     pub(super) fn settle_provisional(&mut self) {
@@ -259,6 +262,19 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
     }
 
+    fn history_specs(&self) -> Vec<Arc<dyn AgentSpec>> {
+        let claude: Arc<dyn AgentSpec> = Arc::new(magic_island_core::claude::ClaudeSpec::new(
+            self.store.root().to_path_buf(),
+            self.store.filters().to_vec(),
+        ));
+        let mut specs = vec![claude];
+        if let Some(part) = self.opencode.as_ref() {
+            let opencode: Arc<dyn AgentSpec> = Arc::new(OpenCodeSpec::new(part.db.clone()));
+            specs.push(opencode);
+        }
+        specs
+    }
+
     pub fn start_ledger_backfill(&mut self)
     where
         Tz: Send + 'static,
@@ -294,16 +310,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         let dates = plan.backfill_dates;
         let since = day_bounds(dates[0], &self.tz).0;
-        let root = self.store.root().to_path_buf();
-        let filters = self.store.filters().to_vec();
+        let specs = self.history_specs();
         let prices = self.prices.clone();
-        let db = self.opencode.as_ref().map(|part| part.db.clone());
         let tz = self.tz.clone();
         self.backfill_running = true;
         let join = std::thread::spawn(move || {
             crate::platform::run_in_background_mode();
-            let days =
-                collect_backfill_days(&root, &filters, db.as_deref(), &prices, &tz, since, &dates);
+            let days = collect_backfill_days(&specs, &prices, &tz, since, &dates);
             let _ = sender.send(days);
         });
         self.backfill_join = Some(join);
@@ -344,13 +357,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
         let dates = plan.backfill_dates;
         let since = day_bounds(dates[0], &self.tz).0;
-        let root = self.store.root().to_path_buf();
-        let filters = self.store.filters().to_vec();
+        let specs = self.history_specs();
         let prices = self.prices.clone();
-        let db = self.opencode.as_ref().map(|part| part.db.clone());
         let tz = self.tz.clone();
-        let days =
-            collect_backfill_days(&root, &filters, db.as_deref(), &prices, &tz, since, &dates);
+        let days = collect_backfill_days(&specs, &prices, &tz, since, &dates);
         self.remember_ledger_days(days);
     }
 }
