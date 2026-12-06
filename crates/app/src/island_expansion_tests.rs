@@ -156,7 +156,7 @@ fn the_expanded_island_is_the_pill_row_then_a_separator_then_the_panel() {
 }
 
 #[test]
-fn a_one_pixel_line_divides_the_pill_row_from_the_panel() {
+fn no_line_is_drawn_between_the_pill_row_and_the_panel() {
     for v_align in [0.0, 1.0] {
         let scene = island_at(0.5, v_align);
         expand(&scene);
@@ -171,15 +171,15 @@ fn a_one_pixel_line_divides_the_pill_row_from_the_panel() {
         };
         let line = line_top.round() as usize;
         let on_line = pixel_at(&buffer, x, line);
-        assert_ne!(
+        assert_eq!(
             on_line,
             pixel_at(&buffer, x, line - 2),
-            "v-align {v_align}: no line above the panel divider"
+            "v-align {v_align}: a line above the panel"
         );
-        assert_ne!(
+        assert_eq!(
             on_line,
             pixel_at(&buffer, x, line + 2),
-            "v-align {v_align}: no line below the panel divider"
+            "v-align {v_align}: a line below the pill row"
         );
     }
 }
