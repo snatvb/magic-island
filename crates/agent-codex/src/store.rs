@@ -207,7 +207,7 @@ impl CodexStore {
             .sessions
             .values()
             .map(|tracked| &tracked.session)
-            .filter(|session| is_inactive(session, before, now))
+            .filter(|session| session.is_stale(before, now))
             .map(|session| session.id().to_string())
             .collect();
         for id in &stale {
@@ -242,10 +242,6 @@ impl CodexStore {
             .retain(|_, file| file.route.session_id() != Some(id));
         self.sessions.remove(id).map(|tracked| tracked.session)
     }
-}
-
-fn is_inactive(session: &Session, before: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-    session.running_since(now).is_none() && session.last_activity().is_none_or(|last| last < before)
 }
 
 #[cfg(test)]
