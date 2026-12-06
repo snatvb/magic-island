@@ -1,5 +1,6 @@
 use crate::data::tests::*;
 use crate::data::*;
+use magic_island_core::claude::ClaudeSpec;
 use magic_island_core::period::memory_floor;
 #[cfg(windows)]
 use std::fs;
@@ -103,17 +104,16 @@ fn the_backfill_counts_a_filtered_folders_money() {
     );
     let now = utc("2026-12-02T12:00:00Z");
     let (_, clock) = movable_clock(now);
-    let mut source = DataSource::new(
-        SessionStore::new(root.path.clone(), vec!["--t3-scratch-".to_string()]),
-        PriceTable::embedded(),
-        clock,
-        Utc,
-    )
-    .with_ledger(LedgerConfig {
-        path: None,
-        ledger: preseeded_ledger(now, &[far_day()]),
-        memory_since: memory_floor(now, &Utc),
-    });
+    let mut source = DataSource::new(PriceTable::embedded(), clock, Utc)
+        .with_agent(Arc::new(ClaudeSpec::new(
+            root.path.clone(),
+            vec!["--t3-scratch-".to_string()],
+        )))
+        .with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[far_day()]),
+            memory_since: memory_floor(now, &Utc),
+        });
     source.cold_scan().expect("the scan succeeds");
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);

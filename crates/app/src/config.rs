@@ -11,16 +11,19 @@ pub use paths::*;
 pub use save::*;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use chrono::{Local, Utc};
+use magic_island_core::agent::AgentSpec;
+use magic_island_core::claude::ClaudeSpec;
 use magic_island_core::ledger::Ledger;
 use magic_island_core::period::memory_floor;
 use magic_island_core::pricing::PriceTable;
 use magic_island_core::settings::Settings;
-use magic_island_core::store::SessionStore;
 
 use crate::cli::Options;
 use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
+use crate::opencode_agent::OpenCodeSpec;
 
 #[derive(Debug)]
 pub struct LoadedSettings {
@@ -62,21 +65,41 @@ pub fn clock_from_options(options: &Options) -> Clock {
     }
 }
 
+fn agent_specs(options: &Options, settings: &Settings) -> Result<Vec<Arc<dyn AgentSpec>>, String> {
+    let root = logs_root(options.logs_dir.as_deref(), environment)
+        .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
+    let mut specs: Vec<Arc<dyn AgentSpec>> = vec![Arc::new(ClaudeSpec::new(
+        root,
+        settings.session_filters.clone(),
+    ))];
+    if let Some(db) = opencode_db(
+        options.opencode_db.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        specs.push(Arc::new(OpenCodeSpec::new(db)));
+    }
+    Ok(specs)
+}
+
 pub fn source_from_options(
     options: &Options,
     settings: &Settings,
 ) -> Result<DataSource<Local>, String> {
-    let root = logs_root(options.logs_dir.as_deref(), environment)
-        .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
+    let specs = agent_specs(options, settings)?;
     let mut prices = PriceTable::embedded();
     prices.set_overrides(settings.prices.clone());
-    let store = SessionStore::new(root, settings.session_filters.clone());
     let clock = clock_from_options(options);
     let memory_since = memory_floor(
         clock() - chrono::TimeDelta::seconds(magic_island_core::island::LEDGER_GRACE_SECONDS),
         &Local,
     );
-    let mut source = DataSource::new(store, prices.clone(), clock, Local)
+    let mut source = specs
+        .into_iter()
+        .fold(
+            DataSource::new(prices.clone(), clock, Local),
+            DataSource::with_agent,
+        )
         .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
     let (ledger, provisional) = match ledger_file(options) {
         Some(path) => (
@@ -107,14 +130,7 @@ pub fn source_from_options(
     ) {
         source = source.with_t3(db);
     }
-    match opencode_db(
-        options.opencode_db.as_deref(),
-        options.logs_dir.as_deref(),
-        environment,
-    ) {
-        Some(db) => Ok(source.with_opencode(db)),
-        None => Ok(source),
-    }
+    Ok(source)
 }
 
 pub(crate) fn load_ledger(path: &Path, prices: &PriceTable, filters: &[String]) -> Ledger {

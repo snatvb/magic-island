@@ -5,6 +5,7 @@ use magic_island_core::ledger::day_bounds;
 use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;
 use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 
 const OLD_MODEL: &str = "claude-opus-5-5";

@@ -4,7 +4,8 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 
-use crate::agent::{AgentError, AgentSpec, History};
+use crate::agent::{Agent, AgentError, AgentSpec, History};
+use crate::claude::ClaudeAgent;
 use crate::scan::{cold_scan_paths, group_by_stream};
 use crate::session::{Provider, Session};
 use crate::store::SessionStore;
@@ -24,6 +25,10 @@ impl ClaudeSpec {
 impl AgentSpec for ClaudeSpec {
     fn provider(&self) -> Provider {
         Provider::Claude
+    }
+
+    fn open(&self) -> Box<dyn Agent> {
+        Box::new(ClaudeAgent::new(self.root.clone(), self.filters.clone()))
     }
 
     fn history(

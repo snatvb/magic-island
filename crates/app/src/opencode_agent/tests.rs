@@ -1,9 +1,12 @@
-use super::OpenCodeSpec;
+use super::{OpenCodeAgent, OpenCodeSpec};
+use crate::opencode_source::fixtures;
 use crate::opencode_source::fixtures::{
     answer_data, create_fixture_db, insert_answer, insert_session,
 };
-use chrono::{DateTime, Utc};
-use magic_island_core::agent::{AgentError, AgentSpec, History};
+use chrono::{DateTime, TimeDelta, Utc};
+use magic_island_core::agent::{Agent, AgentError, AgentSpec, ChangeKind, History, ReadWindow};
+use magic_island_core::island::LEDGER_GRACE_SECONDS;
+use magic_island_core::period::memory_floor;
 use rusqlite::params;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -113,4 +116,128 @@ fn a_file_that_is_not_a_sqlite_db_is_an_error() {
     let (result, ids) = visited(&path);
     assert!(result.is_err());
     assert!(ids.is_empty());
+}
+
+fn window_at(instant: &str) -> ReadWindow {
+    let since = memory_floor(
+        utc(instant) - TimeDelta::seconds(LEDGER_GRACE_SECONDS),
+        &Utc,
+    );
+    ReadWindow {
+        since,
+        keep_from: since,
+    }
+}
+
+fn poll(agent: &mut OpenCodeAgent, window: ReadWindow) {
+    if agent.present() && !agent.unchanged() {
+        agent.read_changes(Vec::new(), window);
+    }
+}
+
+#[test]
+fn the_db_filter_keeps_the_database_and_its_wal_by_name_and_folder() {
+    let db = Path::new("C:\\data\\opencode\\opencode.db");
+    let rows: [(ChangeKind, &str, bool); 8] = [
+        (ChangeKind::Modify, "C:\\data\\opencode\\opencode.db", true),
+        (
+            ChangeKind::Modify,
+            "C:\\data\\opencode\\opencode.db-wal",
+            true,
+        ),
+        (
+            ChangeKind::Modify,
+            "C:\\data\\opencode\\settings.json",
+            false,
+        ),
+        (
+            ChangeKind::Modify,
+            "C:\\data\\opencode\\opencode.db-shm",
+            false,
+        ),
+        (ChangeKind::Other, "C:\\data\\opencode\\opencode.db", false),
+        (ChangeKind::Modify, "C:\\data\\opencode\\OpenCode.DB", true),
+        (
+            ChangeKind::Modify,
+            "C:\\data\\opencode\\OpenCode.DB-WAL",
+            true,
+        ),
+        (ChangeKind::Modify, "C:\\other\\opencode.db", false),
+    ];
+    let filter = OpenCodeAgent::new(db.to_path_buf()).watch().filter;
+    for (kind, path, expected) in rows {
+        assert_eq!(filter(kind, Path::new(path)), expected, "{kind:?} {path}");
+    }
+}
+
+#[test]
+fn a_poll_of_an_unchanged_opencode_database_does_not_read_it() {
+    let root = TempDir::new("opencode-poll-stamp");
+    let db = root.path.join("opencode.db");
+    let connection = fixtures::create_fixture_db(&db, false);
+    let at = ms("2026-11-25T10:00:00Z");
+    connection.execute_batch("begin").expect("the batch starts");
+    for session in 0..50 {
+        let id = format!("s{session}");
+        fixtures::insert_session(&connection, &id, at, Some(at), at);
+        for answer in 0..100 {
+            fixtures::insert_answer(
+                &connection,
+                &format!("m{session}_{answer:03}"),
+                &id,
+                "assistant",
+                at,
+                at,
+                &fixtures::answer_data(at, Some(at), "claude-opus-5-5", 1, 0),
+            );
+        }
+    }
+    connection
+        .execute_batch("commit;")
+        .expect("the batch commits");
+    let mut agent = OpenCodeAgent::new(db.clone());
+    let window = window_at("2026-11-25T10:05:00Z");
+    agent.read_window(window).expect("the scan succeeds");
+
+    for _ in 0..10 {
+        if agent.unchanged() {
+            break;
+        }
+        poll(&mut agent, window);
+    }
+    assert!(
+        agent.unchanged(),
+        "the change stamp of an untouched database must settle after a few polls"
+    );
+
+    let polls = 200;
+    let warm_up_reads = agent.reads;
+    for _ in 0..polls {
+        poll(&mut agent, window);
+    }
+    assert!(!agent.warned, "a poll could not read the database");
+    assert_eq!(
+        agent.reads,
+        warm_up_reads,
+        "200 polls of an unchanged database consulted the reader {} times",
+        agent.reads - warm_up_reads
+    );
+
+    let at = ms("2026-11-25T10:04:30Z");
+    fixtures::insert_answer(
+        &connection,
+        "m_live",
+        "s0",
+        "assistant",
+        at,
+        at + 5,
+        &fixtures::answer_data(at, Some(at + 5), "claude-opus-5-5", 1_000, 0),
+    );
+    poll(&mut agent, window);
+    assert_eq!(
+        agent.reads,
+        warm_up_reads + 1,
+        "a poll of a changed database did not consult the reader exactly once"
+    );
+    drop(connection);
 }

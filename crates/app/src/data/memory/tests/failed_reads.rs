@@ -1,6 +1,10 @@
 #[cfg(windows)]
 use super::*;
 #[cfg(windows)]
+use chrono::TimeDelta;
+#[cfg(windows)]
+use magic_island_core::period::memory_floor;
+#[cfg(windows)]
 use notify::event::RemoveKind;
 #[cfg(windows)]
 use std::fs;
@@ -79,17 +83,17 @@ fn live_read(name: &str, mode: LiveRead, days: i64) -> LiveOutcome {
     };
     let locked_first = mode != LiveRead::Open;
     let lock = locked_first.then(exclusive);
-    source.ingest_changed([tuesday.clone()]);
+    source.read_changed(Provider::Claude, vec![tuesday.clone()]);
     drop(lock);
     if mode == LiveRead::LockedThenDeleted {
         fs::remove_file(&tuesday).expect("the log is deleted");
         let event = notify::Event::new(notify::EventKind::Remove(RemoveKind::File))
             .add_path(tuesday.clone());
-        source.ingest_changed(changed_logs(&event));
+        source.read_changed(Provider::Claude, claude_kept_paths(&event));
     }
     if mode == LiveRead::LockedThenVanishedOnAModify {
         fs::remove_file(&tuesday).expect("the log is deleted");
-        source.ingest_changed([tuesday.clone()]);
+        source.read_changed(Provider::Claude, vec![tuesday.clone()]);
     }
     if mode == LiveRead::LockedThenWrittenAgain {
         root.write(
@@ -102,7 +106,7 @@ fn live_read(name: &str, mode: LiveRead, days: i64) -> LiveOutcome {
             ),
             Some(epoch("2026-12-01T13:05:00Z")),
         );
-        source.ingest_changed([tuesday.clone()]);
+        source.read_changed(Provider::Claude, vec![tuesday.clone()]);
     }
     let mut now = utc("2026-12-01T13:00:00Z");
     for step in 0..days * 4 {
@@ -124,7 +128,7 @@ fn live_read(name: &str, mode: LiveRead, days: i64) -> LiveOutcome {
                 ),
                 Some(epoch(&format!("{day}T11:01:00Z"))),
             );
-            source.ingest_changed([root.path.join(relative)]);
+            source.read_changed(Provider::Claude, vec![root.path.join(relative)]);
         }
         source.maintain_ledger();
     }
@@ -132,7 +136,7 @@ fn live_read(name: &str, mode: LiveRead, days: i64) -> LiveOutcome {
     LiveOutcome {
         month: snapshot.month_usd,
         truth: month_truth(&root.path, None, &Utc, now),
-        sessions: source.store.sessions().count(),
+        sessions: source.sessions().count(),
         tuesday_stored: ledger_has_day(&source, "2026-12-01T00:00:00Z"),
     }
 }

@@ -78,7 +78,7 @@ impl UsagePanel {
             crate::tray::request_refresh(wake);
         }
         if let Some(sender) = self.sender.borrow().as_ref() {
-            let _ = sender.send(DataEvent::OpenCodeChanged);
+            let _ = sender.send(DataEvent::Refresh);
         }
         if let Some(window) = self.window().filter(|window| window.window().is_visible()) {
             self.request(&window);

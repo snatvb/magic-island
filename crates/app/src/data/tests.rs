@@ -1,9 +1,12 @@
+mod agents;
 use super::*;
 use crate::dump::render_snapshot;
+use crate::opencode_agent::OpenCodeSpec;
 use crate::opencode_source::OpenCodeReader;
 use crate::t3_source::read_links;
 use chrono::Days;
 use chrono::TimeDelta;
+use magic_island_core::agent::AgentError;
 use magic_island_core::agent::AgentSpec;
 use magic_island_core::claude::ClaudeSpec;
 use magic_island_core::island::IslandSnapshot;
@@ -13,15 +16,18 @@ use magic_island_core::limits::LimitKind;
 use magic_island_core::opencode::OpenCodeStore;
 use magic_island_core::period::Period;
 use magic_island_core::period::memory_floor;
+use magic_island_core::scan::cold_scan_paths;
 use magic_island_core::session::Provider;
 use magic_island_core::settings::Choice;
 use magic_island_core::settings::{IslandSpeedMode, SpeedWindow};
 use magic_island_core::settings::{LimitRingMode, OuterRing};
+use magic_island_core::store::SessionStore;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 pub(super) struct TempRoot {
@@ -55,12 +61,8 @@ impl TempRoot {
     }
 
     pub(super) fn source(&self, clock: Clock) -> DataSource<Utc> {
-        DataSource::new(
-            SessionStore::new(self.path.clone(), Vec::new()),
-            PriceTable::embedded(),
-            clock,
-            Utc,
-        )
+        DataSource::new(PriceTable::embedded(), clock, Utc)
+            .with_agent(Arc::new(ClaudeSpec::new(self.path.clone(), Vec::new())))
     }
 }
 
@@ -314,7 +316,7 @@ fn poll_timings(poll: u64) -> LoopTimings {
     LoopTimings {
         batch: Duration::from_millis(20),
         idle_rebuild: Duration::from_millis(10_000),
-        opencode_poll: Duration::from_millis(poll),
+        poll: Duration::from_millis(poll),
         ..LoopTimings::default()
     }
 }
@@ -365,7 +367,20 @@ pub(super) fn append_line(path: &Path, line: &str) {
 }
 
 fn changed(paths: Vec<PathBuf>) -> DataEvent {
-    DataEvent::FilesChanged(paths)
+    DataEvent::Changed {
+        provider: Provider::Claude,
+        paths,
+    }
+}
+
+pub(super) fn claude_kept_paths(event: &notify::Event) -> Vec<PathBuf> {
+    kept_paths(
+        event,
+        &ClaudeSpec::new(PathBuf::from("R"), Vec::new())
+            .open()
+            .watch()
+            .filter,
+    )
 }
 
 fn notify_event(kind: notify::EventKind, names: &[&str]) -> notify::Event {
@@ -398,59 +413,43 @@ fn the_default_timings_batch_a_quarter_second_and_rebuild_every_half_minute() {
 }
 
 #[test]
-fn a_content_change_keeps_only_the_jsonl_paths() {
-    let event = notify_event(
-        notify::EventKind::Modify(ModifyKind::Data(DataChange::Content)),
-        &["a.jsonl", "b.txt"],
-    );
-    assert_eq!(changed_logs(&event), [PathBuf::from("a.jsonl")]);
-}
-
-#[test]
-fn a_content_change_keeps_a_subagent_meta_path() {
-    let event = notify_event(
-        notify::EventKind::Modify(ModifyKind::Data(DataChange::Content)),
-        &["p/s1/subagents/agent-a1.meta.json", "notes.txt"],
-    );
-    assert_eq!(
-        changed_logs(&event),
-        [PathBuf::from("p/s1/subagents/agent-a1.meta.json")]
-    );
-}
-
-#[test]
-fn a_created_file_keeps_its_jsonl_path() {
-    let event = notify_event(notify::EventKind::Create(CreateKind::File), &["a.jsonl"]);
-    assert_eq!(changed_logs(&event), [PathBuf::from("a.jsonl")]);
-}
-
-#[test]
-fn a_rename_keeps_its_jsonl_path() {
-    let event = notify_event(
-        notify::EventKind::Modify(ModifyKind::Name(RenameMode::To)),
-        &["a.jsonl"],
-    );
-    assert_eq!(changed_logs(&event), [PathBuf::from("a.jsonl")]);
-}
-
-#[test]
-fn a_removed_file_reports_nothing() {
-    let event = notify_event(notify::EventKind::Remove(RemoveKind::File), &["a.jsonl"]);
-    assert!(changed_logs(&event).is_empty());
-}
-
-#[test]
-fn an_access_event_reports_nothing() {
-    let event = notify_event(notify::EventKind::Access(AccessKind::Any), &["a.jsonl"]);
-    assert!(changed_logs(&event).is_empty());
-}
-
-#[test]
-fn the_any_and_other_kinds_report_nothing() {
-    let any = notify_event(notify::EventKind::Any, &["a.jsonl"]);
-    assert!(changed_logs(&any).is_empty());
-    let other = notify_event(notify::EventKind::Other, &["a.jsonl"]);
-    assert!(changed_logs(&other).is_empty());
+fn notify_events_keep_the_log_paths_their_kind_reports() {
+    let rows = [
+        (
+            notify::EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+            "a.jsonl",
+            true,
+        ),
+        (
+            notify::EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+            "b.txt",
+            false,
+        ),
+        (
+            notify::EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+            "p/s1/subagents/agent-a1.meta.json",
+            true,
+        ),
+        (notify::EventKind::Create(CreateKind::File), "a.jsonl", true),
+        (
+            notify::EventKind::Modify(ModifyKind::Name(RenameMode::To)),
+            "a.jsonl",
+            true,
+        ),
+        (
+            notify::EventKind::Remove(RemoveKind::File),
+            "a.jsonl",
+            false,
+        ),
+        (notify::EventKind::Access(AccessKind::Any), "a.jsonl", false),
+        (notify::EventKind::Any, "a.jsonl", false),
+        (notify::EventKind::Other, "a.jsonl", false),
+    ];
+    for (kind, path, expected) in rows {
+        let event = notify_event(kind, &[path]);
+        let kept = !claude_kept_paths(&event).is_empty();
+        assert_eq!(kept, expected, "{kind:?} {path}");
+    }
 }
 
 #[test]
@@ -460,42 +459,40 @@ fn an_any_modify_keeps_the_event_path_order() {
         &["b.jsonl", "a.jsonl"],
     );
     assert_eq!(
-        changed_logs(&event),
+        claude_kept_paths(&event),
         [PathBuf::from("b.jsonl"), PathBuf::from("a.jsonl")]
     );
 }
 
 #[test]
 fn a_successful_cold_scan_reports_files_and_milliseconds() {
-    let report: io::Result<ScanReport> = Ok(ScanReport {
+    let report: Result<ScanReport, AgentError> = Ok(ScanReport {
         files: 6,
         elapsed: Duration::from_millis(1500),
-        opencode_sessions: None,
+        sessions: Vec::new(),
     });
-    assert_eq!(
-        cold_scan_message(Path::new("R"), &report),
-        "cold scan: 6 files, 1500 ms"
-    );
+    assert_eq!(cold_scan_message(&report), "cold scan: 6 files, 1500 ms");
 }
 
 #[test]
 fn a_cold_scan_message_names_the_opencode_session_count() {
-    let report: io::Result<ScanReport> = Ok(ScanReport {
+    let report: Result<ScanReport, AgentError> = Ok(ScanReport {
         files: 6,
         elapsed: Duration::from_millis(1500),
-        opencode_sessions: Some(3),
+        sessions: vec![(Provider::OpenCode, 3)],
     });
     assert_eq!(
-        cold_scan_message(Path::new("R"), &report),
+        cold_scan_message(&report),
         "cold scan: 6 files, 1500 ms; opencode: 3 sessions"
     );
 }
 
 #[test]
 fn a_failed_cold_scan_names_the_root_and_the_error() {
-    let report: io::Result<ScanReport> = Err(io::Error::other("boom"));
+    let report: Result<ScanReport, AgentError> =
+        Err(AgentError::new("logs folder not readable: R: boom"));
     assert_eq!(
-        cold_scan_message(Path::new("R"), &report),
+        cold_scan_message(&report),
         "logs folder not readable: R: boom"
     );
 }
@@ -521,7 +518,7 @@ fn ingest_changed_reads_a_line_appended_after_the_cold_scan() {
         &file,
         &opus_line("2026-11-25T10:02:00.000Z", "msg_a", "end_turn"),
     );
-    let count = source.ingest_changed([file]);
+    let count = source.read_changed(Provider::Claude, vec![file]);
 
     assert_eq!(count, 1);
     assert!(
@@ -544,7 +541,10 @@ fn ingest_changed_skips_a_missing_file_and_reads_the_rest() {
         &file,
         &opus_line("2026-11-25T10:02:00.000Z", "msg_a", "end_turn"),
     );
-    let count = source.ingest_changed(vec![root.path.join("p/missing.jsonl"), file]);
+    let count = source.read_changed(
+        Provider::Claude,
+        vec![root.path.join("p/missing.jsonl"), file],
+    );
 
     assert_eq!(count, 2);
     assert!(
@@ -567,7 +567,7 @@ fn ingest_changed_counts_a_repeated_path_once() {
         &file,
         &opus_line("2026-11-25T10:02:00.000Z", "msg_a", "end_turn"),
     );
-    let count = source.ingest_changed(vec![file.clone(), file.clone(), file]);
+    let count = source.read_changed(Provider::Claude, vec![file.clone(), file.clone(), file]);
 
     assert_eq!(count, 1);
     assert!(within(source.snapshot().today_usd, 4.0));
@@ -587,7 +587,7 @@ fn ingest_changed_reads_a_file_written_after_the_cold_scan() {
         opus_line("2026-11-25T10:03:00.000Z", "msg_s9", "end_turn")
     );
     root.write("q/s9.jsonl", &content, None);
-    let count = source.ingest_changed([root.path.join("q/s9.jsonl")]);
+    let count = source.read_changed(Provider::Claude, vec![root.path.join("q/s9.jsonl")]);
 
     assert_eq!(count, 1);
     assert!(
@@ -621,10 +621,13 @@ fn ingest_changed_reads_a_main_file_before_its_subagent() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:35:00Z"));
     let mut source = root.source(clock);
 
-    let count = source.ingest_changed(vec![
-        root.path.join("p/s1/subagents/a.jsonl"),
-        root.path.join("p/s1.jsonl"),
-    ]);
+    let count = source.read_changed(
+        Provider::Claude,
+        vec![
+            root.path.join("p/s1/subagents/a.jsonl"),
+            root.path.join("p/s1.jsonl"),
+        ],
+    );
 
     assert_eq!(count, 2);
     let snapshot = source.snapshot();
@@ -1632,7 +1635,12 @@ fn a_month_request_after_the_rebuild_landed_is_complete() {
     assert!(reopened.complete, "a reopen after the rebuild is complete");
     assert!(within(reopened.usd, landed.usd), "{}", reopened.usd);
 
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
@@ -1686,12 +1694,9 @@ fn a_hidden_folder_adds_its_money_to_the_usage_report_without_a_row() {
     );
     let now = utc("2026-12-02T12:00:00Z");
     let (_, clock) = movable_clock(now);
-    let mut source = DataSource::new(
-        SessionStore::new(root.path.clone(), vec!["-t3code-claude-title-".to_string()]),
-        PriceTable::embedded(),
-        clock,
-        Utc,
-    );
+    let mut source = DataSource::new(PriceTable::embedded(), clock, Utc).with_agent(Arc::new(
+        ClaudeSpec::new(root.path.clone(), vec!["-t3code-claude-title-".to_string()]),
+    ));
     source.cold_scan().expect("the scan succeeds");
     let report = source.usage_report(UsagePeriod::Days7);
     assert!(
@@ -2033,7 +2038,8 @@ pub(super) fn opencode_db_in(root: &TempRoot) -> PathBuf {
 
 pub(super) fn opencode_source(root: &TempRoot, db: &Path, instant: &str) -> DataSource<Utc> {
     let (_, clock) = movable_clock(utc(instant));
-    root.source(clock).with_opencode(db.to_path_buf())
+    root.source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.to_path_buf())))
 }
 
 pub(super) fn completed_opus_answer(
@@ -2121,7 +2127,12 @@ fn an_opencode_change_event_brings_a_new_answer_into_the_snapshot() {
         "2026-11-25T10:04:00Z",
         "2026-11-25T10:04:30Z",
     );
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
 
     let updated = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(updated.rows.len(), 1, "{:?}", updated.rows);
@@ -2259,92 +2270,6 @@ fn an_opencode_session_going_idle_shows_in_the_snapshot_without_an_event() {
 }
 
 #[test]
-fn a_poll_of_an_unchanged_opencode_database_does_not_read_it() {
-    let root = TempRoot::new("opencode-poll-stamp");
-    let db = opencode_db_in(&root);
-    let connection = crate::opencode_source::fixtures::create_fixture_db(&db, false);
-    let at = ms("2026-11-25T10:00:00Z");
-    connection.execute_batch("begin").expect("the batch starts");
-    for session in 0..50 {
-        let id = format!("s{session}");
-        crate::opencode_source::fixtures::insert_session(&connection, &id, at, Some(at), at);
-        for answer in 0..100 {
-            crate::opencode_source::fixtures::insert_answer(
-                &connection,
-                &format!("m{session}_{answer:03}"),
-                &id,
-                "assistant",
-                at,
-                at,
-                &crate::opencode_source::fixtures::answer_data(
-                    at,
-                    Some(at),
-                    "claude-opus-5-5",
-                    1,
-                    0,
-                ),
-            );
-        }
-    }
-    connection
-        .execute_batch("commit;")
-        .expect("the batch commits");
-    let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
-    source.cold_scan().expect("the scan succeeds");
-
-    let timings = poll_timings(50);
-    for _ in 0..10 {
-        if source.opencode_unchanged() {
-            break;
-        }
-        poll_opencode(&mut source, timings);
-    }
-    assert!(
-        source.opencode_unchanged(),
-        "the change stamp of an untouched database must settle after a few polls"
-    );
-
-    let polls = 200;
-    let warm_up_reads = source.opencode.as_ref().expect("opencode is wired").reads;
-    for _ in 0..polls {
-        poll_opencode(&mut source, timings);
-    }
-    let part = source.opencode.as_ref().expect("opencode is wired");
-    assert!(!part.warned, "a poll could not read the database");
-    assert_eq!(
-        part.reads,
-        warm_up_reads,
-        "200 polls of an unchanged database consulted the reader {} times",
-        part.reads - warm_up_reads
-    );
-
-    let at = ms("2026-11-25T10:04:30Z");
-    crate::opencode_source::fixtures::insert_answer(
-        &connection,
-        "m_live",
-        "s0",
-        "assistant",
-        at,
-        at + 5,
-        &crate::opencode_source::fixtures::answer_data(
-            at,
-            Some(at + 5),
-            "claude-opus-5-5",
-            1_000,
-            0,
-        ),
-    );
-    poll_opencode(&mut source, timings);
-    let part = source.opencode.as_ref().expect("opencode is wired");
-    assert_eq!(
-        part.reads,
-        warm_up_reads + 1,
-        "a poll of a changed database did not consult the reader exactly once"
-    );
-    drop(connection);
-}
-
-#[test]
 fn an_idle_island_never_reads_the_opencode_database() {
     let root = TempRoot::new("opencode-poll-quiet");
     root.write(
@@ -2438,7 +2363,7 @@ fn an_opencode_database_created_after_the_island_started_is_read() {
         "2026-11-25T10:04:30Z",
     );
     for _ in 0..3 {
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
     }
 
     assert!(
@@ -2477,10 +2402,7 @@ fn a_week_read_that_fails_on_a_lock_keeps_the_opencode_data_already_shown() {
     connection
         .execute_batch("begin exclusive")
         .expect("the write lock holds");
-    source.read_opencode(OpencodeRead::Window(memory_floor(
-        utc("2026-11-25T10:05:00Z"),
-        &Utc,
-    )));
+    source.cold_scan().expect("the scan succeeds");
     connection
         .execute_batch("commit;")
         .expect("the writer commits");
@@ -2521,7 +2443,7 @@ fn opencode_data_resumes_after_a_lock_longer_than_the_busy_timeout() {
     connection
         .execute_batch("begin exclusive")
         .expect("the write lock holds");
-    source.read_opencode(OpencodeRead::New);
+    source.read_all_agents();
     connection
         .execute_batch("commit;")
         .expect("the writer commits");
@@ -2533,7 +2455,7 @@ fn opencode_data_resumes_after_a_lock_longer_than_the_busy_timeout() {
         "2026-11-25T10:04:30Z",
     );
     for _ in 0..3 {
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
     }
 
     assert!(
@@ -2565,23 +2487,11 @@ fn a_week_without_opencode_activity_stores_no_sessions() {
     drop(connection);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
-    let after_cold = source
-        .opencode
-        .as_ref()
-        .expect("opencode is wired")
-        .store
-        .sessions()
-        .count();
+    let after_cold = source.sessions().count();
 
-    source.read_opencode(OpencodeRead::New);
+    source.read_all_agents();
 
-    let after_first_tick = source
-        .opencode
-        .as_ref()
-        .expect("opencode is wired")
-        .store
-        .sessions()
-        .count();
+    let after_first_tick = source.sessions().count();
     assert_eq!(
         (after_cold, after_first_tick),
         (0, 0),
@@ -2594,7 +2504,9 @@ fn a_write_to_the_wal_file_reaches_the_loop_as_an_opencode_change() {
     let root = TempRoot::new("opencode-wal-notify");
     let db = opencode_db_in(&root);
     let (events, receiver) = mpsc::channel::<DataEvent>();
-    let watcher = attach_opencode_watcher(&db, events).expect("the database folder is watched");
+    let spec = OpenCodeSpec::new(db.clone()).open().watch();
+    let watcher =
+        attach_watch(Provider::OpenCode, &spec, events).expect("the database folder is watched");
     let wal = root.path.join("opencode.db-wal");
 
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -2606,12 +2518,21 @@ fn a_write_to_the_wal_file_reaches_the_loop_as_an_opencode_change() {
             Ok(event) => break event,
             Err(RecvTimeoutError::Disconnected) => panic!("the event channel is gone"),
             Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
-                panic!("no OpenCodeChanged event arrived for the wal file")
+                panic!("no OpenCode change event arrived for the wal file")
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
     };
-    assert_eq!(seen, DataEvent::OpenCodeChanged);
+    assert!(
+        matches!(
+            seen,
+            DataEvent::Changed {
+                provider: Provider::OpenCode,
+                ..
+            }
+        ),
+        "{seen:?}"
+    );
     drop(watcher);
 }
 
@@ -2726,7 +2647,9 @@ fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
     );
 
     let (seconds, clock) = movable_clock(utc("2026-11-30T00:00:30Z"));
-    let mut running = root.source(clock).with_opencode(db.clone());
+    let mut running = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     running.cold_scan().expect("the Monday start reads");
 
     let done = ms("2026-11-30T00:02:00Z");
@@ -2748,10 +2671,12 @@ fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
         .expect("the session closes");
     seconds.store(utc("2026-11-30T00:03:00Z").timestamp(), Ordering::SeqCst);
     running.forget_old();
-    running.read_opencode(OpencodeRead::New);
+    running.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-30T00:03:00Z"));
-    let mut restarted = root.source(clock).with_opencode(db);
+    let mut restarted = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     restarted.cold_scan().expect("the restart reads");
 
     (k5d_row_cost(&running), k5d_row_cost(&restarted))
@@ -2829,7 +2754,9 @@ fn an_own_price_never_moves_a_row_whose_answers_are_outside_the_period() {
     );
     drop(connection);
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut source = root.source(clock).with_opencode(db);
+    let mut source = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     source.cold_scan().expect("the scan reads");
     assert!(
         within(k5d_row_cost(&source), 0.0),
@@ -2910,7 +2837,9 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
     drop(connection);
 
     let (_, clock) = movable_clock(utc("2026-11-30T12:00:00Z"));
-    let mut source = root.source(clock).with_opencode(db);
+    let mut source = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     source.cold_scan().expect("both sources read");
     let snapshot = source.snapshot();
     let rows = crate::settings_window::price_rows(
@@ -2972,7 +2901,9 @@ fn a_model_priced_only_in_the_session_totals_is_labelled_priced_by_the_agent() {
     drop(connection);
 
     let (_, clock) = movable_clock(utc("2026-11-30T12:00:00Z"));
-    let mut source = root.source(clock).with_opencode(db);
+    let mut source = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db)));
     source.cold_scan().expect("the scan reads");
     let snapshot = source.snapshot();
     let rows = crate::settings_window::price_rows(
@@ -3021,14 +2952,7 @@ fn a_forty_thousand_answer_session_since_august_stores_only_the_seven_day_answer
     source.cold_scan().expect("the scan succeeds");
     let cold = started.elapsed();
 
-    let session = source
-        .opencode
-        .as_ref()
-        .expect("opencode is wired")
-        .store
-        .sessions()
-        .next()
-        .expect("the session is there");
+    let session = source.sessions().next().expect("the session is there");
     let stored = session.message_count();
     let snapshot = source.snapshot();
     let row = snapshot
@@ -3096,7 +3020,7 @@ fn twenty_new_reads_of_a_loaded_opencode_database_are_measured() {
     let mut runs: Vec<Duration> = Vec::new();
     for _ in 0..20 {
         let started = Instant::now();
-        source.read_opencode(OpencodeRead::New);
+        source.read_all_agents();
         runs.push(started.elapsed());
     }
     runs.sort();
@@ -3105,16 +3029,7 @@ fn twenty_new_reads_of_a_loaded_opencode_database_are_measured() {
         runs[10], runs[19]
     );
 
-    assert_eq!(
-        source
-            .opencode
-            .as_ref()
-            .expect("opencode is wired")
-            .store
-            .sessions()
-            .count(),
-        50
-    );
+    assert_eq!(source.sessions().count(), 50);
     assert!(
         runs[19] < Duration::from_secs(2),
         "a poll read must not crawl: {:?}",
@@ -3314,7 +3229,12 @@ fn a_new_child_folds_in_the_same_update_that_brings_it() {
 
     link_qwen_to_parent(&fixture.t3);
     add_the_child(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
 
     assert_one_folded_row(&next_snapshot(&snapshots, Duration::from_secs(2)));
     drop(events);
@@ -3430,7 +3350,12 @@ fn a_link_written_after_the_child_appeared_folds_on_the_childs_next_update() {
         1
     );
     add_the_child(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -3438,7 +3363,12 @@ fn a_link_written_after_the_child_appeared_folds_on_the_childs_next_update() {
 
     link_qwen_to_parent(&fixture.t3);
     second_child_answer(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
 
     let next = next_snapshot(&snapshots, Duration::from_secs(2));
     drop(events);
@@ -3497,7 +3427,12 @@ fn a_new_session_in_a_maintenance_update_reads_t3_once() {
 
     add_the_child(&connection);
     let sent = Instant::now();
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     let _ = next_snapshot(&snapshots, Duration::from_secs(6));
     let took = sent.elapsed();
     let after = maintenance_count(&maintenance);
@@ -3529,7 +3464,12 @@ fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
         1
     );
     add_the_child(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -3538,7 +3478,12 @@ fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
 
     link_qwen_to_parent(&fixture.t3);
     second_child_answer(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
 
     let next = next_snapshot(&snapshots, Duration::from_secs(2));
     drop(events);
@@ -3596,7 +3541,12 @@ fn a_late_link_folds_the_child_when_the_t3_file_already_exists() {
         1
     );
     add_the_child(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -3604,7 +3554,12 @@ fn a_late_link_folds_the_child_when_the_t3_file_already_exists() {
 
     link_qwen_to_parent_in(&db);
     second_child_answer(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
 
     let next = next_snapshot(&snapshots, Duration::from_secs(2));
     drop(events);
@@ -3622,7 +3577,12 @@ fn a_linked_child_stops_t3_reads_at_once() {
     let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
     let _ = next_snapshot(&snapshots, Duration::from_secs(2));
     add_the_child(&connection);
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     let folded = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(folded.rows.len(), 1, "{:?}", rows_by_cost(&folded));
 
@@ -3646,7 +3606,12 @@ fn a_locked_t3_costs_one_busy_wait_not_one_per_update() {
 
     add_the_child(&connection);
     let appeared = Instant::now();
-    events.send(DataEvent::OpenCodeChanged).unwrap();
+    events
+        .send(DataEvent::Changed {
+            provider: Provider::OpenCode,
+            paths: Vec::new(),
+        })
+        .unwrap();
     let _ = next_snapshot(&snapshots, Duration::from_secs(6));
     let first = appeared.elapsed();
     let later = timed_parent_update(&fixture, &events, &snapshots, "msg_later");
@@ -3697,7 +3662,7 @@ fn run_checkpoint(connection: &rusqlite::Connection, sql: &str) {
 fn polls_until_today(source: &mut DataSource<Utc>, expected: f64, limit: usize) -> bool {
     let timings = poll_timings(50);
     for _ in 0..limit {
-        poll_opencode(source, timings);
+        poll_agents(source, timings);
         if within(source.snapshot().today_usd, expected) {
             return true;
         }
@@ -3801,7 +3766,7 @@ fn a_commit_landing_during_an_opencode_read_is_picked_up_by_the_next_poll() {
         if committed < read_end {
             landed_inside_a_read += 1;
         }
-        poll_opencode(&mut source, poll_timings(50));
+        poll_agents(&mut source, poll_timings(50));
         let week = source.snapshot().week_usd;
         if week < 4.0 * (attempt + 1) as f64 - 0.01 {
             missed.push((attempt, week));
@@ -3845,7 +3810,7 @@ fn a_late_t3_link_folds_on_a_poll_of_an_unchanged_opencode_database() {
         ms("2026-11-25T10:04:00Z"),
     );
     numbered_answer(&writer, "ses_kid", 0);
-    poll_opencode(&mut source, timings);
+    poll_agents(&mut source, timings);
     assert_eq!(source.snapshot().rows.len(), 2);
     insert_link(
         &t3,
@@ -3861,9 +3826,9 @@ fn a_late_t3_link_folds_on_a_poll_of_an_unchanged_opencode_database() {
         },
         "2026-11-25T10:04:00.000Z",
     );
-    assert!(source.opencode_unchanged());
+    assert!(source.polls_unchanged());
 
-    poll_opencode(&mut source, timings);
+    poll_agents(&mut source, timings);
 
     let snapshot = source.snapshot();
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
@@ -3892,7 +3857,9 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
         ms("2026-11-25T10:02:30Z"),
     );
     let (seconds, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut source = root.source(clock).with_opencode(db.clone());
+    let mut source = root
+        .source(clock)
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
         idle_rebuild: Duration::from_secs(3_600),
@@ -3953,13 +3920,13 @@ fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root
         .source(clock)
-        .with_opencode(db.clone())
+        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
         .with_t3(t3_path.clone());
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
         batch: Duration::from_millis(20),
         idle_rebuild: Duration::from_millis(10_000),
-        opencode_poll: Duration::from_millis(50),
+        poll: Duration::from_millis(50),
         link_wait: Duration::from_millis(5_000),
     };
     let (events, snapshots, handle) = spawn_loop(source, timings);
@@ -4169,7 +4136,7 @@ pub(super) fn streaming(name: &str, last_line: &str, captured: &str) {
                 200_000,
             ),
         );
-        source.ingest_changed(vec![path.clone()]);
+        source.read_changed(Provider::Claude, vec![path.clone()]);
     };
     let early = last_line < captured;
     if early {
