@@ -8,11 +8,16 @@ use magic_island_core::session::Provider;
 
 use magic_island_agent_opencode::open_read_only;
 
-const KNOWN_PROVIDERS: [(&str, Provider); 3] = [
-    ("claudeAgent", Provider::Claude),
-    ("claudeQwen", Provider::Claude),
-    ("opencode", Provider::OpenCode),
-];
+fn t3_names(provider: Provider) -> &'static [&'static str] {
+    match provider {
+        Provider::Claude => &["claudeAgent", "claudeQwen"],
+        Provider::OpenCode => &["opencode"],
+    }
+}
+
+fn known_names() -> impl Iterator<Item = &'static str> {
+    Provider::ALL.into_iter().flat_map(t3_names).copied()
+}
 
 fn native_id(thread: &str) -> String {
     format!(
@@ -21,9 +26,8 @@ fn native_id(thread: &str) -> String {
 }
 
 fn links_since_sql() -> String {
-    let known = KNOWN_PROVIDERS
-        .iter()
-        .map(|(name, _)| format!("'{name}'"))
+    let known = known_names()
+        .map(|name| format!("'{name}'"))
         .collect::<Vec<_>>()
         .join(", ");
     format!(
@@ -65,10 +69,9 @@ fn link_from(raw: RawLink) -> Option<SessionLink> {
 }
 
 fn provider(name: &str) -> Option<Provider> {
-    KNOWN_PROVIDERS
-        .iter()
-        .find(|(known, _)| *known == name)
-        .map(|(_, provider)| *provider)
+    Provider::ALL
+        .into_iter()
+        .find(|provider| t3_names(*provider).contains(&name))
 }
 
 #[cfg(test)]

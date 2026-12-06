@@ -8,24 +8,17 @@ use crate::turn::TurnState;
 mod answers;
 mod event;
 mod message;
+mod provider;
 #[cfg(test)]
 pub(crate) mod script;
 
 use answers::AnswerLane;
 pub use event::*;
 use message::*;
+pub use provider::*;
 
 const ID_NAME_PREFIX: usize = 8;
 const SUB_SESSION_NAME: &str = "sub-session";
-
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    Claude,
-    OpenCode,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AnswerSpeed {

@@ -43,7 +43,7 @@ export component Spinner inherits Rectangle {
 
 export component AgentIcon inherits Image {
     in property <string> provider;
-    source: root.provider == "opencode" ? @image-url("assets/opencode.svg") : @image-url("assets/claude.svg");
+    source: root.provider == "claude" ? @image-url("assets/claude.svg") : root.provider == "opencode" ? @image-url("assets/opencode.svg") : @image-url("");
 }
 
 export component RefreshIcon inherits Rectangle {

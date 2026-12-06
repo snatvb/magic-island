@@ -262,11 +262,7 @@ pub fn cold_scan_message(result: &Result<ScanReport, AgentError>) -> String {
                 report.elapsed.as_millis()
             );
             for (provider, sessions) in &report.sessions {
-                let _ = write!(
-                    text,
-                    "; {}: {sessions} sessions",
-                    crate::bridge::provider_key(*provider)
-                );
+                let _ = write!(text, "; {}: {sessions} sessions", provider.key());
             }
             text
         }

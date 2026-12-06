@@ -2,13 +2,14 @@ use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::island::{IslandSnapshot, SessionRow, Share};
 use magic_island_core::limits::LimitKind;
 use magic_island_core::money::format_usd;
+use magic_island_core::session::Provider;
 use magic_island_core::settings::{SharePeriod, ShareRings};
 use slint::{ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
 use crate::{BarView, LegendEntry, RowView, ShareSlice};
 
-use super::{LOW_LEFT, empty_rows_text, provider_key, shown_left, usd_text};
+use super::{LOW_LEFT, empty_rows_text, shown_left, usd_text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {
@@ -49,11 +50,22 @@ pub(super) const MODEL_COLOURS: [(u8, u8, u8); 4] = [
     (0xa7, 0x8b, 0xfa),
 ];
 
-pub(super) fn agent_colour(label: &str) -> (u8, u8, u8) {
-    match label {
-        "OpenCode" => (0xdd, 0xdd, 0xdd),
-        _ => (0xe0, 0x7a, 0x4f),
+pub(super) fn agent_colour(provider: Provider) -> (u8, u8, u8) {
+    match provider {
+        Provider::Claude => (0xe0, 0x7a, 0x4f),
+        Provider::OpenCode => (0xdd, 0xdd, 0xdd),
     }
+}
+
+fn entry_colour(index: usize, label: &str, model: bool) -> (u8, u8, u8) {
+    let model_colour = MODEL_COLOURS[index % MODEL_COLOURS.len()];
+    if model {
+        return model_colour;
+    }
+    Provider::ALL
+        .into_iter()
+        .find(|provider| provider.name() == label)
+        .map_or(model_colour, agent_colour)
 }
 
 pub(super) fn coordinate(value: f64) -> String {
@@ -187,20 +199,13 @@ pub(super) fn displayed_entries(
     measure: Measure,
     model: bool,
 ) -> Vec<Displayed> {
-    let colour_at = |index: usize, label: &str| {
-        if model {
-            MODEL_COLOURS[index % MODEL_COLOURS.len()]
-        } else {
-            agent_colour(label)
-        }
-    };
     let shown = |share: &Share, index: usize| {
         let value = measure_value(share, measure);
         Displayed {
             label: share.label.clone(),
             value,
             amount: amount_text(value, measure),
-            colour: colour_at(index, &share.label),
+            colour: entry_colour(index, &share.label, model),
         }
     };
     let counted: Vec<&&Share> = shares
@@ -341,7 +346,7 @@ pub(super) fn row_view(
         },
         timer: timer.as_str().into(),
         running: sub || row.running_since.is_some(),
-        provider: provider_key(row.provider).into(),
+        provider: row.provider.key().into(),
         sub,
         cost_glyphs: ModelRc::default(),
         speed_glyphs: ModelRc::default(),

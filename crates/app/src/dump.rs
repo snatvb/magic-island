@@ -27,7 +27,7 @@ pub fn render_snapshot(
         } => {
             let providers = providers
                 .iter()
-                .map(|provider| bridge::provider_key(*provider))
+                .map(|provider| provider.key())
                 .collect::<Vec<&str>>()
                 .join(",");
             let _ = writeln!(
@@ -105,7 +105,7 @@ fn render_row(text: &mut String, label: &str, row: &SessionRow) {
     let _ = writeln!(
         text,
         "{label} {} {state} since={} last={} cost={} model={model} name={}{speed}",
-        bridge::provider_key(row.provider),
+        row.provider.key(),
         time_text(row.running_since),
         time_text(row.last_activity),
         format_usd(row.cost_usd),

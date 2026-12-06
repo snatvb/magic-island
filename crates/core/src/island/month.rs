@@ -122,7 +122,7 @@ impl Tally {
         );
         add_share(
             &mut self.agents,
-            provider_label(row.provider).to_string(),
+            row.provider.name().to_string(),
             usd,
             tokens,
         );
@@ -212,13 +212,6 @@ pub(crate) fn day_rows<Tz: TimeZone>(
         tz,
     };
     rule.day(date, today).map(|day| day.into_owned().rows)
-}
-
-fn provider_label(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "Claude",
-        Provider::OpenCode => "OpenCode",
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
