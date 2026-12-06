@@ -49,6 +49,12 @@ export struct UsageLimit {
     low: bool,
 }
 
+export struct UsageLimitGroup {
+    provider: string,
+    name: string,
+    limits: [UsageLimit],
+}
+
 export global UsageState {
     in-out property <int> period: 2;
     in-out property <int> tab;
@@ -79,7 +85,8 @@ export global UsageState {
     in property <[UsageEntry]> breakdown;
     in property <string> amount-header: "Cost";
     in property <string> last-header: "Tokens";
-    in property <[UsageLimit]> limits;
+    in property <[UsageLimitGroup]> limit-groups;
+    in property <bool> limits-labelled;
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);

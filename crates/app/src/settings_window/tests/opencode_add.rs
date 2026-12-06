@@ -1,5 +1,5 @@
 use super::*;
-use magic_island_core::island::{Memory, SnapshotInput};
+use magic_island_core::island::{Memory, SnapshotInput, SnapshotLimits};
 use magic_island_core::period::Period;
 
 fn panel_now() -> DateTime<Utc> {
@@ -35,7 +35,7 @@ fn island_snapshot(answers: &[OpenCodeAnswer], file: &Path) -> IslandSnapshot {
         SnapshotInput {
             links: &[],
             prices: &prices,
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: panel_now(),
             tz: &Utc,
             windows: SpeedWindows::default(),

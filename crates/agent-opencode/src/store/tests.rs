@@ -1,6 +1,6 @@
 use super::*;
 use chrono::Utc;
-use magic_island_core::island::{Memory, SnapshotInput, build_snapshot};
+use magic_island_core::island::{Memory, SnapshotInput, SnapshotLimits, build_snapshot};
 use magic_island_core::period::Period;
 use magic_island_core::pricing::PriceTable;
 use magic_island_core::settings::SpeedWindows;
@@ -705,7 +705,7 @@ fn a_model_reported_in_one_answer_and_not_in_another_still_flags_the_zero_answer
         SnapshotInput {
             links: &[],
             prices: &prices,
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: at(10, 5),
             tz: &Utc,
             windows: SpeedWindows::default(),
@@ -790,7 +790,7 @@ fn an_old_answer_without_a_price_does_not_flag_a_model_priced_this_week() {
         SnapshotInput {
             links: &[],
             prices: &PriceTable::embedded(),
-            limits: &[],
+            limits: SnapshotLimits::default(),
             now: at(10, 2),
             tz: &Utc,
             windows: SpeedWindows::default(),

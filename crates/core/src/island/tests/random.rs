@@ -114,7 +114,7 @@ fn random_session_sets_keep_shares_and_totals_in_both_windows() {
             SnapshotInput {
                 links: &[],
                 prices: &prices,
-                limits: &[],
+                limits: SnapshotLimits::default(),
                 now,
                 tz: &tz(hours),
                 windows: SpeedWindows::default(),

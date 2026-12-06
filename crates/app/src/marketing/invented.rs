@@ -1,7 +1,11 @@
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Utc};
 use magic_island_agent_claude::SessionLog;
 use magic_island_agent_claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
-use magic_island_core::island::{IslandSnapshot, Memory, SnapshotInput, build_snapshot};
+use magic_island_core::island::{
+    IslandSnapshot, Memory, SnapshotInput, SnapshotLimits, build_snapshot,
+};
 use magic_island_core::limits::{LimitKind, LimitWindow};
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_core::session::{Lane, Provider, Session};
@@ -305,12 +309,16 @@ pub fn snapshot(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> 
     let speed = SpeedWindowSwitches::from_settings(&settings);
     let sessions = sessions(now, live, prices);
     let ledger = ledger(prices);
+    let limits = BTreeMap::from([(Provider::Claude, limits(now))]);
     build_snapshot(
         sessions.iter(),
         SnapshotInput {
             links: &[],
             prices,
-            limits: &limits(now),
+            limits: SnapshotLimits {
+                by_provider: &limits,
+                rings_from: Some(Provider::Claude),
+            },
             now,
             tz: &Utc,
             windows: speed.windows(),

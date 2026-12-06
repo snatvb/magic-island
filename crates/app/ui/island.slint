@@ -13,9 +13,9 @@ export { RingPalette } from "ring.slint";
 export { AppFont } from "font.slint";
 export { ColorPickerProbe } from "color_picker.slint";
 export { DropdownProbe } from "dropdown.slint";
-export { RowView, BarView, ShareSlice, LegendEntry } from "island_types.slint";
+export { RowView, BarView, LimitGroupView, ShareSlice, LegendEntry } from "island_types.slint";
 
-import { RowView, BarView, ShareSlice, LegendEntry } from "island_types.slint";
+import { RowView, LimitGroupView, ShareSlice, LegendEntry } from "island_types.slint";
 import { IslandPanel } from "island_panel.slint";
 import { SharesRow } from "island_shares.slint";
 import { CollapsedRow } from "island_collapsed.slint";
@@ -49,7 +49,8 @@ export component IslandWindow inherits Window {
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
-    in property <[BarView]> bars;
+    in property <[LimitGroupView]> limit-groups;
+    in property <bool> limits-labelled;
     in property <[OdometerGlyph]> today-glyphs;
     in property <[OdometerGlyph]> week-glyphs;
     in property <[OdometerGlyph]> month-glyphs;
@@ -227,7 +228,8 @@ export component IslandWindow inherits Window {
                 rows-empty-text: root.rows-empty-text;
                 rows-speed-column: root.rows-speed-column;
                 font-family: root.default-font-family;
-                bars: root.bars;
+                limit-groups: root.limit-groups;
+                limits-labelled: root.limits-labelled;
                 shares-visible: root.shares-visible;
                 model-slices: root.model-slices;
                 agent-slices: root.agent-slices;

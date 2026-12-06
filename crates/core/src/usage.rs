@@ -408,7 +408,7 @@ fn hour_buckets<Tz: TimeZone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, build_snapshot};
+    use crate::island::{LEDGER_MONTH_DAYS, SnapshotInput, SnapshotLimits, build_snapshot};
     use crate::ledger::LedgerDay;
     use crate::period::Period;
     use crate::pricing::{ModelPrice, Speed};
@@ -863,7 +863,7 @@ mod tests {
             SnapshotInput {
                 links: &[],
                 prices: &flat_prices(),
-                limits: &[],
+                limits: SnapshotLimits::default(),
                 now,
                 tz: &tz(0),
                 windows: SpeedWindows::default(),

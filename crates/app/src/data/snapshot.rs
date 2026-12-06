@@ -1,8 +1,11 @@
 use chrono::TimeZone;
 
-use magic_island_core::island::{IslandSnapshot, Memory, SnapshotInput, build_snapshot};
-use magic_island_core::limits::{LimitWindow, most_spent};
+use magic_island_core::island::{
+    IslandSnapshot, Memory, SnapshotInput, SnapshotLimits, build_snapshot,
+};
+use magic_island_core::limits::most_spent;
 use magic_island_core::period::memory_floor;
+use magic_island_core::session::Provider;
 use magic_island_core::settings::LimitsFrom;
 
 use super::DataSource;
@@ -26,7 +29,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
             SnapshotInput {
                 links,
                 prices: &self.prices,
-                limits: self.shown_limits(self.speed.limits_from()),
+                limits: SnapshotLimits {
+                    by_provider: &self.limits,
+                    rings_from: self.rings_provider(self.speed.limits_from()),
+                },
                 now,
                 tz: &self.tz,
                 windows: self.speed.windows(),
@@ -37,24 +43,25 @@ impl<Tz: TimeZone> DataSource<Tz> {
         )
     }
 
-    fn shown_limits(&self, source: LimitsFrom) -> &[LimitWindow] {
-        self.chosen_limits(source)
-            .unwrap_or_else(|| self.most_spent_limits())
+    fn rings_provider(&self, source: LimitsFrom) -> Option<Provider> {
+        self.chosen_provider(source)
+            .or_else(|| self.most_spent_provider())
     }
 
-    fn chosen_limits(&self, source: LimitsFrom) -> Option<&[LimitWindow]> {
-        let windows = self.limits.get(&source.provider()?)?;
-        (!windows.is_empty()).then_some(windows.as_slice())
+    fn chosen_provider(&self, source: LimitsFrom) -> Option<Provider> {
+        let provider = source.provider()?;
+        let windows = self.limits.get(&provider)?;
+        (!windows.is_empty()).then_some(provider)
     }
 
-    fn most_spent_limits(&self) -> &[LimitWindow] {
-        let mut shown: Option<(f64, &[LimitWindow])> = None;
-        for windows in self.limits.values() {
+    fn most_spent_provider(&self) -> Option<Provider> {
+        let mut shown: Option<(f64, Provider)> = None;
+        for (provider, windows) in &self.limits {
             let spent = most_spent(windows).map_or(f64::NEG_INFINITY, |window| window.used_percent);
             if shown.is_none_or(|(top, _)| spent > top) {
-                shown = Some((spent, windows));
+                shown = Some((spent, *provider));
             }
         }
-        shown.map_or(&[][..], |(_, windows)| windows)
+        shown.map(|(_, provider)| provider)
     }
 }

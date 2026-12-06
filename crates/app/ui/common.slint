@@ -47,6 +47,29 @@ export component AgentIcon inherits Image {
     source: root.provider == "claude" ? @image-url("assets/claude.svg") : root.provider == "opencode" ? @image-url("assets/opencode.svg") : root.provider == "codex" ? @image-url("assets/codex.svg") : @image-url("");
 }
 
+export component AgentLabel inherits HorizontalLayout {
+    in property <string> provider;
+    in property <string> name;
+    height: 14px;
+    spacing: 5px;
+    VerticalLayout {
+        alignment: center;
+        AgentIcon {
+            provider: root.provider;
+            width: 11px;
+            height: 11px;
+        }
+    }
+    Text {
+        text: root.name;
+        color: Theme.secondary;
+        font-size: 11px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
 export component RefreshIcon inherits Rectangle {
     in property <color> ink;
     width: 12px;

@@ -1,4 +1,4 @@
-import { Theme, RefreshIcon } from "common.slint";
+import { Theme, AgentLabel, RefreshIcon } from "common.slint";
 import { UsageState, UsageLimit } from "usage_state.slint";
 
 component LimitStripItem inherits Rectangle {
@@ -63,14 +63,33 @@ component LimitStripItem inherits Rectangle {
     }
 }
 
-export component LimitStrip inherits HorizontalLayout {
+component LimitRow inherits HorizontalLayout {
+    in property <[UsageLimit]> limits;
     height: 44px;
     spacing: 12px;
-    for item in UsageState.limits : LimitStripItem {
+    for item in root.limits : LimitStripItem {
         limit: item;
         horizontal-stretch: 1;
     }
-    if UsageState.limits.length == 0 : Text {
+    if UsageState.limits-labelled && root.limits.length < 3 : Rectangle {
+        horizontal-stretch: 3 - root.limits.length;
+    }
+}
+
+export component LimitStrip inherits VerticalLayout {
+    spacing: 10px;
+    for group in UsageState.limit-groups : VerticalLayout {
+        spacing: 6px;
+        if UsageState.limits-labelled : AgentLabel {
+            provider: group.provider;
+            name: group.name;
+        }
+        LimitRow {
+            limits: group.limits;
+        }
+    }
+    if UsageState.limit-groups.length == 0 : Text {
+        height: 44px;
         text: "Limits not known yet";
         color: Theme.secondary;
         font-size: 12px;

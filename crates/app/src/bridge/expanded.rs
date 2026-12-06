@@ -1,21 +1,20 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::island::{IslandSnapshot, SessionRow, Share};
-use magic_island_core::limits::LimitKind;
 use magic_island_core::money::format_usd;
 use magic_island_core::session::Provider;
 use magic_island_core::settings::{SharePeriod, ShareRings};
 use slint::{ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
-use crate::{BarView, LegendEntry, RowView, ShareSlice};
+use crate::{LegendEntry, RowView, ShareSlice};
 
-use super::{LOW_LEFT, empty_rows_text, shown_left, usd_text};
+use super::{PanelLimits, empty_rows_text, panel_limits, usd_text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {
     pub rows: Vec<RowView>,
     pub empty_text: String,
-    pub bars: Vec<BarView>,
+    pub limits: PanelLimits,
     pub today: String,
     pub week: String,
     pub month: String,
@@ -314,14 +313,6 @@ pub fn format_reset(left: TimeDelta) -> String {
     format!("{}d {}h", hours / 24, hours % 24)
 }
 
-pub fn limit_label(kind: &LimitKind) -> &'static str {
-    match kind {
-        LimitKind::FiveHour => "5h",
-        LimitKind::SevenDay | LimitKind::SevenDayModel(_) => "7d",
-        LimitKind::Month => "30d",
-    }
-}
-
 pub(super) const MAX_SUB_ROWS: usize = 3;
 
 pub(super) fn row_view(
@@ -355,15 +346,6 @@ pub(super) fn row_view(
     }
 }
 
-pub fn bar_kind(kind: &LimitKind) -> i32 {
-    match kind {
-        LimitKind::FiveHour => 0,
-        LimitKind::SevenDay => 1,
-        LimitKind::SevenDayModel(_) => 2,
-        LimitKind::Month => 3,
-    }
-}
-
 pub fn expanded_view(
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
@@ -381,22 +363,6 @@ pub fn expanded_view(
                 .map(|child| row_view(child, true, now, show_speed)),
         );
     }
-    let bars = snapshot
-        .bars
-        .iter()
-        .map(|bar| {
-            let left = shown_left(100.0 - bar.remaining_percent);
-            BarView {
-                label: format!("Claude {}", limit_label(&bar.kind)).into(),
-                left: format!("{left}% left").into(),
-                kind: bar_kind(&bar.kind),
-                low: left <= LOW_LEFT,
-                remaining: bar.remaining_percent as f32,
-                time_left: bar.time_left_percent as f32,
-                resets: format_reset(bar.resets_at - now).as_str().into(),
-            }
-        })
-        .collect();
     let (models, agents) = if rings == ShareRings::Off {
         (&Vec::new(), &Vec::new())
     } else {
@@ -418,7 +384,7 @@ pub fn expanded_view(
     ExpandedView {
         rows,
         empty_text: empty_rows_text(snapshot.period).to_string(),
-        bars,
+        limits: panel_limits(snapshot, now),
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),
         month: usd_text(snapshot.month_usd),

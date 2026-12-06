@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use chrono::SecondsFormat;
-use magic_island_core::island::{IslandSnapshot, LimitBar, LimitRing};
+use magic_island_core::island::{IslandSnapshot, LimitBar, LimitGroup, LimitRing};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::settings::{LimitRingMode, OuterRing};
 
@@ -14,8 +14,8 @@ fn kind_name(kind: &LimitKind) -> String {
     }
 }
 
-pub(super) fn render_bars(text: &mut String, bars: &[LimitBar]) {
-    for bar in bars {
+pub(super) fn render_bars(text: &mut String, groups: &[LimitGroup]) {
+    for bar in groups.iter().flat_map(LimitGroup::plan_bars) {
         render_bar(text, bar);
     }
 }
@@ -102,6 +102,7 @@ fn render_single(text: &mut String, side: Option<&LimitRing>) {
 mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
+    use magic_island_core::session::Provider;
 
     fn bar(kind: LimitKind, remaining: f64, time_left: f64, verdict: PaceVerdict) -> LimitBar {
         LimitBar {
@@ -118,19 +119,17 @@ mod tests {
     #[test]
     fn bars_render_kind_remaining_time_left_pace_and_reset() {
         let mut text = String::new();
-        render_bars(
-            &mut text,
-            &[
-                bar(LimitKind::FiveHour, 40.0, 60.0, PaceVerdict::Under),
-                bar(LimitKind::SevenDay, 70.0, 50.0, PaceVerdict::Ahead),
-                bar(
-                    LimitKind::SevenDayModel("opus".to_string()),
-                    20.0,
-                    50.0,
-                    PaceVerdict::OnTrack,
-                ),
-            ],
-        );
+        let bars = vec![
+            bar(LimitKind::FiveHour, 40.0, 60.0, PaceVerdict::Under),
+            bar(LimitKind::SevenDay, 70.0, 50.0, PaceVerdict::Ahead),
+            bar(
+                LimitKind::SevenDayModel("opus".to_string()),
+                20.0,
+                50.0,
+                PaceVerdict::OnTrack,
+            ),
+        ];
+        render_bars(&mut text, &[LimitGroup::new(Provider::Claude, bars)]);
         assert!(
             text.contains("bar five-hour remaining=40.0 time_left=60.0 pace=under resets=2026-11-25T10:00:00Z\n"),
             "{text}"
@@ -139,9 +138,6 @@ mod tests {
             text.contains("bar seven-day remaining=70.0 time_left=50.0 pace=ahead resets=2026-11-25T10:00:00Z\n"),
             "{text}"
         );
-        assert!(
-            text.contains("bar seven-day:opus remaining=20.0 time_left=50.0 pace=on-track resets=2026-11-25T10:00:00Z\n"),
-            "{text}"
-        );
+        assert!(!text.contains("bar seven-day:opus"), "{text}");
     }
 }
