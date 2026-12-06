@@ -154,7 +154,22 @@ fn parse_line_maps_each_record_kind() {
             },
         ),
         (
+            line(
+                "token_usage_record",
+                r#"{"response_id":"resp_3","usage":{"input_tokens":10,"output_tokens":3}}"#,
+            ),
+            CodexRecord::Usage {
+                at,
+                response_id: "resp_3".to_string(),
+                usage: usage(10, 0, 0, 3),
+            },
+        ),
+        (
             line("event_msg", r#"{"type":"token_count","info":null}"#),
+            CodexRecord::Ignored,
+        ),
+        (
+            format!(r#"{{"timestamp":"{AT}","payload":{{"type":"task_started"}}}}"#),
             CodexRecord::Ignored,
         ),
         (line("world_state", r#"{"files":[]}"#), CodexRecord::Ignored),

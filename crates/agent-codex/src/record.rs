@@ -56,8 +56,8 @@ impl From<serde_json::Error> for RecordError {
 
 #[derive(Deserialize)]
 struct RawLine {
-    #[serde(rename = "type", default)]
-    kind: String,
+    #[serde(rename = "type")]
+    kind: Option<String>,
     timestamp: Option<String>,
     payload: Option<Payload>,
 }
@@ -99,14 +99,10 @@ struct ThreadSpawn {
 
 #[derive(Deserialize)]
 struct RawUsage {
-    #[serde(default)]
-    input_tokens: u64,
-    #[serde(default)]
-    cached_input_tokens: u64,
-    #[serde(default)]
-    cache_write_input_tokens: u64,
-    #[serde(default)]
-    output_tokens: u64,
+    input_tokens: Option<u64>,
+    cached_input_tokens: Option<u64>,
+    cache_write_input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
 }
 
 pub fn parse_line(line: &str) -> Result<CodexRecord, RecordError> {
@@ -121,12 +117,12 @@ pub fn parse_line(line: &str) -> Result<CodexRecord, RecordError> {
         payload,
     } = serde_json::from_str(line)?;
     let payload = payload.unwrap_or_default();
-    match kind.as_str() {
-        "session_meta" => session_meta(payload),
-        "turn_context" => turn_context(timestamp_of(timestamp)?, payload),
-        "event_msg" => event_msg(timestamp, payload),
-        "response_item" => response_item(timestamp, payload),
-        "token_usage_record" => token_usage(timestamp, payload),
+    match kind.as_deref() {
+        Some("session_meta") => session_meta(payload),
+        Some("turn_context") => turn_context(timestamp_of(timestamp)?, payload),
+        Some("event_msg") => event_msg(timestamp, payload),
+        Some("response_item") => response_item(timestamp, payload),
+        Some("token_usage_record") => token_usage(timestamp, payload),
         _ => Ok(CodexRecord::Ignored),
     }
 }
@@ -238,15 +234,20 @@ fn token_usage(timestamp: Option<String>, payload: Payload) -> Result<CodexRecor
 
 impl RawUsage {
     fn into_token_usage(self) -> TokenUsage {
-        let input = self
-            .input_tokens
-            .saturating_sub(self.cached_input_tokens)
-            .saturating_sub(self.cache_write_input_tokens);
+        let [prompt, cache_read, cache_write, output] = [
+            self.input_tokens,
+            self.cached_input_tokens,
+            self.cache_write_input_tokens,
+            self.output_tokens,
+        ]
+        .map(|count| count.unwrap_or(0));
         TokenUsage {
-            input,
-            output: self.output_tokens,
-            cache_read: self.cached_input_tokens,
-            cache_write_5m: self.cache_write_input_tokens,
+            input: prompt
+                .saturating_sub(cache_read)
+                .saturating_sub(cache_write),
+            output,
+            cache_read,
+            cache_write_5m: cache_write,
             cache_write_1h: 0,
         }
     }
