@@ -6,6 +6,7 @@ use magic_island_core::settings::{SharePeriod, ShareRings};
 use slint::{ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
+use crate::agent_colour;
 use crate::{LegendEntry, RowView, ShareSlice};
 
 use super::{PanelLimits, empty_rows_text, panel_limits, usd_text};
@@ -49,14 +50,6 @@ pub(super) const MODEL_COLOURS: [(u8, u8, u8); 4] = [
     (0xa7, 0x8b, 0xfa),
 ];
 
-pub(super) fn agent_colour(provider: Provider) -> (u8, u8, u8) {
-    match provider {
-        Provider::Claude => (0xe0, 0x7a, 0x4f),
-        Provider::OpenCode => (0xdd, 0xdd, 0xdd),
-        Provider::Codex => (0xff, 0xff, 0xff),
-    }
-}
-
 fn entry_colour(index: usize, label: &str, model: bool) -> (u8, u8, u8) {
     let model_colour = MODEL_COLOURS[index % MODEL_COLOURS.len()];
     if model {
@@ -65,7 +58,7 @@ fn entry_colour(index: usize, label: &str, model: bool) -> (u8, u8, u8) {
     Provider::ALL
         .into_iter()
         .find(|provider| provider.name() == label)
-        .map_or(model_colour, agent_colour)
+        .map_or(model_colour, agent_colour::rgb)
 }
 
 pub(super) fn coordinate(value: f64) -> String {

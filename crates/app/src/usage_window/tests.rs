@@ -143,10 +143,6 @@ fn shown(report: UsageReport) -> AppWindow {
     window
 }
 
-fn colours() -> Palette {
-    palette(&fresh_window())
-}
-
 fn view() -> ChartView {
     chart_view(&fresh_window())
 }
@@ -190,7 +186,7 @@ fn command_points(commands: &str) -> Vec<(f64, f64)> {
 
 #[test]
 fn the_area_closes_to_the_baseline_and_the_line_skips_the_closing() {
-    let layers = chart_layers(&report(), false, &colours(), view());
+    let layers = chart_layers(&report(), false, view());
     let claude = &layers[0];
     assert!(claude.fill_commands.as_str().starts_with('M'));
     assert!(claude.fill_commands.as_str().ends_with('Z'));
@@ -210,7 +206,7 @@ fn the_area_closes_to_the_baseline_and_the_line_skips_the_closing() {
 
 #[test]
 fn an_unknown_point_splits_the_area_into_two_closed_segments() {
-    let layers = chart_layers(&report(), false, &colours(), view());
+    let layers = chart_layers(&report(), false, view());
     let moves = layers[0].fill_commands.as_str().matches('M').count();
     let closes = layers[0].fill_commands.as_str().matches('Z').count();
     assert_eq!(moves, 2, "two runs expected: {}", layers[0].fill_commands);
@@ -237,7 +233,7 @@ fn a_point_alone_between_unknown_neighbours_is_drawn_as_a_short_plateau() {
             providers: None,
         },
     ];
-    let layers = chart_layers(&alone, false, &colours(), view());
+    let layers = chart_layers(&alone, false, view());
     assert_eq!(layers.len(), 1, "only Claude has any point");
     assert_eq!(
         layers[0].stroke_commands.as_str(),
@@ -255,7 +251,7 @@ fn each_agent_line_starts_from_zero_instead_of_stacking() {
         Some((30.0, 5.0)),
     ]);
     let view = view();
-    let layers = chart_layers(&report, false, &colours(), view);
+    let layers = chart_layers(&report, false, view);
     assert_eq!(layers.len(), 2);
     let opencode = command_points(layers[1].stroke_commands.as_str());
     assert_eq!(
@@ -287,7 +283,7 @@ fn the_curve_never_leaves_the_band_between_zero_and_the_peak() {
     let view = view();
     let axis = chart_axis(&report, false);
     let peak_y = level_y(90.0, &axis, view);
-    let layers = chart_layers(&report, false, &colours(), view);
+    let layers = chart_layers(&report, false, view);
     for (x, y) in command_points(layers[0].fill_commands.as_str()) {
         assert!(
             (peak_y - 0.05..=view.height).contains(&y),
@@ -300,7 +296,7 @@ fn the_curve_never_leaves_the_band_between_zero_and_the_peak() {
 #[test]
 fn the_area_is_the_line_closed_down_to_zero() {
     let report = daily(&[Some((10.0, 0.0)), Some((40.0, 2.0)), Some((25.0, 0.0))]);
-    for layer in chart_layers(&report, false, &colours(), view()) {
+    for layer in chart_layers(&report, false, view()) {
         let fill = layer.fill_commands.to_string();
         let stroke = layer.stroke_commands.to_string();
         assert!(
@@ -338,21 +334,18 @@ fn the_axis_has_three_or_four_round_grid_lines() {
 }
 
 #[test]
-fn every_colour_comes_from_the_theme() {
+fn agent_colours_come_from_the_agent_table_and_type_colours_from_the_theme() {
     let window = fresh_window();
     let theme = window.global::<Theme>();
-    assert_eq!(
-        theme.get_claude(),
-        slint::Color::from_rgb_u8(0xd9, 0x77, 0x57),
-        "the Theme drifted off the reviewed Claude colour"
-    );
+    let claude = crate::agent_colour::of(Provider::Claude);
+    let opencode = crate::agent_colour::of(Provider::OpenCode);
     let colours = palette(&window);
-    let layers = chart_layers(&report(), false, &colours, chart_view(&window));
-    assert_eq!(layers[0].colour, theme.get_claude(), "the Claude layer");
-    assert_eq!(layers[1].colour, theme.get_blue(), "the OpenCode layer");
-    let agents = agent_rows(&report(), false, &colours);
-    assert_eq!(agents[0].colour, theme.get_claude(), "the Claude dot");
-    assert_eq!(agents[1].colour, theme.get_blue(), "the OpenCode dot");
+    let layers = chart_layers(&report(), false, chart_view(&window));
+    assert_eq!(layers[0].colour, claude, "the Claude layer");
+    assert_eq!(layers[1].colour, opencode, "the OpenCode layer");
+    let agents = agent_rows(&report(), false);
+    assert_eq!(agents[0].colour, claude, "the Claude dot");
+    assert_eq!(agents[1].colour, opencode, "the OpenCode dot");
     let types = type_rows(&report(), false, &colours);
     assert_eq!(types[0].colour, theme.get_speed(), "input");
     assert_eq!(types[1].colour, theme.get_green(), "cache read");
@@ -1223,12 +1216,12 @@ fn model_dots_take_the_colour_of_their_agent() {
         .get_breakdown()
         .row_data(0)
         .expect("the opus row");
-    assert_eq!(claude.colour, window.global::<Theme>().get_claude());
+    assert_eq!(claude.colour, crate::agent_colour::of(Provider::Claude));
     let opencode = state(&window)
         .get_breakdown()
         .row_data(1)
         .expect("the qwen row");
-    assert_eq!(opencode.colour, window.global::<Theme>().get_blue());
+    assert_eq!(opencode.colour, crate::agent_colour::of(Provider::OpenCode));
 }
 
 #[test]
@@ -1590,7 +1583,7 @@ fn a_lone_point_is_drawn_in_its_own_agents_colour_whole_at_the_edge() {
     let mut values: Vec<Option<(f64, f64)>> = vec![None; 29];
     values.push(Some((40.0, 0.0)));
     let lone = daily(&values);
-    let layers = chart_layers(&lone, false, &colours(), view());
+    let layers = chart_layers(&lone, false, view());
     assert_eq!(
         layers.len(),
         1,
@@ -1694,7 +1687,7 @@ fn the_tokens_chart_scales_each_line_to_its_own_daily_tokens() {
         axis.top
     );
     let view = view();
-    let layers = chart_layers(&report, true, &colours(), view);
+    let layers = chart_layers(&report, true, view);
     assert_eq!(layers.len(), 2);
     let claude_y = level_y(11_000_000.0, &axis, view);
     for (x, y) in command_points(layers[0].stroke_commands.as_str()) {
