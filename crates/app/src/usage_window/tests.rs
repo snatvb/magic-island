@@ -1,5 +1,6 @@
 use super::*;
 use crate::IslandWindow;
+use crate::Theme;
 use crate::app_window::Page;
 use crate::bridge;
 use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRings};
