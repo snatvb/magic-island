@@ -114,3 +114,34 @@ fn a_named_thread_shows_its_name() {
     agent.read_changes(vec![path], window(now));
     assert_eq!(name_of(&agent), "Renamed");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_rollout_is_retried_until_it_reads() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = TempRoot::new("agent-unreadable");
+    let path = root.write(
+        &format!("sessions/{}", rollout_name(PARENT)),
+        &joined(&[main_meta(PARENT), turn_context(), usage(3, "resp_1")]),
+    );
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut agent = CodexAgent::new(root.path.clone());
+    agent
+        .read_window(window(Utc::now() - Duration::hours(1)))
+        .unwrap();
+    let locked = !agent.complete();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    agent.retry_failed();
+    assert!(locked, "the unreadable rollout must be a failed read");
+    assert!(agent.complete(), "the rollout reads after the retry");
+    assert_eq!(agent.sessions().count(), 1);
+}
+
+#[test]
+fn a_rollout_gone_before_its_read_is_not_a_failed_read() {
+    let root = TempRoot::new("agent-gone");
+    let mut agent = CodexAgent::new(root.path.clone());
+    let gone = root.path.join("sessions").join(rollout_name(PARENT));
+    assert_eq!(agent.read_changes(vec![gone], window(Utc::now())), 1);
+    assert!(agent.complete());
+}
