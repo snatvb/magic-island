@@ -6,6 +6,7 @@ use crate::{AppWindow, Theme};
 pub(crate) struct Palette {
     claude: slint::Color,
     opencode: slint::Color,
+    codex: slint::Color,
     pub(super) types: [slint::Color; 5],
 }
 
@@ -13,6 +14,7 @@ pub(super) fn provider_colour(palette: &Palette, provider: Provider) -> slint::C
     match provider {
         Provider::Claude => palette.claude,
         Provider::OpenCode => palette.opencode,
+        Provider::Codex => palette.codex,
     }
 }
 
@@ -21,6 +23,7 @@ pub(super) fn palette(window: &AppWindow) -> Palette {
     Palette {
         claude: theme.get_claude(),
         opencode: theme.get_blue(),
+        codex: theme.get_codex(),
         types: [
             theme.get_speed(),
             theme.get_green(),

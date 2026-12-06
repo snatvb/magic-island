@@ -54,6 +54,7 @@ pub(super) fn agent_colour(provider: Provider) -> (u8, u8, u8) {
     match provider {
         Provider::Claude => (0xe0, 0x7a, 0x4f),
         Provider::OpenCode => (0xdd, 0xdd, 0xdd),
+        Provider::Codex => (0x10, 0xa3, 0x7f),
     }
 }
 

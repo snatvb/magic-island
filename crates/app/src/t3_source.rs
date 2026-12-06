@@ -12,6 +12,7 @@ fn t3_names(provider: Provider) -> &'static [&'static str] {
     match provider {
         Provider::Claude => &["claudeAgent", "claudeQwen"],
         Provider::OpenCode => &["opencode"],
+        Provider::Codex => &["codex"],
     }
 }
 
@@ -234,7 +235,7 @@ mod tests {
         let db = create_t3_db(&dir.db());
         let at = "2026-12-02T10:00:00.000Z";
         let parent = thread("t-parent", "claudeAgent", Some("claude-parent"));
-        insert_link(&db, &parent, &thread("t-codex", "codex", Some("x")), at);
+        insert_link(&db, &parent, &thread("t-gemini", "gemini", Some("x")), at);
         insert_link(&db, &parent, &thread("t-blank", "opencode", None), at);
         insert_link(
             &db,
@@ -282,8 +283,8 @@ mod tests {
 
     const AT: &str = "2026-12-02T10:00:00.000Z";
 
-    fn read_beside_an_odd_codex_thread(name: &str, payload: &str) -> Vec<SessionLink> {
-        read_beside_an_odd_thread(name, "codex", payload)
+    fn read_beside_an_odd_gemini_thread(name: &str, payload: &str) -> Vec<SessionLink> {
+        read_beside_an_odd_thread(name, "gemini", payload)
     }
 
     fn read_beside_an_odd_thread(name: &str, provider: &str, payload: &str) -> Vec<SessionLink> {
@@ -319,7 +320,7 @@ mod tests {
     #[test]
     fn a_numeric_id_of_an_ignored_provider_keeps_the_good_links() {
         assert_eq!(
-            read_beside_an_odd_codex_thread(
+            read_beside_an_odd_gemini_thread(
                 "numeric-id",
                 r#"{"nativeThreadRef":{"nativeId":12345}}"#
             ),
@@ -330,7 +331,7 @@ mod tests {
     #[test]
     fn malformed_json_in_an_ignored_thread_keeps_the_good_links() {
         assert_eq!(
-            read_beside_an_odd_codex_thread("malformed", "not json"),
+            read_beside_an_odd_gemini_thread("malformed", "not json"),
             only_the_good_link()
         );
     }
