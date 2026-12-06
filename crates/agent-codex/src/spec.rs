@@ -6,9 +6,10 @@ use std::time::SystemTime;
 use chrono::{DateTime, Utc};
 
 use crate::agent::{CodexAgent, archived_dir, rollout_paths, sessions_dir};
+use crate::names::{ThreadNames, index_path};
 use crate::store::{CodexStore, file_owner, file_session_id};
 use magic_island_core::agent::{Agent, AgentError, AgentSpec, History};
-use magic_island_core::session::{Provider, Session};
+use magic_island_core::session::{Lane, Provider, Session, SessionEvent};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodexSpec {
@@ -41,11 +42,14 @@ impl AgentSpec for CodexSpec {
         let since = SystemTime::from(since);
         let mut paths = rollout_paths(&sessions_dir(&self.home), since)?;
         paths.extend(rollout_paths(&archived_dir(&self.home), since)?);
+        let mut names = ThreadNames::default();
+        let _ = names.read(&index_path(&self.home));
         let mut store = CodexStore::new();
         for mut group in owner_groups(paths)? {
             group.own_file_first();
             ingest_group(&mut store, &group.paths)?;
-            if let Some(session) = store.take_session(&group.owner) {
+            if let Some(mut session) = store.take_session(&group.owner) {
+                apply_thread_name(&mut session, &names);
                 visit(&session);
             }
         }
@@ -89,6 +93,16 @@ fn owner_groups(paths: Vec<PathBuf>) -> Result<Vec<OwnerGroup>, AgentError> {
         groups[position].paths.push(path);
     }
     Ok(groups)
+}
+
+fn apply_thread_name(session: &mut Session, names: &ThreadNames) {
+    let Some(name) = names.name(session.id()) else {
+        return;
+    };
+    session.apply_event(SessionEvent::Title {
+        lane: Lane::Main,
+        title: name.to_string(),
+    });
 }
 
 fn ingest_group(store: &mut CodexStore, paths: &[PathBuf]) -> Result<(), AgentError> {

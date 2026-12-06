@@ -1,5 +1,6 @@
 mod agent;
 mod log;
+pub mod names;
 pub mod record;
 mod spec;
 pub mod store;

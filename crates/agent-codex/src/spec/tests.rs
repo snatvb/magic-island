@@ -3,6 +3,7 @@ use std::fs;
 
 use chrono::Duration;
 
+use crate::names::tests::index_line;
 use crate::store::tests::{
     CHILD, PARENT, TempRoot, child_meta, joined, main_meta, rollout_name, turn_context, usage,
 };
@@ -63,4 +64,22 @@ fn history_visits_archived_sessions() {
     let (history, seen) = visited_sessions(&spec);
     assert!(!history.absent);
     assert_eq!(seen, vec![(CHILD.to_string(), 1)]);
+}
+
+#[test]
+fn history_names_sessions_from_the_index() {
+    let root = TempRoot::new("spec-names");
+    root.write(
+        &format!("sessions/{}", rollout_name(PARENT)),
+        &joined(&[main_meta(PARENT), turn_context(), usage(3, "resp_p")]),
+    );
+    root.write(
+        "session_index.jsonl",
+        &format!("{}\n", index_line(PARENT, "Fix login")),
+    );
+    let spec = CodexSpec::new(root.path.clone());
+    let mut names: Vec<String> = Vec::new();
+    spec.history(since(), &mut |session: &Session| names.push(session.name()))
+        .unwrap();
+    assert_eq!(names, vec!["Fix login".to_string()]);
 }

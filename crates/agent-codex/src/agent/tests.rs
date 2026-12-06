@@ -3,6 +3,7 @@ use std::fs;
 
 use chrono::Duration;
 
+use crate::names::tests::index_line;
 use crate::store::tests::{
     CHILD, PARENT, TempRoot, joined, main_meta, rollout_name, turn_context, usage,
 };
@@ -79,4 +80,37 @@ fn read_changes_picks_up_an_appended_line() {
         .find(|session| session.id() == PARENT)
         .expect("session present");
     assert_eq!(session.message_count(), 2);
+}
+
+fn name_of(agent: &CodexAgent) -> String {
+    agent
+        .sessions()
+        .find(|session| session.id() == PARENT)
+        .expect("session present")
+        .name()
+}
+
+#[test]
+fn a_named_thread_shows_its_name() {
+    let root = TempRoot::new("agent-names");
+    let now = Utc::now();
+    let relative = format!("sessions/{}", rollout_name(PARENT));
+    let path = root.write(
+        &relative,
+        &joined(&[main_meta(PARENT), turn_context(), usage(3, "resp_1")]),
+    );
+    root.write(
+        "session_index.jsonl",
+        &format!("{}\n", index_line(PARENT, "First name")),
+    );
+    let mut agent = CodexAgent::new(root.path.clone());
+    agent.read_window(window(now - Duration::hours(1))).unwrap();
+    assert_eq!(name_of(&agent), "First name");
+    root.append(
+        "session_index.jsonl",
+        &format!("{}\n", index_line(PARENT, "Renamed")),
+    );
+    root.append(&relative, &format!("{}\n", usage(6, "resp_2")));
+    agent.read_changes(vec![path], window(now));
+    assert_eq!(name_of(&agent), "Renamed");
 }
