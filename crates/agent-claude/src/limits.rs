@@ -1,8 +1,7 @@
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
-use magic_island_core::agent::{LimitsProbe, ProbeCommand};
+use magic_island_core::agent::{LimitsProbe, ProbeCommand, find_program};
 use magic_island_core::limits::{LimitKind, LimitWindow, LimitsError};
 use serde::Deserialize;
 
@@ -143,33 +142,6 @@ fn push(
     }
 }
 
-pub fn find_claude(
-    path_var: Option<OsString>,
-    user_profile: Option<OsString>,
-    exists: impl Fn(&Path) -> bool,
-) -> Option<PathBuf> {
-    let file_name = claude_file_name();
-    for dir in std::env::split_paths(path_var.as_deref().unwrap_or_default()) {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        let candidate = dir.join(&file_name);
-        if exists(&candidate) {
-            return Some(candidate);
-        }
-    }
-    let profile = user_profile.filter(|value| !value.is_empty())?;
-    let candidate = PathBuf::from(profile)
-        .join(".local")
-        .join("bin")
-        .join(&file_name);
-    exists(&candidate).then_some(candidate)
-}
-
-fn claude_file_name() -> String {
-    format!("claude{}", std::env::consts::EXE_SUFFIX)
-}
-
 pub fn usage_command(program: PathBuf, working_dir: PathBuf) -> ProbeCommand {
     ProbeCommand {
         program,
@@ -206,7 +178,8 @@ impl LimitsProbe for ClaudeLimits {
     }
 
     fn command(&self) -> Option<ProbeCommand> {
-        let program = find_claude(
+        let program = find_program(
+            "claude",
             std::env::var_os("PATH"),
             std::env::var_os(self.home_var),
             |path| path.is_file(),
