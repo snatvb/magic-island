@@ -43,5 +43,6 @@ pub const ISLAND_SIZES: &[IslandSize] = &[
 ];
 pub const DEFAULT_ISLAND_SIZE: IslandSize = IslandSize::MenuBar;
 pub const HAS_MENU_BAR: bool = true;
+pub const DRAG_KEYS: &str = "Ctrl or ⌘";
 pub const DEFAULT_FONT_FAMILY: Option<&str> = None;
 pub const HOME_VAR: &str = "HOME";
