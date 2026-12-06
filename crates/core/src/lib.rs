@@ -2,6 +2,7 @@ pub mod activation;
 pub mod agent;
 pub mod color;
 pub mod cursor;
+pub mod files;
 pub mod hover;
 pub mod island;
 pub mod ledger;

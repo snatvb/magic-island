@@ -1,81 +1,39 @@
 use std::collections::{BTreeSet, HashMap};
-use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::store::{LogFile, classify_path};
+use magic_island_core::files;
 use magic_island_core::session::Lane;
 
 pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Vec<PathBuf>> {
-    let mut directories = vec![root.to_path_buf()];
-    let mut mains: Vec<(SystemTime, PathBuf)> = Vec::new();
-    let mut others: Vec<(SystemTime, PathBuf)> = Vec::new();
-
-    while let Some(directory) = directories.pop() {
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) => {
-                if directory == root {
-                    return Err(error);
-                }
-                continue;
-            }
-        };
-        for entry in entries {
-            let Ok(entry) = entry else {
-                continue;
-            };
-            let path = entry.path();
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                directories.push(path);
-                continue;
-            }
-            if path.extension() != Some(OsStr::new("jsonl")) {
-                continue;
-            }
-            let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
-                continue;
-            };
-            if modified < modified_since {
-                continue;
-            }
-            let is_main = matches!(
-                classify_path(root, &path, &[]),
-                LogFile::Session {
-                    stream: Lane::Main,
-                    ..
-                }
-            );
-            if is_main {
-                mains.push((modified, path));
-            } else {
-                others.push((modified, path));
-            }
-        }
-    }
-
-    for group in [&mut mains, &mut others] {
-        group.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    }
+    let files = files::modified_since(root, modified_since, "jsonl")?;
+    let (mains, others): (Vec<_>, Vec<_>) = files
+        .into_iter()
+        .partition(|file| is_main_session(root, &file.path));
     Ok(mains
         .into_iter()
         .chain(others)
-        .map(|(_, path)| path)
+        .map(|file| file.path)
         .collect())
+}
+
+fn is_main_session(root: &Path, path: &Path) -> bool {
+    matches!(
+        classify_path(root, path, &[]),
+        LogFile::Session {
+            stream: Lane::Main,
+            ..
+        }
+    )
 }
 
 pub fn ingest_order(root: &Path, paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut mains: BTreeSet<PathBuf> = BTreeSet::new();
     let mut others: BTreeSet<PathBuf> = BTreeSet::new();
     for path in paths {
-        if matches!(
-            classify_path(root, &path, &[]),
-            LogFile::Session {
-                stream: Lane::Main,
-                ..
-            }
-        ) {
+        if is_main_session(root, &path) {
             mains.insert(path);
         } else {
             others.insert(path);
@@ -187,30 +145,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_modified_exactly_at_the_boundary_is_included() {
-        let root = TempRoot::new("boundary");
-        written(&root, &[("p/a.jsonl", 0)]);
-        assert_eq!(root.relative(&root.scan(at(0)).unwrap()), ["p/a.jsonl"]);
-    }
-
-    #[test]
-    fn a_file_modified_one_second_early_is_excluded() {
-        let root = TempRoot::new("one-second-early");
-        written(&root, &[("p/a.jsonl", -1)]);
-        assert!(root.scan(at(0)).unwrap().is_empty());
-    }
-
-    #[test]
-    fn only_jsonl_files_are_collected() {
-        let root = TempRoot::new("only-jsonl");
-        written(
-            &root,
-            &[("p/a.jsonl", 0), ("p/notes.txt", 0), ("p/a.json", 0)],
-        );
-        assert_eq!(root.relative(&root.scan(at(-3600)).unwrap()), ["p/a.jsonl"]);
-    }
-
-    #[test]
     fn a_main_file_comes_before_the_older_subagent_of_its_session() {
         let root = TempRoot::new("main-before-subagent");
         written(&root, &[("p/s1.jsonl", 2), ("p/s1/subagents/x.jsonl", 1)]);
@@ -271,20 +205,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_empty_root_scans_to_nothing() {
-        let root = TempRoot::new("empty");
-        assert!(root.scan(at(0)).unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_missing_root_is_an_error() {
-        let missing =
-            std::env::temp_dir().join(format!("magic-island-scan-missing-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&missing);
-        assert!(cold_scan_paths(&missing, at(0)).is_err());
-    }
-
     fn order(names: &[&str]) -> Vec<String> {
         let root = PathBuf::from("R");
         let paths: Vec<PathBuf> = names.iter().map(|name| root.join(name)).collect();
@@ -342,64 +262,6 @@ mod tests {
     #[test]
     fn no_paths_gives_no_paths() {
         assert!(order(&[]).is_empty());
-    }
-
-    struct DenyRead {
-        path: PathBuf,
-    }
-
-    impl DenyRead {
-        fn new(path: &Path) -> DenyRead {
-            set_readable(path, false);
-            DenyRead {
-                path: path.to_path_buf(),
-            }
-        }
-    }
-
-    impl Drop for DenyRead {
-        fn drop(&mut self) {
-            set_readable(&self.path, true);
-        }
-    }
-
-    #[cfg(unix)]
-    fn set_readable(path: &Path, readable: bool) {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = if readable { 0o755 } else { 0o000 };
-        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod runs");
-    }
-
-    #[cfg(windows)]
-    fn set_readable(path: &Path, readable: bool) {
-        if readable {
-            icacls(path, &["/remove:d", "*S-1-1-0"]);
-        } else {
-            icacls(path, &["/deny", "*S-1-1-0:(OI)(CI)(RX)"]);
-        }
-    }
-
-    #[cfg(windows)]
-    fn icacls(path: &Path, args: &[&str]) {
-        let mut command = std::process::Command::new("icacls");
-        command.arg(path);
-        command.args(args);
-        let output = command.output().expect("icacls runs");
-        assert!(
-            output.status.success(),
-            "icacls {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&output.stdout)
-        );
-    }
-
-    #[test]
-    fn an_unreadable_subfolder_is_skipped_and_the_scan_goes_on() {
-        let root = TempRoot::new("locked-subfolder");
-        written(&root, &[("p/a.jsonl", 0)]);
-        root.write("locked/b.jsonl", at(0));
-        let _denied = DenyRead::new(&root.path.join("locked"));
-        assert_eq!(root.relative(&root.scan(at(0)).unwrap()), ["p/a.jsonl"]);
     }
 
     fn grouped(names: &[&str]) -> Vec<(String, Vec<String>)> {
