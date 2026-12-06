@@ -14,12 +14,15 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left};
 use crate::data::DataEvent;
 use crate::{
-    AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry,
+    AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry,
     UsageLimit, UsageState, UsageType,
 };
 
 mod curve;
 use curve::outline;
+
+mod palette;
+use palette::{Palette, palette, provider_colour};
 
 fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
@@ -30,12 +33,6 @@ pub const PERIODS: [UsagePeriod; 3] = [
     UsagePeriod::Days7,
     UsagePeriod::Days30,
 ];
-
-pub(crate) struct Palette {
-    claude: slint::Color,
-    opencode: slint::Color,
-    types: [slint::Color; 5],
-}
 
 #[derive(Default)]
 pub struct UsageShared {
@@ -337,28 +334,6 @@ fn chart_title(period: UsagePeriod, tokens: bool) -> &'static str {
         (UsagePeriod::Hours24, true) => "Hourly processed tokens",
         (_, false) => "Daily cost",
         (_, true) => "Daily processed tokens",
-    }
-}
-
-fn provider_colour(palette: &Palette, provider: Provider) -> slint::Color {
-    match provider {
-        Provider::Claude => palette.claude,
-        Provider::OpenCode => palette.opencode,
-    }
-}
-
-fn palette(window: &AppWindow) -> Palette {
-    let theme = window.global::<Theme>();
-    Palette {
-        claude: theme.get_claude(),
-        opencode: theme.get_blue(),
-        types: [
-            theme.get_speed(),
-            theme.get_green(),
-            theme.get_purple(),
-            theme.get_orange(),
-            theme.get_secondary(),
-        ],
     }
 }
 
