@@ -19,6 +19,29 @@ fn seven_day(used_percent: f64, resets_at: &str) -> LimitWindow {
     }
 }
 
+fn fixture_windows() -> Vec<LimitWindow> {
+    vec![
+        LimitWindow {
+            kind: LimitKind::FiveHour,
+            used_percent: 23.0,
+            window_minutes: 300,
+            resets_at: utc("2026-11-30T23:49:59.848929+00:00"),
+        },
+        LimitWindow {
+            kind: LimitKind::SevenDay,
+            used_percent: 18.5,
+            window_minutes: 10080,
+            resets_at: utc("2026-12-06T00:59:59.848947+00:00"),
+        },
+        LimitWindow {
+            kind: LimitKind::SevenDayModel("fable".to_string()),
+            used_percent: 0.0,
+            window_minutes: 10080,
+            resets_at: utc("2026-12-06T01:00:00+00:00"),
+        },
+    ]
+}
+
 fn model_window(name: &str, used_percent: f64) -> LimitWindow {
     LimitWindow {
         kind: LimitKind::SevenDayModel(name.to_string()),
@@ -66,10 +89,7 @@ fn a_missing_window_is_skipped_in_bars() {
 
 #[test]
 fn a_ring_carries_the_same_time_left_as_the_bar_of_its_window() {
-    let limits = crate::limits::parse_claude_usage(include_str!(
-        "../../../tests/fixtures/claude/get_usage.json"
-    ))
-    .expect("valid fixture");
+    let limits = fixture_windows();
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
     let five_hour = snapshot.rings.five_hour.as_ref().expect("five hour ring");
     assert!(
@@ -104,10 +124,7 @@ fn ring_shape(ring: &Option<LimitRing>) -> Option<(LimitKind, f64)> {
 
 #[test]
 fn fixture_limits_give_two_bars_and_the_five_hour_ring() {
-    let limits = crate::limits::parse_claude_usage(include_str!(
-        "../../../tests/fixtures/claude/get_usage.json"
-    ))
-    .expect("valid fixture");
+    let limits = fixture_windows();
     let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
     assert_eq!(snapshot.bars.len(), 2);
     assert_eq!(snapshot.bars[0].kind, LimitKind::FiveHour);

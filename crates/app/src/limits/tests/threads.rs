@@ -11,7 +11,7 @@ fn quick_timings() -> FetchTimings {
     }
 }
 
-fn answering(dir: &TempDir, name: &str) -> UsageCommand {
+fn answering(dir: &TempDir, name: &str) -> ProbeCommand {
     fake(
         dir,
         name,
@@ -28,9 +28,11 @@ fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let handle = spawn_limits_thread(
-        move || Some(command.clone()),
-        Duration::from_millis(200),
-        quick_timings(),
+        vec![source(move || Some(command.clone()))],
+        LimitsSchedule {
+            every: Duration::from_millis(200),
+            timings: quick_timings(),
+        },
         sink,
         wake,
         |_| {},
@@ -60,15 +62,17 @@ fn a_lost_cli_keeps_the_last_good_answer() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let handle = spawn_limits_thread(
-        move || {
+        vec![source(move || {
             if counter.fetch_add(1, Ordering::SeqCst) == 0 {
                 Some(command.clone())
             } else {
                 None
             }
+        })],
+        LimitsSchedule {
+            every: Duration::from_millis(200),
+            timings: quick_timings(),
         },
-        Duration::from_millis(200),
-        quick_timings(),
         sink,
         wake,
         |_| {},
@@ -93,9 +97,11 @@ fn a_thread_without_a_cli_sends_empty_limits() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let handle = spawn_limits_thread(
-        || None,
-        Duration::from_millis(200),
-        quick_timings(),
+        vec![source(|| None)],
+        LimitsSchedule {
+            every: Duration::from_millis(200),
+            timings: quick_timings(),
+        },
         sink,
         wake,
         |_| {},
@@ -118,9 +124,11 @@ fn the_thread_reports_each_fetch_before_sending_its_result() {
     let seen = reports.clone();
 
     let handle = spawn_limits_thread(
-        || None,
-        Duration::from_millis(200),
-        quick_timings(),
+        vec![source(|| None)],
+        LimitsSchedule {
+            every: Duration::from_millis(200),
+            timings: quick_timings(),
+        },
         sink,
         wake,
         move |busy| {
@@ -151,9 +159,11 @@ fn the_first_attempt_happens_before_the_first_wait() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let handle = spawn_limits_thread(
-        move || Some(command.clone()),
-        Duration::from_secs(60),
-        quick_timings(),
+        vec![source(move || Some(command.clone()))],
+        LimitsSchedule {
+            every: Duration::from_secs(60),
+            timings: quick_timings(),
+        },
         sink,
         wake,
         |_| {},
@@ -181,9 +191,11 @@ fn the_thread_returns_when_the_receiver_is_gone() {
 
     let timings = quick_timings();
     let handle = spawn_limits_thread(
-        move || Some(command.clone()),
-        Duration::from_millis(200),
-        timings,
+        vec![source(move || Some(command.clone()))],
+        LimitsSchedule {
+            every: Duration::from_millis(200),
+            timings,
+        },
         sink,
         wake,
         |_| {},
@@ -211,12 +223,14 @@ fn the_limits_thread_is_named_limits() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let handle = spawn_limits_thread(
-        move || {
+        vec![source(move || {
             let _ = names.send(thread::current().name().unwrap_or_default().to_string());
             None
+        })],
+        LimitsSchedule {
+            every: Duration::from_millis(200),
+            timings: quick_timings(),
         },
-        Duration::from_millis(200),
-        quick_timings(),
         sink,
         wake,
         |_| {},
@@ -237,8 +251,17 @@ fn the_limits_thread_waits_the_interval_between_attempts() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let every = Duration::from_millis(300);
-    let handle = spawn_limits_thread(|| None, every, quick_timings(), sink, wake, |_| {})
-        .expect("the thread starts");
+    let handle = spawn_limits_thread(
+        vec![source(|| None)],
+        LimitsSchedule {
+            every,
+            timings: quick_timings(),
+        },
+        sink,
+        wake,
+        |_| {},
+    )
+    .expect("the thread starts");
 
     events
         .recv_timeout(Duration::from_secs(15))

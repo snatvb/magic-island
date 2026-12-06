@@ -1,24 +1,38 @@
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 
 use crate::ClaudeAgent;
+use crate::limits::ClaudeLimits;
 use crate::scan::{cold_scan_paths, group_by_stream};
 use crate::store::SessionStore;
-use magic_island_core::agent::{Agent, AgentError, AgentSpec, History};
+use magic_island_core::agent::{Agent, AgentError, AgentSpec, History, LimitsProbe};
 use magic_island_core::session::{Provider, Session};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaudeSpec {
     root: PathBuf,
     filters: Vec<String>,
+    home_var: Option<&'static str>,
 }
 
 impl ClaudeSpec {
     pub fn new(root: PathBuf, filters: Vec<String>) -> ClaudeSpec {
-        ClaudeSpec { root, filters }
+        ClaudeSpec {
+            root,
+            filters,
+            home_var: None,
+        }
+    }
+
+    pub fn with_home_var(self, home_var: &'static str) -> ClaudeSpec {
+        ClaudeSpec {
+            home_var: Some(home_var),
+            ..self
+        }
     }
 }
 
@@ -29,6 +43,11 @@ impl AgentSpec for ClaudeSpec {
 
     fn open(&self) -> Box<dyn Agent> {
         Box::new(ClaudeAgent::new(self.root.clone(), self.filters.clone()))
+    }
+
+    fn limits(&self) -> Option<Arc<dyn LimitsProbe>> {
+        let probe: Arc<dyn LimitsProbe> = Arc::new(ClaudeLimits::new(self.home_var?));
+        Some(probe)
     }
 
     fn history(

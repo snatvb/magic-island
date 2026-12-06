@@ -1,9 +1,5 @@
 use chrono::{DateTime, TimeDelta, Utc};
-use serde::Deserialize;
 use std::cmp::Ordering;
-
-const FIVE_HOUR_MINUTES: u32 = 300;
-const SEVEN_DAY_MINUTES: u32 = 10080;
 
 pub const KEEP_LAST_GOOD: TimeDelta = TimeDelta::minutes(30);
 
@@ -25,6 +21,12 @@ pub struct LimitWindow {
 #[derive(Debug)]
 pub struct LimitsError(String);
 
+impl LimitsError {
+    pub fn new(message: impl Into<String>) -> LimitsError {
+        LimitsError(message.into())
+    }
+}
+
 impl std::fmt::Display for LimitsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "invalid usage response: {}", self.0)
@@ -45,137 +47,6 @@ pub struct Pace {
     pub remaining_percent: f64,
     pub time_left_percent: f64,
     pub verdict: PaceVerdict,
-}
-
-#[derive(Deserialize)]
-struct Raw {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    response: Option<RawEnvelope>,
-}
-
-#[derive(Deserialize)]
-struct RawEnvelope {
-    subtype: Option<String>,
-    response: Option<RawPayload>,
-}
-
-#[derive(Deserialize)]
-struct RawPayload {
-    rate_limits: Option<RawRateLimits>,
-}
-
-#[derive(Deserialize)]
-struct RawRateLimits {
-    five_hour: Option<RawWindow>,
-    seven_day: Option<RawWindow>,
-    seven_day_opus: Option<RawWindow>,
-    seven_day_sonnet: Option<RawWindow>,
-    model_scoped: Option<Vec<RawScoped>>,
-}
-
-#[derive(Deserialize)]
-struct RawWindow {
-    utilization: Option<f64>,
-    resets_at: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawScoped {
-    display_name: Option<String>,
-    utilization: Option<f64>,
-    resets_at: Option<String>,
-}
-
-pub fn is_control_response(line: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(line).is_ok_and(|value| {
-        value
-            .get("type")
-            .is_some_and(|kind| kind.as_str() == Some("control_response"))
-    })
-}
-
-pub fn parse_claude_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
-    let raw: Raw =
-        serde_json::from_str(line).map_err(|err| LimitsError(format!("not valid json: {err}")))?;
-    if raw.kind.as_deref() != Some("control_response") {
-        return Err(LimitsError("not a control response".to_string()));
-    }
-    let envelope = raw
-        .response
-        .ok_or_else(|| LimitsError("no response".to_string()))?;
-    if envelope.subtype.as_deref() != Some("success") {
-        return Err(LimitsError("response is not a success".to_string()));
-    }
-    let payload = envelope
-        .response
-        .ok_or_else(|| LimitsError("no payload".to_string()))?;
-    let limits = payload
-        .rate_limits
-        .ok_or_else(|| LimitsError("no rate_limits".to_string()))?;
-
-    let mut windows = Vec::new();
-    push(
-        &mut windows,
-        LimitKind::FiveHour,
-        FIVE_HOUR_MINUTES,
-        limits.five_hour,
-    );
-    push(
-        &mut windows,
-        LimitKind::SevenDay,
-        SEVEN_DAY_MINUTES,
-        limits.seven_day,
-    );
-    push(
-        &mut windows,
-        LimitKind::SevenDayModel("opus".to_string()),
-        SEVEN_DAY_MINUTES,
-        limits.seven_day_opus,
-    );
-    push(
-        &mut windows,
-        LimitKind::SevenDayModel("sonnet".to_string()),
-        SEVEN_DAY_MINUTES,
-        limits.seven_day_sonnet,
-    );
-    for item in limits.model_scoped.unwrap_or_default() {
-        if let Some(display_name) = item.display_name {
-            push(
-                &mut windows,
-                LimitKind::SevenDayModel(display_name.to_lowercase()),
-                SEVEN_DAY_MINUTES,
-                Some(RawWindow {
-                    utilization: item.utilization,
-                    resets_at: item.resets_at,
-                }),
-            );
-        }
-    }
-    windows.sort_by_key(|window| window.kind.clone());
-    Ok(windows)
-}
-
-fn push(
-    windows: &mut Vec<LimitWindow>,
-    kind: LimitKind,
-    window_minutes: u32,
-    raw: Option<RawWindow>,
-) {
-    if windows.iter().any(|window| window.kind == kind) {
-        return;
-    }
-    if let Some(raw) = raw
-        && let Some(resets_at) = raw.resets_at.as_deref()
-        && let Ok(resets_at) = DateTime::parse_from_rfc3339(resets_at)
-    {
-        windows.push(LimitWindow {
-            used_percent: raw.utilization.unwrap_or(0.0).clamp(0.0, 100.0),
-            kind,
-            window_minutes,
-            resets_at: resets_at.with_timezone(&Utc),
-        });
-    }
 }
 
 pub fn pace(window: &LimitWindow, now: DateTime<Utc>) -> Pace {
@@ -232,6 +103,8 @@ mod tests {
 
     const NOW: &str = "2026-11-30T12:00:00+00:00";
     const RESETS_OK: &str = "2026-12-01T12:00:00+00:00";
+    const FIVE_HOUR_MINUTES: u32 = 300;
+    const SEVEN_DAY_MINUTES: u32 = 10080;
 
     fn utc(instant: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(instant)
@@ -273,193 +146,6 @@ mod tests {
             SEVEN_DAY_MINUTES,
             resets_at,
         )
-    }
-
-    fn opus() -> LimitKind {
-        LimitKind::SevenDayModel("opus".to_string())
-    }
-
-    fn control_line(kind: &str, subtype: &str, payload: &str) -> String {
-        format!(r#"{{"type":"{kind}","response":{{"subtype":"{subtype}","response":{payload}}}}}"#)
-    }
-
-    fn rate_limits_line(body: &str) -> String {
-        control_line(
-            "control_response",
-            "success",
-            &format!(r#"{{"rate_limits":{body}}}"#),
-        )
-    }
-
-    fn window_json(utilization: &str) -> String {
-        format!(r#"{{"utilization":{utilization},"resets_at":"{RESETS_OK}"}}"#)
-    }
-
-    #[test]
-    fn parses_the_cli_answer() {
-        let line = include_str!("../tests/fixtures/claude/get_usage.json");
-        let windows = parse_claude_usage(line).unwrap();
-        assert_eq!(
-            windows,
-            vec![
-                five_hour(23.0, "2026-11-30T23:49:59.848929+00:00"),
-                seven_day(18.5, "2026-12-06T00:59:59.848947+00:00"),
-                window(
-                    LimitKind::SevenDayModel("fable".to_string()),
-                    0.0,
-                    SEVEN_DAY_MINUTES,
-                    "2026-12-06T01:00:00+00:00",
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn rejects_text_that_is_not_json() {
-        assert!(parse_claude_usage("not json").is_err());
-    }
-
-    #[test]
-    fn rejects_wrong_record_type() {
-        let line = control_line(
-            "assistant",
-            "success",
-            r#"{"rate_limits":{"five_hour":null}}"#,
-        );
-        assert!(parse_claude_usage(&line).is_err());
-    }
-
-    #[test]
-    fn rejects_missing_record_type() {
-        let line =
-            r#"{"response":{"subtype":"success","response":{"rate_limits":{"five_hour":null}}}}"#;
-        assert!(parse_claude_usage(line).is_err());
-    }
-
-    #[test]
-    fn rejects_error_subtype() {
-        let line = control_line(
-            "control_response",
-            "error",
-            r#"{"rate_limits":{"five_hour":null}}"#,
-        );
-        assert!(parse_claude_usage(&line).is_err());
-    }
-
-    #[test]
-    fn rejects_answer_without_rate_limits() {
-        let line = control_line(
-            "control_response",
-            "success",
-            r#"{"subscription_type":"x"}"#,
-        );
-        assert!(parse_claude_usage(&line).is_err());
-    }
-
-    #[test]
-    fn empty_when_every_window_is_null() {
-        let body = r#"{"five_hour":null,"seven_day":null,"seven_day_opus":null,"seven_day_sonnet":null,"model_scoped":null}"#;
-        assert_eq!(parse_claude_usage(&rate_limits_line(body)).unwrap(), vec![]);
-    }
-
-    #[test]
-    fn clamps_utilization_to_the_range() {
-        let body = format!(
-            r#"{{"five_hour":{},"seven_day":{}}}"#,
-            window_json("140"),
-            window_json("-3")
-        );
-        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-        assert_eq!(
-            windows,
-            vec![five_hour(100.0, RESETS_OK), seven_day(0.0, RESETS_OK)]
-        );
-    }
-
-    #[test]
-    fn keeps_one_opus_window_when_model_scoped_duplicates_it() {
-        let body = format!(
-            r#"{{"seven_day_opus":{},"model_scoped":[{{"display_name":"opus","utilization":99,"resets_at":"{RESETS_OK}"}}]}}"#,
-            window_json("12")
-        );
-        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-        assert_eq!(
-            windows,
-            vec![window(opus(), 12.0, SEVEN_DAY_MINUTES, RESETS_OK)]
-        );
-    }
-
-    #[test]
-    fn model_scoped_name_case_collapses_with_the_named_window() {
-        let body = format!(
-            r#"{{"seven_day_opus":{},"model_scoped":[{{"display_name":"Opus","utilization":99,"resets_at":"{RESETS_OK}"}}]}}"#,
-            window_json("12")
-        );
-        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-        let opus_windows: Vec<&LimitWindow> = windows
-            .iter()
-            .filter(|window| window.kind == opus())
-            .collect();
-        assert_eq!(opus_windows.len(), 1);
-        assert_eq!(opus_windows[0].used_percent, 12.0);
-    }
-
-    #[test]
-    fn parses_named_seven_day_sonnet() {
-        let body = format!(r#"{{"seven_day_sonnet":{}}}"#, window_json("31"));
-        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-        assert_eq!(
-            windows,
-            vec![window(
-                LimitKind::SevenDayModel("sonnet".to_string()),
-                31.0,
-                SEVEN_DAY_MINUTES,
-                RESETS_OK,
-            )]
-        );
-    }
-
-    #[test]
-    fn skips_window_without_resets_at() {
-        let body = format!(
-            r#"{{"five_hour":{{"utilization":40}},"seven_day":{}}}"#,
-            window_json("10")
-        );
-        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-        assert_eq!(windows, vec![seven_day(10.0, RESETS_OK)]);
-    }
-
-    #[test]
-    fn skips_window_with_unparsable_resets_at() {
-        let body = format!(
-            r#"{{"five_hour":{{"utilization":40,"resets_at":"soon"}},"seven_day":{}}}"#,
-            window_json("10")
-        );
-        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-        assert_eq!(windows, vec![seven_day(10.0, RESETS_OK)]);
-    }
-
-    #[test]
-    fn orders_windows_by_kind() {
-        let body = format!(
-            r#"{{"model_scoped":[{{"display_name":"zeta","utilization":1,"resets_at":"{RESETS_OK}"}},{{"display_name":"alpha","utilization":2,"resets_at":"{RESETS_OK}"}}],"seven_day":{},"five_hour":{}}}"#,
-            window_json("10"),
-            window_json("20")
-        );
-        let kinds: Vec<LimitKind> = parse_claude_usage(&rate_limits_line(&body))
-            .unwrap()
-            .into_iter()
-            .map(|window| window.kind)
-            .collect();
-        assert_eq!(
-            kinds,
-            vec![
-                LimitKind::FiveHour,
-                LimitKind::SevenDay,
-                LimitKind::SevenDayModel("alpha".to_string()),
-                LimitKind::SevenDayModel("zeta".to_string()),
-            ]
-        );
     }
 
     #[test]
@@ -647,38 +333,5 @@ mod tests {
             cache.current(cache_at() - TimeDelta::minutes(31)),
             vec![cache_window(60.0)]
         );
-    }
-
-    #[test]
-    fn the_fixture_line_is_a_control_response() {
-        let line = include_str!("../tests/fixtures/claude/get_usage.json");
-        assert!(is_control_response(line));
-    }
-
-    #[test]
-    fn spaces_inside_the_json_do_not_hide_a_control_response() {
-        assert!(is_control_response(
-            r#"{"type": "control_response", "response": {}}"#
-        ));
-    }
-
-    #[test]
-    fn a_control_response_type_only_nested_deeper_is_not_a_control_response() {
-        assert!(!is_control_response(
-            r#"{"type":"assistant","x":{"type":"control_response"}}"#
-        ));
-    }
-
-    #[test]
-    fn a_control_request_is_not_a_control_response() {
-        assert!(!is_control_response(r#"{"type":"control_request"}"#));
-    }
-
-    #[test]
-    fn lines_that_are_not_objects_with_a_string_type_are_rejected() {
-        assert!(!is_control_response("not json"));
-        assert!(!is_control_response(""));
-        assert!(!is_control_response("[]"));
-        assert!(!is_control_response(r#"{"type":5}"#));
     }
 }
