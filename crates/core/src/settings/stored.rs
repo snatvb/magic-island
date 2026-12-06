@@ -112,6 +112,13 @@ pub fn with_share_rings(text: &str, rings: ShareRings, period: SharePeriod) -> O
     toml::to_string(&table).ok()
 }
 
+pub fn with_drag_hint_seen(text: &str) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    table.insert("drag_hint_seen".to_string(), toml::Value::Boolean(true));
+    toml::to_string(&table).ok()
+}
+
 pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;

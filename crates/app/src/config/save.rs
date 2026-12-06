@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
     Choice, IslandSize, Position, RingColors, RingStyle, SHARE_PERIOD, SHARE_RINGS, Settings,
-    SharePeriod, ShareRings, Stored, with_choice, with_font, with_island_size, with_position,
-    with_price_changes, with_rings, with_share_rings, with_show_speed,
+    SharePeriod, ShareRings, Stored, with_choice, with_drag_hint_seen, with_font, with_island_size,
+    with_position, with_price_changes, with_rings, with_share_rings, with_show_speed,
 };
 
 use super::{LoadedSettings, write_atomically};
@@ -125,6 +125,21 @@ pub fn save_rings(
             Settings {
                 ring_style: Some(style),
                 ring_colors: colors.copied(),
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_drag_hint_seen(path: &Path) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the drag hint was not saved",
+        with_drag_hint_seen,
+        || {
+            Settings {
+                drag_hint_seen: true,
                 ..Settings::default()
             }
             .to_toml()

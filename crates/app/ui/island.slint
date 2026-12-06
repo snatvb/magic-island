@@ -59,6 +59,8 @@ export component IslandWindow inherits Window {
     in property <[ShareSlice]> agent-slices;
     in property <[LegendEntry]> agent-legend;
     in property <float> expansion: 0;
+    in property <bool> drag-hint-shown;
+    in property <string> drag-keys;
     in property <float> h-align: 0.5;
     in property <float> v-align: 0;
     out property <length> expanded-width: max(380px, collapsed.content-width + panel-padding * 2);
@@ -110,6 +112,9 @@ export component IslandWindow inherits Window {
     out property <length> island-x: (root.width - root.island-width) * root.h-align;
     out property <length> island-y: (root.height - root.island-height) * root.v-align;
     callback expanded-size-changed();
+    callback panel-closed(bool);
+    property <float> panel-reveal: 0.3;
+    property <bool> panel-open;
     callback running-changed();
     callback open-details();
     callback refresh();
@@ -124,6 +129,14 @@ export component IslandWindow inherits Window {
     }
     changed running => {
         root.running-changed();
+    }
+    changed expansion => {
+        if root.expansion > root.panel-reveal {
+            root.panel-open = true;
+        } else if root.panel-open {
+            root.panel-open = false;
+            root.panel-closed(root.drag-hint-shown);
+        }
     }
     changed speed => {
         if root.speed != "" {
@@ -194,7 +207,7 @@ export component IslandWindow inherits Window {
             y: root.details-below ? collapsed.row-y + root.collapsed-height : collapsed.row-y - self.height;
             width: root.expanded-width;
             height: root.separator-height + root.panel-height;
-            visible: root.expansion > 0.3;
+            visible: root.expansion > root.panel-reveal;
             opacity: clamp((root.expansion - 0.3) / 0.7, 0, 1);
             Rectangle {
                 x: root.panel-padding;
@@ -221,6 +234,8 @@ export component IslandWindow inherits Window {
                 model-legend: root.model-legend;
                 agent-legend: root.agent-legend;
                 shares-spacing: root.shares-spacing;
+                drag-hint-shown: root.drag-hint-shown;
+                drag-keys: root.drag-keys;
                 today-glyphs: root.today-glyphs;
                 week-glyphs: root.week-glyphs;
                 month-glyphs: root.month-glyphs;

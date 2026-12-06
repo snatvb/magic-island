@@ -213,6 +213,8 @@ export component IslandPanel inherits VerticalLayout {
     in property <[LegendEntry]> model-legend;
     in property <[LegendEntry]> agent-legend;
     in property <length> shares-spacing;
+    in property <bool> drag-hint-shown;
+    in property <string> drag-keys;
     in property <[OdometerGlyph]> today-glyphs;
     in property <[OdometerGlyph]> week-glyphs;
     in property <[OdometerGlyph]> month-glyphs;
@@ -355,5 +357,11 @@ export component IslandPanel inherits VerticalLayout {
                 }
             }
         }
+    }
+    if root.drag-hint-shown : Text {
+        text: "Hold " + root.drag-keys + " and drag to move the island";
+        color: Theme.secondary;
+        font-size: 12px;
+        horizontal-alignment: center;
     }
 }
