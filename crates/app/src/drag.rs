@@ -13,6 +13,7 @@ use slint::ComponentHandle;
 
 use crate::IslandWindow;
 use crate::config::save_position;
+use crate::drag_hint;
 use crate::placement::{Placed, SNAP_MARGIN, place_at};
 use crate::position::{dragged_origin, dropped, island_screen_rect};
 
@@ -130,6 +131,7 @@ pub fn wire_drag(
         {
             log_line!("settings {}: {error}", path.display());
         }
+        drag_hint::mark_seen(&island, &settings, save_to.as_deref());
     });
 }
 
