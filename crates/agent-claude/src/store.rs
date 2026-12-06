@@ -303,10 +303,7 @@ impl SessionStore {
             .sessions
             .values()
             .map(|tracked| &tracked.session)
-            .filter(|session| {
-                session.running_since(now).is_none()
-                    && session.last_activity().is_none_or(|last| last < before)
-            })
+            .filter(|session| session.is_stale(before, now))
             .map(|session| session.id().to_string())
             .collect();
         if stale.is_empty() {

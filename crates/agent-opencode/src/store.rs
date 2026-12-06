@@ -254,10 +254,7 @@ impl OpenCodeStore {
         let stale: Vec<String> = self
             .sessions
             .values()
-            .filter(|session| {
-                session.running_since(now).is_none()
-                    && session.last_activity().is_none_or(|last| last < before)
-            })
+            .filter(|session| session.is_stale(before, now))
             .map(|session| session.id().to_string())
             .collect();
         for id in &stale {

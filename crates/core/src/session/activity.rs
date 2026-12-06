@@ -34,4 +34,11 @@ impl Session {
             )
             .max()
     }
+
+    pub fn is_stale(&self, before: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+        self.running_since(now).is_none() && self.last_activity().is_none_or(|last| last < before)
+    }
 }
+
+#[cfg(test)]
+mod tests;
