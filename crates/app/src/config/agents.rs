@@ -35,7 +35,13 @@ pub fn limit_sources(options: &Options, settings: &Settings) -> Vec<LimitsSource
     };
     specs
         .iter()
-        .filter_map(|spec| spec.limits())
-        .map(|probe| LimitsSource { probe })
+        .filter_map(|spec| limits_source(spec.as_ref()))
         .collect()
+}
+
+fn limits_source(spec: &dyn AgentSpec) -> Option<LimitsSource> {
+    Some(LimitsSource {
+        provider: spec.provider(),
+        probe: spec.limits()?,
+    })
 }

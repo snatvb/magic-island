@@ -72,9 +72,9 @@ fn remember_change(changes: &mut Changes, event: &DataEvent) {
     }
 }
 
-fn remember_limits(latest: &mut Option<Vec<LimitWindow>>, event: &DataEvent) {
-    if let DataEvent::Limits(windows) = event {
-        *latest = Some(windows.clone());
+fn remember_limits(latest: &mut BTreeMap<Provider, Vec<LimitWindow>>, event: &DataEvent) {
+    if let DataEvent::Limits { provider, windows } = event {
+        latest.insert(*provider, windows.clone());
     }
 }
 
@@ -306,7 +306,7 @@ pub fn run_loop<Tz>(
         let started = Instant::now();
         let deadline = started + timings.batch;
         let mut changes = Changes::default();
-        let mut latest_limits: Option<Vec<LimitWindow>> = None;
+        let mut latest_limits = BTreeMap::new();
         let mut latest_prices: Option<BTreeMap<String, ModelPrice>> = None;
         let mut usage_request: Option<UsagePeriod> = None;
         remember_change(&mut changes, &first);
@@ -333,8 +333,8 @@ pub fn run_loop<Tz>(
                 }
             }
         }
-        if let Some(windows) = latest_limits {
-            source.set_limits(windows);
+        for (provider, windows) in latest_limits {
+            source.set_limits(provider, windows);
         }
         if let Some(overrides) = latest_prices {
             source.set_price_overrides(overrides);

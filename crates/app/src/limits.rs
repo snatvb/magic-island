@@ -12,6 +12,7 @@ use chrono::{DateTime, Utc};
 use crate::platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
 use magic_island_core::agent::{LimitsProbe, ProbeCommand};
 use magic_island_core::limits::{LimitWindow, LimitsCache, LimitsError};
+use magic_island_core::session::Provider;
 
 use crate::data::DataEvent;
 
@@ -36,6 +37,7 @@ impl Default for FetchTimings {
 
 #[derive(Clone)]
 pub struct LimitsSource {
+    pub provider: Provider,
     pub probe: Arc<dyn LimitsProbe>,
 }
 
@@ -191,11 +193,12 @@ pub fn read_fake_limits(path: &Path, probe: &dyn LimitsProbe) -> Result<Vec<Limi
 pub fn read_first_fake_limits(
     path: &Path,
     sources: &[LimitsSource],
-) -> Result<Vec<LimitWindow>, String> {
+) -> Result<(Provider, Vec<LimitWindow>), String> {
     let first = sources
         .first()
         .ok_or_else(|| "no agent reports limits".to_string())?;
-    read_fake_limits(path, first.probe.as_ref())
+    let windows = read_fake_limits(path, first.probe.as_ref())?;
+    Ok((first.provider, windows))
 }
 
 struct Watched {
@@ -228,7 +231,10 @@ pub fn spawn_limits_thread(
                 }
                 fetching(false);
                 for entry in &watched {
-                    let event = DataEvent::Limits(entry.cache.current(now));
+                    let event = DataEvent::Limits {
+                        provider: entry.source.provider,
+                        windows: entry.cache.current(now),
+                    };
                     if sink.send(event).is_err() {
                         return;
                     }
