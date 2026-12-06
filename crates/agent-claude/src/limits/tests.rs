@@ -1,5 +1,6 @@
 use super::*;
 use std::env;
+#[cfg(unix)]
 use std::fs;
 
 const RESETS_OK: &str = "2026-12-01T12:00:00+00:00";
