@@ -1,10 +1,10 @@
 use std::fmt::Write as _;
 
 use chrono::SecondsFormat;
-use magic_island_core::island::{IslandSnapshot, LimitBar};
+use magic_island_core::island::{IslandSnapshot, LimitBar, LimitRing};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 
-pub(super) fn kind_name(kind: &LimitKind) -> String {
+fn kind_name(kind: &LimitKind) -> String {
     match kind {
         LimitKind::FiveHour => "five-hour".to_string(),
         LimitKind::SevenDay => "seven-day".to_string(),
@@ -36,5 +36,21 @@ fn verdict_name(verdict: &PaceVerdict) -> &'static str {
         PaceVerdict::Ahead => "ahead",
         PaceVerdict::OnTrack => "on-track",
         PaceVerdict::Under => "under",
+    }
+}
+
+pub(super) fn render_ring(text: &mut String, ring: &LimitRing) {
+    let _ = writeln!(
+        text,
+        "ring {} used={:.1}",
+        kind_name(&ring.kind),
+        ring.used_percent
+    );
+}
+
+pub(super) fn side_line(ring: Option<&LimitRing>) -> String {
+    match ring {
+        Some(ring) => format!("{} used={:.1}", kind_name(&ring.kind), ring.used_percent),
+        None => "-".to_string(),
     }
 }
