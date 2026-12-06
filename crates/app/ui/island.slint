@@ -210,13 +210,6 @@ export component IslandWindow inherits Window {
             height: root.separator-height + root.panel-height;
             visible: root.expansion > root.panel-reveal;
             opacity: clamp((root.expansion - 0.3) / 0.7, 0, 1);
-            Rectangle {
-                x: root.panel-padding;
-                y: root.details-below ? 0px : parent.height - self.height;
-                width: parent.width - root.panel-padding * 2;
-                height: root.separator-height;
-                background: Theme.fill;
-            }
             panel := IslandPanel {
                 x: 0px;
                 y: root.details-below ? root.separator-height : 0px;
