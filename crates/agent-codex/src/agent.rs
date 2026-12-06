@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 
+use crate::names::{ThreadNames, index_path};
 use crate::store::CodexStore;
 use magic_island_core::agent::{
     Agent, AgentError, ChangeFilter, ChangeKind, ReadReport, ReadWindow, WatchSpec,
@@ -36,6 +37,7 @@ pub(crate) fn rollout_paths(root: &Path, since: SystemTime) -> Result<Vec<PathBu
 pub struct CodexAgent {
     home: PathBuf,
     store: CodexStore,
+    names: ThreadNames,
     failed_reads: HashSet<PathBuf>,
 }
 
@@ -44,6 +46,7 @@ impl CodexAgent {
         CodexAgent {
             home,
             store: CodexStore::new(),
+            names: ThreadNames::default(),
             failed_reads: HashSet::new(),
         }
     }
@@ -62,6 +65,20 @@ impl CodexAgent {
     fn ingest_logged(&mut self, path: &Path) {
         let outcome = self.store.ingest(path);
         self.note_log_read(path, outcome);
+    }
+
+    fn apply_thread_names(&mut self) {
+        let _ = self.names.read(&index_path(&self.home));
+        let ids: Vec<String> = self
+            .store
+            .sessions()
+            .map(|session| session.id().to_string())
+            .collect();
+        for id in &ids {
+            if let Some(name) = self.names.name(id) {
+                self.store.apply_name(id, name);
+            }
+        }
     }
 }
 
@@ -112,6 +129,7 @@ impl Agent for CodexAgent {
         for path in &paths {
             self.ingest_logged(path);
         }
+        self.apply_thread_names();
         Ok(ReadReport {
             files: paths.len(),
             sessions: None,
@@ -123,6 +141,7 @@ impl Agent for CodexAgent {
         for path in &rollouts {
             self.ingest_logged(path);
         }
+        self.apply_thread_names();
         rollouts.len()
     }
 

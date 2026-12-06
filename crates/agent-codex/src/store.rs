@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 
 use crate::CodexLog;
 use crate::record::{CodexMeta, CodexRecord, parse_line};
-use magic_island_core::session::{Lane, Provider, Session, SubagentMeta};
+use magic_island_core::session::{Lane, Provider, Session, SessionEvent, SubagentMeta};
 use magic_island_core::tail::LineTail;
 
 const ROLLOUT_PREFIX: &str = "rollout-";
@@ -189,6 +189,19 @@ impl CodexStore {
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
         self.sessions.values().map(|tracked| &tracked.session)
+    }
+
+    pub fn apply_name(&mut self, id: &str, name: &str) -> bool {
+        match self.sessions.get_mut(id) {
+            Some(tracked) => {
+                tracked.session.apply_event(SessionEvent::Title {
+                    lane: Lane::Main,
+                    title: name.to_string(),
+                });
+                true
+            }
+            None => false,
+        }
     }
 
     pub fn take_session(&mut self, id: &str) -> Option<Session> {
