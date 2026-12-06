@@ -64,7 +64,7 @@ impl AppWindowSlot {
         };
         window.set_page(page);
         (self.policy)(ActivationPolicy::for_window(true));
-        show_in_front(window.window());
+        show_in_front(window);
         became_visible(window, page, &self.usage, &self.settings);
     }
 
