@@ -1056,6 +1056,8 @@ mod tests {
             table.tiers(),
             BTreeMap::from([
                 ("claude-haiku-5-5".to_string(), 100_000),
+                ("gpt-6.1-sol".to_string(), 272_000),
+                ("gpt-6.2-sol".to_string(), 272_000),
                 ("qwen3.8-flash-next".to_string(), 200_000),
             ])
         );

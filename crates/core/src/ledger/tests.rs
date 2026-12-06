@@ -522,7 +522,11 @@ fn tiers_lists_the_built_in_long_context_thresholds() {
     let prices = PriceTable::embedded();
     assert_eq!(
         prices.tiers(),
-        BTreeMap::from([(HAIKU.to_string(), 100_000)])
+        BTreeMap::from([
+            (HAIKU.to_string(), 100_000),
+            ("gpt-6.1-sol".to_string(), 272_000),
+            ("gpt-6.2-sol".to_string(), 272_000),
+        ])
     );
     assert!(prices.long_context(HAIKU, &usage(120_000, 0)));
     assert!(!prices.long_context(HAIKU, &usage(100_000, 0)));
