@@ -15,6 +15,9 @@ mod config;
 mod data;
 mod display_watch;
 mod drag;
+mod drag_hint;
+#[cfg(test)]
+mod drag_hint_tests;
 #[cfg(test)]
 mod dropdown;
 mod dump;
@@ -115,6 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let save_to = config::save_target(config::settings_file(&options), &loaded);
     let settings = Rc::new(RefCell::new(loaded.settings.clone()));
+    drag_hint::wire(&island, settings.clone(), save_to.clone());
     drag::wire_drag(&island, placed.clone(), settings.clone(), save_to.clone());
     let user_hidden = Rc::new(Cell::new(false));
     let _display_timer = display_watch::watch_display(

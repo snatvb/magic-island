@@ -64,6 +64,7 @@ fn sample() -> Settings {
         outer_ring: OuterRing::FiveHour,
         time_mark: TimeMark::On,
         show_speed: false,
+        drag_hint_seen: false,
         island_speed_mode: IslandSpeedMode::Throughput,
         island_speed_window: SpeedWindow::M1,
         row_speed_window: SpeedWindow::M5,
@@ -187,6 +188,7 @@ monitor = "\\\\.\\DISPLAY1""#,
         }
     );
     assert!(settings.prices.is_empty());
+    assert!(!settings.drag_hint_seen);
     assert_eq!(
         settings.session_filters,
         Settings::default().session_filters
@@ -275,6 +277,7 @@ fn rich_settings_round_trip() {
         outer_ring: OuterRing::FiveHour,
         time_mark: TimeMark::Off,
         show_speed: true,
+        drag_hint_seen: true,
         island_speed_mode: IslandSpeedMode::Combined,
         island_speed_window: SpeedWindow::S30,
         row_speed_window: SpeedWindow::M2,

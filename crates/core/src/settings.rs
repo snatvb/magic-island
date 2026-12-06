@@ -94,6 +94,8 @@ pub struct Settings {
     pub time_mark: TimeMark,
     #[serde(default)]
     pub show_speed: bool,
+    #[serde(default)]
+    pub drag_hint_seen: bool,
     #[serde(default, serialize_with = "serialize_choice")]
     pub island_speed_mode: IslandSpeedMode,
     #[serde(default, serialize_with = "serialize_choice")]
@@ -143,6 +145,8 @@ struct RawSettings {
     #[serde(default)]
     show_speed: Option<toml::Value>,
     #[serde(default)]
+    drag_hint_seen: Option<toml::Value>,
+    #[serde(default)]
     island_speed_mode: Option<toml::Value>,
     #[serde(default)]
     island_speed_window: Option<toml::Value>,
@@ -169,7 +173,7 @@ fn font_name(value: Option<&toml::Value>) -> Option<String> {
         .map(str::to_string)
 }
 
-fn show_speed_flag(value: Option<&toml::Value>) -> bool {
+fn bool_flag(value: Option<&toml::Value>) -> bool {
     value.and_then(toml::Value::as_bool).unwrap_or(false)
 }
 
@@ -202,7 +206,8 @@ impl From<RawSettings> for Settings {
             limit_ring: LimitRingMode::read(raw.limit_ring.as_ref()).unwrap_or_default(),
             outer_ring: OuterRing::read(raw.outer_ring.as_ref()).unwrap_or_default(),
             time_mark: TimeMark::read(raw.time_mark.as_ref()).unwrap_or_default(),
-            show_speed: show_speed_flag(raw.show_speed.as_ref()),
+            show_speed: bool_flag(raw.show_speed.as_ref()),
+            drag_hint_seen: bool_flag(raw.drag_hint_seen.as_ref()),
             island_speed_mode: IslandSpeedMode::read(raw.island_speed_mode.as_ref())
                 .unwrap_or_default(),
             island_speed_window: SpeedWindow::read(raw.island_speed_window.as_ref())
@@ -247,6 +252,7 @@ impl Default for Settings {
             outer_ring: OuterRing::default(),
             time_mark: TimeMark::On,
             show_speed: false,
+            drag_hint_seen: false,
             island_speed_mode: IslandSpeedMode::default(),
             island_speed_window: ISLAND_SPEED_DEFAULT,
             row_speed_window: ROW_SPEED_DEFAULT,
