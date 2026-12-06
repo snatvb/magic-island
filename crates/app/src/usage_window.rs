@@ -11,7 +11,7 @@ use magic_island_core::session::Provider;
 use magic_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::bridge::{LOW_LEFT, bar_kind, format_reset, provider_key, shown_left};
+use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left};
 use crate::data::DataEvent;
 use crate::{
     AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, Theme, UsageAgent, UsageEntry,
@@ -340,13 +340,6 @@ fn chart_title(period: UsagePeriod, tokens: bool) -> &'static str {
     }
 }
 
-fn provider_name(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "Claude",
-        Provider::OpenCode => "OpenCode",
-    }
-}
-
 fn provider_colour(palette: &Palette, provider: Provider) -> slint::Color {
     match provider {
         Provider::Claude => palette.claude,
@@ -411,7 +404,7 @@ fn provider_value(point: &UsagePoint, provider: Provider, tokens: bool) -> Optio
 }
 
 fn charted_providers(report: &UsageReport) -> Vec<Provider> {
-    [Provider::Claude, Provider::OpenCode]
+    Provider::ALL
         .into_iter()
         .filter(|provider| {
             report
@@ -719,8 +712,8 @@ pub(crate) fn chart_tip(report: &UsageReport, index: i32, tokens: bool) -> Optio
         rows: values
             .iter()
             .map(|(provider, value)| ChartTipRow {
-                provider: SharedString::from(provider_key(*provider)),
-                name: SharedString::from(provider_name(*provider)),
+                provider: SharedString::from(provider.key()),
+                name: SharedString::from(provider.name()),
                 amount: SharedString::from(shown(*value).as_str()),
             })
             .collect(),
@@ -781,7 +774,7 @@ fn agent_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usag
                 share.share_percent
             });
             UsageAgent {
-                name: SharedString::from(provider_name(share.provider)),
+                name: SharedString::from(share.provider.name()),
                 amount: SharedString::from(if tokens { &count } else { &money }.as_str()),
                 secondary: SharedString::from(
                     if tokens {

@@ -1,4 +1,5 @@
 mod empty_text;
+mod icons;
 mod mark_edge;
 
 use super::*;
@@ -7,6 +8,7 @@ use crate::{BarView, OdometerGlyph};
 use chrono::TimeDelta;
 use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
+use magic_island_core::session::Provider;
 use magic_island_core::settings::{Choice, LimitRingMode, OuterRing};
 use magic_island_core::spring::SpringValue;
 use std::collections::BTreeSet;
@@ -1163,7 +1165,7 @@ fn running_view_showing(speed: &str) -> CollapsedView {
         amount: "$46.18".to_string(),
         speed: speed.to_string(),
         count: 2,
-        providers: vec![provider_key(Provider::Claude).to_string()],
+        providers: vec![Provider::Claude.key().to_string()],
         ring_visible: true,
         has_inner: false,
         outer_ring: Some(ring_view(37.5)),
@@ -2240,7 +2242,7 @@ fn speed_that_rounds_up_to_a_thousand_is_written_in_k() {
 
 #[test]
 fn provider_key_names_claude() {
-    assert_eq!(provider_key(Provider::Claude), "claude");
+    assert_eq!(Provider::Claude.key(), "claude");
 }
 
 fn utc(instant: &str) -> DateTime<Utc> {

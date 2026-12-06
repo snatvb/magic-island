@@ -188,10 +188,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         let week_agent_tokens: u64 = week_tokens.iter().map(|(_, tokens)| tokens).sum();
         today_usd += today;
         week_usd += week;
-        let agent = match session.provider() {
-            Provider::Claude => "Claude",
-            Provider::OpenCode => "OpenCode",
-        };
+        let agent = session.provider().name();
         add_agent_share(&mut today_by_agent, agent, today, today_agent_tokens);
         add_agent_share(&mut week_by_agent, agent, week, week_agent_tokens);
         add_model_shares(&mut today_by_model, prices, &today_shares);

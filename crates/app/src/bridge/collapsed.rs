@@ -3,7 +3,7 @@ use magic_island_core::money::format_usd;
 use magic_island_core::session::Provider;
 use magic_island_core::settings::{IslandSpeedMode, LimitRingMode, OuterRing, TimeMark};
 
-use super::{RingView, provider_key, ring_marked, ring_view, speed_amount, usd_text};
+use super::{RingView, ring_marked, ring_view, speed_amount, usd_text};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollapsedView {
@@ -61,7 +61,7 @@ pub fn collapsed_view(
             *count as i32,
             providers
                 .iter()
-                .map(|provider| provider_key(*provider).to_string())
+                .map(|provider| provider.key().to_string())
                 .collect(),
         ),
         Collapsed::Idle { usd } => (false, usd_text(*usd), 0, Vec::new()),
@@ -116,7 +116,7 @@ pub fn demo_view(step: u32) -> CollapsedView {
         },
         count: if running { 2 } else { 0 },
         providers: if running {
-            vec![provider_key(Provider::Claude).to_string()]
+            vec![Provider::Claude.key().to_string()]
         } else {
             Vec::new()
         },

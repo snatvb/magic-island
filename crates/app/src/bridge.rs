@@ -9,7 +9,6 @@ use magic_island_core::island::IslandSnapshot;
 use magic_island_core::money::format_usd;
 use magic_island_core::motion::Side;
 use magic_island_core::period::Period;
-use magic_island_core::session::Provider;
 use magic_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
     SpeedWindow, TimeMark,
@@ -39,13 +38,6 @@ pub fn empty_rows_text(period: Period) -> &'static str {
         Period::Hours24 => "No sessions in the last 24 hours",
         Period::Days7 => "No sessions in the last 7 days",
         Period::Days30 => "No sessions in the last 30 days",
-    }
-}
-
-pub fn provider_key(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "claude",
-        Provider::OpenCode => "opencode",
     }
 }
 
