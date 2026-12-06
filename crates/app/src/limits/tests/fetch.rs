@@ -24,9 +24,9 @@ fn a_grandchild_holding_stdout_is_killed_on_timeout() {
         exit_grace: Duration::from_secs(1),
     };
     let started = Instant::now();
-    let error = fetch_usage(&command, timings).expect_err("no answer arrives");
+    let error = fetch_claude(&command, timings).expect_err("no answer arrives");
 
-    assert!(matches!(error, FetchError::Timeout), "{error:?}");
+    assert!(matches!(error, FetchError::Timeout(_)), "{error:?}");
     assert!(
         started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
         "{:?}",
@@ -57,7 +57,7 @@ fn an_answer_with_a_grandchild_holding_stdout_ends_the_tree() {
 
     let timings = FetchTimings::default();
     let started = Instant::now();
-    let windows = fetch_usage(&command, timings).expect("an answer arrives");
+    let windows = fetch_claude(&command, timings).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     assert!(
@@ -88,7 +88,7 @@ fn an_answer_with_spaces_after_the_type_colon_is_taken() {
     );
     let mut leftovers = Leftovers::new();
 
-    let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     let child_pid = started_pid(&dir);
@@ -111,7 +111,7 @@ fn a_noise_line_naming_control_response_is_not_the_answer() {
     );
     let mut leftovers = Leftovers::new();
 
-    let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     let child_pid = started_pid(&dir);
@@ -135,7 +135,7 @@ fn a_child_that_leaves_on_its_own_writes_its_exit_note() {
     );
     let mut leftovers = Leftovers::new();
 
-    let windows = fetch_usage(
+    let windows = fetch_claude(
         &command,
         FetchTimings {
             response: Duration::from_secs(30),
@@ -169,7 +169,7 @@ fn the_reader_keeps_draining_after_the_answer_so_the_child_never_blocks() {
     );
     let mut leftovers = Leftovers::new();
 
-    let windows = fetch_usage(
+    let windows = fetch_claude(
         &command,
         FetchTimings {
             response: Duration::from_secs(30),
@@ -203,7 +203,7 @@ fn fetch_writes_the_request_reads_the_answer_and_exits_cleanly() {
         ],
     );
 
-    let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     let request = fs::read_to_string(&request_file).expect("the request was saved");
@@ -227,9 +227,9 @@ fn a_silent_cli_times_out_and_is_killed() {
         exit_grace: Duration::from_secs(1),
     };
     let started = Instant::now();
-    let error = fetch_usage(&command, timings).expect_err("no answer arrives");
+    let error = fetch_claude(&command, timings).expect_err("no answer arrives");
 
-    assert!(matches!(error, FetchError::Timeout), "{error:?}");
+    assert!(matches!(error, FetchError::Timeout(_)), "{error:?}");
     assert!(
         started.elapsed() < timings.response + timings.exit_grace + Duration::from_secs(3),
         "{:?}",
@@ -257,7 +257,7 @@ fn an_answer_is_returned_even_when_the_cli_refuses_to_exit() {
         exit_grace: Duration::from_secs(1),
     };
     let started = Instant::now();
-    let windows = fetch_usage(&command, timings).expect("an answer arrives");
+    let windows = fetch_claude(&command, timings).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     assert!(
@@ -274,10 +274,10 @@ fn a_cli_that_quits_without_printing_gives_no_response() {
     let dir = TempDir::new("quit");
     let command = fake(&dir, "quit", &[Step::ReadRequest]);
 
-    let error = fetch_usage(&command, FetchTimings::default())
+    let error = fetch_claude(&command, FetchTimings::default())
         .expect_err("the cli quits without an answer");
 
-    assert!(matches!(error, FetchError::NoResponse), "{error:?}");
+    assert!(matches!(error, FetchError::NoResponse(_)), "{error:?}");
     assert_gone(started_pid(&dir));
 }
 
@@ -296,7 +296,7 @@ fn an_error_control_response_is_invalid() {
         ],
     );
 
-    let error = fetch_usage(&command, FetchTimings::default())
+    let error = fetch_claude(&command, FetchTimings::default())
         .expect_err("the answer is an error response");
 
     assert!(matches!(error, FetchError::Invalid(_)), "{error:?}");
@@ -306,16 +306,16 @@ fn an_error_control_response_is_invalid() {
 #[test]
 fn a_missing_program_reports_spawn_failure() {
     let dir = TempDir::new("missing");
-    let command = UsageCommand {
+    let command = ProbeCommand {
         program: dir.path.join("missing.exe"),
         args: Vec::new(),
         working_dir: dir.path.clone(),
     };
 
     let error =
-        fetch_usage(&command, FetchTimings::default()).expect_err("the program does not exist");
+        fetch_claude(&command, FetchTimings::default()).expect_err("the program does not exist");
 
-    assert!(matches!(error, FetchError::Spawn(_)), "{error:?}");
+    assert!(matches!(error, FetchError::Spawn(..)), "{error:?}");
 }
 
 #[cfg(windows)]
@@ -335,7 +335,7 @@ fn the_child_gets_no_console_window() {
     );
     let mut leftovers = Leftovers::new();
 
-    let windows = fetch_usage(&command, FetchTimings::default()).expect("an answer arrives");
+    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     let reported = fs::read_to_string(&console).expect("the child reported its console");

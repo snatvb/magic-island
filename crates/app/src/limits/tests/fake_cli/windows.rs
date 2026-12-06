@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{Step, TempDir};
-use crate::limits::UsageCommand;
+use magic_island_core::agent::ProbeCommand;
 
-pub fn command(dir: &TempDir, name: &str, steps: &[Step]) -> UsageCommand {
+pub fn command(dir: &TempDir, name: &str, steps: &[Step]) -> ProbeCommand {
     let script = dir.path.join(format!("{name}.ps1"));
     let pid_log = format!(
         "Set-Content -Path {} -Value $PID",
@@ -14,7 +14,7 @@ pub fn command(dir: &TempDir, name: &str, steps: &[Step]) -> UsageCommand {
     let mut lines = vec![pid_log];
     lines.extend(steps.iter().map(render));
     fs::write(&script, lines.join("\n") + "\n").unwrap();
-    UsageCommand {
+    ProbeCommand {
         program: PathBuf::from("powershell.exe"),
         args: [
             "-NoProfile",

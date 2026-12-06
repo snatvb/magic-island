@@ -6,6 +6,8 @@ use magic_island_core::settings::Settings;
 
 use super::{environment, logs_root, opencode_db};
 use crate::cli::Options;
+use crate::limits::LimitsSource;
+use crate::platform::HOME_VAR;
 use magic_island_agent_opencode::OpenCodeSpec;
 
 pub(super) fn agent_specs(
@@ -14,10 +16,9 @@ pub(super) fn agent_specs(
 ) -> Result<Vec<Arc<dyn AgentSpec>>, String> {
     let root = logs_root(options.logs_dir.as_deref(), environment)
         .ok_or("cannot find the Claude logs folder; pass --logs-dir")?;
-    let mut specs: Vec<Arc<dyn AgentSpec>> = vec![Arc::new(ClaudeSpec::new(
-        root,
-        settings.session_filters.clone(),
-    ))];
+    let mut specs: Vec<Arc<dyn AgentSpec>> = vec![Arc::new(
+        ClaudeSpec::new(root, settings.session_filters.clone()).with_home_var(HOME_VAR),
+    )];
     if let Some(db) = opencode_db(
         options.opencode_db.as_deref(),
         options.logs_dir.as_deref(),
@@ -26,4 +27,15 @@ pub(super) fn agent_specs(
         specs.push(Arc::new(OpenCodeSpec::new(db)));
     }
     Ok(specs)
+}
+
+pub fn limit_sources(options: &Options, settings: &Settings) -> Vec<LimitsSource> {
+    let Ok(specs) = agent_specs(options, settings) else {
+        return Vec::new();
+    };
+    specs
+        .iter()
+        .filter_map(|spec| spec.limits())
+        .map(|probe| LimitsSource { probe })
+        .collect()
 }

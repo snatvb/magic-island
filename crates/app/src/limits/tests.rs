@@ -2,29 +2,71 @@ use super::*;
 use std::fs;
 
 use fake_cli::TempDir;
+use magic_island_agent_claude::{ClaudeLimits, USAGE_REQUEST, parse_claude_usage};
 
 mod fake_cli;
 mod fetch;
-mod find;
 mod threads;
 
-const ANSWER: &str = include_str!("../../../core/tests/fixtures/claude/get_usage.json");
+const ANSWER: &str = include_str!("../../../agent-claude/tests/fixtures/get_usage.json");
 
 fn fixture_windows() -> Vec<LimitWindow> {
     parse_claude_usage(ANSWER).expect("the fixture parses")
 }
 
-#[test]
-fn the_refresh_interval_is_five_minutes() {
-    assert_eq!(REFRESH_EVERY, Duration::from_secs(300));
+struct FakeProbe {
+    locate: Box<dyn Fn() -> Option<ProbeCommand> + Send + Sync>,
+    claude: ClaudeLimits,
+}
+
+impl FakeProbe {
+    fn new(locate: impl Fn() -> Option<ProbeCommand> + Send + Sync + 'static) -> FakeProbe {
+        FakeProbe {
+            locate: Box::new(locate),
+            claude: ClaudeLimits::new("HOME"),
+        }
+    }
+}
+
+impl LimitsProbe for FakeProbe {
+    fn name(&self) -> &str {
+        self.claude.name()
+    }
+
+    fn command(&self) -> Option<ProbeCommand> {
+        (self.locate)()
+    }
+
+    fn requests(&self) -> Vec<String> {
+        self.claude.requests()
+    }
+
+    fn is_answer(&self, line: &str) -> bool {
+        self.claude.is_answer(line)
+    }
+
+    fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
+        self.claude.parse(line)
+    }
+}
+
+fn source(locate: impl Fn() -> Option<ProbeCommand> + Send + Sync + 'static) -> LimitsSource {
+    LimitsSource {
+        probe: Arc::new(FakeProbe::new(locate)),
+    }
+}
+
+fn fetch_claude(
+    command: &ProbeCommand,
+    timings: FetchTimings,
+) -> Result<Vec<LimitWindow>, FetchError> {
+    let probe: Arc<dyn LimitsProbe> = Arc::new(ClaudeLimits::new("HOME"));
+    fetch_usage(&probe, command, timings)
 }
 
 #[test]
-fn the_usage_request_asks_for_get_usage() {
-    assert_eq!(
-        USAGE_REQUEST,
-        r#"{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}"#
-    );
+fn the_refresh_interval_is_five_minutes() {
+    assert_eq!(REFRESH_EVERY, Duration::from_secs(300));
 }
 
 #[test]
@@ -35,45 +77,21 @@ fn the_default_timings_are_thirty_seconds_and_five() {
 }
 
 #[test]
-fn the_claude_command_carries_the_usage_flags() {
-    let command = UsageCommand::claude(
-        PathBuf::from("C:\\bin\\claude.exe"),
-        PathBuf::from("D:\\tmp"),
-    );
-    assert_eq!(command.program, PathBuf::from("C:\\bin\\claude.exe"));
-    assert_eq!(command.working_dir, PathBuf::from("D:\\tmp"));
-    assert_eq!(
-        command.args,
-        vec![
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--tools",
-            "",
-        ]
-    );
-}
-
-#[test]
 fn every_error_text_is_the_promised_one() {
     assert_eq!(
-        FetchError::NotFound.to_string(),
+        FetchError::NotFound(format!("claude{}", std::env::consts::EXE_SUFFIX)).to_string(),
         format!("claude{} not found", std::env::consts::EXE_SUFFIX)
     );
     assert_eq!(
-        FetchError::Spawn(io::Error::other("boom")).to_string(),
+        FetchError::Spawn("claude".to_string(), io::Error::other("boom")).to_string(),
         "cannot start claude: boom"
     );
     assert_eq!(
-        FetchError::NoResponse.to_string(),
+        FetchError::NoResponse("claude".to_string()).to_string(),
         "claude exited without a usage answer"
     );
     assert_eq!(
-        FetchError::Timeout.to_string(),
+        FetchError::Timeout("claude".to_string()).to_string(),
         "claude gave no usage answer in time"
     );
     let parse_error = parse_claude_usage("not json").expect_err("not json fails to parse");
@@ -96,9 +114,9 @@ fn an_unparsable_answer_is_reported_without_the_answer_text() {
 #[test]
 fn read_fake_limits_parses_the_fixture_file() {
     let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/claude/get_usage.json");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-claude/tests/fixtures/get_usage.json");
 
-    let windows = read_fake_limits(&path).expect("the fixture reads");
+    let windows = read_fake_limits(&path, &ClaudeLimits::new("HOME")).expect("the fixture reads");
 
     assert_eq!(windows, fixture_windows());
 }
@@ -108,7 +126,8 @@ fn read_fake_limits_names_a_missing_file() {
     let dir = TempDir::new("fake-missing");
     let path = dir.path.join("absent.json");
 
-    let error = read_fake_limits(&path).expect_err("the file does not exist");
+    let error =
+        read_fake_limits(&path, &ClaudeLimits::new("HOME")).expect_err("the file does not exist");
 
     assert!(error.contains(&path.display().to_string()), "{error}");
 }
@@ -119,7 +138,8 @@ fn read_fake_limits_names_an_unparsable_file() {
     let path = dir.path.join("usage.json");
     fs::write(&path, "not json").unwrap();
 
-    let error = read_fake_limits(&path).expect_err("not json does not parse");
+    let error =
+        read_fake_limits(&path, &ClaudeLimits::new("HOME")).expect_err("not json does not parse");
 
     assert!(error.contains(&path.display().to_string()), "{error}");
 }

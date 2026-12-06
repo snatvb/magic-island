@@ -7,9 +7,9 @@ mod save;
 mod test_support;
 
 pub(crate) use atomic::write_atomically;
-pub use carry_over::carry_over_old_data;
 pub use paths::*;
 pub use save::*;
+pub use {agents::limit_sources, carry_over::carry_over_old_data};
 
 use std::path::Path;
 

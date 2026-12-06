@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 
+use crate::limits::{LimitWindow, LimitsError};
 use crate::session::{Provider, Session};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,21 @@ impl fmt::Display for AgentError {
 
 impl std::error::Error for AgentError {}
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbeCommand {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub working_dir: PathBuf,
+}
+
+pub trait LimitsProbe: Send + Sync {
+    fn name(&self) -> &str;
+    fn command(&self) -> Option<ProbeCommand>;
+    fn requests(&self) -> Vec<String>;
+    fn is_answer(&self, line: &str) -> bool;
+    fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError>;
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct History {
     pub absent: bool,
@@ -36,6 +52,9 @@ pub trait AgentSpec: Send + Sync {
         visit: &mut dyn FnMut(&Session),
     ) -> Result<History, AgentError>;
     fn open(&self) -> Box<dyn Agent>;
+    fn limits(&self) -> Option<Arc<dyn LimitsProbe>> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
