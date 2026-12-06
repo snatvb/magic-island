@@ -33,6 +33,7 @@ fn only_two_or_more_agent_groups_get_a_header_each() {
     let one = panel_of(vec![group(Provider::Claude, LimitKind::FiveHour)]);
     assert!(!one.labelled);
     assert_eq!(one.groups.len(), 1);
+    assert_eq!(one.groups[0].bars[0].label, "Claude 5h");
     let two = panel_of(vec![
         group(Provider::Claude, LimitKind::FiveHour),
         group(Provider::Codex, LimitKind::Month),
@@ -46,8 +47,8 @@ fn only_two_or_more_agent_groups_get_a_header_each() {
     assert_eq!(
         headers,
         [
-            (Provider::Claude, "Claude 5h".into()),
-            (Provider::Codex, "Codex 30d".into()),
+            (Provider::Claude, "5h".into()),
+            (Provider::Codex, "30d".into()),
         ]
     );
 }

@@ -241,7 +241,7 @@ export component IslandPanel inherits VerticalLayout {
         color: Theme.secondary;
         font-size: 13px;
     }
-    Rectangle { height: 1px; background: Theme.fill; }
+    Rectangle { height: 4px; }
     for group in root.limit-groups : VerticalLayout {
         spacing: 6px;
         if root.limits-labelled : AgentLabel {
@@ -255,7 +255,7 @@ export component IslandPanel inherits VerticalLayout {
         color: Theme.secondary;
         font-size: 12px;
     }
-    Rectangle { height: 1px; background: Theme.fill; }
+    Rectangle { height: 4px; }
     if root.shares-visible : SharesRow {
         spacing: root.shares-spacing;
         model-slices: root.model-slices;
