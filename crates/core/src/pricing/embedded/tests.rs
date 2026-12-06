@@ -106,6 +106,36 @@ fn embedded_openai_prices() {
             },
         },
         Case {
+            model: "openai/gpt-6-sol",
+            usage: TokenUsage {
+                input: 100_000,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+            expected: Expected::Priced {
+                usd: 0.20,
+                source: PriceSource::Family,
+            },
+        },
+        Case {
+            model: "upstage/solar-pro-2",
+            usage: TokenUsage {
+                input: MILLION,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+            expected: Expected::Unknown,
+        },
+        Case {
+            model: "console-coder",
+            usage: TokenUsage {
+                input: MILLION,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+            expected: Expected::Unknown,
+        },
+        Case {
             model: "codex-auto-review",
             usage: TokenUsage {
                 input: MILLION,
