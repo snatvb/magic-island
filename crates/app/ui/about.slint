@@ -21,7 +21,12 @@ component AboutButton inherits Rectangle {
     horizontal-stretch: 1;
     height: 32px;
     border-radius: 8px;
-    background: touch.has-hover ? Theme.separator : Theme.fill;
+    background: touch.pressed
+        ? Theme.pressed
+        : touch.has-hover
+            ? Theme.separator
+            : Theme.fill;
+    animate background { duration: Theme.press-time; easing: ease-out; }
     Text {
         width: 100%;
         height: 100%;
@@ -48,6 +53,12 @@ component AboutRow inherits Rectangle {
     in property <bool> linked;
     callback clicked();
     height: 44px;
+    background: touch.pressed
+        ? Theme.fill
+        : touch.has-hover
+            ? Theme.fill.with-alpha(Theme.hover-alpha)
+            : transparent;
+    animate background { duration: Theme.press-time; easing: ease-out; }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -67,7 +78,7 @@ component AboutRow inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    TouchArea {
+    touch := TouchArea {
         width: 100%;
         height: 100%;
         enabled: root.linked;
@@ -302,6 +313,76 @@ export component AboutPage inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+}
+
+export component AboutProbe inherits Window {
+    width: 420px;
+    height: 260px;
+    background: Theme.ground;
+    callback button-clicked();
+    callback install-clicked();
+    callback row-clicked();
+    out property <length> install-x: install.absolute-position.x;
+    out property <length> install-y: install.absolute-position.y;
+    out property <length> install-right: install.absolute-position.x + install.width;
+    out property <length> install-height: install.height;
+    out property <length> dead-x: dead.absolute-position.x;
+    out property <length> dead-y: dead.absolute-position.y;
+    out property <length> dead-right: dead.absolute-position.x + dead.width;
+    out property <length> dead-height: dead.height;
+    button := AboutButton {
+        x: 30px;
+        y: 20px;
+        width: 200px;
+        label: "Report";
+        clicked => {
+            root.button-clicked();
+        }
+    }
+    install := UpdateButton {
+        x: 260px;
+        y: 26px;
+        label: "Update";
+        reveal: 1;
+        clicked => {
+            root.install-clicked();
+        }
+    }
+    dead := UpdateButton {
+        x: 260px;
+        y: 70px;
+        label: "Update";
+        reveal: 1;
+        enabled: false;
+        clicked => {
+            root.install-clicked();
+        }
+    }
+    card := Rectangle {
+        x: 30px;
+        y: 120px;
+        width: 340px;
+        height: 96px;
+        background: Theme.card;
+        border-radius: 10px;
+        clip: true;
+        linked-row := AboutRow {
+            y: 0px;
+            width: 100%;
+            label: "GitHub";
+            value: "snatvb/magic-island";
+            linked: true;
+            clicked => {
+                root.row-clicked();
+            }
+        }
+        plain-row := AboutRow {
+            y: 48px;
+            width: 100%;
+            label: "License";
+            value: "MIT";
         }
     }
 }

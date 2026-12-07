@@ -111,7 +111,14 @@ export component SegmentedChoice inherits Rectangle {
         for option[index] in root.options : Rectangle {
             horizontal-stretch: 1;
             border-radius: 6px;
-            background: index == root.selected ? Theme.card : transparent;
+            background: touch.pressed
+                ? Theme.separator
+                : index == root.selected
+                    ? Theme.card
+                    : touch.has-hover
+                        ? Theme.separator.with-alpha(Theme.hover-alpha)
+                        : transparent;
+            animate background { duration: Theme.press-time; easing: ease-out; }
             Text {
                 text: option;
                 color: index == root.selected ? Theme.label : Theme.secondary;
@@ -120,7 +127,7 @@ export component SegmentedChoice inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            TouchArea {
+            touch := TouchArea {
                 enabled: !root.dimmed;
                 mouse-cursor: root.segment-cursor;
                 clicked => {
@@ -176,6 +183,36 @@ export component LinkTextProbe inherits Window {
         enabled: false;
         clicked => {
             root.disabled-clicked();
+        }
+    }
+}
+
+export component SegmentedProbe inherits Window {
+    width: 320px;
+    height: 140px;
+    background: Theme.ground;
+    in property <int> selected;
+    in property <bool> dimmed;
+    callback chosen(int);
+    live := SegmentedChoice {
+        x: 20px;
+        y: 20px;
+        width: 280px;
+        options: ["One", "Two", "Three"];
+        selected: root.selected;
+        chosen(index) => {
+            root.chosen(index);
+        }
+    }
+    dim := SegmentedChoice {
+        x: 20px;
+        y: 88px;
+        width: 280px;
+        options: ["One", "Two", "Three"];
+        selected: root.selected;
+        dimmed: root.dimmed;
+        chosen(index) => {
+            root.chosen(index);
         }
     }
 }

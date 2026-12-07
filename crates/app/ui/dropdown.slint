@@ -20,7 +20,12 @@ export component Dropdown inherits Rectangle {
 
     height: 32px;
     border-radius: 8px;
-    background: touch.has-hover ? Theme.separator : Theme.fill;
+    background: touch.pressed
+        ? Theme.pressed
+        : touch.has-hover
+            ? Theme.separator
+            : Theme.fill;
+    animate background { duration: Theme.press-time; easing: ease-out; }
 
     function show-popup() {
         root.list-y = -min(max(0px, root.selected * root.row-height), root.max-scroll);
@@ -101,7 +106,12 @@ export component Dropdown inherits Rectangle {
                         height: root.row-height;
                         width: list.width;
                         border-radius: 6px;
-                        background: row-touch.has-hover ? Theme.fill : transparent;
+                        background: row-touch.pressed
+                            ? Theme.separator
+                            : row-touch.has-hover
+                                ? Theme.fill
+                                : transparent;
+                        animate background { duration: Theme.press-time; easing: ease-out; }
 
                         Text {
                             x: 8px;

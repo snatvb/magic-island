@@ -44,6 +44,8 @@ mod placement;
 mod platform;
 mod position;
 mod presence_driver;
+#[cfg(test)]
+mod press_feedback;
 mod ring_palette;
 mod settings_window;
 mod t3_source;

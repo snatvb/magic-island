@@ -66,21 +66,23 @@ export component IosSwitch inherits Rectangle {
     width: 51px;
     height: 31px;
     border-radius: 15.5px;
-    background: root.checked ? Theme.green : Theme.fill;
-    TouchArea {
+    property <color> lifted: root.checked ? Theme.green.brighter(10%) : Theme.separator;
+    background: touch.pressed || touch.has-hover ? root.lifted : root.checked ? Theme.green : Theme.fill;
+    touch := TouchArea {
         mouse-cursor: MouseCursor.pointer;
         clicked => {
             root.toggled(!root.checked);
         }
     }
     Rectangle {
-        width: 27px;
+        width: touch.pressed ? 33px : 27px;
         height: 27px;
         border-radius: 13.5px;
         x: root.checked ? parent.width - self.width - 2px : 2px;
         y: 2px;
         background: Theme.label;
         animate x { duration: 200ms; easing: ease-out; }
+        animate width { duration: 200ms; easing: ease-out; }
     }
     animate background { duration: 200ms; easing: ease-out; }
 }
@@ -160,15 +162,18 @@ export component PriceRow inherits VerticalLayout {
                 width: 22px;
                 height: 22px;
                 border-radius: 6px;
-                background: remove-touch.has-hover ? Theme.separator : transparent;
+                background: remove-touch.pressed
+                    ? Theme.pressed
+                    : remove-touch.has-hover
+                        ? Theme.separator
+                        : transparent;
+                animate background { duration: Theme.press-time; easing: ease-out; }
                 Text {
                     text: "×";
                     color: Theme.secondary;
                     font-size: 14px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
-                    opacity: remove-touch.pressed ? 0.6 : 1;
-                    animate opacity { duration: 100ms; easing: ease-out; }
                 }
                 remove-touch := TouchArea {
                     mouse-cursor: MouseCursor.pointer;
@@ -311,6 +316,56 @@ export component PriceRow inherits VerticalLayout {
             text: root.view.error;
             color: Theme.red;
             font-size: 12px;
+        }
+    }
+}
+
+export component SwitchProbe inherits Window {
+    width: 380px;
+    height: 220px;
+    background: Theme.ground;
+    in property <bool> off-checked;
+    in property <bool> on-checked: true;
+    callback off-toggled(bool);
+    callback on-toggled(bool);
+    callback removed(int);
+    off-switch := IosSwitch {
+        x: 20px;
+        y: 20px;
+        checked: root.off-checked;
+        toggled(value) => {
+            root.off-toggled(value);
+        }
+    }
+    on-switch := IosSwitch {
+        x: 20px;
+        y: 70px;
+        checked: root.on-checked;
+        toggled(value) => {
+            root.on-toggled(value);
+        }
+    }
+    row := PriceRow {
+        x: 20px;
+        y: 130px;
+        width: 340px;
+        height: 64px;
+        index: 3;
+        view: {
+            model: "gpt-5",
+            builtin: "12.5M prompt tokens",
+            unpriced: false,
+            custom: false,
+            fields: [],
+            error: "",
+            removable: true,
+            tier-visible: false,
+            long-context: false,
+            tier-threshold: "",
+            tier-fields: [],
+        };
+        model-removed(index) => {
+            root.removed(index);
         }
     }
 }

@@ -365,7 +365,12 @@ export component UsagePage inherits Rectangle {
                 width: 32px;
                 height: 32px;
                 border-radius: 16px;
-                background: refresh-touch.has-hover ? Theme.separator : Theme.fill;
+                background: refresh-touch.pressed
+                    ? Theme.pressed
+                    : refresh-touch.has-hover
+                        ? Theme.separator
+                        : Theme.fill;
+                animate background { duration: Theme.press-time; easing: ease-out; }
                 RefreshIcon {
                     width: 14px;
                     height: 14px;
