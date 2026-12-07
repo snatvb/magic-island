@@ -346,7 +346,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let Some(snapshot) = guard.as_ref() else {
             return;
         };
-        hover_odometers.show_expanded(&island, &hover_switches.expanded(snapshot, hover_clock()));
+        hover_odometers.flip_expanded(&island, &hover_switches.expanded(snapshot, hover_clock()));
     });
     if let Some(island_tray) = &island_tray {
         tray::wire_tray(

@@ -26,6 +26,8 @@ pub struct ExpandedView {
     pub agent_legend: Vec<LegendView>,
     pub model_total: String,
     pub agent_total: String,
+    pub model_sweeps: Vec<f64>,
+    pub agent_sweeps: Vec<f64>,
     pub share_legend_rows: i32,
 }
 
@@ -230,60 +232,26 @@ pub(super) fn ordered_shares(shares: &[Share], measure: Measure) -> Vec<&Share> 
     ordered
 }
 
-fn colour_ranks(shares: &[Share], order: Measure) -> Vec<&str> {
-    ordered_shares(shares, order)
-        .into_iter()
-        .filter(|share| measure_value(share, order) > 0.0)
-        .map(|share| share.label.as_str())
-        .collect()
-}
-
-fn palette_colours(named: &[&&Share], ranks: &[&str]) -> Vec<(u8, u8, u8)> {
-    let rank_of = |share: &Share| {
-        ranks
-            .iter()
-            .position(|label| *label == share.label)
-            .filter(|rank| *rank < MODEL_COLOURS.len())
-    };
-    let mut used = [false; MODEL_COLOURS.len()];
-    for rank in named.iter().filter_map(|share| rank_of(share)) {
-        used[rank] = true;
-    }
-    named
-        .iter()
-        .map(|share| {
-            let index = rank_of(share).unwrap_or_else(|| {
-                let free = used.iter().position(|taken| !taken).unwrap_or_default();
-                used[free] = true;
-                free
-            });
-            MODEL_COLOURS[index]
-        })
-        .collect()
-}
-
 pub(super) fn displayed_entries(
     shares: &[&Share],
     measure: Measure,
     model: bool,
-    ranks: &[&str],
 ) -> Vec<Displayed> {
     let counted: Vec<&&Share> = shares
         .iter()
         .filter(|share| measure_value(share, measure) > 0.0)
         .collect();
     let named_count = if counted.len() <= 4 { counted.len() } else { 3 };
-    let named = &counted[..named_count];
-    let mut entries: Vec<Displayed> = named
+    let mut entries: Vec<Displayed> = counted[..named_count]
         .iter()
-        .zip(palette_colours(named, ranks))
-        .map(|(share, colour)| {
+        .enumerate()
+        .map(|(index, share)| {
             let value = measure_value(share, measure);
             Displayed {
                 label: share.label.clone(),
                 value,
                 amount: amount_text(value, measure),
-                colour: entry_colour(colour, &share.label, model),
+                colour: entry_colour(MODEL_COLOURS[index], &share.label, model),
             }
         })
         .collect();
@@ -313,43 +281,175 @@ pub(super) fn percent_of(value: f64, total: f64) -> String {
     }
 }
 
-pub(super) fn ring(
+fn percent_shown(value: f64, total: f64) -> String {
+    if value <= 0.0 {
+        "0%".to_string()
+    } else {
+        percent_of(value, total)
+    }
+}
+
+pub(super) fn slices_from_sweeps(sweeps: &[f64], colours: &[(u8, u8, u8)]) -> Vec<SliceView> {
+    let mut slices = Vec::new();
+    let mut start = 0.0;
+    for (index, sweep) in sweeps.iter().enumerate() {
+        let colour = colours.get(index).copied().unwrap_or(OTHER_COLOUR);
+        if *sweep >= FULL_RING_FROM {
+            slices.push(SliceView {
+                commands: full_ring_path(),
+                colour,
+            });
+        } else if !slice_invisible(start, *sweep) {
+            slices.push(SliceView {
+                commands: sector_path(start, start + *sweep),
+                colour,
+            });
+        }
+        start += sweep;
+    }
+    slices
+}
+
+pub(super) struct RingOutput {
+    pub(super) slices: Vec<SliceView>,
+    pub(super) legend: Vec<LegendView>,
+    pub(super) sweeps: Vec<f64>,
+    pub(super) total: String,
+    pub(super) visible: bool,
+}
+
+fn blank_ring() -> RingOutput {
+    RingOutput {
+        slices: Vec::new(),
+        legend: Vec::new(),
+        sweeps: Vec::new(),
+        total: String::new(),
+        visible: false,
+    }
+}
+
+fn ring_from(
+    entries: &[Displayed],
+    shown: Measure,
+    keep_zero: bool,
+    setting_counted: usize,
+) -> RingOutput {
+    let total: f64 = entries.iter().map(|entry| entry.value).sum();
+    if entries.is_empty() || !(keep_zero || total > 0.0) {
+        return blank_ring();
+    }
+    let sweeps: Vec<f64> = entries
+        .iter()
+        .map(|entry| {
+            if total > 0.0 {
+                entry.value / total * 360.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let colours: Vec<(u8, u8, u8)> = entries.iter().map(|entry| entry.colour).collect();
+    let legend = entries
+        .iter()
+        .map(|entry| LegendView {
+            label: entry.label.clone(),
+            amount: entry.amount.clone(),
+            percent: percent_shown(entry.value, total),
+            colour: entry.colour,
+        })
+        .collect();
+    let slices = slices_from_sweeps(&sweeps, &colours);
+    let visible = if keep_zero {
+        setting_counted > 0
+    } else {
+        !slices.is_empty()
+    };
+    RingOutput {
+        slices,
+        legend,
+        sweeps,
+        total: total_text(total, shown),
+        visible,
+    }
+}
+
+fn displayed(
+    label: &str,
+    value: f64,
+    shown: Measure,
+    colour: (u8, u8, u8),
+    model: bool,
+) -> Displayed {
+    Displayed {
+        label: label.to_string(),
+        value,
+        amount: amount_text(value, shown),
+        colour: entry_colour(colour, label, model),
+    }
+}
+
+pub(super) fn ring(shares: &[Share], model: bool, shown: Measure) -> RingOutput {
+    let ordered = ordered_shares(shares, shown);
+    let entries = displayed_entries(&ordered, shown, model);
+    ring_from(&entries, shown, false, 0)
+}
+
+pub(super) fn flipped_ring(
     shares: &[Share],
     model: bool,
     shown: Measure,
-    colour_order: Measure,
-) -> (Vec<SliceView>, Vec<LegendView>, String) {
-    let ordered = ordered_shares(shares, shown);
-    let entries = displayed_entries(&ordered, shown, model, &colour_ranks(shares, colour_order));
-    let total: f64 = entries.iter().map(|entry| entry.value).sum();
-    if total <= 0.0 {
-        return (Vec::new(), Vec::new(), String::new());
-    }
-    let mut slices = Vec::new();
-    let mut legend = Vec::new();
-    let mut start = 0.0;
-    for entry in &entries {
-        let sweep = entry.value / total * 360.0;
-        if sweep >= FULL_RING_FROM {
-            slices.push(SliceView {
-                commands: full_ring_path(),
-                colour: entry.colour,
-            });
-        } else if !slice_invisible(start, sweep) {
-            slices.push(SliceView {
-                commands: sector_path(start, start + sweep),
-                colour: entry.colour,
-            });
+    setting: Measure,
+) -> RingOutput {
+    let (entries, counted) = flipped_entries(shares, shown, setting, model);
+    ring_from(&entries, shown, true, counted)
+}
+
+fn flipped_entries(
+    shares: &[Share],
+    shown: Measure,
+    setting: Measure,
+    model: bool,
+) -> (Vec<Displayed>, usize) {
+    let counted: Vec<&Share> = ordered_shares(shares, setting)
+        .into_iter()
+        .filter(|share| measure_value(share, setting) > 0.0)
+        .collect();
+    let named_count = if counted.len() <= 4 { counted.len() } else { 3 };
+    let named: Vec<&str> = counted[..named_count]
+        .iter()
+        .map(|share| share.label.as_str())
+        .collect();
+    let mut entries: Vec<Displayed> = counted[..named_count]
+        .iter()
+        .enumerate()
+        .map(|(index, share)| {
+            displayed(
+                &share.label,
+                measure_value(share, shown),
+                shown,
+                MODEL_COLOURS[index],
+                model,
+            )
+        })
+        .collect();
+    let merged: f64 = shares
+        .iter()
+        .filter(|share| !named.contains(&share.label.as_str()))
+        .map(|share| measure_value(share, shown))
+        .sum();
+    if named.len() < counted.len() {
+        entries.push(displayed("Other", merged, shown, OTHER_COLOUR, model));
+    } else if merged > 0.0 {
+        if let Some(last) = entries.get_mut(3) {
+            last.value += merged;
+            last.amount = amount_text(last.value, shown);
+            last.label = "Other".to_string();
+            last.colour = OTHER_COLOUR;
+        } else {
+            entries.push(displayed("Other", merged, shown, OTHER_COLOUR, model));
         }
-        legend.push(LegendView {
-            label: entry.label.clone(),
-            amount: entry.amount.clone(),
-            percent: percent_of(entry.value, total),
-            colour: entry.colour,
-        });
-        start += sweep;
     }
-    (slices, legend, total_text(total, shown))
+    (entries, counted.len())
 }
 
 pub fn format_turn(elapsed: TimeDelta) -> String {
@@ -413,17 +513,46 @@ pub(super) fn row_view(
     }
 }
 
+fn other_measure(measure: Measure) -> Measure {
+    match measure {
+        Measure::Money => Measure::Tokens,
+        Measure::Tokens => Measure::Money,
+    }
+}
+
+fn plain_rows(shares: &[Share], setting: Measure) -> usize {
+    shares
+        .iter()
+        .filter(|share| measure_value(share, setting) > 0.0)
+        .count()
+        .min(MODEL_COLOURS.len())
+}
+
+fn flipped_rows(shares: &[Share], setting: Measure) -> usize {
+    let counted = plain_rows(shares, setting);
+    if counted == MODEL_COLOURS.len() {
+        return counted;
+    }
+    let shown = other_measure(setting);
+    let unnamed: f64 = shares
+        .iter()
+        .filter(|share| measure_value(share, setting) <= 0.0)
+        .map(|share| measure_value(share, shown))
+        .sum();
+    if unnamed > 0.0 { counted + 1 } else { counted }
+}
+
 pub(super) fn legend_rows(models: &[Share], agents: &[Share]) -> i32 {
-    let counted = |shares: &[Share], measure: Measure| -> usize {
-        shares
-            .iter()
-            .filter(|share| measure_value(share, measure) > 0.0)
-            .count()
-            .min(MODEL_COLOURS.len())
-    };
     [Measure::Money, Measure::Tokens]
         .into_iter()
-        .flat_map(|measure| [counted(models, measure), counted(agents, measure)])
+        .flat_map(|setting| {
+            [
+                plain_rows(models, setting),
+                plain_rows(agents, setting),
+                flipped_rows(models, setting),
+                flipped_rows(agents, setting),
+            ]
+        })
         .max()
         .unwrap_or_default() as i32
 }
@@ -469,9 +598,15 @@ pub(super) fn expanded_view_flipped(
         }
     };
     let measure = measure_of(shown);
-    let colour = measure_of(colour_order);
-    let (model_slices, model_legend, model_total) = ring(models, true, measure, colour);
-    let (agent_slices, agent_legend, agent_total) = ring(agents, false, measure, colour);
+    let setting = measure_of(colour_order);
+    let (model_ring, agent_ring) = if measure == setting {
+        (ring(models, true, measure), ring(agents, false, measure))
+    } else {
+        (
+            flipped_ring(models, true, measure, setting),
+            flipped_ring(agents, false, measure, setting),
+        )
+    };
     ExpandedView {
         rows,
         empty_text: empty_rows_text(snapshot.period).to_string(),
@@ -479,13 +614,15 @@ pub(super) fn expanded_view_flipped(
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),
         month: usd_text(snapshot.month_usd),
-        shares_visible: !model_slices.is_empty() || !agent_slices.is_empty(),
-        model_slices,
-        model_legend,
-        agent_slices,
-        agent_legend,
-        model_total,
-        agent_total,
+        shares_visible: model_ring.visible || agent_ring.visible,
+        model_slices: model_ring.slices,
+        model_legend: model_ring.legend,
+        agent_slices: agent_ring.slices,
+        agent_legend: agent_ring.legend,
+        model_total: model_ring.total,
+        agent_total: agent_ring.total,
+        model_sweeps: model_ring.sweeps,
+        agent_sweeps: agent_ring.sweeps,
         share_legend_rows: legend_rows(models, agents),
     }
 }
@@ -497,11 +634,17 @@ pub(super) fn slint_slice(slice: &SliceView) -> ShareSlice {
     }
 }
 
-pub(super) fn slint_legend(entry: &LegendView) -> LegendEntry {
+pub(super) fn slint_legend(
+    entry: &LegendView,
+    previous_amount: &str,
+    previous_percent: &str,
+) -> LegendEntry {
     LegendEntry {
         label: entry.label.as_str().into(),
         amount: entry.amount.as_str().into(),
         percent: entry.percent.as_str().into(),
+        previous_amount: previous_amount.into(),
+        previous_percent: previous_percent.into(),
         colour: slint::Color::from_rgb_u8(entry.colour.0, entry.colour.1, entry.colour.2),
     }
 }

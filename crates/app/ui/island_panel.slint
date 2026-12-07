@@ -223,6 +223,9 @@ export component IslandPanel inherits VerticalLayout {
     in property <[LimitGroupView]> limit-groups;
     in property <bool> shares-visible;
     in property <int> share-legend-rows;
+    in property <float> share-roll: 1;
+    in property <string> model-previous-total;
+    in property <string> agent-previous-total;
     in property <[ShareSlice]> model-slices;
     in property <[ShareSlice]> agent-slices;
     in property <[LegendEntry]> model-legend;
@@ -293,6 +296,9 @@ export component IslandPanel inherits VerticalLayout {
             height: self.preferred-height;
             spacing: root.shares-spacing;
             legend-rows: root.share-legend-rows;
+            share-roll: root.share-roll;
+            model-previous-total: root.model-previous-total;
+            agent-previous-total: root.agent-previous-total;
             model-slices: root.model-slices;
             agent-slices: root.agent-slices;
             model-entries: root.model-legend;
