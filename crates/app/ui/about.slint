@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "common.slint";
+import { UpdateButton } from "island_update.slint";
 
 export enum AboutLink {
     repository,
@@ -146,17 +147,16 @@ export component AboutPage inherits Rectangle {
                         }
                     }
                 }
-                if root.update-state == UpdateState.available : Text {
-                    text: root.install-label;
-                    color: root.install-enabled ? Theme.blue : Theme.secondary;
-                    font-size: 12px;
-                    font-weight: 600;
-                    install-touch := TouchArea {
-                        enabled: root.install-enabled;
-                        mouse-cursor: root.install-enabled ? MouseCursor.pointer : MouseCursor.default;
-                        clicked => {
-                            root.install-update();
-                        }
+            }
+            if root.update-state == UpdateState.available : Rectangle { height: 10px; }
+            if root.update-state == UpdateState.available : HorizontalLayout {
+                alignment: center;
+                UpdateButton {
+                    label: root.install-label;
+                    enabled: root.install-enabled;
+                    reveal: 1;
+                    clicked => {
+                        root.install-update();
                     }
                 }
             }
