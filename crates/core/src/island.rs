@@ -152,6 +152,15 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut week_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
 
     let all: Vec<&Session> = sessions.into_iter().collect();
+    let limit_shares = LimitShares::new(
+        &all,
+        ShareInput {
+            limits,
+            prices,
+            now,
+            memory,
+        },
+    );
     let month = MonthScan::new(
         DayRule {
             sessions: &all,
@@ -161,15 +170,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             tz,
         },
         now,
-    );
-    let limit_shares = LimitShares::new(
-        &all,
-        ShareInput {
-            limits,
-            prices,
-            now,
-            memory,
-        },
+        limit_shares.weigher(),
     );
     let visible: Vec<&Session> = all
         .iter()
@@ -249,7 +250,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
             .iter()
             .map(|session| (session.provider(), session.id().to_string()))
             .collect();
-        candidates.extend(month.cold_candidates(&remembered, row_window));
+        candidates.extend(month.cold_candidates(&remembered, row_window, &limit_shares));
     }
     let collapsed = if running_count > 0 {
         Collapsed::Running {

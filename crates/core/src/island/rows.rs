@@ -11,7 +11,7 @@ use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::SpeedWindow;
 
 use super::SessionRow;
-use super::limit_share::{LimitShare, LimitShares};
+use super::limit_share::{LimitShare, LimitShares, plain_cost};
 use super::month::MonthScan;
 use super::speed::{running_speed, window_delta};
 use super::threads::session_key;
@@ -27,12 +27,50 @@ pub(super) enum RowCost<'a> {
     Month(&'a MonthScan),
 }
 
-impl RowCost<'_> {
-    fn of(self, session: &Session, prices: &PriceTable) -> f64 {
-        match self {
-            Self::Window(window) => session.cost_between(prices, window.start, window.end),
-            Self::Month(month) => month.cost_of(session.provider(), session.id()),
+#[derive(Clone, Copy, Default)]
+pub(super) struct RowSpend {
+    pub(super) usd: f64,
+    pub(super) share: LimitShare,
+}
+
+impl RowSpend {
+    fn plus(self, other: RowSpend) -> RowSpend {
+        RowSpend {
+            usd: self.usd + other.usd,
+            share: self.share.plus(other.share),
         }
+    }
+}
+
+impl RowCost<'_> {
+    fn of(self, session: &Session, context: RowContext<'_>) -> RowSpend {
+        match self {
+            Self::Window(window) => window_spend(session, window, context),
+            Self::Month(month) => month.spend_of(session, context.limit_shares),
+        }
+    }
+}
+
+fn window_spend(session: &Session, window: PeriodWindow, context: RowContext<'_>) -> RowSpend {
+    let prices = context.prices;
+    let Some(weigher) = context.limit_shares.weigher() else {
+        return RowSpend {
+            usd: session.cost_between(prices, window.start, window.end),
+            share: LimitShare::default(),
+        };
+    };
+    let mut usd = 0.0;
+    let mut weighted_usd = 0.0;
+    for answer in session.answers_between(window.start, window.end) {
+        let plain = plain_cost(prices, &answer);
+        usd += plain;
+        weighted_usd += weigher.weigh(&answer, || plain);
+    }
+    RowSpend {
+        usd,
+        share: context
+            .limit_shares
+            .of_spend(session.provider(), weighted_usd),
     }
 }
 
@@ -72,8 +110,11 @@ pub(super) fn thread_candidate(
         now,
         speed: row_window,
         cost,
-        limit_shares,
+        ..
     } = context;
+    let spend = members.iter().fold(RowSpend::default(), |total, member| {
+        total.plus(cost.of(member, context))
+    });
     let running_since = members
         .iter()
         .filter_map(|member| member.running_since(now))
@@ -111,14 +152,14 @@ pub(super) fn thread_candidate(
             model: root
                 .model()
                 .map_or_else(String::new, |model| short_model(prices, model)),
-            cost_usd: members.iter().map(|member| cost.of(member, prices)).sum(),
+            cost_usd: spend.usd,
             tokens_per_second: running_since.and(thread_speed.tokens_per_second()),
             running_since,
             last_activity: members
                 .iter()
                 .filter_map(|member| member.last_activity())
                 .max(),
-            limit_share: limit_shares.of_thread(members),
+            limit_share: spend.share,
             children,
         },
         running: running_since.is_some(),
@@ -226,18 +267,18 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
     }
 }
 
-pub(super) fn cold_candidate(session: &LedgerSession, cost_usd: f64) -> Candidate {
+pub(super) fn cold_candidate(session: &LedgerSession, spend: RowSpend) -> Candidate {
     Candidate {
         row: SessionRow {
             id: session.id.clone(),
             provider: session.provider,
             name: session.name.clone(),
             model: session.model.clone().unwrap_or_default(),
-            cost_usd,
+            cost_usd: spend.usd,
             tokens_per_second: None,
             running_since: None,
             last_activity: session.last_activity,
-            limit_share: LimitShare::default(),
+            limit_share: spend.share,
             children: Vec::new(),
         },
         running: false,

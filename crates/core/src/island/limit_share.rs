@@ -1,13 +1,14 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, TimeDelta, Utc};
 
+use crate::ledger::{LedgerRow, row_cost};
 use crate::limits::{LimitKind, LimitWindow};
 use crate::pricing::PriceTable;
 use crate::session::{Answer, Provider, Session};
 use crate::settings::ShareWindow;
 
-use super::threads::{SessionKey, session_key};
 use super::{Memory, SnapshotLimits};
 
 #[cfg(test)]
@@ -39,6 +40,21 @@ impl LimitShare {
             ShareWindow::Off => None,
         }
     }
+
+    pub(super) fn plus(self, other: LimitShare) -> LimitShare {
+        LimitShare {
+            week: added(self.week, other.week),
+            five_hour: added(self.five_hour, other.five_hour),
+        }
+    }
+}
+
+fn added(left: Option<f64>, right: Option<f64>) -> Option<f64> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left + right),
+        (left, None) => left,
+        (None, right) => right,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -58,93 +74,67 @@ impl ShareInput<'_> {
     }
 }
 
-pub(super) struct LimitShares<'s> {
-    week: WindowShares<'s>,
-    five_hour: WindowShares<'s>,
+pub(super) struct LimitShares<'p> {
+    weigher: Option<Weigher<'p>>,
+    week: BTreeMap<Provider, f64>,
+    five_hour: BTreeMap<Provider, f64>,
 }
 
-impl<'s> LimitShares<'s> {
-    pub(super) fn new(sessions: &[&'s Session], input: ShareInput<'_>) -> LimitShares<'s> {
+impl<'p> LimitShares<'p> {
+    pub(super) fn new(sessions: &[&Session], input: ShareInput<'p>) -> LimitShares<'p> {
         if input.limits.share_window == ShareWindow::Off {
             return LimitShares {
-                week: WindowShares::empty(),
-                five_hour: WindowShares::empty(),
+                weigher: None,
+                week: BTreeMap::new(),
+                five_hour: BTreeMap::new(),
             };
         }
-        let mut pricer = Pricer::new(input.prices);
+        let weigher = Weigher::new(input.prices);
         LimitShares {
-            week: WindowShares::new(sessions, &LimitKind::SevenDay, input, &mut pricer),
-            five_hour: WindowShares::new(sessions, &LimitKind::FiveHour, input, &mut pricer),
+            week: units_per_cost(sessions, &LimitKind::SevenDay, input, &weigher),
+            five_hour: units_per_cost(sessions, &LimitKind::FiveHour, input, &weigher),
+            weigher: Some(weigher),
         }
     }
 
-    pub(super) fn of_thread(&self, members: &[&Session]) -> LimitShare {
+    pub(super) fn weigher(&self) -> Option<&Weigher<'p>> {
+        self.weigher.as_ref()
+    }
+
+    pub(super) fn of_spend(&self, provider: Provider, weighted_usd: f64) -> LimitShare {
         LimitShare {
-            week: self.week.of_thread(members),
-            five_hour: self.five_hour.of_thread(members),
+            week: self.week.get(&provider).map(|rate| rate * weighted_usd),
+            five_hour: self
+                .five_hour
+                .get(&provider)
+                .map(|rate| rate * weighted_usd),
         }
     }
 }
 
-struct ProviderWindow {
-    used_percent: f64,
-    total_cost: f64,
-}
-
-struct WindowShares<'s> {
-    windows: BTreeMap<Provider, ProviderWindow>,
-    costs: HashMap<SessionKey<'s>, f64>,
-}
-
-impl<'s> WindowShares<'s> {
-    fn empty() -> WindowShares<'s> {
-        WindowShares {
-            windows: BTreeMap::new(),
-            costs: HashMap::new(),
-        }
+fn units_per_cost(
+    sessions: &[&Session],
+    kind: &LimitKind,
+    input: ShareInput<'_>,
+    weigher: &Weigher<'_>,
+) -> BTreeMap<Provider, f64> {
+    let mut windows: BTreeMap<Provider, (f64, f64)> = BTreeMap::new();
+    for &session in sessions {
+        let provider = session.provider();
+        let Some((used_percent, start)) = input.window_start(provider, kind) else {
+            continue;
+        };
+        let cost: f64 = session
+            .answers_between(start, input.now)
+            .map(|answer| weigher.answer(&answer))
+            .sum();
+        windows.entry(provider).or_insert((used_percent, 0.0)).1 += cost;
     }
-
-    fn new(
-        sessions: &[&'s Session],
-        kind: &LimitKind,
-        input: ShareInput<'_>,
-        pricer: &mut Pricer<'_, 's>,
-    ) -> WindowShares<'s> {
-        let mut shares = WindowShares::empty();
-        for &session in sessions {
-            let provider = session.provider();
-            let Some((used_percent, start)) = input.window_start(provider, kind) else {
-                continue;
-            };
-            let cost: f64 = session
-                .answers_between(start, input.now)
-                .map(|answer| pricer.cost(&answer))
-                .sum();
-            shares
-                .windows
-                .entry(provider)
-                .or_insert(ProviderWindow {
-                    used_percent,
-                    total_cost: 0.0,
-                })
-                .total_cost += cost;
-            shares.costs.insert(session_key(session), cost);
-        }
-        shares
-    }
-
-    fn of_thread(&self, members: &[&Session]) -> Option<f64> {
-        members
-            .iter()
-            .filter_map(|member| self.of_session(member))
-            .reduce(|total, share| total + share)
-    }
-
-    fn of_session(&self, session: &Session) -> Option<f64> {
-        let cost = self.costs.get(&session_key(session))?;
-        let window = self.windows.get(&session.provider())?;
-        (window.total_cost > 0.0).then(|| window.used_percent * cost / window.total_cost)
-    }
+    windows
+        .into_iter()
+        .filter(|(_, (_, total))| *total > 0.0)
+        .map(|(provider, (used_percent, total))| (provider, used_percent / total))
+        .collect()
 }
 
 fn limit_window<'a>(
@@ -159,35 +149,61 @@ fn limit_window<'a>(
         .find(|window| window.kind == *kind)
 }
 
-struct Pricer<'p, 's> {
+pub(super) struct Weigher<'p> {
     prices: &'p PriceTable,
-    weights: HashMap<&'s str, Option<&'static LimitWeight>>,
+    weights: RefCell<HashMap<String, Option<&'static LimitWeight>>>,
 }
 
-impl<'p, 's> Pricer<'p, 's> {
-    fn new(prices: &'p PriceTable) -> Pricer<'p, 's> {
-        Pricer {
+impl<'p> Weigher<'p> {
+    fn new(prices: &'p PriceTable) -> Weigher<'p> {
+        Weigher {
             prices,
-            weights: HashMap::new(),
+            weights: RefCell::new(HashMap::new()),
         }
     }
 
-    fn cost(&mut self, answer: &Answer<'s>) -> f64 {
-        let prices = self.prices;
-        let weight = *self
-            .weights
-            .entry(answer.model)
-            .or_insert_with(|| limit_weight(prices, answer.model));
-        let cost = match weight {
-            Some(weight) => prices
-                .cost_usd(weight.priced_as, answer.usage, answer.speed)
-                .map(|usd| usd * weight.weight),
-            None => {
-                prices.cost_with_report(answer.model, answer.usage, answer.speed, answer.reported)
-            }
-        };
-        cost.unwrap_or_default()
+    fn weight(&self, model: &str) -> Option<&'static LimitWeight> {
+        if let Some(weight) = self.weights.borrow().get(model) {
+            return *weight;
+        }
+        let weight = limit_weight(self.prices, model);
+        self.weights.borrow_mut().insert(model.to_string(), weight);
+        weight
     }
+
+    fn answer(&self, answer: &Answer<'_>) -> f64 {
+        self.weigh(answer, || plain_cost(self.prices, answer))
+    }
+
+    pub(super) fn weigh(&self, answer: &Answer<'_>, plain_usd: impl FnOnce() -> f64) -> f64 {
+        match self.weight(answer.model) {
+            Some(weight) => {
+                self.prices
+                    .cost_usd(weight.priced_as, answer.usage, answer.speed)
+                    .unwrap_or_default()
+                    * weight.weight
+            }
+            None => plain_usd(),
+        }
+    }
+
+    pub(super) fn ledger_row(&self, row: &LedgerRow) -> f64 {
+        match self.weight(&row.model) {
+            Some(weight) => {
+                self.prices
+                    .cost_of_tokens(weight.priced_as, &row.tokens, row.speed, row.long_context)
+                    .unwrap_or_default()
+                    * weight.weight
+            }
+            None => row_cost(self.prices, row),
+        }
+    }
+}
+
+pub(super) fn plain_cost(prices: &PriceTable, answer: &Answer<'_>) -> f64 {
+    prices
+        .cost_with_report(answer.model, answer.usage, answer.speed, answer.reported)
+        .unwrap_or_default()
 }
 
 fn limit_weight(prices: &PriceTable, model: &str) -> Option<&'static LimitWeight> {

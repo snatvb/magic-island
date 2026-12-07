@@ -9,7 +9,7 @@ use super::SessionLink;
 #[cfg(test)]
 mod tests;
 
-pub(super) type SessionKey<'s> = (Provider, &'s str);
+type SessionKey<'s> = (Provider, &'s str);
 
 pub(super) fn session_key(session: &Session) -> SessionKey<'_> {
     (session.provider(), session.id())

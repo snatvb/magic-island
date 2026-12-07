@@ -11,7 +11,8 @@ use crate::period::PeriodWindow;
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
 
-use super::rows::{Candidate, cold_candidate};
+use super::limit_share::{LimitShares, Weigher};
+use super::rows::{Candidate, RowSpend, cold_candidate};
 use super::{Share, add_days, sorted_shares};
 
 #[cfg(test)]
@@ -73,6 +74,7 @@ impl<'a, Tz: TimeZone> DayRule<'a, Tz> {
 pub(super) struct MonthScan {
     complete: bool,
     costs: BTreeMap<MonthKey, f64>,
+    weighted_costs: BTreeMap<MonthKey, f64>,
     ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
     models: Vec<Share>,
     agents: Vec<Share>,
@@ -81,18 +83,28 @@ pub(super) struct MonthScan {
 #[derive(Default)]
 struct Tally {
     costs: BTreeMap<MonthKey, f64>,
+    weighted_costs: BTreeMap<MonthKey, f64>,
     ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
     models: BTreeMap<String, (f64, u64)>,
     agents: BTreeMap<String, (f64, u64)>,
 }
 
 impl Tally {
-    fn add_day(&mut self, day: &LedgerDay, prices: &PriceTable) {
+    fn add_day(&mut self, day: &LedgerDay, prices: &PriceTable, weigher: Option<&Weigher<'_>>) {
         for session in &day.sessions {
             self.remember(session);
         }
         for row in &day.rows {
             self.add_row(row, prices);
+        }
+        let Some(weigher) = weigher else {
+            return;
+        };
+        for row in &day.rows {
+            *self
+                .weighted_costs
+                .entry((row.provider, row.session.clone()))
+                .or_default() += weigher.ledger_row(row);
         }
     }
 
@@ -136,7 +148,11 @@ fn add_share(totals: &mut BTreeMap<String, (f64, u64)>, label: String, usd: f64,
 }
 
 impl MonthScan {
-    pub(super) fn new<Tz: TimeZone>(rule: DayRule<'_, Tz>, now: DateTime<Utc>) -> MonthScan {
+    pub(super) fn new<Tz: TimeZone>(
+        rule: DayRule<'_, Tz>,
+        now: DateTime<Utc>,
+        weigher: Option<&Weigher<'_>>,
+    ) -> MonthScan {
         let today = now.with_timezone(rule.tz).date_naive();
         let window_start = add_days(today, -(LEDGER_MONTH_DAYS - 1));
         let mut tally = Tally::default();
@@ -144,7 +160,7 @@ impl MonthScan {
         for offset in 0..LEDGER_MONTH_DAYS {
             let date = add_days(window_start, offset);
             match rule.day(date, today) {
-                Some(day) => tally.add_day(&day, rule.prices),
+                Some(day) => tally.add_day(&day, rule.prices, weigher),
                 None => complete = false,
             }
         }
@@ -156,6 +172,7 @@ impl MonthScan {
         MonthScan {
             complete,
             costs: tally.costs,
+            weighted_costs: tally.weighted_costs,
             ledger_sessions: tally.ledger_sessions,
             models,
             agents,
@@ -166,11 +183,16 @@ impl MonthScan {
         self.complete.then(|| self.costs.values().sum::<f64>())
     }
 
-    pub(super) fn cost_of(&self, provider: Provider, id: &str) -> f64 {
-        self.costs
-            .get(&(provider, id.to_string()))
-            .copied()
-            .unwrap_or(0.0)
+    pub(super) fn spend_of(&self, session: &Session, shares: &LimitShares<'_>) -> RowSpend {
+        self.spend_of_key(&(session.provider(), session.id().to_string()), shares)
+    }
+
+    fn spend_of_key(&self, key: &MonthKey, shares: &LimitShares<'_>) -> RowSpend {
+        let weighted_usd = self.weighted_costs.get(key).copied().unwrap_or(0.0);
+        RowSpend {
+            usd: self.costs.get(key).copied().unwrap_or(0.0),
+            share: shares.of_spend(key.0, weighted_usd),
+        }
     }
 
     pub(super) fn models(&self) -> &[Share] {
@@ -185,11 +207,12 @@ impl MonthScan {
         &self,
         remembered: &BTreeSet<MonthKey>,
         window: PeriodWindow,
+        shares: &LimitShares<'_>,
     ) -> Vec<Candidate> {
         self.ledger_sessions
             .iter()
             .filter(|(key, session)| !session.hidden && !remembered.contains(*key))
-            .map(|(key, session)| cold_candidate(session, self.cost_of(key.0, &key.1)))
+            .map(|(key, session)| cold_candidate(session, self.spend_of_key(key, shares)))
             .filter(|candidate| candidate.listed_in(window))
             .collect()
     }

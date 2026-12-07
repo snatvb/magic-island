@@ -76,7 +76,7 @@ fn shares(limits: Vec<LimitWindow>, context: &Context) -> Vec<(String, LimitShar
         session(
             "opus",
             OPUS,
-            &[("2026-12-02T08:00:00Z", 1), ("2026-12-02T11:00:00Z", 1)],
+            &[("2026-12-02T08:00:00Z", 10), ("2026-12-02T11:00:00Z", 1)],
         ),
         session("fable", FABLE, &[("2026-12-02T11:00:00Z", 1)]),
     ];
@@ -120,7 +120,7 @@ const FIVE_HOUR_RESET: &str = "2026-12-02T14:00:00Z";
 const WEEK_RESET: &str = "2026-12-05T14:00:00Z";
 
 #[test]
-fn a_session_gets_its_weighted_share_of_each_limit_window() {
+fn a_thread_gets_its_whole_spend_in_units_of_each_limit_window() {
     let both = || {
         vec![
             window(LimitKind::FiveHour, Some(FIVE_HOUR_RESET)),
@@ -129,17 +129,17 @@ fn a_session_gets_its_weighted_share_of_each_limit_window() {
     };
     let cases = [
         (
-            "fable counts as opus times four, the five-hour window skips older answers",
+            "fable counts as opus times four, a thread counts its spend before the window and passes 100%",
             both(),
             Context::Full,
-            [Some(100.0 / 3.0), Some(50.0 / 3.0)],
-            [Some(40.0), Some(10.0)],
+            [Some(40.0 / 3.0), Some(110.0 / 3.0)],
+            [Some(40.0), Some(110.0)],
         ),
         (
             "no five-hour window",
             vec![window(LimitKind::SevenDay, Some(WEEK_RESET))],
             Context::Full,
-            [Some(100.0 / 3.0), Some(50.0 / 3.0)],
+            [Some(40.0 / 3.0), Some(110.0 / 3.0)],
             [None, None],
         ),
         (
@@ -164,7 +164,7 @@ fn a_session_gets_its_weighted_share_of_each_limit_window() {
             both(),
             Context::MemorySince("2026-12-02T00:00:00Z"),
             [None, None],
-            [Some(40.0), Some(10.0)],
+            [Some(40.0), Some(110.0)],
         ),
         (
             "the share setting is off",
