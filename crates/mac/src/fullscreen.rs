@@ -16,11 +16,17 @@ const NORMAL_WINDOW_LAYER: i32 = 0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowFacts {
-    pub rect: ScreenRect,
+    pub rects: Vec<ScreenRect>,
 }
 
 pub fn is_fullscreen(window: &WindowFacts, monitor_bounds: ScreenRect) -> bool {
-    let rect = window.rect;
+    window
+        .rects
+        .iter()
+        .any(|rect| covers(*rect, monitor_bounds))
+}
+
+fn covers(rect: ScreenRect, monitor_bounds: ScreenRect) -> bool {
     rect.left <= monitor_bounds.left
         && rect.top <= monitor_bounds.top
         && rect.right >= monitor_bounds.right
@@ -31,23 +37,26 @@ pub fn foreground_window_facts() -> Option<WindowFacts> {
     let pid = NSWorkspace::sharedWorkspace()
         .frontmostApplication()?
         .processIdentifier();
-    let bounds = frontmost_window_bounds(pid)?;
-    Some(WindowFacts {
-        rect: Desktop::current()?.screen_rect_of_quartz(bounds),
-    })
+    let desktop = Desktop::current()?;
+    let rects = frontmost_windows_bounds(pid)
+        .into_iter()
+        .map(|bounds| desktop.screen_rect_of_quartz(bounds))
+        .collect();
+    Some(WindowFacts { rects })
 }
 
-fn frontmost_window_bounds(pid: pid_t) -> Option<CGRect> {
+fn frontmost_windows_bounds(pid: pid_t) -> Vec<CGRect> {
     let options =
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
-    let windows = CGWindowListCopyWindowInfo(options, NO_RELATIVE_WINDOW)?;
+    let Some(windows) = CGWindowListCopyWindowInfo(options, NO_RELATIVE_WINDOW) else {
+        return Vec::new();
+    };
     let windows = unsafe { CFRetained::cast_unchecked::<CFArray<CFDictionary>>(windows) };
-    for dictionary in windows.to_vec() {
-        if let Some(bounds) = layer_zero_bounds_of(&dictionary, pid) {
-            return Some(bounds);
-        }
-    }
-    None
+    windows
+        .to_vec()
+        .iter()
+        .filter_map(|dictionary| layer_zero_bounds_of(dictionary, pid))
+        .collect()
 }
 
 fn layer_zero_bounds_of(dictionary: &CFRetained<CFDictionary>, pid: pid_t) -> Option<CGRect> {
@@ -144,8 +153,20 @@ mod tests {
     #[test]
     fn a_window_covers_the_monitor_only_when_it_spans_all_of_it() {
         for (index, (rect, expected)) in COVERING_CASES.into_iter().enumerate() {
-            let window = WindowFacts { rect };
+            let window = WindowFacts { rects: vec![rect] };
             assert_eq!(is_fullscreen(&window, MONITOR), expected, "case {index}");
         }
+    }
+
+    #[test]
+    fn a_full_screen_window_behind_a_toolbar_strip_covers_the_monitor() {
+        let toolbar_strip = ScreenRect {
+            bottom: 136,
+            ..MONITOR
+        };
+        let window = WindowFacts {
+            rects: vec![toolbar_strip, MONITOR],
+        };
+        assert!(is_fullscreen(&window, MONITOR));
     }
 }
