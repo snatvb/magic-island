@@ -1399,6 +1399,17 @@ fn spinner_pixels_in_ring_box(island: &IslandWindow, has_inner: bool) -> usize {
         .count()
 }
 
+#[cfg(not(target_os = "macos"))]
+const REVIEWED_RING_HASHES: [u64; 6] = [
+    9581221551128512695,
+    12522216949780266969,
+    103765878657306444,
+    11067685004495260054,
+    296230036905863138,
+    15387453942751356160,
+];
+
+#[cfg(target_os = "macos")]
 const REVIEWED_RING_HASHES: [u64; 6] = [
     9581221551128512695,
     12522216949780266969,
