@@ -1,3 +1,4 @@
+mod limit_rings;
 mod update_check;
 
 use std::rc::Rc;
@@ -6,9 +7,8 @@ use std::sync::atomic::Ordering;
 use magic_island_core::period::Period;
 use magic_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
-    LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, ROW_SPEED_WINDOW,
-    SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK,
-    TimeMark, labels,
+    LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, PERIOD, ROW_SPEED_WINDOW, SHARE_PERIOD,
+    SHARE_RINGS, Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -317,46 +317,6 @@ impl SettingsPanel {
                 .odometers
                 .show_expanded(&island, &self.rings.switches.expanded(&snapshot, now));
         }
-    }
-
-    pub(super) fn set_limit_ring(&self, mode: LimitRingMode) {
-        self.choose(&LIMIT_RING, mode, |rings, mode| {
-            rings
-                .switches
-                .limit_ring
-                .store(mode.index(), Ordering::Relaxed);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_limit_ring(i32::from(mode.index()));
-            state(&window).set_outer_ring_dimmed(mode != LimitRingMode::Both);
-        }
-        self.redraw_collapsed();
-    }
-
-    pub(super) fn set_outer_ring(&self, outer: OuterRing) {
-        self.choose(&OUTER_RING, outer, |rings, outer| {
-            rings
-                .switches
-                .outer_ring
-                .store(outer.index(), Ordering::Relaxed);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_outer_ring(i32::from(outer.index()));
-        }
-        self.redraw_collapsed();
-    }
-
-    pub(super) fn set_time_mark(&self, mark: TimeMark) {
-        self.choose(&TIME_MARK, mark, |rings, mark| {
-            rings
-                .switches
-                .time_mark
-                .store(mark.index(), Ordering::Relaxed);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_time_mark(i32::from(mark.index()));
-        }
-        self.redraw_collapsed();
     }
 
     fn set_show_speed(&self, show_speed: bool) {
