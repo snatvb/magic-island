@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -23,6 +22,8 @@ const TICK_EVERY: Duration = Duration::from_secs(1);
 const PACKAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const INSTALL_LABEL: &str = "Install and restart";
 const NOT_INSTALLABLE_LABEL: &str = "Install from a release build";
+const CHECK_LABEL: &str = "Check for updates";
+const CHECKING_LABEL: &str = "Checking…";
 
 #[derive(Clone)]
 pub struct UpdateHub {
@@ -31,13 +32,14 @@ pub struct UpdateHub {
 
 struct Shared {
     state: Mutex<HubState>,
-    checking: AtomicBool,
 }
 
 struct HubState {
     schedule: CheckSchedule,
     status: Option<UpdateStatus>,
     failures: FailureLog,
+    checking: bool,
+    check_error: Option<String>,
     install: InstallState,
     installable: bool,
     about: Vec<slint::Weak<AppWindow>>,
@@ -60,6 +62,13 @@ pub enum UpdateView {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+struct CheckView {
+    label: &'static str,
+    enabled: bool,
+    error: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 struct InstallView {
     label: String,
     enabled: bool,
@@ -73,6 +82,21 @@ pub fn update_view(status: Option<&UpdateStatus>) -> UpdateView {
         Some(UpdateStatus::Available(release)) => {
             UpdateView::Available(release.version.to_string())
         }
+    }
+}
+
+fn check_view(checking: bool, error: Option<&str>) -> CheckView {
+    if checking {
+        return CheckView {
+            label: CHECKING_LABEL,
+            enabled: false,
+            error: String::new(),
+        };
+    }
+    CheckView {
+        label: CHECK_LABEL,
+        enabled: true,
+        error: error.map_or_else(String::new, |error| format!("Check failed: {error}")),
     }
 }
 
@@ -119,13 +143,14 @@ impl UpdateHub {
                     schedule: CheckSchedule::new(Instant::now()),
                     status: None,
                     failures: FailureLog::default(),
+                    checking: false,
+                    check_error: None,
                     install: InstallState::Idle,
                     installable: !cfg!(debug_assertions) && platform::install_supported(),
                     about: Vec::new(),
                     tray: None,
                     island: None,
                 }),
-                checking: AtomicBool::new(false),
             }),
         }
     }
@@ -149,6 +174,8 @@ impl UpdateHub {
         window.on_open_release_notes(move || hub.open_release_notes());
         let hub = self.clone();
         window.on_install_update(move || hub.start_install());
+        let hub = self.clone();
+        window.on_check_update(move || hub.check_now());
         let mut state = lock_state(&self.shared);
         state.about.retain(|weak| weak.upgrade().is_some());
         state.about.push(window.as_weak());
@@ -202,9 +229,21 @@ impl UpdateHub {
 
     fn tick(&self, now: Instant, enabled: bool) {
         let due = lock_state(&self.shared).schedule.check_due(now, enabled);
-        if due && !self.shared.checking.swap(true, Ordering::Relaxed) {
-            self.start_fetch();
+        if due {
+            self.check_now();
         }
+    }
+
+    fn check_now(&self) {
+        {
+            let mut state = lock_state(&self.shared);
+            if state.checking {
+                return;
+            }
+            state.checking = true;
+            publish_about(&mut state);
+        }
+        self.start_fetch();
     }
 
     fn start_fetch(&self) {
@@ -217,7 +256,10 @@ impl UpdateHub {
             });
         if let Err(error) = spawned {
             log_line!("update check cannot start: {error}");
-            self.shared.checking.store(false, Ordering::Relaxed);
+            let mut state = lock_state(&self.shared);
+            state.checking = false;
+            state.check_error = Some(error.to_string());
+            publish_about(&mut state);
         }
     }
 }
@@ -234,19 +276,21 @@ pub fn start_ticks(hub: &UpdateHub, settings: Rc<RefCell<Settings>>) -> Timer {
 }
 
 fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {
-    shared.checking.store(false, Ordering::Relaxed);
     let mut state = lock_state(shared);
+    state.checking = false;
     match outcome {
         Ok(latest) => {
             state.status = Some(judge(current_version(), latest));
-            publish(&mut state);
+            state.check_error = None;
         }
         Err(error) => {
             if state.failures.is_new_kind(&error) {
                 log_line!("update check failed: {error}");
             }
+            state.check_error = Some(error.to_string());
         }
     }
+    publish(&mut state);
 }
 
 fn report_step(shared: &Arc<Shared>, step: Step) {
@@ -323,6 +367,10 @@ fn apply_about(window: &AppWindow, state: &HubState) {
     window.set_install_label(SharedString::from(install.label));
     window.set_install_enabled(install.enabled);
     window.set_install_error(SharedString::from(install.error));
+    let check = check_view(state.checking, state.check_error.as_deref());
+    window.set_check_label(SharedString::from(check.label));
+    window.set_check_enabled(check.enabled);
+    window.set_check_error(SharedString::from(check.error));
 }
 
 fn apply_update(window: &AppWindow, view: &UpdateView) {

@@ -76,11 +76,15 @@ export component AppWindow inherits Window {
     in property <string> install-label;
     in property <bool> install-enabled;
     in property <string> install-error;
+    in property <string> check-label;
+    in property <bool> check-enabled;
+    in property <string> check-error;
     callback open-link(AboutLink);
     callback show-log();
     callback copy-version();
     callback open-release-notes();
     callback install-update();
+    callback check-update();
     property <length> sidebar-width: 160px;
     property <length> status-height: 28px;
     property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance;
@@ -213,6 +217,12 @@ export component AppWindow inherits Window {
         install-label: root.install-label;
         install-enabled: root.install-enabled;
         install-error: root.install-error;
+        check-label: root.check-label;
+        check-enabled: root.check-enabled;
+        check-error: root.check-error;
+        check-update() => {
+            root.check-update();
+        }
         open-release-notes() => {
             root.open-release-notes();
         }

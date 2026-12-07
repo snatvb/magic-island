@@ -32,6 +32,38 @@ fn the_about_page_says_nothing_before_a_check_and_names_the_offered_version() {
 }
 
 #[test]
+fn the_check_link_waits_while_checking_and_names_the_last_failure() {
+    let cases = [
+        (false, None, "Check for updates", true, ""),
+        (true, None, "Checking…", false, ""),
+        (
+            false,
+            Some("GitHub answered HTTP 503"),
+            "Check for updates",
+            true,
+            "Check failed: GitHub answered HTTP 503",
+        ),
+        (
+            true,
+            Some("GitHub answered HTTP 503"),
+            "Checking…",
+            false,
+            "",
+        ),
+    ];
+    for (checking, error, label, enabled, shown_error) in cases {
+        assert_eq!(
+            check_view(checking, error),
+            CheckView {
+                label,
+                enabled,
+                error: shown_error.to_string(),
+            }
+        );
+    }
+}
+
+#[test]
 fn the_install_button_reads_idle_working_failed_and_non_release_builds() {
     let cases = [
         (InstallState::Idle, true, "Install and restart", true, ""),

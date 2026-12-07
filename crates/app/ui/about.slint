@@ -87,11 +87,15 @@ export component AboutPage inherits Rectangle {
     in property <string> install-label;
     in property <bool> install-enabled;
     in property <string> install-error;
+    in property <string> check-label;
+    in property <bool> check-enabled;
+    in property <string> check-error;
     callback open-link(AboutLink);
     callback show-log();
     callback copy-version();
     callback open-release-notes();
     callback install-update();
+    callback check-update();
 
     scroll := ScrollView {
         width: 100%;
@@ -126,11 +130,11 @@ export component AboutPage inherits Rectangle {
                 font-size: 12px;
                 horizontal-alignment: center;
             }
-            if root.update-state != UpdateState.unknown : Rectangle { height: 6px; }
-            if root.update-state != UpdateState.unknown : HorizontalLayout {
+            Rectangle { height: 6px; }
+            HorizontalLayout {
                 alignment: center;
                 spacing: 6px;
-                Text {
+                if root.update-state != UpdateState.unknown : Text {
                     text: root.update-state == UpdateState.available ? "Update available: " + root.update-version : "You have the latest version";
                     color: root.update-state == UpdateState.available ? Theme.blue : Theme.secondary;
                     font-size: 12px;
@@ -147,6 +151,26 @@ export component AboutPage inherits Rectangle {
                         }
                     }
                 }
+                if root.update-state != UpdateState.available : Text {
+                    text: root.check-label;
+                    color: root.check-enabled ? Theme.blue : Theme.secondary;
+                    font-size: 12px;
+                    check-touch := TouchArea {
+                        enabled: root.check-enabled;
+                        mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
+                        clicked => {
+                            root.check-update();
+                        }
+                    }
+                }
+            }
+            if root.check-error != "" : Rectangle { height: 6px; }
+            if root.check-error != "" : Text {
+                text: root.check-error;
+                color: Theme.red;
+                font-size: 12px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
             }
             if root.update-state == UpdateState.available : Rectangle { height: 10px; }
             if root.update-state == UpdateState.available : HorizontalLayout {
