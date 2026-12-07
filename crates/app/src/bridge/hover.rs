@@ -7,7 +7,7 @@ use slint::Weak;
 use crate::IslandWindow;
 use crate::data::Clock;
 
-use super::{DisplaySwitches, HoverZone, IslandOdometers};
+use super::{DisplaySwitches, IslandOdometers};
 
 pub struct HoverFlip {
     pub island: Weak<IslandWindow>,
@@ -18,8 +18,8 @@ pub struct HoverFlip {
 }
 
 impl HoverFlip {
-    pub fn hovered(&self, zone: HoverZone, hovered: bool) {
-        if !self.switches.note_hover(zone, hovered) {
+    pub fn hovered(&self, hovered: bool) {
+        if !self.switches.note_shares_hover(hovered) {
             return;
         }
         let Some(island) = self.island.upgrade() else {

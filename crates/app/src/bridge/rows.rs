@@ -52,6 +52,9 @@ pub fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, options: RowOpt
             SharedString::default()
         },
         timer: timer.as_str().into(),
+        other_share: limit_share_text(row.limit_share.of(options.share_window.other()))
+            .as_str()
+            .into(),
         limit_share: limit_share_text(row.limit_share.of(options.share_window))
             .as_str()
             .into(),
@@ -61,6 +64,7 @@ pub fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, options: RowOpt
         cost_glyphs: ModelRc::default(),
         speed_glyphs: ModelRc::default(),
         share_glyphs: ModelRc::default(),
+        other_share_glyphs: ModelRc::default(),
     }
 }
 

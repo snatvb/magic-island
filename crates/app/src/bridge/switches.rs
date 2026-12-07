@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
-    ShareWindow, SpeedWindow, TimeMark,
+    SpeedWindow, TimeMark,
 };
 use slint::SharedString;
 
@@ -97,12 +97,6 @@ impl SpeedHold {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoverZone {
-    Shares,
-    Rows,
-}
-
 #[derive(Clone)]
 pub struct DisplaySwitches {
     pub rings: Arc<AtomicU8>,
@@ -112,7 +106,6 @@ pub struct DisplaySwitches {
     pub time_mark: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     pub shares_flipped: Rc<Cell<bool>>,
-    pub rows_flipped: Rc<Cell<bool>>,
     pub(super) hold: Rc<RefCell<SpeedHold>>,
 }
 
@@ -126,7 +119,6 @@ impl DisplaySwitches {
             time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
             speed,
             shares_flipped: Rc::new(Cell::new(false)),
-            rows_flipped: Rc::new(Cell::new(false)),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
@@ -165,28 +157,18 @@ impl DisplaySwitches {
         view
     }
 
-    pub fn note_hover(&self, zone: HoverZone, hovered: bool) -> bool {
-        let flipped = match zone {
-            HoverZone::Shares => &self.shares_flipped,
-            HoverZone::Rows if self.speed.share_window() == ShareWindow::Off => return false,
-            HoverZone::Rows => &self.rows_flipped,
-        };
-        if flipped.get() == hovered {
+    pub fn note_shares_hover(&self, hovered: bool) -> bool {
+        if self.shares_flipped.get() == hovered {
             return false;
         }
-        flipped.set(hovered);
+        self.shares_flipped.set(hovered);
         true
     }
 
     fn row_options(&self) -> RowOptions {
-        let setting = self.speed.share_window();
         RowOptions {
             show_speed: self.speed.shown(),
-            share_window: if self.rows_flipped.get() {
-                setting.other()
-            } else {
-                setting
-            },
+            share_window: self.speed.share_window(),
         }
     }
 

@@ -468,10 +468,10 @@ fn the_hover_flag_starts_off_and_only_moves_on_a_change() {
     };
     let switches = DisplaySwitches::from_settings(&settings, SpeedWindowSwitches::default());
     assert!(!switches.shares_flipped.get());
-    assert!(!switches.note_hover(HoverZone::Shares, false));
-    assert!(switches.note_hover(HoverZone::Shares, true));
+    assert!(!switches.note_shares_hover(false));
+    assert!(switches.note_shares_hover(true));
     assert!(switches.shares_flipped.get());
-    assert!(!switches.note_hover(HoverZone::Shares, true));
-    assert!(switches.note_hover(HoverZone::Shares, false));
+    assert!(!switches.note_shares_hover(true));
+    assert!(switches.note_shares_hover(false));
     assert!(!switches.shares_flipped.get());
 }

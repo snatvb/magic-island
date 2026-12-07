@@ -163,7 +163,6 @@ export component IslandPanel inherits VerticalLayout {
     callback shares-drag-moved();
     callback shares-drag-released();
     callback shares-hover(bool);
-    callback rows-hover(bool);
     out property <length> footer-width: footer.preferred-width;
     out property <length> refresh-link-x: refresh-row.absolute-position.x;
     out property <length> refresh-link-y: refresh-row.absolute-position.y;
@@ -194,7 +193,17 @@ export component IslandPanel inherits VerticalLayout {
                 cost-glyphs: row.cost-glyphs;
                 speed-glyphs: row.speed-glyphs;
                 share-glyphs: row.share-glyphs;
+                other-share-glyphs: row.other-share-glyphs;
                 share-width: root.share-width;
+                drag-pressed => {
+                    root.shares-drag-pressed();
+                }
+                drag-moved => {
+                    root.shares-drag-moved();
+                }
+                drag-released => {
+                    root.shares-drag-released();
+                }
             }
             if root.rows.length == 0 : Text {
                 text: root.rows-empty-text;
@@ -212,22 +221,6 @@ export component IslandPanel inherits VerticalLayout {
             text: "%";
             font-family: root.font-family;
             font-size: RowColumns.font-size;
-        }
-        DragHoverArea {
-            width: 100%;
-            height: 100%;
-            drag-pressed => {
-                root.shares-drag-pressed();
-            }
-            drag-moved => {
-                root.shares-drag-moved();
-            }
-            drag-released => {
-                root.shares-drag-released();
-            }
-            hovered(hovered) => {
-                root.rows-hover(hovered);
-            }
         }
     }
     for group in root.limit-groups : VerticalLayout {

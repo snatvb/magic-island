@@ -150,7 +150,6 @@ export component IslandWindow inherits Window {
     callback drag-moved();
     callback drag-released();
     callback shares-hover(bool);
-    callback rows-hover(bool);
     changed expanded-width => {
         root.expanded-size-changed();
     }
@@ -295,9 +294,6 @@ export component IslandWindow inherits Window {
                 }
                 shares-hover(hovered) => {
                     root.shares-hover(hovered);
-                }
-                rows-hover(hovered) => {
-                    root.rows-hover(hovered);
                 }
             }
         }

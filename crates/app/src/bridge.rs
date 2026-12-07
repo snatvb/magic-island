@@ -66,6 +66,7 @@ struct RowHeld {
     cost: OdometerModel,
     speed: OdometerModel,
     share: OdometerModel,
+    other_share: OdometerModel,
 }
 
 #[derive(Default)]
@@ -243,11 +244,13 @@ impl IslandOdometers {
                     cost: OdometerModel::default(),
                     speed: OdometerModel::default(),
                     share: OdometerModel::default(),
+                    other_share: OdometerModel::default(),
                 },
             };
             held.cost.update(row.cost.as_str());
             held.speed.update(row.speed.as_str());
             held.share.update(row.limit_share.as_str());
+            held.other_share.update(row.other_share.as_str());
             next.push(held);
         }
         for (index, (held, row)) in next.iter().zip(view.rows.iter()).enumerate() {
@@ -255,6 +258,7 @@ impl IslandOdometers {
                 cost_glyphs: held.cost.glyphs(),
                 speed_glyphs: held.speed.glyphs(),
                 share_glyphs: held.share.glyphs(),
+                other_share_glyphs: held.other_share.glyphs(),
                 ..row.clone()
             };
             if let Some(shown) = self.rows.row_data(index) {
