@@ -56,6 +56,10 @@ export component IslandWindow inherits Window {
     in property <[OdometerGlyph]> week-glyphs;
     in property <[OdometerGlyph]> month-glyphs;
     in property <bool> shares-visible;
+    in property <int> share-legend-rows;
+    in property <float> share-roll: 1;
+    in property <string> model-previous-total;
+    in property <string> agent-previous-total;
     in property <[ShareSlice]> model-slices;
     in property <[LegendEntry]> model-legend;
     in property <[ShareSlice]> agent-slices;
@@ -107,6 +111,10 @@ export component IslandWindow inherits Window {
     out property <length> details-link-y: panel.details-link-y;
     out property <length> details-link-width: panel.details-link-width;
     out property <length> details-link-height: panel.details-link-height;
+    out property <length> shares-row-x: panel.refresh-link-x;
+    out property <length> shares-row-y: panel.refresh-link-y - panel.shares-row-gap - shares-row-height;
+    out property <length> shares-row-width: root.footer-room;
+    out property <length> shares-row-height: shares-probe.preferred-height;
     out property <MouseCursor> refresh-cursor: panel.refresh-cursor;
     out property <bool> wants-pointer: panel.wants-pointer || collapsed.update-hover;
     out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
@@ -140,6 +148,7 @@ export component IslandWindow inherits Window {
     callback drag-pressed();
     callback drag-moved();
     callback drag-released();
+    callback shares-hover(bool);
     changed expanded-width => {
         root.expanded-size-changed();
     }
@@ -249,6 +258,10 @@ export component IslandWindow inherits Window {
                 font-family: root.default-font-family;
                 limit-groups: root.limit-groups;
                 shares-visible: root.shares-visible;
+                share-legend-rows: root.share-legend-rows;
+                share-roll: root.share-roll;
+                model-previous-total: root.model-previous-total;
+                agent-previous-total: root.agent-previous-total;
                 model-slices: root.model-slices;
                 agent-slices: root.agent-slices;
                 model-legend: root.model-legend;
@@ -268,6 +281,18 @@ export component IslandWindow inherits Window {
                 open-details => {
                     root.open-details();
                 }
+                shares-drag-pressed => {
+                    root.drag-pressed();
+                }
+                shares-drag-moved => {
+                    root.drag-moved();
+                }
+                shares-drag-released => {
+                    root.drag-released();
+                }
+                shares-hover(hovered) => {
+                    root.shares-hover(hovered);
+                }
             }
         }
         shares-probe := SharesRow {
@@ -284,6 +309,10 @@ export component IslandWindow inherits Window {
             model-total: root.model-total;
             agent-total: root.agent-total;
             total-room: root.share-total-room;
+            legend-rows: root.share-legend-rows;
+            share-roll: root.share-roll;
+            model-previous-total: root.model-previous-total;
+            agent-previous-total: root.agent-previous-total;
         }
     }
 }

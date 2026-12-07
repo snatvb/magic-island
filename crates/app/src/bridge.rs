@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
@@ -13,20 +14,25 @@ use magic_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
     SpeedWindow, TimeMark,
 };
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::data::SpeedWindowSwitches;
 use crate::odometer::OdometerModel;
-use crate::{IslandWindow, RowView};
+use crate::{IslandWindow, LegendEntry, RowView};
 
 mod collapsed;
 mod expanded;
 mod limit_groups;
 mod ring;
+mod share_flip;
 pub use collapsed::*;
 pub use expanded::*;
 pub use limit_groups::*;
 pub use ring::*;
+
+use share_flip::{FlipFrames, blend_sweeps, flip_frame};
+
+const FLIP_TICK: Duration = Duration::from_millis(16);
 
 pub const UNKNOWN_TOTAL: &str = "—";
 
@@ -65,6 +71,25 @@ struct RowHeld {
 }
 
 #[derive(Default)]
+struct FlipState {
+    running: bool,
+    started: Option<Instant>,
+    model_from: Vec<f64>,
+    model_to: Vec<f64>,
+    model_current: Vec<f64>,
+    model_colours: Vec<(u8, u8, u8)>,
+    model_previous: Vec<(String, String)>,
+    agent_from: Vec<f64>,
+    agent_to: Vec<f64>,
+    agent_current: Vec<f64>,
+    agent_colours: Vec<(u8, u8, u8)>,
+    agent_previous: Vec<(String, String)>,
+    model_previous_total: String,
+    agent_previous_total: String,
+    timer: Rc<Timer>,
+}
+
+#[derive(Default)]
 pub struct IslandOdometers {
     amount: OdometerModel,
     speed: OdometerModel,
@@ -74,6 +99,7 @@ pub struct IslandOdometers {
     rows: Rc<VecModel<RowView>>,
     held: RefCell<Vec<RowHeld>>,
     bound: Cell<bool>,
+    flip: Rc<RefCell<FlipState>>,
 }
 
 impl IslandOdometers {
@@ -130,12 +156,65 @@ impl IslandOdometers {
         self.week.update(&view.week);
         self.month.update(&view.month);
         island.set_shares_visible(view.shares_visible);
-        island.set_model_slices(model_of(&view.model_slices, slint_slice));
-        island.set_model_legend(model_of(&view.model_legend, slint_legend));
-        island.set_agent_slices(model_of(&view.agent_slices, slint_slice));
-        island.set_agent_legend(model_of(&view.agent_legend, slint_legend));
         island.set_model_total(view.model_total.as_str().into());
         island.set_agent_total(view.agent_total.as_str().into());
+        island.set_share_legend_rows(view.share_legend_rows);
+        if self.flip.borrow().running {
+            let mut state = self.flip.borrow_mut();
+            state.model_to = view.model_sweeps.clone();
+            state.agent_to = view.agent_sweeps.clone();
+            state.model_colours = legend_colours(&view.model_legend);
+            state.agent_colours = legend_colours(&view.agent_legend);
+            island.set_model_legend(legend_model(&view.model_legend, &state.model_previous));
+            island.set_agent_legend(legend_model(&view.agent_legend, &state.agent_previous));
+            return;
+        }
+        island.set_model_slices(model_of(&view.model_slices, slint_slice));
+        island.set_agent_slices(model_of(&view.agent_slices, slint_slice));
+        island.set_model_legend(legend_model(
+            &view.model_legend,
+            &current_texts(&view.model_legend),
+        ));
+        island.set_agent_legend(legend_model(
+            &view.agent_legend,
+            &current_texts(&view.agent_legend),
+        ));
+        island.set_model_previous_total(view.model_total.as_str().into());
+        island.set_agent_previous_total(view.agent_total.as_str().into());
+        let mut state = self.flip.borrow_mut();
+        state.model_current = view.model_sweeps.clone();
+        state.agent_current = view.agent_sweeps.clone();
+    }
+
+    pub fn flip_expanded(&self, island: &IslandWindow, view: &ExpandedView) {
+        {
+            let mut state = self.flip.borrow_mut();
+            state.model_from = state.model_current.clone();
+            state.agent_from = state.agent_current.clone();
+            state.model_previous = shown_texts(&island.get_model_legend());
+            state.agent_previous = shown_texts(&island.get_agent_legend());
+            state.model_previous_total = island.get_model_total().to_string();
+            state.agent_previous_total = island.get_agent_total().to_string();
+            state.running = true;
+            state.started = Some(Instant::now());
+        }
+        self.show_expanded(island, view);
+        {
+            let state = self.flip.borrow();
+            island.set_model_previous_total(state.model_previous_total.as_str().into());
+            island.set_agent_previous_total(state.agent_previous_total.as_str().into());
+        }
+        island.set_share_roll(0.0);
+        let state = Rc::clone(&self.flip);
+        let weak = island.as_weak();
+        let timer = Rc::clone(&self.flip.borrow().timer);
+        timer.start(TimerMode::Repeated, FLIP_TICK, move || {
+            let Some(island) = weak.upgrade() else {
+                state.borrow().timer.stop();
+                return;
+            };
+            advance_flip(&state, &island);
+        });
     }
 
     fn bind(&self, island: &IslandWindow) {
@@ -188,6 +267,70 @@ impl IslandOdometers {
             self.rows.remove(self.rows.row_count() - 1);
         }
         *self.held.borrow_mut() = next;
+    }
+}
+
+fn legend_model(legend: &[LegendView], previous: &[(String, String)]) -> ModelRc<LegendEntry> {
+    ModelRc::from(Rc::new(VecModel::from(
+        legend
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let (amount, percent) = previous.get(index).cloned().unwrap_or_default();
+                slint_legend(entry, &amount, &percent)
+            })
+            .collect::<Vec<LegendEntry>>(),
+    )))
+}
+
+fn current_texts(legend: &[LegendView]) -> Vec<(String, String)> {
+    legend
+        .iter()
+        .map(|entry| (entry.amount.clone(), entry.percent.clone()))
+        .collect()
+}
+
+fn legend_colours(legend: &[LegendView]) -> Vec<(u8, u8, u8)> {
+    legend.iter().map(|entry| entry.colour).collect()
+}
+
+fn shown_texts(model: &ModelRc<LegendEntry>) -> Vec<(String, String)> {
+    (0..model.row_count())
+        .map(|index| {
+            model.row_data(index).map_or_else(
+                || (String::new(), String::new()),
+                |entry| (entry.amount.to_string(), entry.percent.to_string()),
+            )
+        })
+        .collect()
+}
+
+fn advance_flip(state: &RefCell<FlipState>, island: &IslandWindow) {
+    let mut state = state.borrow_mut();
+    if !state.running {
+        return;
+    }
+    let Some(started) = state.started else {
+        return;
+    };
+    let frames = FlipFrames {
+        model_from: state.model_from.clone(),
+        model_to: state.model_to.clone(),
+        model_colours: state.model_colours.clone(),
+        agent_from: state.agent_from.clone(),
+        agent_to: state.agent_to.clone(),
+        agent_colours: state.agent_colours.clone(),
+    };
+    let (model_slices, agent_slices, roll) = flip_frame(&frames, started.elapsed());
+    let progress = f64::from(roll);
+    state.model_current = blend_sweeps(&state.model_from, &state.model_to, progress);
+    state.agent_current = blend_sweeps(&state.agent_from, &state.agent_to, progress);
+    island.set_model_slices(model_of(&model_slices, slint_slice));
+    island.set_agent_slices(model_of(&agent_slices, slint_slice));
+    island.set_share_roll(roll);
+    if roll >= 1.0 {
+        state.running = false;
+        state.timer.stop();
     }
 }
 
@@ -277,6 +420,7 @@ pub struct DisplaySwitches {
     pub outer_ring: Arc<AtomicU8>,
     pub time_mark: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
+    pub shares_flipped: Rc<Cell<bool>>,
     hold: Rc<RefCell<SpeedHold>>,
 }
 
@@ -289,6 +433,7 @@ impl DisplaySwitches {
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
             time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
             speed,
+            shares_flipped: Rc::new(Cell::new(false)),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
@@ -327,10 +472,23 @@ impl DisplaySwitches {
         view
     }
 
+    pub fn note_shares_hover(&self, hovered: bool) -> bool {
+        if self.shares_flipped.get() == hovered {
+            return false;
+        }
+        self.shares_flipped.set(hovered);
+        true
+    }
+
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
         let rings = ShareRings::from_index(self.rings.load(Ordering::Relaxed));
         let period = SharePeriod::from_index(self.period.load(Ordering::Relaxed));
-        let mut view = expanded_view(snapshot, now, rings, period, self.speed.shown());
+        let speed = self.speed.shown();
+        let mut view = if self.shares_flipped.get() {
+            expanded_view_flipped(snapshot, now, flipped_rings(rings), rings, period, speed)
+        } else {
+            expanded_view(snapshot, now, rings, period, speed)
+        };
         let speeds = self
             .hold
             .borrow_mut()

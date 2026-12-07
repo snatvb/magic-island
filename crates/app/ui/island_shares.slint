@@ -1,9 +1,46 @@
 import { Theme } from "common.slint";
 import { LegendEntry, ShareSlice } from "island_types.slint";
 
+global ShareMetrics {
+    out property <length> legend-row-height: 15px;
+}
+
+component RollText inherits Rectangle {
+    in property <string> text;
+    in property <string> previous-text;
+    in property <float> roll: 1;
+    in property <color> ink;
+    clip: true;
+    preferred-width: shown.preferred-width;
+    shown := Text {
+        x: 0px;
+        y: (1 - root.roll) * parent.height;
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        color: root.ink;
+        font-size: 11px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    previous := Text {
+        x: 0px;
+        y: -root.roll * parent.height;
+        width: 100%;
+        height: 100%;
+        text: root.previous-text;
+        color: root.ink;
+        font-size: 11px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
 component ShareRing inherits Rectangle {
     in property <[ShareSlice]> slices;
     in property <string> total;
+    in property <string> previous-total;
+    in property <float> roll: 1;
     in property <length> total-room;
     out property <length> total-width: shown.preferred-width;
     out property <length> total-size: shown.font-size;
@@ -26,24 +63,44 @@ component ShareRing inherits Rectangle {
         font-size: 10px;
         font-weight: 600;
     }
-    shown := Text {
+    roll-box := Rectangle {
         x: 0px;
-        y: 0px;
+        y: (parent.height - self.height) / 2;
         width: 100%;
-        height: 100%;
-        text: root.total;
-        color: Theme.label;
-        font-weight: 600;
-        font-size: root.probe-width > root.total-room
-            ? max(8px, 10px * root.total-room / root.probe-width)
-            : 10px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        height: shown.preferred-height;
+        clip: true;
+        previous-total-text := Text {
+            x: 0px;
+            y: -root.roll * parent.height;
+            width: 100%;
+            height: 100%;
+            text: root.previous-total;
+            color: Theme.label;
+            font-weight: 600;
+            font-size: shown.font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        shown := Text {
+            x: 0px;
+            y: (1 - root.roll) * parent.height;
+            width: 100%;
+            height: 100%;
+            text: root.total;
+            color: Theme.label;
+            font-weight: 600;
+            font-size: root.probe-width > root.total-room
+                ? max(8px, 10px * root.total-room / root.probe-width)
+                : 10px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 }
 
 component ShareLegend inherits HorizontalLayout {
     in property <[LegendEntry]> entries;
+    in property <float> roll: 1;
     out property <length> names-width: names.width;
     out property <length> names-preferred: names.preferred-width;
     out property <length> amounts-width: amounts.width;
@@ -53,7 +110,7 @@ component ShareLegend inherits HorizontalLayout {
         alignment: center;
         width: 7px;
         for entry in root.entries : Rectangle {
-            height: 15px;
+            height: ShareMetrics.legend-row-height;
             Rectangle {
                 width: 7px;
                 height: 7px;
@@ -70,7 +127,7 @@ component ShareLegend inherits HorizontalLayout {
             text: entry.label;
             color: Theme.secondary;
             font-size: 11px;
-            height: 15px;
+            height: ShareMetrics.legend-row-height;
             overflow: elide;
             vertical-alignment: center;
         }
@@ -78,25 +135,23 @@ component ShareLegend inherits HorizontalLayout {
     amounts := VerticalLayout {
         alignment: center;
         width: self.preferred-width;
-        for entry in root.entries : Text {
+        for entry in root.entries : RollText {
+            height: ShareMetrics.legend-row-height;
             text: entry.amount;
-            color: Theme.secondary;
-            font-size: 11px;
-            height: 15px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            previous-text: entry.previous-amount;
+            roll: root.roll;
+            ink: Theme.secondary;
         }
     }
     percents := VerticalLayout {
         alignment: center;
         width: self.preferred-width;
-        for entry in root.entries : Text {
+        for entry in root.entries : RollText {
+            height: ShareMetrics.legend-row-height;
             text: entry.percent;
-            color: Theme.tertiary;
-            font-size: 11px;
-            height: 15px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+            previous-text: entry.previous-percent;
+            roll: root.roll;
+            ink: Theme.tertiary;
         }
     }
 }
@@ -105,7 +160,14 @@ component SharePair inherits HorizontalLayout {
     in property <[ShareSlice]> slices;
     in property <[LegendEntry]> entries;
     in property <string> total;
+    in property <string> previous-total;
+    in property <float> roll: 1;
     in property <length> total-room;
+    in property <int> legend-rows;
+    preferred-height: max(
+        ring.height,
+        Math.max(root.entries.length, root.legend-rows) * ShareMetrics.legend-row-height
+    );
     out property <length> names-width: legend.names-width;
     out property <length> names-preferred: legend.names-preferred;
     out property <length> amounts-width: legend.amounts-width;
@@ -118,12 +180,15 @@ component SharePair inherits HorizontalLayout {
         ring := ShareRing {
             slices: root.slices;
             total: root.total;
+            previous-total: root.previous-total;
+            roll: root.roll;
             total-room: root.total-room;
         }
     }
     legend := ShareLegend {
         horizontal-stretch: 1;
         entries: root.entries;
+        roll: root.roll;
     }
 }
 
@@ -134,7 +199,11 @@ export component SharesRow inherits HorizontalLayout {
     in property <[LegendEntry]> agent-entries;
     in property <string> model-total;
     in property <string> agent-total;
+    in property <string> model-previous-total;
+    in property <string> agent-previous-total;
+    in property <float> share-roll: 1;
     in property <length> total-room;
+    in property <int> legend-rows;
     out property <length> pair-width: (root.width - root.spacing) / 2;
     out property <length> model-pair-width: model-pair.width;
     out property <length> agent-pair-width: agent-pair.width;
@@ -155,13 +224,19 @@ export component SharesRow inherits HorizontalLayout {
         slices: root.model-slices;
         entries: root.model-entries;
         total: root.model-total;
+        previous-total: root.model-previous-total;
+        roll: root.share-roll;
         total-room: root.total-room;
+        legend-rows: root.legend-rows;
     }
     agent-pair := SharePair {
         width: root.pair-width;
         slices: root.agent-slices;
         entries: root.agent-entries;
         total: root.agent-total;
+        previous-total: root.agent-previous-total;
+        roll: root.share-roll;
         total-room: root.total-room;
+        legend-rows: root.legend-rows;
     }
 }

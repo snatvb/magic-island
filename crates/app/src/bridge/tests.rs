@@ -2,6 +2,7 @@ mod empty_text;
 mod icons;
 mod limit_bars;
 mod mark_edge;
+mod share_flip;
 
 use super::*;
 use crate::OdometerGlyph;
@@ -229,6 +230,7 @@ fn switches(
         outer_ring: Arc::new(AtomicU8::new(outer.index())),
         time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
         speed,
+        shares_flipped: Rc::new(Cell::new(false)),
         hold: Rc::new(RefCell::new(SpeedHold::default())),
     }
 }
@@ -869,6 +871,14 @@ fn twin_rows_keep_their_own_odometers_when_they_swap_places() {
 impl IslandOdometers {
     fn row_cost_identity(&self, index: usize) -> Option<ModelRc<OdometerGlyph>> {
         self.held.borrow().get(index).map(|row| row.cost.glyphs())
+    }
+
+    fn flip_running(&self) -> bool {
+        self.flip.borrow().running
+    }
+
+    fn stop_flip(&self) {
+        self.flip.borrow().timer.stop();
     }
 }
 
@@ -3187,15 +3197,15 @@ fn each_measure_hides_the_line_when_its_period_counted_nothing() {
 }
 
 #[test]
-fn the_money_amount_is_whole_dollars_from_ten_cents_below_and_a_floor_under_a_cent() {
+fn the_money_legend_writes_amounts_like_the_ring_total() {
     let snapshot = ring_snapshot(
-        &[("big", 955.4), ("cents", 9.4), ("mote", 0.001)],
-        &[("Claude", 964.801)],
+        &[("big", 1576.41), ("cents", 7.26), ("mote", 0.001)],
+        &[("Claude", 1583.671)],
     );
     let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
-    assert_eq!(view.model_legend[0].amount, "$955");
-    assert_eq!(view.model_legend[1].amount, "$9.40");
-    assert_eq!(view.model_legend[2].amount, "<$0.01");
+    assert_eq!(view.model_legend[0].amount, "$1.6k");
+    assert_eq!(view.model_legend[1].amount, "$7.3");
+    assert_eq!(view.model_legend[2].amount, "<$0.1");
 }
 
 fn shares_window(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandWindow {
@@ -3548,7 +3558,7 @@ fn both_legends_show_every_name_in_full_at_the_real_panel_width() {
 fn a_wider_amount_elides_the_agent_name_rather_than_overflowing_the_pair() {
     let island = shares_window(
         &[("opus", 12345.4)],
-        &[("Claude", 12345.4), ("OpenCode", 1234.0)],
+        &[("Claude", 99_400.0), ("OpenCode", 0.04)],
     );
     assert!(
         island.get_agent_names_width() < island.get_agent_names_preferred(),
@@ -3613,25 +3623,6 @@ fn compact_token_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
 }
 
 #[test]
-fn compact_money_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
-    let shown: Vec<String> = [
-        0.001_f64, 0.0049, 0.005, 0.01, 9.99, 9.994, 9.995, 9.999, 10.0, 12345.4, 99999.5,
-    ]
-    .into_iter()
-    .map(money_amount)
-    .collect();
-    assert_eq!(
-        shown,
-        [
-            "<$0.01", "<$0.01", "$0.01", "$0.01", "$9.99", "$9.99", "$9.99", "$10", "$10",
-            "$12345", "$100000"
-        ]
-        .map(String::from)
-    );
-    assert_eq!(money_amount(0.0), "$0.00");
-}
-
-#[test]
 fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mode() {
     let paid = [("opus", 6.0), ("sonnet", 3.0), ("qwen3.8-flash-next", 0.4)];
     let mixed = {
@@ -3689,9 +3680,17 @@ fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mod
         }];
         snapshot
     };
+    let mixed_view = rings(&mixed, ShareRings::Money, SharePeriod::Week);
+    let without_free_view = rings(&without_free, ShareRings::Money, SharePeriod::Week);
     assert_eq!(
-        rings(&mixed, ShareRings::Money, SharePeriod::Week),
-        rings(&without_free, ShareRings::Money, SharePeriod::Week),
+        ExpandedView {
+            share_legend_rows: 0,
+            ..mixed_view
+        },
+        ExpandedView {
+            share_legend_rows: 0,
+            ..without_free_view
+        },
         "a model that cost nothing changes what the money mode shows"
     );
     let token_view = rings(&mixed, ShareRings::Tokens, SharePeriod::Week);
@@ -4589,5 +4588,305 @@ fn an_empty_total_takes_no_room_in_the_hole() {
     assert!(
         empty * 4.0 < full,
         "an empty total still takes {empty}px of the hole while \"$955\" takes {full}px"
+    );
+}
+
+fn shares_row_centre(island: &IslandWindow) -> slint::LogicalPosition {
+    slint::LogicalPosition::new(
+        island.get_shares_row_x() + island.get_shares_row_width() / 2.0,
+        island.get_shares_row_y() + island.get_shares_row_height() / 2.0,
+    )
+}
+
+#[test]
+fn the_shares_row_reports_hover_once_in_and_once_out() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    assert!(island.get_shares_row_height() > 0.0, "the row has no box");
+    assert!(
+        island.get_shares_row_y() < island.get_refresh_link_y(),
+        "the shares row must sit above the refresh line, not at {}",
+        island.get_shares_row_y()
+    );
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    island.on_shares_hover(move |hovered| {
+        sink.borrow_mut().push(hovered);
+    });
+    let window = island.window();
+    let centre = shares_row_centre(&island);
+    window.dispatch_event(WindowEvent::PointerMoved { position: centre });
+    assert_eq!(
+        *events.borrow(),
+        vec![true],
+        "entering the row must report once"
+    );
+    window.dispatch_event(WindowEvent::PointerMoved { position: centre });
+    assert_eq!(
+        *events.borrow(),
+        vec![true],
+        "moving inside must not report again"
+    );
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert_eq!(*events.borrow(), vec![true, false]);
+    let refresh = slint::LogicalPosition::new(
+        island.get_refresh_link_x() + island.get_refresh_link_width() / 2.0,
+        island.get_refresh_link_y() + island.get_refresh_link_height() / 2.0,
+    );
+    window.dispatch_event(WindowEvent::PointerMoved { position: refresh });
+    assert_eq!(
+        *events.borrow(),
+        vec![true, false],
+        "the pointer outside the row must not report again"
+    );
+}
+
+#[test]
+fn a_press_on_the_shares_row_presses_and_releases_the_drag() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    let presses = Rc::new(Cell::new(0));
+    let releases = Rc::new(Cell::new(0));
+    let moves = Rc::new(Cell::new(0));
+    let press_counter = presses.clone();
+    let release_counter = releases.clone();
+    let move_counter = moves.clone();
+    island.on_drag_pressed(move || {
+        press_counter.set(press_counter.get() + 1);
+    });
+    island.on_drag_released(move || {
+        release_counter.set(release_counter.get() + 1);
+    });
+    island.on_drag_moved(move || {
+        move_counter.set(move_counter.get() + 1);
+    });
+    let position = shares_row_centre(&island);
+    let button = slint::platform::PointerEventButton::Left;
+    let window = island.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    let dragged = slint::LogicalPosition::new(position.x + 6.0, position.y);
+    window.dispatch_event(WindowEvent::PointerMoved { position: dragged });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: dragged,
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert_eq!(presses.get(), 1, "the press never reached the drag");
+    assert_eq!(releases.get(), 1, "the release never reached the drag");
+    assert!(
+        moves.get() >= 1,
+        "moving over the row never reached the drag"
+    );
+}
+
+#[test]
+fn the_island_never_wants_the_cursor_for_the_shares_row() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    let window = island.window();
+    window.dispatch_event(WindowEvent::PointerMoved {
+        position: shares_row_centre(&island),
+    });
+    assert!(!island.get_wants_pointer());
+    window.dispatch_event(WindowEvent::PointerExited);
+}
+
+#[test]
+fn equal_legend_rows_keep_the_panel_the_same_height_whatever_shows() {
+    let wide = shares_window(
+        &[
+            ("opus", 9.0),
+            ("sonnet", 8.0),
+            ("haiku", 7.0),
+            ("qwen", 6.0),
+        ],
+        &[("Claude", 30.0)],
+    );
+    assert_eq!(
+        wide.get_share_legend_rows(),
+        4,
+        "show_expanded must push the largest legend length into the window"
+    );
+    let narrow = shares_window(&[("opus", 9.0), ("sonnet", 8.0)], &[("Claude", 30.0)]);
+    assert_eq!(narrow.get_share_legend_rows(), 2);
+    narrow.set_share_legend_rows(4);
+    wide.set_share_legend_rows(4);
+    assert_eq!(
+        wide.get_expanded_height(),
+        narrow.get_expanded_height(),
+        "a two-name legend must reserve the same height as a four-name one"
+    );
+}
+
+fn flip_island() -> IslandWindow {
+    let island = crate::test_platform::island_in_bundled_font();
+    island.set_expansion(1.0);
+    island
+}
+
+fn flip_snapshot() -> IslandSnapshot {
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
+    snapshot.week_models = [("opus", 10.0, 300_u64), ("sonnet", 5.0, 100)]
+        .into_iter()
+        .map(|(label, usd, tokens)| Share {
+            label: label.to_string(),
+            usd,
+            tokens,
+        })
+        .collect();
+    snapshot
+}
+
+fn flipped_shares_view(rings: ShareRings) -> ExpandedView {
+    expanded_view(
+        &flip_snapshot(),
+        utc("2026-11-25T06:20:00Z"),
+        rings,
+        SharePeriod::Week,
+        false,
+    )
+}
+
+fn slice_commands(slices: &ModelRc<crate::ShareSlice>) -> Vec<String> {
+    (0..slices.row_count())
+        .map(|index| {
+            slices
+                .row_data(index)
+                .map(|slice| slice.commands.to_string())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[test]
+fn flipping_the_rings_rolls_from_the_texts_that_were_on_screen() {
+    let island = flip_island();
+    let odometers = IslandOdometers::default();
+    odometers.show_expanded(&island, &flipped_shares_view(ShareRings::Tokens));
+    odometers.flip_expanded(&island, &flipped_shares_view(ShareRings::Money));
+    assert_eq!(island.get_share_roll(), 0.0, "the flip must start the roll");
+    assert!(odometers.flip_running(), "the flip must run the animation");
+    let legend = island.get_model_legend();
+    let first = legend.row_data(0).expect("the opus row");
+    assert_eq!(first.previous_amount.to_string(), "300");
+    assert_eq!(first.amount.to_string(), "$10");
+    assert_eq!(first.previous_percent.to_string(), "75%");
+    assert_eq!(first.percent.to_string(), "67%");
+    let second = legend.row_data(1).expect("the sonnet row");
+    assert_eq!(second.previous_amount.to_string(), "100");
+    assert_eq!(second.amount.to_string(), "$5.0");
+    assert_eq!(island.get_model_previous_total().to_string(), "400");
+    assert_eq!(island.get_model_total().to_string(), "$15");
+    assert_eq!(island.get_agent_previous_total().to_string(), "");
+    odometers.stop_flip();
+}
+
+#[test]
+fn a_data_tick_during_the_flip_updates_rows_but_not_the_slices_or_the_roll() {
+    let island = flip_island();
+    let odometers = IslandOdometers::default();
+    odometers.show_expanded(&island, &flipped_shares_view(ShareRings::Tokens));
+    odometers.flip_expanded(&island, &flipped_shares_view(ShareRings::Money));
+    let slices_before = slice_commands(&island.get_model_slices());
+    let roll_before = island.get_share_roll();
+    let mut newer = flipped_shares_view(ShareRings::Money);
+    newer.model_legend[0].amount = "$12".to_string();
+    newer.model_total = "$17".to_string();
+    newer.model_slices.clear();
+    odometers.show_expanded(&island, &newer);
+    assert_eq!(
+        island.get_share_roll(),
+        roll_before,
+        "a tick during the animation must not touch the roll"
+    );
+    assert_eq!(
+        slice_commands(&island.get_model_slices()),
+        slices_before,
+        "a tick during the animation must not touch the slices"
+    );
+    let legend = island.get_model_legend();
+    let first = legend.row_data(0).expect("the opus row");
+    assert_eq!(
+        first.previous_amount.to_string(),
+        "300",
+        "the previous texts must stay the ones captured at the flip start"
+    );
+    assert_eq!(first.amount.to_string(), "$12");
+    assert_eq!(island.get_model_previous_total().to_string(), "400");
+    assert_eq!(island.get_model_total().to_string(), "$17");
+    odometers.stop_flip();
+}
+
+#[test]
+fn a_second_flip_rolls_from_the_texts_shown_by_the_first() {
+    let island = flip_island();
+    let odometers = IslandOdometers::default();
+    odometers.show_expanded(&island, &flipped_shares_view(ShareRings::Tokens));
+    odometers.flip_expanded(&island, &flipped_shares_view(ShareRings::Money));
+    odometers.flip_expanded(&island, &flipped_shares_view(ShareRings::Tokens));
+    assert_eq!(island.get_share_roll(), 0.0);
+    let legend = island.get_model_legend();
+    let first = legend.row_data(0).expect("the opus row");
+    assert_eq!(
+        first.previous_amount.to_string(),
+        "$10",
+        "the second flip must roll from the money texts shown by the first"
+    );
+    assert_eq!(first.amount.to_string(), "300");
+    assert_eq!(island.get_model_previous_total().to_string(), "$15");
+    assert_eq!(island.get_model_total().to_string(), "400");
+    odometers.stop_flip();
+}
+
+#[test]
+fn a_shown_view_without_a_flip_keeps_the_roll_finished() {
+    let island = flip_island();
+    let odometers = IslandOdometers::default();
+    odometers.show_expanded(&island, &flipped_shares_view(ShareRings::Money));
+    assert_eq!(island.get_share_roll(), 1.0);
+    assert!(
+        !odometers.flip_running(),
+        "an ordinary data tick must not start the animation"
+    );
+    let legend = island.get_model_legend();
+    let first = legend.row_data(0).expect("the opus row");
+    assert_eq!(first.previous_amount.to_string(), first.amount.to_string());
+    assert_eq!(
+        first.previous_percent.to_string(),
+        first.percent.to_string()
+    );
+    assert_eq!(
+        island.get_model_previous_total().to_string(),
+        island.get_model_total().to_string()
+    );
+}
+
+#[test]
+fn long_previous_texts_move_no_measured_width_at_the_rest_roll() {
+    let island = shares_window(&[("opus", 900.0), ("sonnet", 55.2)], &[("Claude", 955.2)]);
+    let before = (
+        island.get_model_names_width(),
+        island.get_model_amounts_preferred(),
+        island.get_model_total_width(),
+        island.get_expanded_height(),
+    );
+    let legend = island.get_model_legend();
+    let rows: Vec<LegendEntry> = (0..legend.row_count())
+        .map(|index| {
+            let mut entry = legend.row_data(index).expect("a legend row");
+            entry.previous_amount = "$123,456.78".into();
+            entry.previous_percent = "100%".into();
+            entry
+        })
+        .collect();
+    island.set_model_legend(ModelRc::from(Rc::new(VecModel::from(rows))));
+    crate::test_platform::render_last_window(ISLAND_W, ISLAND_H);
+    let after = (
+        island.get_model_names_width(),
+        island.get_model_amounts_preferred(),
+        island.get_model_total_width(),
+        island.get_expanded_height(),
+    );
+    assert_eq!(
+        after, before,
+        "a longer previous text changed a measured width: {before:?} became {after:?}"
     );
 }
