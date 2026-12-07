@@ -69,6 +69,7 @@ component LimitStripItem inherits Rectangle {
 
 component LimitRow inherits HorizontalLayout {
     in property <[UsageLimit]> limits;
+    in property <int> columns;
     height: 44px;
     spacing: 12px;
     for item in root.limits : LimitStripItem {
@@ -77,7 +78,7 @@ component LimitRow inherits HorizontalLayout {
         min-width: 0px;
         preferred-width: 0px;
     }
-    for slot in max(3 - root.limits.length, 0) : Rectangle {
+    for slot in max(root.columns - root.limits.length, 0) : Rectangle {
         horizontal-stretch: 1;
     }
 }
@@ -92,6 +93,7 @@ export component LimitStrip inherits VerticalLayout {
         }
         LimitRow {
             limits: group.limits;
+            columns: UsageState.limit-columns;
         }
     }
     if UsageState.limit-groups.length == 0 : Text {

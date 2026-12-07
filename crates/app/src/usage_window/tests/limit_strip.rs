@@ -196,14 +196,18 @@ fn bar_runs(buffer: &[slint::Rgb8Pixel], width: usize, y: usize) -> Vec<(usize, 
     runs
 }
 
-#[test]
-fn every_limit_bar_takes_a_third_of_the_strip() {
-    let mut both = limit_groups();
-    both.push(LimitGroup::new(
-        Provider::Codex,
-        vec![bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z")],
-    ));
-    let (window, _) = window_with_limits(&both);
+fn claude_and_codex_month(claude_bars: Vec<LimitBar>) -> Vec<LimitGroup> {
+    vec![
+        LimitGroup::new(Provider::Claude, claude_bars),
+        LimitGroup::new(
+            Provider::Codex,
+            vec![bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z")],
+        ),
+    ]
+}
+
+fn strip_bar_widths(groups: &[LimitGroup]) -> Vec<Vec<usize>> {
+    let (window, _) = window_with_limits(groups);
     state(&window).set_loading(false);
     let width = 712 + SIDEBAR;
     let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
@@ -218,13 +222,45 @@ fn every_limit_bar_takes_a_third_of_the_strip() {
         }
         previous_had_bars = has_bars;
     }
-    assert_eq!(rows.len(), 2, "bar rows found: {rows:?}");
-    assert_eq!(rows[0].len(), 3, "the Claude row shows {:?}", rows[0]);
-    assert_eq!(rows[1].len(), 1, "the Codex row shows {:?}", rows[1]);
-    let widths: Vec<usize> = rows.concat().iter().map(|run| run.1 - run.0).collect();
+    rows.iter()
+        .map(|row| row.iter().map(|run| run.1 - run.0).collect())
+        .collect()
+}
+
+fn assert_one_width(rows: &[Vec<usize>]) {
+    let widths = rows.concat();
     let narrowest = widths.iter().min().expect("bars");
     let widest = widths.iter().max().expect("bars");
-    assert!(widest - narrowest <= 1, "bars differ in width: {widths:?}");
+    assert!(widest - narrowest <= 1, "bars differ in width: {rows:?}");
+}
+
+#[test]
+fn every_limit_bar_takes_a_third_of_the_strip() {
+    let rows = strip_bar_widths(&claude_and_codex_month(limit_groups().remove(0).bars));
+    assert_eq!(
+        rows.iter().map(Vec::len).collect::<Vec<_>>(),
+        [3, 1],
+        "bar rows found: {rows:?}"
+    );
+    assert_one_width(&rows);
+}
+
+#[test]
+fn a_row_of_four_bars_narrows_every_row_to_quarters() {
+    let mut claude = limit_groups().remove(0).bars;
+    claude.push(bar(
+        LimitKind::SevenDayModel("opus".to_string()),
+        55.0,
+        40.0,
+        "2026-12-06T12:30:00Z",
+    ));
+    let rows = strip_bar_widths(&claude_and_codex_month(claude));
+    assert_eq!(
+        rows.iter().map(Vec::len).collect::<Vec<_>>(),
+        [4, 1],
+        "bar rows found: {rows:?}"
+    );
+    assert_one_width(&rows);
 }
 
 #[test]

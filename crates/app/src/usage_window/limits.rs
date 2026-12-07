@@ -29,9 +29,24 @@ pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Ut
     }
 }
 
+const FEWEST_LIMIT_COLUMNS: usize = 3;
+
 pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip) {
     let groups = strip.groups.iter().map(slint_group).collect();
     state(window).set_limit_groups(model(groups));
+    state(window).set_limit_columns(strip.columns());
+}
+
+impl LimitStrip {
+    fn columns(&self) -> i32 {
+        let widest = self
+            .groups
+            .iter()
+            .map(|group| group.limits.len())
+            .max()
+            .unwrap_or_default();
+        i32::try_from(widest.max(FEWEST_LIMIT_COLUMNS)).unwrap_or(i32::MAX)
+    }
 }
 
 fn slint_group(group: &StripGroup) -> UsageLimitGroup {
