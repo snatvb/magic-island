@@ -933,8 +933,8 @@ fn the_end_of_work_narrows_the_island_without_a_jump() {
 
 const MID_ROLL: Duration = Duration::from_millis(140);
 const SETTLE: Duration = Duration::from_millis(560);
-const REST_ISLAND_WIDTH: f32 = 211.0;
-const REST_SPEED_SLOT: f32 = 62.0;
+const REST_ISLAND_WIDTH: f32 = 207.0;
+const REST_SPEED_SLOT: f32 = 58.0;
 
 fn settle_island() {
     std::thread::sleep(SETTLE);

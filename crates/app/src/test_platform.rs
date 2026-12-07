@@ -21,6 +21,9 @@ const BUNDLED_FONTS: [&[u8]; 3] = [
     include_bytes!("../tests/fixtures/fonts/Barlow-Bold.ttf"),
 ];
 
+const BUNDLED_BOLT_FONT: &[u8] =
+    include_bytes!("../tests/fixtures/fonts/NotoSansSymbols2-Bolt.ttf");
+
 thread_local! {
     static NEXT_REPAINT: Cell<RepaintBufferType> = const { Cell::new(RepaintBufferType::NewBuffer) };
 }
@@ -40,6 +43,11 @@ fn register_bundled_fonts() {
     for font in BUNDLED_FONTS {
         collection.register_fonts(fontique::Blob::new(Arc::new(font)), None);
     }
+    let bolt_families = collection
+        .register_fonts(fontique::Blob::new(Arc::new(BUNDLED_BOLT_FONT)), None)
+        .into_iter()
+        .map(|(family, _)| family);
+    collection.set_generic_families(fontique::GenericFamily::Emoji, bolt_families);
 }
 
 pub fn island_in_bundled_font() -> IslandWindow {
