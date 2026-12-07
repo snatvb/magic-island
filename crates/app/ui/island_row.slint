@@ -1,0 +1,89 @@
+import { Theme, AgentIcon } from "common.slint";
+import { Odometer, OdometerGlyph } from "odometer.slint";
+import { RowView } from "island_types.slint";
+
+export component SessionRow inherits Rectangle {
+    in property <RowView> session;
+    in property <bool> speed-column;
+    in property <string> font-family;
+    in property <[OdometerGlyph]> cost-glyphs;
+    in property <[OdometerGlyph]> speed-glyphs;
+    height: root.session.sub ? 18px : 22px;
+    HorizontalLayout {
+        spacing: 8px;
+        if root.session.sub : VerticalLayout {
+            alignment: center;
+            padding-left: 14px;
+            Text {
+                text: "└";
+                color: Theme.tertiary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+        if !root.session.sub : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.session.running ? Theme.green : Theme.tertiary;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            AgentIcon {
+                provider: root.session.provider;
+                width: root.session.sub ? 10px : 12px;
+                height: root.session.sub ? 10px : 12px;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.session.name;
+            color: root.session.sub ? Theme.secondary : Theme.label;
+            font-size: root.session.sub ? 12px : 13px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 72px;
+            text: root.session.model;
+            color: Theme.secondary;
+            font-size: 12px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 44px;
+            text: root.session.timer;
+            color: Theme.secondary;
+            font-size: 12px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 64px;
+            cost-digits := Odometer {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                glyphs: root.cost-glyphs;
+                font-family: root.font-family;
+                font-size: root.session.sub ? 12px : 13px;
+                font-weight: root.session.sub ? 400 : 600;
+                ink: root.session.sub ? Theme.secondary : Theme.label;
+            }
+        }
+        if root.speed-column : Rectangle {
+            width: 52px;
+            speed-digits := Odometer {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                glyphs: root.speed-glyphs;
+                font-family: root.font-family;
+                font-size: 12px;
+                ink: Theme.secondary;
+            }
+        }
+    }
+}
