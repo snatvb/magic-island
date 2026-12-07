@@ -335,7 +335,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         odometers: odometers.clone(),
         clock: config::clock_from_options(&options),
     });
+    let row_flip = Rc::clone(&flip);
     island.on_shares_hover(move |hovered| flip.hovered(hovered));
+    island.on_row_hover(move |id, hovered| row_flip.row_hovered(&id, hovered));
     if let Some(island_tray) = &island_tray {
         tray::wire_tray(
             island_tray,

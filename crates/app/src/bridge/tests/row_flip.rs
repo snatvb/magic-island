@@ -4,7 +4,6 @@ use magic_island_core::settings::ShareWindow;
 
 const NOW: &str = "2026-11-25T06:20:00Z";
 const SECOND_ROW_CENTRE_Y: f32 = 83.0;
-const BETWEEN_ROWS_Y: usize = 69;
 
 fn shared_row(id: &str, week: f64, five_hour: f64) -> SessionRow {
     SessionRow {
@@ -34,56 +33,128 @@ fn switches_with(window: ShareWindow) -> DisplaySwitches {
     switches
 }
 
-fn texts(view: &ExpandedView, row: usize) -> (String, String) {
-    (
-        view.rows[row].limit_share.to_string(),
-        view.rows[row].other_share.to_string(),
-    )
+const FIRST_ROW_CENTRE_Y: f32 = 55.0;
+
+fn shown_shares(view: &ExpandedView) -> Vec<String> {
+    view.rows
+        .iter()
+        .map(|row| row.limit_share.to_string())
+        .collect()
 }
 
 #[test]
-fn a_row_carries_the_setting_window_share_and_the_other_window_share() {
+fn only_the_hovered_row_shows_the_other_window_and_off_ignores_the_hover() {
     let snapshot = two_row_snapshot();
-    let week = switches_with(ShareWindow::Week).expanded(&snapshot, utc(NOW));
-    assert_eq!(texts(&week, 0), ("9.2%".to_string(), "41%".to_string()));
-    let five_hour = switches_with(ShareWindow::FiveHour).expanded(&snapshot, utc(NOW));
+    let week = switches_with(ShareWindow::Week);
     assert_eq!(
-        texts(&five_hour, 0),
-        ("41%".to_string(), "9.2%".to_string())
+        shown_shares(&week.expanded(&snapshot, utc(NOW))),
+        ["9.2%", "3.0%"]
     );
-    let off = switches_with(ShareWindow::Off).expanded(&snapshot, utc(NOW));
-    assert_eq!(texts(&off, 0), (String::new(), String::new()));
+    assert!(week.note_row_hover("b", true));
+    assert_eq!(
+        shown_shares(&week.expanded(&snapshot, utc(NOW))),
+        ["9.2%", "77%"]
+    );
+    assert!(week.note_row_hover("a", true));
+    assert!(!week.note_row_hover("b", false));
+    assert_eq!(
+        shown_shares(&week.expanded(&snapshot, utc(NOW))),
+        ["41%", "3.0%"]
+    );
+    assert!(week.note_row_hover("a", false));
+    assert_eq!(
+        shown_shares(&week.expanded(&snapshot, utc(NOW))),
+        ["9.2%", "3.0%"]
+    );
+    let off = switches_with(ShareWindow::Off);
+    assert!(!off.note_row_hover("a", true));
+    assert_eq!(shown_shares(&off.expanded(&snapshot, utc(NOW))), ["", ""]);
+}
+
+fn row_share_band(island: &IslandWindow, index: usize) -> Vec<u8> {
+    let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+    let cost_left =
+        (island.get_island_x() + island.get_island_width() - 14.0 - 64.0).round() as usize;
+    let top = (island.get_island_y() + 51.0 + index as f32 * 28.0).round() as usize;
+    let mut band = Vec::new();
+    for y in top..top + 22 {
+        for x in cost_left - 48..cost_left {
+            let pixel = buffer[y * ISLAND_W as usize + x];
+            band.extend([pixel.r, pixel.g, pixel.b]);
+        }
+    }
+    band
+}
+
+fn hover_row_at(island: &IslandWindow, y: f32) {
+    island.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(200.0, y),
+    });
+}
+
+fn mid_roll() {
+    std::thread::sleep(MID_ROLL);
+    slint::platform::update_timers_and_animations();
 }
 
 #[test]
-fn hovering_the_second_row_flips_only_its_share() {
+fn a_hovered_row_rolls_its_share_and_moving_on_rolls_it_back() {
     let island = crate::test_platform::island_in_bundled_font();
     island.set_expansion(1.0);
-    let odometers = IslandOdometers::default();
-    let view = switches_with(ShareWindow::Week).expanded(&two_row_snapshot(), utc(NOW));
-    odometers.show_expanded(&island, &view);
+    let odometers = Rc::new(IslandOdometers::default());
+    let snapshot = two_row_snapshot();
+    let switches = switches_with(ShareWindow::Week);
+    odometers.show_expanded(&island, &switches.expanded(&snapshot, utc(NOW)));
+    let flip = HoverFlip {
+        island: island.as_weak(),
+        latest: std::sync::Arc::new(std::sync::Mutex::new(Some(snapshot))),
+        switches: switches.clone(),
+        odometers: odometers.clone(),
+        clock: Box::new(|| utc(NOW)),
+    };
+    island.on_row_hover(move |id, hovered| flip.row_hovered(&id, hovered));
     settle_island();
-    let before = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
-    island.window().dispatch_event(WindowEvent::PointerMoved {
-        position: slint::LogicalPosition::new(200.0, SECOND_ROW_CENTRE_Y),
-    });
+    let first_before = row_share_band(&island, 0);
+    let second_before = row_share_band(&island, 1);
+    hover_row_at(&island, SECOND_ROW_CENTRE_Y);
+    mid_roll();
+    let second_rolling = row_share_band(&island, 1);
     settle_island();
-    let after = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
-    let panel_top = island.get_collapsed_height() as usize;
-    let changed_lines: Vec<usize> = before
-        .iter()
-        .zip(&after)
-        .enumerate()
-        .filter(|(_, (was, now))| was != now)
-        .map(|(index, _)| index / ISLAND_W as usize)
-        .filter(|line| *line > panel_top)
-        .collect();
-    assert!(!changed_lines.is_empty(), "the hovered row did not flip");
-    assert!(
-        changed_lines.iter().all(|line| *line > BETWEEN_ROWS_Y),
-        "the first row changed too: lines {:?}..{:?}",
-        changed_lines.first(),
-        changed_lines.last()
+    let second_landed = row_share_band(&island, 1);
+    assert_eq!(island.get_rows().row_data(1).unwrap().limit_share, "77%");
+    assert_ne!(
+        second_rolling, second_before,
+        "the hovered row's share never moved"
+    );
+    assert_ne!(
+        second_rolling, second_landed,
+        "the hovered row's share jumped to the target"
+    );
+    assert_eq!(
+        row_share_band(&island, 0),
+        first_before,
+        "the other row changed"
+    );
+    hover_row_at(&island, FIRST_ROW_CENTRE_Y);
+    mid_roll();
+    let first_rolling = row_share_band(&island, 0);
+    settle_island();
+    assert_eq!(island.get_rows().row_data(0).unwrap().limit_share, "41%");
+    assert_eq!(island.get_rows().row_data(1).unwrap().limit_share, "3.0%");
+    assert_ne!(
+        first_rolling,
+        row_share_band(&island, 0),
+        "the first row's share jumped"
+    );
+    assert_ne!(
+        row_share_band(&island, 0),
+        first_before,
+        "the first row never flipped"
+    );
+    assert_eq!(
+        row_share_band(&island, 1),
+        second_before,
+        "the second row did not roll back"
     );
 }
 

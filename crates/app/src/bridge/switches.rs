@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
-    SpeedWindow, TimeMark,
+    ShareWindow, SpeedWindow, TimeMark,
 };
 use slint::SharedString;
 
@@ -106,6 +106,7 @@ pub struct DisplaySwitches {
     pub time_mark: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     pub shares_flipped: Rc<Cell<bool>>,
+    pub hovered_row: Rc<RefCell<Option<String>>>,
     pub(super) hold: Rc<RefCell<SpeedHold>>,
 }
 
@@ -119,6 +120,7 @@ impl DisplaySwitches {
             time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
             speed,
             shares_flipped: Rc::new(Cell::new(false)),
+            hovered_row: Rc::new(RefCell::new(None)),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
@@ -165,11 +167,21 @@ impl DisplaySwitches {
         true
     }
 
-    fn row_options(&self) -> RowOptions {
-        RowOptions {
-            show_speed: self.speed.shown(),
-            share_window: self.speed.share_window(),
+    pub fn note_row_hover(&self, id: &str, hovered: bool) -> bool {
+        if self.speed.share_window() == ShareWindow::Off {
+            return false;
         }
+        let mut shown = self.hovered_row.borrow_mut();
+        let next = match (hovered, shown.as_deref()) {
+            (true, _) => Some(id.to_string()),
+            (false, Some(current)) if current == id => None,
+            (false, _) => return false,
+        };
+        if *shown == next {
+            return false;
+        }
+        *shown = next;
+        true
     }
 
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
@@ -180,7 +192,12 @@ impl DisplaySwitches {
         } else {
             rings
         };
-        let rows = self.row_options();
+        let hovered_row = self.hovered_row.borrow();
+        let rows = RowOptions {
+            show_speed: self.speed.shown(),
+            share_window: self.speed.share_window(),
+            hovered_row: hovered_row.as_deref(),
+        };
         let mut view = expanded_view_flipped(snapshot, now, shown, rings, period, rows);
         let speeds = self
             .hold

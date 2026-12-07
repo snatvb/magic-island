@@ -15,9 +15,21 @@ const MIN_SHOWN_LIMIT_SHARE: f64 = 0.1;
 const WHOLE_LIMIT_SHARE_FROM: f64 = 10.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RowOptions {
+pub struct RowOptions<'a> {
     pub show_speed: bool,
     pub share_window: ShareWindow,
+    pub hovered_row: Option<&'a str>,
+}
+
+impl RowOptions<'_> {
+    fn share_window_of(&self, row: &SessionRow, sub: bool) -> ShareWindow {
+        let hovered = !sub && self.hovered_row == Some(row.id.as_str());
+        if hovered {
+            self.share_window.other()
+        } else {
+            self.share_window
+        }
+    }
 }
 
 pub fn format_turn(elapsed: TimeDelta) -> String {
@@ -34,7 +46,12 @@ pub fn format_turn(elapsed: TimeDelta) -> String {
 
 pub(super) const MAX_SUB_ROWS: usize = 3;
 
-pub fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, options: RowOptions) -> RowView {
+pub fn row_view(
+    row: &SessionRow,
+    sub: bool,
+    now: DateTime<Utc>,
+    options: RowOptions<'_>,
+) -> RowView {
     let timer = row
         .running_since
         .map_or_else(String::new, |since| format_turn(now - since));
@@ -52,10 +69,7 @@ pub fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, options: RowOpt
             SharedString::default()
         },
         timer: timer.as_str().into(),
-        other_share: limit_share_text(row.limit_share.of(options.share_window.other()))
-            .as_str()
-            .into(),
-        limit_share: limit_share_text(row.limit_share.of(options.share_window))
+        limit_share: limit_share_text(row.limit_share.of(options.share_window_of(row, sub)))
             .as_str()
             .into(),
         running: sub || row.running_since.is_some(),
@@ -64,7 +78,6 @@ pub fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, options: RowOpt
         cost_glyphs: ModelRc::default(),
         speed_glyphs: ModelRc::default(),
         share_glyphs: ModelRc::default(),
-        other_share_glyphs: ModelRc::default(),
     }
 }
 

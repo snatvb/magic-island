@@ -40,12 +40,11 @@ export component SessionRow inherits Rectangle {
     in property <[OdometerGlyph]> cost-glyphs;
     in property <[OdometerGlyph]> speed-glyphs;
     in property <[OdometerGlyph]> share-glyphs;
-    in property <[OdometerGlyph]> other-share-glyphs;
     in property <length> share-width;
     callback drag-pressed();
     callback drag-moved();
     callback drag-released();
-    property <bool> other-window-shown: touch.has-hover && !root.session.sub;
+    callback hovered(bool);
     height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
         spacing: RowColumns.spacing;
@@ -105,7 +104,7 @@ export component SessionRow inherits Rectangle {
             share-digits := Odometer {
                 x: parent.width - self.width;
                 y: (parent.height - self.height) / 2;
-                glyphs: root.other-window-shown ? root.other-share-glyphs : root.share-glyphs;
+                glyphs: root.share-glyphs;
                 font-family: root.font-family;
                 font-size: RowColumns.font-size;
                 ink: Theme.secondary;
@@ -135,7 +134,7 @@ export component SessionRow inherits Rectangle {
             }
         }
     }
-    touch := DragHoverArea {
+    DragHoverArea {
         width: 100%;
         height: 100%;
         drag-pressed => {
@@ -146,6 +145,11 @@ export component SessionRow inherits Rectangle {
         }
         drag-released => {
             root.drag-released();
+        }
+        hovered(hovered) => {
+            if !root.session.sub {
+                root.hovered(hovered);
+            }
         }
     }
 }

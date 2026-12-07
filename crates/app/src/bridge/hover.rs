@@ -7,7 +7,7 @@ use slint::Weak;
 use crate::IslandWindow;
 use crate::data::Clock;
 
-use super::{DisplaySwitches, IslandOdometers};
+use super::{DisplaySwitches, ExpandedView, IslandOdometers};
 
 pub struct HoverFlip {
     pub island: Weak<IslandWindow>,
@@ -22,16 +22,24 @@ impl HoverFlip {
         if !self.switches.note_shares_hover(hovered) {
             return;
         }
-        let Some(island) = self.island.upgrade() else {
+        if let Some((island, view)) = self.latest_view() {
+            self.odometers.flip_expanded(&island, &view);
+        }
+    }
+
+    pub fn row_hovered(&self, id: &str, hovered: bool) {
+        if !self.switches.note_row_hover(id, hovered) {
             return;
-        };
-        let Ok(guard) = self.latest.lock() else {
-            return;
-        };
-        let Some(snapshot) = guard.as_ref() else {
-            return;
-        };
-        let view = self.switches.expanded(snapshot, (self.clock)());
-        self.odometers.flip_expanded(&island, &view);
+        }
+        if let Some((island, view)) = self.latest_view() {
+            self.odometers.show_expanded(&island, &view);
+        }
+    }
+
+    fn latest_view(&self) -> Option<(IslandWindow, ExpandedView)> {
+        let island = self.island.upgrade()?;
+        let guard = self.latest.lock().ok()?;
+        let view = self.switches.expanded(guard.as_ref()?, (self.clock)());
+        Some((island, view))
     }
 }

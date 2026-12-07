@@ -535,7 +535,7 @@ pub(super) fn expanded_view_flipped(
     shown: ShareRings,
     colour_order: ShareRings,
     period: SharePeriod,
-    row_options: RowOptions,
+    row_options: RowOptions<'_>,
 ) -> ExpandedView {
     let mut rows: Vec<RowView> = Vec::new();
     for row in &snapshot.rows {
