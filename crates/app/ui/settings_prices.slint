@@ -67,6 +67,8 @@ export component IosSwitch inherits Rectangle {
     height: 31px;
     border-radius: 15.5px;
     property <color> lifted: root.checked ? Theme.green.brighter(10%) : Theme.separator;
+    property <float> on: root.checked ? 1 : 0;
+    property <length> grow: touch.pressed ? 6px : 0px;
     background: touch.pressed || touch.has-hover ? root.lifted : root.checked ? Theme.green : Theme.fill;
     touch := TouchArea {
         mouse-cursor: MouseCursor.pointer;
@@ -75,16 +77,16 @@ export component IosSwitch inherits Rectangle {
         }
     }
     Rectangle {
-        width: touch.pressed ? 33px : 27px;
+        width: 27px + root.grow;
         height: 27px;
         border-radius: 13.5px;
-        x: root.checked ? parent.width - self.width - 2px : 2px;
+        x: 2px + root.on * (parent.width - 4px - self.width);
         y: 2px;
         background: Theme.label;
-        animate x { duration: 200ms; easing: ease-out; }
-        animate width { duration: 200ms; easing: ease-out; }
     }
     animate background { duration: 200ms; easing: ease-out; }
+    animate on { duration: 200ms; easing: ease-out; }
+    animate grow { duration: 200ms; easing: ease-out; }
 }
 
 component PriceColumn inherits VerticalLayout {

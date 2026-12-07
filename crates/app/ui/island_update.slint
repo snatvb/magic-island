@@ -15,10 +15,10 @@ export component UpdateButton inherits Rectangle {
     width: root.badge-size + (root.full-width - root.badge-size) * root.shown-reveal;
     height: root.badge-size;
     border-radius: root.badge-size / 2;
-    background: touch.pressed
-        ? Theme.blue.darker(15%)
-        : !root.enabled
-            ? Theme.fill
+    background: !root.enabled
+        ? Theme.fill
+        : touch.pressed
+            ? Theme.blue.darker(15%)
             : touch.has-hover
                 ? Theme.blue.brighter(15%)
                 : Theme.blue;

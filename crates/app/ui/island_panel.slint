@@ -228,6 +228,10 @@ export component IslandPanel inherits VerticalLayout {
     out property <length> refresh-link-y: refresh-row.absolute-position.y;
     out property <length> refresh-link-width: refresh-row.width;
     out property <length> refresh-link-height: refresh-row.height;
+    out property <length> details-link-x: details-link.absolute-position.x;
+    out property <length> details-link-y: details-link.absolute-position.y;
+    out property <length> details-link-width: details-link.width;
+    out property <length> details-link-height: details-link.height;
     out property <MouseCursor> refresh-cursor: refresh-touch.mouse-cursor;
     out property <bool> wants-pointer: refresh-touch.has-hover || details-touch.has-hover;
     property <length> block-gap: 12px;

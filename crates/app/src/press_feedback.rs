@@ -8,6 +8,7 @@ use slint::platform::WindowEvent;
 use slint::platform::software_renderer::MinimalSoftwareWindow;
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 type Rgb = (u8, u8, u8);
 type Size = (u32, u32);
@@ -385,6 +386,60 @@ fn a_disabled_update_button_ignores_hover_and_press() {
     assert_eq!(pixel(&painted(PROBE_SIZE), PROBE_SIZE, at), rest);
 }
 
+#[test]
+fn a_held_update_button_loses_the_press_colour_when_it_is_disabled() {
+    let island = crate::test_platform::island_in_bundled_font();
+    island.set_notch_gap(320.0);
+    island.set_loading(false);
+    island.set_ring_visible(false);
+    island.set_update_shown(true);
+    island.set_update_enabled(true);
+    island.set_update_label(slint::SharedString::from("Update 0.2.0"));
+    island.set_expansion(1.0);
+    let size: Size = (900, 300);
+    let data = painted(size);
+    let x0 = island.get_island_x().max(0.0) as u32;
+    let x1 = (island.get_island_x() + island.get_island_width()).min(size.0 as f32 - 1.0) as u32;
+    let blue: Vec<(u32, u32)> = (0..36u32)
+        .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+        .filter(|(x, y)| {
+            let p = pixel(&data, size, (*x, *y));
+            p.2 > 150 && p.2.saturating_sub(p.0) > 90 && p.2.saturating_sub(p.1) > 50
+        })
+        .collect();
+    assert!(!blue.is_empty(), "the update button does not rest on blue");
+    let left = blue.iter().map(|(x, _)| *x).min().expect("blue pixels");
+    let right = blue.iter().map(|(x, _)| *x).max().expect("blue pixels");
+    let top = blue.iter().map(|(_, y)| *y).min().expect("blue pixels");
+    let bottom = blue.iter().map(|(_, y)| *y).max().expect("blue pixels");
+    let sample = (right - 3, (top + bottom) / 2);
+    let held = (
+        (left + right) as f32 / 2.0 + 0.5,
+        (top + bottom) as f32 / 2.0 + 0.5,
+    );
+    assert_pixel(&painted(size), size, sample, BLUE);
+
+    move_to(island.window(), held);
+    let hot = pixel(&painted(size), size, sample);
+    let rest = BLUE;
+    assert!(
+        hot.0 >= rest.0 && hot.1 >= rest.1 && hot.2 >= rest.2 && hot != rest,
+        "hover left the button at {hot:?}, expected brighter than {rest:?}"
+    );
+
+    press_at(island.window(), held);
+    let cold = pixel(&painted(size), size, sample);
+    let darker = scaled(BLUE, 1.0 / 1.15);
+    assert!(
+        same(cold, darker),
+        "the pressed button is {cold:?}, expected the blue darkened by 15%: {darker:?}"
+    );
+
+    island.set_update_enabled(false);
+    crate::test_platform::finish_animations();
+    assert_pixel(&painted(size), size, sample, FILL);
+}
+
 const FIELD_SAMPLE: (u32, u32) = (255, 44);
 const FIELD_HELD: (f32, f32) = (255.0, 44.0);
 const FIELD_TAP: (f32, f32) = (160.0, 36.0);
@@ -598,6 +653,103 @@ fn the_on_switch_knob_widens_toward_the_centre_while_held() {
         "the held knob is {held} px wide, expected 33"
     );
     assert!(held > rest + 3, "the knob did not widen: {rest} to {held}");
+}
+
+fn advance(ms: u64) {
+    crate::offscreen::set_virtual_time(crate::offscreen::now() + Duration::from_millis(ms));
+    slint::platform::update_timers_and_animations();
+}
+
+fn white_span(data: &[Rgb8Pixel], y: u32, from: u32, to: u32) -> Option<(u32, u32)> {
+    let mut lit = (from..to).filter(|x| {
+        let p = &data[(y * SWITCH_SIZE.0 + x) as usize];
+        p.r > 200 && p.g > 200 && p.b > 200
+    });
+    let first = lit.clone().next();
+    let last = lit.next_back();
+    match (first, last) {
+        (Some(first), Some(last)) => Some((first, last)),
+        _ => None,
+    }
+}
+
+fn assert_knob_frames(
+    row_y: u32,
+    track_top: u32,
+    track_bottom: u32,
+    rest_edge: u32,
+    pin_right: bool,
+    when: &str,
+) {
+    for _ in 0..12 {
+        advance(25);
+        let data = painted(SWITCH_SIZE);
+        for y in track_top..=track_bottom {
+            for x in (TRACK_FROM - 10)..(TRACK_TO + 10) {
+                let p = pixel(&data, SWITCH_SIZE, (x, y));
+                if p.0 > 200 && p.1 > 200 && p.2 > 200 {
+                    assert!(
+                        (TRACK_FROM..TRACK_TO).contains(&x),
+                        "a white knob pixel sat at ({x}, {y}) while the track is \
+                         {TRACK_FROM}..{TRACK_TO}, {when}"
+                    );
+                }
+            }
+        }
+        let (first, last) = white_span(&data, row_y, TRACK_FROM, TRACK_TO)
+            .unwrap_or_else(|| panic!("the knob vanished from the row, {when}"));
+        let edge = if pin_right { last } else { first };
+        assert!(
+            edge.abs_diff(rest_edge) <= 1,
+            "the knob edge sat at {edge} while its rest position was {rest_edge}, {when}"
+        );
+    }
+}
+
+#[test]
+fn the_on_switch_knob_stays_in_the_track_while_it_animates() {
+    let probe = switch_probe();
+    probe.set_on_checked(true);
+    move_to(probe.window(), ON_HELD);
+    let rest = painted(SWITCH_SIZE);
+    let (_, rest_right) =
+        white_span(&rest, ON_ROW_Y, TRACK_FROM, TRACK_TO).expect("the knob at rest");
+
+    probe.window().dispatch_event(WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(ON_HELD.0, ON_HELD.1),
+        button: PointerEventButton::Left,
+    });
+    assert_knob_frames(ON_ROW_Y, 70, 100, rest_right, true, "after the press");
+
+    probe.window().dispatch_event(WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(ON_HELD.0, ON_HELD.1),
+        button: PointerEventButton::Left,
+    });
+    probe.window().dispatch_event(WindowEvent::PointerExited);
+    assert_knob_frames(ON_ROW_Y, 70, 100, rest_right, true, "after the release");
+}
+
+#[test]
+fn the_off_switch_knob_stays_in_the_track_while_it_animates() {
+    let probe = switch_probe();
+    probe.set_off_checked(false);
+    move_to(probe.window(), OFF_HELD);
+    let rest = painted(SWITCH_SIZE);
+    let (rest_left, _) =
+        white_span(&rest, OFF_ROW_Y, TRACK_FROM, TRACK_TO).expect("the knob at rest");
+
+    probe.window().dispatch_event(WindowEvent::PointerPressed {
+        position: slint::LogicalPosition::new(OFF_HELD.0, OFF_HELD.1),
+        button: PointerEventButton::Left,
+    });
+    assert_knob_frames(OFF_ROW_Y, 20, 50, rest_left, false, "after the press");
+
+    probe.window().dispatch_event(WindowEvent::PointerReleased {
+        position: slint::LogicalPosition::new(OFF_HELD.0, OFF_HELD.1),
+        button: PointerEventButton::Left,
+    });
+    probe.window().dispatch_event(WindowEvent::PointerExited);
+    assert_knob_frames(OFF_ROW_Y, 20, 50, rest_left, false, "after the release");
 }
 
 #[test]
