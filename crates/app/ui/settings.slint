@@ -62,11 +62,6 @@ export component SettingsPage inherits Rectangle {
                 outer-ring-changed(index) => {
                     SettingsState.outer-ring-changed(index);
                 }
-                share-window: SettingsState.share-window;
-                share-window-options: SettingsState.share-window-options;
-                share-window-changed(index) => {
-                    SettingsState.share-window-changed(index);
-                }
                 time-mark: SettingsState.time-mark;
                 time-mark-options: SettingsState.time-mark-options;
                 time-mark-changed(index) => {
@@ -162,6 +157,38 @@ export component SettingsPage inherits Rectangle {
                     }
                     Text {
                         text: "Tokens: input + output + cache writes; cache reads are not counted.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Session share of the limit";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 240px;
+                            selected: SettingsState.share-window;
+                            options: SettingsState.share-window-options;
+                            chosen(index) => {
+                                SettingsState.share-window-changed(index);
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Hover the sessions to see the other window.";
                         color: Theme.secondary;
                         font-size: 13px;
                         wrap: word-wrap;
