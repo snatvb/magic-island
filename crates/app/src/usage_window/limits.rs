@@ -5,7 +5,7 @@ use slint::SharedString;
 
 use super::limit_name::limit_name;
 use super::{UsageHandle, model, state};
-use crate::bridge::{LOW_LEFT, bar_kind, format_reset, shown_left};
+use crate::bridge::{LOW_LEFT, bar_kind, reset_label, shown_left};
 use crate::{AppWindow, UsageLimit, UsageLimitGroup};
 
 #[derive(Clone, Default)]
@@ -51,16 +51,55 @@ fn strip_group(group: &LimitGroup, now: DateTime<Utc>) -> StripGroup {
 
 fn limit_row(bar: &LimitBar, now: DateTime<Utc>) -> UsageLimit {
     let name = limit_name(&bar.kind);
-    let resets = format_reset(bar.resets_at - now);
+    let resets = reset_label(bar, now);
     let left = shown_left(100.0 - bar.remaining_percent);
-    let refill = format!("+{} % in {resets}", 100.0 - left);
+    let left_line = match bar.resets_at {
+        Some(_) => format!("{left} % left · +{} % in {resets}", 100.0 - left),
+        None => format!("{left} % left"),
+    };
     UsageLimit {
         name: SharedString::from(name.as_str()),
         resets: SharedString::from(resets.as_str()),
-        left_line: SharedString::from(format!("{left} % left · {refill}").as_str()),
+        left_line: SharedString::from(left_line.as_str()),
         remaining: bar.remaining_percent as f32,
         time_left: bar.time_left_percent as f32,
         kind: bar_kind(&bar.kind),
         low: left <= LOW_LEFT,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+    use magic_island_core::limits::{LimitKind, PaceVerdict};
+
+    use super::*;
+
+    #[test]
+    fn a_window_that_has_not_started_shows_no_refill() {
+        let now = DateTime::parse_from_rfc3339("2026-12-07T18:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let rows = [
+            (
+                Some(now + TimeDelta::hours(2)),
+                60.0,
+                "2h 0m",
+                "60 % left · +40 % in 2h 0m",
+            ),
+            (None, 100.0, "idle", "100 % left"),
+        ];
+        for (resets_at, remaining_percent, resets, left_line) in rows {
+            let bar = LimitBar {
+                kind: LimitKind::FiveHour,
+                remaining_percent,
+                time_left_percent: 100.0,
+                verdict: PaceVerdict::OnTrack,
+                resets_at,
+            };
+            let row = limit_row(&bar, now);
+            assert_eq!(row.resets.as_str(), resets);
+            assert_eq!(row.left_line.as_str(), left_line);
+        }
     }
 }

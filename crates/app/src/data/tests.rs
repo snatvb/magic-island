@@ -1249,7 +1249,7 @@ fn five_hour_used(used_percent: f64) -> LimitWindow {
         kind: LimitKind::FiveHour,
         used_percent,
         window_minutes: 300,
-        resets_at: utc("2026-11-25T11:00:00Z"),
+        resets_at: Some(utc("2026-11-25T11:00:00Z")),
     }
 }
 

@@ -251,7 +251,7 @@ mod tests {
             remaining_percent: remaining,
             time_left_percent: time_left,
             verdict,
-            resets_at: utc(resets),
+            resets_at: Some(utc(resets)),
         }
     }
 

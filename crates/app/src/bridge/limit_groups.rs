@@ -48,7 +48,14 @@ fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
         low: left <= LOW_LEFT,
         remaining: bar.remaining_percent as f32,
         time_left: bar.time_left_percent as f32,
-        resets: format_reset(bar.resets_at - now).as_str().into(),
+        resets: reset_label(bar, now).as_str().into(),
+    }
+}
+
+pub fn reset_label(bar: &LimitBar, now: DateTime<Utc>) -> String {
+    match bar.resets_at {
+        Some(resets_at) => format_reset(resets_at - now),
+        None => "idle".to_string(),
     }
 }
 

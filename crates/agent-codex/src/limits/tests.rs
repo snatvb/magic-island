@@ -13,7 +13,7 @@ fn window(kind: LimitKind, used_percent: f64, window_minutes: u32) -> LimitWindo
         kind,
         used_percent,
         window_minutes,
-        resets_at: resets_at(),
+        resets_at: Some(resets_at()),
     }
 }
 

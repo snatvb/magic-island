@@ -285,13 +285,13 @@ pub fn limits(now: DateTime<Utc>) -> Vec<LimitWindow> {
             kind: LimitKind::FiveHour,
             used_percent: FIVE_HOUR_USED_PERCENT,
             window_minutes: 300,
-            resets_at: now + chrono::TimeDelta::minutes(130),
+            resets_at: Some(now + chrono::TimeDelta::minutes(130)),
         },
         LimitWindow {
             kind: LimitKind::SevenDay,
             used_percent: WEEK_USED_PERCENT,
             window_minutes: 10_080,
-            resets_at: now + chrono::TimeDelta::minutes(3 * 24 * 60 + 240),
+            resets_at: Some(now + chrono::TimeDelta::minutes(3 * 24 * 60 + 240)),
         },
     ]
 }

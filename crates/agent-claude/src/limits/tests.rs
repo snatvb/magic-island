@@ -13,7 +13,7 @@ fn window(kind: LimitKind, used_percent: f64, window_minutes: u32, resets_at: &s
         kind,
         used_percent,
         window_minutes,
-        resets_at: utc(resets_at),
+        resets_at: Some(utc(resets_at)),
     }
 }
 
@@ -185,13 +185,29 @@ fn parses_named_seven_day_sonnet() {
 }
 
 #[test]
-fn skips_window_without_resets_at() {
-    let body = format!(
-        r#"{{"five_hour":{{"utilization":40}},"seven_day":{}}}"#,
-        window_json("10")
-    );
-    let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
-    assert_eq!(windows, vec![seven_day(10.0, RESETS_OK)]);
+fn a_window_without_a_reset_is_kept_while_it_reports_utilization() {
+    let rows = [
+        (r#"{"utilization":0,"resets_at":null}"#, true),
+        (r#"{"utilization":0}"#, true),
+        (r#"{"utilization":null,"resets_at":null}"#, false),
+    ];
+    for (five_hour_json, kept) in rows {
+        let body = format!(
+            r#"{{"five_hour":{five_hour_json},"seven_day":{}}}"#,
+            window_json("10")
+        );
+        let windows = parse_claude_usage(&rate_limits_line(&body)).unwrap();
+        let idle = LimitWindow {
+            resets_at: None,
+            ..five_hour(0.0, RESETS_OK)
+        };
+        let expected = if kept {
+            vec![idle, seven_day(10.0, RESETS_OK)]
+        } else {
+            vec![seven_day(10.0, RESETS_OK)]
+        };
+        assert_eq!(windows, expected, "{five_hour_json}");
+    }
 }
 
 #[test]
@@ -303,19 +319,19 @@ fn the_fixture_parses_to_these_windows() {
                 kind: LimitKind::FiveHour,
                 used_percent: 23.0,
                 window_minutes: 300,
-                resets_at: utc("2026-11-30T23:49:59.848929+00:00"),
+                resets_at: Some(utc("2026-11-30T23:49:59.848929+00:00")),
             },
             LimitWindow {
                 kind: LimitKind::SevenDay,
                 used_percent: 18.5,
                 window_minutes: 10080,
-                resets_at: utc("2026-12-06T00:59:59.848947+00:00"),
+                resets_at: Some(utc("2026-12-06T00:59:59.848947+00:00")),
             },
             LimitWindow {
                 kind: LimitKind::SevenDayModel("fable".to_string()),
                 used_percent: 0.0,
                 window_minutes: 10080,
-                resets_at: utc("2026-12-06T01:00:00+00:00"),
+                resets_at: Some(utc("2026-12-06T01:00:00+00:00")),
             },
         ]
     );

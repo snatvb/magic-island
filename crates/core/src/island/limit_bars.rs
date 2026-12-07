@@ -11,7 +11,7 @@ pub struct LimitBar {
     pub remaining_percent: f64,
     pub time_left_percent: f64,
     pub verdict: PaceVerdict,
-    pub resets_at: DateTime<Utc>,
+    pub resets_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

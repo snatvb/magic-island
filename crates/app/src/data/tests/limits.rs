@@ -80,7 +80,7 @@ fn set_limits_shows_a_ring_and_a_bar() {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
             window_minutes: 300,
-            resets_at: utc("2026-11-25T11:00:00Z"),
+            resets_at: Some(utc("2026-11-25T11:00:00Z")),
         }],
     );
 
@@ -116,7 +116,7 @@ fn replacing_limits_with_an_empty_list_empties_the_snapshot() {
             kind: LimitKind::FiveHour,
             used_percent: 60.0,
             window_minutes: 300,
-            resets_at: utc("2026-11-25T11:00:00Z"),
+            resets_at: Some(utc("2026-11-25T11:00:00Z")),
         }],
     );
     source.set_limits(Provider::Claude, Vec::new());

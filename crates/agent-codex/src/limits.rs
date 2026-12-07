@@ -99,7 +99,7 @@ fn window_of(raw: &RawWindow) -> Option<LimitWindow> {
         kind,
         used_percent: used_percent.clamp(0.0, 100.0),
         window_minutes,
-        resets_at,
+        resets_at: Some(resets_at),
     })
 }
 

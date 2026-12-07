@@ -28,7 +28,10 @@ fn render_bar(text: &mut String, bar: &LimitBar) {
         bar.remaining_percent,
         bar.time_left_percent,
         verdict_name(&bar.verdict),
-        bar.resets_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+        bar.resets_at.map_or_else(
+            || "idle".to_string(),
+            |resets_at| resets_at.to_rfc3339_opts(SecondsFormat::Secs, true)
+        ),
     );
 }
 
@@ -110,9 +113,11 @@ mod tests {
             remaining_percent: remaining,
             time_left_percent: time_left,
             verdict,
-            resets_at: DateTime::parse_from_rfc3339("2026-11-25T10:00:00Z")
-                .expect("valid timestamp")
-                .with_timezone(&Utc),
+            resets_at: Some(
+                DateTime::parse_from_rfc3339("2026-11-25T10:00:00Z")
+                    .expect("valid timestamp")
+                    .with_timezone(&Utc),
+            ),
         }
     }
 

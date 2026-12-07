@@ -2312,7 +2312,7 @@ fn limit_bar(
         remaining_percent,
         time_left_percent,
         verdict: PaceVerdict::OnTrack,
-        resets_at: utc(resets_at),
+        resets_at: Some(utc(resets_at)),
     }
 }
 

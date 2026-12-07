@@ -10,7 +10,7 @@ fn five_hour(used_percent: f64, resets_at: &str) -> LimitWindow {
         kind: LimitKind::FiveHour,
         used_percent,
         window_minutes: 300,
-        resets_at: utc(resets_at),
+        resets_at: Some(utc(resets_at)),
     }
 }
 
@@ -19,7 +19,7 @@ fn seven_day(used_percent: f64, resets_at: &str) -> LimitWindow {
         kind: LimitKind::SevenDay,
         used_percent,
         window_minutes: 10080,
-        resets_at: utc(resets_at),
+        resets_at: Some(utc(resets_at)),
     }
 }
 
@@ -29,19 +29,19 @@ fn fixture_windows() -> Vec<LimitWindow> {
             kind: LimitKind::FiveHour,
             used_percent: 23.0,
             window_minutes: 300,
-            resets_at: utc("2026-11-30T23:49:59.848929+00:00"),
+            resets_at: Some(utc("2026-11-30T23:49:59.848929+00:00")),
         },
         LimitWindow {
             kind: LimitKind::SevenDay,
             used_percent: 18.5,
             window_minutes: 10080,
-            resets_at: utc("2026-12-06T00:59:59.848947+00:00"),
+            resets_at: Some(utc("2026-12-06T00:59:59.848947+00:00")),
         },
         LimitWindow {
             kind: LimitKind::SevenDayModel("fable".to_string()),
             used_percent: 0.0,
             window_minutes: 10080,
-            resets_at: utc("2026-12-06T01:00:00+00:00"),
+            resets_at: Some(utc("2026-12-06T01:00:00+00:00")),
         },
     ]
 }
@@ -60,7 +60,7 @@ fn model_window(name: &str, used_percent: f64) -> LimitWindow {
         kind: LimitKind::SevenDayModel(name.to_string()),
         used_percent,
         window_minutes: 10080,
-        resets_at: utc("2026-12-06T12:00:00+00:00"),
+        resets_at: Some(utc("2026-12-06T12:00:00+00:00")),
     }
 }
 
@@ -77,7 +77,7 @@ fn bars_follow_five_hour_then_seven_day_whatever_the_input_order() {
             remaining_percent: 50.0,
             time_left_percent: 50.0,
             verdict: PaceVerdict::OnTrack,
-            resets_at: utc("2026-11-30T14:30:00Z"),
+            resets_at: Some(utc("2026-11-30T14:30:00Z")),
         }
     );
     assert_eq!(
@@ -87,7 +87,7 @@ fn bars_follow_five_hour_then_seven_day_whatever_the_input_order() {
             remaining_percent: 80.0,
             time_left_percent: 50.0,
             verdict: PaceVerdict::Under,
-            resets_at: utc("2026-12-04T00:00:00Z"),
+            resets_at: Some(utc("2026-12-04T00:00:00Z")),
         }
     );
 }
@@ -199,7 +199,7 @@ fn model_windows_reach_the_usage_window_but_not_the_island_bars() {
     );
     let fable = &snapshot.limit_groups[0].bars[2];
     assert!((fable.remaining_percent - 5.0).abs() < 1e-9);
-    assert_eq!(fable.resets_at, utc("2026-12-06T12:00:00+00:00"));
+    assert_eq!(fable.resets_at, Some(utc("2026-12-06T12:00:00+00:00")));
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn month(used_percent: f64, resets_at: &str) -> LimitWindow {
         kind: LimitKind::Month,
         used_percent,
         window_minutes: 43200,
-        resets_at: utc(resets_at),
+        resets_at: Some(utc(resets_at)),
     }
 }
 

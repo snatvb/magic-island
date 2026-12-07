@@ -108,17 +108,26 @@ fn push(windows: &mut Vec<LimitWindow>, kind: LimitKind, raw: Option<RawWindow>)
     if windows.iter().any(|window| window.kind == kind) {
         return;
     }
-    if let Some(raw) = raw
-        && let Some(resets_at) = raw.resets_at.as_deref()
-        && let Ok(resets_at) = DateTime::parse_from_rfc3339(resets_at)
-    {
-        windows.push(LimitWindow {
-            used_percent: raw.utilization.unwrap_or(0.0).clamp(0.0, 100.0),
-            window_minutes: kind.minutes(),
-            kind,
-            resets_at: resets_at.with_timezone(&Utc),
-        });
-    }
+    let Some(raw) = raw else {
+        return;
+    };
+    let Some(resets_at) = reset_of(&raw) else {
+        return;
+    };
+    windows.push(LimitWindow {
+        used_percent: raw.utilization.unwrap_or(0.0).clamp(0.0, 100.0),
+        window_minutes: kind.minutes(),
+        kind,
+        resets_at,
+    });
+}
+
+fn reset_of(raw: &RawWindow) -> Option<Option<DateTime<Utc>>> {
+    let Some(resets_at) = raw.resets_at.as_deref() else {
+        return raw.utilization.map(|_| None);
+    };
+    let resets_at = DateTime::parse_from_rfc3339(resets_at).ok()?;
+    Some(Some(resets_at.with_timezone(&Utc)))
 }
 
 pub fn usage_command(program: PathBuf, working_dir: PathBuf) -> ProbeCommand {

@@ -38,7 +38,7 @@ pub struct LimitWindow {
     pub kind: LimitKind,
     pub used_percent: f64,
     pub window_minutes: u32,
-    pub resets_at: DateTime<Utc>,
+    pub resets_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug)]
@@ -73,12 +73,7 @@ pub struct Pace {
 }
 
 pub fn pace(window: &LimitWindow, now: DateTime<Utc>) -> Pace {
-    let window_ms = i64::from(window.window_minutes) * 60_000;
-    let remaining_ms = window
-        .resets_at
-        .signed_duration_since(now)
-        .num_milliseconds();
-    let elapsed = ((window_ms - remaining_ms) as f64 / window_ms as f64).clamp(0.0, 1.0);
+    let elapsed = elapsed_share(window, now);
     let gap = window.used_percent - elapsed * 100.0;
     Pace {
         remaining_percent: 100.0 - window.used_percent,
@@ -91,6 +86,15 @@ pub fn pace(window: &LimitWindow, now: DateTime<Utc>) -> Pace {
             PaceVerdict::OnTrack
         },
     }
+}
+
+fn elapsed_share(window: &LimitWindow, now: DateTime<Utc>) -> f64 {
+    let Some(resets_at) = window.resets_at else {
+        return 0.0;
+    };
+    let window_ms = i64::from(window.window_minutes) * 60_000;
+    let remaining_ms = resets_at.signed_duration_since(now).num_milliseconds();
+    ((window_ms - remaining_ms) as f64 / window_ms as f64).clamp(0.0, 1.0)
 }
 
 pub fn most_spent(windows: &[LimitWindow]) -> Option<&LimitWindow> {
@@ -147,7 +151,7 @@ mod tests {
             kind,
             used_percent,
             window_minutes,
-            resets_at: utc(resets_at),
+            resets_at: Some(utc(resets_at)),
         }
     }
 
@@ -254,6 +258,22 @@ mod tests {
         let pace = pace(&five_hour(40.0, "2026-11-30T11:00:00+00:00"), now());
         assert_eq!(pace.time_left_percent, 0.0);
         assert_eq!(pace.remaining_percent, 60.0);
+    }
+
+    #[test]
+    fn a_window_without_a_reset_has_not_started() {
+        let idle = LimitWindow {
+            resets_at: None,
+            ..five_hour(0.0, RESETS_OK)
+        };
+        assert_eq!(
+            pace(&idle, now()),
+            Pace {
+                remaining_percent: 100.0,
+                time_left_percent: 100.0,
+                verdict: PaceVerdict::OnTrack,
+            }
+        );
     }
 
     #[test]
