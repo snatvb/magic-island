@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, RefreshIcon } from "common.slint";
+import { Theme, AgentLabel, OverrunBand, RefreshIcon } from "common.slint";
 import { UsageState, UsageLimit } from "usage_state.slint";
 
 component LimitStripItem inherits Rectangle {
@@ -42,6 +42,10 @@ component LimitStripItem inherits Rectangle {
                 width: parent.width * root.filled;
                 background: root.ink;
             }
+            OverrunBand {
+                filled: root.filled;
+                due: root.limit.time-left / 100;
+            }
             Rectangle {
                 x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
                 width: 4px;
@@ -70,9 +74,11 @@ component LimitRow inherits HorizontalLayout {
     for item in root.limits : LimitStripItem {
         limit: item;
         horizontal-stretch: 1;
+        min-width: 0px;
+        preferred-width: 0px;
     }
-    if root.limits.length < 3 : Rectangle {
-        horizontal-stretch: 3 - root.limits.length;
+    for slot in max(3 - root.limits.length, 0) : Rectangle {
+        horizontal-stretch: 1;
     }
 }
 

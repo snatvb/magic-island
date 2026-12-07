@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, RefreshIcon } from "common.slint";
+import { Theme, AgentLabel, OverrunBand, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
@@ -59,22 +59,6 @@ component BarText inherits HorizontalLayout {
     }
 }
 
-component OverrunStripes inherits Rectangle {
-    property <length> period: 8px;
-    property <length> stripe: 3px;
-    property <float> rise: root.height / 1px;
-    property <float> run: root.stripe / 1px;
-    for index in Math.ceil((root.width + root.height) / root.period) : Path {
-        x: index * root.period - root.height;
-        width: root.height + root.stripe;
-        height: root.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: root.rise;
-        fill: Theme.red;
-        commands: "M 0 \{root.rise} L \{root.run} \{root.rise} L \{root.rise + root.run} 0 L \{root.rise} 0 Z";
-    }
-}
-
 component LimitBar inherits Rectangle {
     in property <BarView> bar;
     height: 16px;
@@ -82,7 +66,7 @@ component LimitBar inherits Rectangle {
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
     HorizontalLayout {
         spacing: 8px;
-        track := Rectangle {
+        Rectangle {
             horizontal-stretch: 1;
             border-radius: 8px;
             background: Theme.fill;
@@ -92,15 +76,9 @@ component LimitBar inherits Rectangle {
                 width: parent.width * root.filled;
                 background: root.fill-color;
             }
-            overrun := Rectangle {
-                x: parent.width * root.filled;
-                width: parent.width * max(clamp(root.bar.time-left / 100, 0, 1) - root.filled, 0);
-                clip: true;
-                OverrunStripes {
-                    x: -overrun.x;
-                    width: track.width;
-                    height: track.height;
-                }
+            OverrunBand {
+                filled: root.filled;
+                due: root.bar.time-left / 100;
             }
             Rectangle {
                 property <length> core: max(2phx, Math.round(2px / 1phx) * 1phx);

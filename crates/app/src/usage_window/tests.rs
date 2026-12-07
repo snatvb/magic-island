@@ -1659,9 +1659,12 @@ fn the_spent_part_of_a_healthy_limit_is_a_plain_dim_track() {
         })
         .expect("no 5 h bar in the strip");
     let row = five_hour_bar + 2;
-    let spent: Vec<&slint::Rgb8Pixel> = (SIDEBAR + 210..SIDEBAR + 224)
-        .map(|x| &buffer[row * (712 + SIDEBAR) + x])
-        .collect();
+    let at = |x: usize| &buffer[row * (712 + SIDEBAR) + x];
+    let fill_end = (SIDEBAR + 24..712 + SIDEBAR)
+        .rev()
+        .find(|&x| (at(x).r, at(x).g, at(x).b) == (0xff, 0x9f, 0x0a))
+        .expect("no 5 h fill");
+    let spent: Vec<&slint::Rgb8Pixel> = (fill_end + 1..fill_end + 15).map(at).collect();
     assert!(
         spent
             .iter()

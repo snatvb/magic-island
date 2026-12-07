@@ -180,3 +180,67 @@ fn the_chart_matches_a_full_render_after_limits_arrive_and_change() {
         "after later limits",
     );
 }
+
+fn bar_runs(buffer: &[slint::Rgb8Pixel], width: usize, y: usize) -> Vec<(usize, usize)> {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for x in SIDEBAR..width {
+        if brightness(&buffer[y * width + x]) <= 30 {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(run) if x <= run.1 + 3 => run.1 = x,
+            _ => runs.push((x, x)),
+        }
+    }
+    runs.retain(|run| run.1 - run.0 >= 60);
+    runs
+}
+
+#[test]
+fn every_limit_bar_takes_a_third_of_the_strip() {
+    let mut both = limit_groups();
+    both.push(LimitGroup::new(
+        Provider::Codex,
+        vec![bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z")],
+    ));
+    let (window, _) = window_with_limits(&both);
+    state(&window).set_loading(false);
+    let width = 712 + SIDEBAR;
+    let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
+    let mut rows: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut previous_had_bars = false;
+    for y in 100..400 {
+        let runs = bar_runs(&buffer, width, y);
+        let has_bars = !runs.is_empty();
+        let below = bar_runs(&buffer, width, y + 2);
+        if has_bars && !previous_had_bars && !below.is_empty() {
+            rows.push(below);
+        }
+        previous_had_bars = has_bars;
+    }
+    assert_eq!(rows.len(), 2, "bar rows found: {rows:?}");
+    assert_eq!(rows[0].len(), 3, "the Claude row shows {:?}", rows[0]);
+    assert_eq!(rows[1].len(), 1, "the Codex row shows {:?}", rows[1]);
+    let widths: Vec<usize> = rows.concat().iter().map(|run| run.1 - run.0).collect();
+    let narrowest = widths.iter().min().expect("bars");
+    let widest = widths.iter().max().expect("bars");
+    assert!(widest - narrowest <= 1, "bars differ in width: {widths:?}");
+}
+
+#[test]
+fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_red() {
+    let overrun = vec![LimitGroup::new(
+        Provider::Claude,
+        vec![bar(LimitKind::SevenDay, 40.0, 90.0, "2026-12-08T12:00:00Z")],
+    )];
+    let (window, _) = window_with_limits(&overrun);
+    state(&window).set_loading(false);
+    let width = 712 + SIDEBAR;
+    let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
+    let red = |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g < 100 && pixel.b < 100;
+    let hatched = (100..400).any(|y| (SIDEBAR..width).any(|x| red(&buffer[y * width + x])));
+    assert!(
+        hatched,
+        "the overrun between 40 % and 90 % shows no red stripes"
+    );
+}
