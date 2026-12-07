@@ -24,11 +24,13 @@ mod collapsed;
 mod expanded;
 mod limit_groups;
 mod ring;
+mod rows;
 mod share_flip;
 pub use collapsed::*;
 pub use expanded::*;
 pub use limit_groups::*;
 pub use ring::*;
+pub use rows::*;
 
 use share_flip::{FlipFrames, blend_sweeps, flip_frame};
 

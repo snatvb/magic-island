@@ -1,0 +1,53 @@
+use chrono::{DateTime, TimeDelta, Utc};
+use magic_island_core::island::SessionRow;
+use magic_island_core::money::format_usd;
+use slint::{ModelRc, SharedString};
+
+use crate::RowView;
+
+use super::expanded::speed_amount;
+
+pub fn format_turn(elapsed: TimeDelta) -> String {
+    let seconds = elapsed.num_seconds().max(0);
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let seconds = seconds % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes:02}:{seconds:02}")
+    }
+}
+
+pub(super) const MAX_SUB_ROWS: usize = 3;
+
+pub(super) fn row_view(
+    row: &SessionRow,
+    sub: bool,
+    now: DateTime<Utc>,
+    show_speed: bool,
+) -> RowView {
+    let timer = row
+        .running_since
+        .map_or_else(String::new, |since| format_turn(now - since));
+    RowView {
+        id: row.id.as_str().into(),
+        name: row.name.as_str().into(),
+        model: row.model.as_str().into(),
+        cost: format_usd(row.cost_usd).as_str().into(),
+        speed: if show_speed {
+            row.tokens_per_second
+                .map_or_else(String::new, speed_amount)
+                .as_str()
+                .into()
+        } else {
+            SharedString::default()
+        },
+        timer: timer.as_str().into(),
+        running: sub || row.running_since.is_some(),
+        provider: row.provider.key().into(),
+        sub,
+        cost_glyphs: ModelRc::default(),
+        speed_glyphs: ModelRc::default(),
+    }
+}
