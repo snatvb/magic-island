@@ -50,6 +50,7 @@ fn empty_panel() -> ExpandedView {
         agent_legend: Vec::new(),
         model_total: String::new(),
         agent_total: String::new(),
+        share_legend_rows: 0,
     }
 }
 

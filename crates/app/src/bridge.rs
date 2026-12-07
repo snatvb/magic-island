@@ -136,6 +136,7 @@ impl IslandOdometers {
         island.set_agent_legend(model_of(&view.agent_legend, slint_legend));
         island.set_model_total(view.model_total.as_str().into());
         island.set_agent_total(view.agent_total.as_str().into());
+        island.set_share_legend_rows(view.share_legend_rows);
     }
 
     fn bind(&self, island: &IslandWindow) {
@@ -277,6 +278,7 @@ pub struct DisplaySwitches {
     pub outer_ring: Arc<AtomicU8>,
     pub time_mark: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
+    pub shares_flipped: Rc<Cell<bool>>,
     hold: Rc<RefCell<SpeedHold>>,
 }
 
@@ -289,6 +291,7 @@ impl DisplaySwitches {
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
             time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
             speed,
+            shares_flipped: Rc::new(Cell::new(false)),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
@@ -327,10 +330,23 @@ impl DisplaySwitches {
         view
     }
 
+    pub fn note_shares_hover(&self, hovered: bool) -> bool {
+        if self.shares_flipped.get() == hovered {
+            return false;
+        }
+        self.shares_flipped.set(hovered);
+        true
+    }
+
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
         let rings = ShareRings::from_index(self.rings.load(Ordering::Relaxed));
         let period = SharePeriod::from_index(self.period.load(Ordering::Relaxed));
-        let mut view = expanded_view(snapshot, now, rings, period, self.speed.shown());
+        let speed = self.speed.shown();
+        let mut view = if self.shares_flipped.get() {
+            expanded_view_flipped(snapshot, now, flipped_rings(rings), rings, period, speed)
+        } else {
+            expanded_view(snapshot, now, rings, period, speed)
+        };
         let speeds = self
             .hold
             .borrow_mut()

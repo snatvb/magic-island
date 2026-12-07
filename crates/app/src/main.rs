@@ -328,6 +328,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.on_open_details(move || {
         open_for_details();
     });
+    let hover_island = island.as_weak();
+    let hover_latest = latest.clone();
+    let hover_switches = switches.clone();
+    let hover_odometers = odometers.clone();
+    let hover_clock = config::clock_from_options(&options);
+    island.on_shares_hover(move |hovered| {
+        if !hover_switches.note_shares_hover(hovered) {
+            return;
+        }
+        let Some(island) = hover_island.upgrade() else {
+            return;
+        };
+        let Ok(guard) = hover_latest.lock() else {
+            return;
+        };
+        let Some(snapshot) = guard.as_ref() else {
+            return;
+        };
+        hover_odometers.show_expanded(&island, &hover_switches.expanded(snapshot, hover_clock()));
+    });
     if let Some(island_tray) = &island_tray {
         tray::wire_tray(
             island_tray,

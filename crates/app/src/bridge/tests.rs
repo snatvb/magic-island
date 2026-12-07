@@ -2,6 +2,7 @@ mod empty_text;
 mod icons;
 mod limit_bars;
 mod mark_edge;
+mod share_flip;
 
 use super::*;
 use crate::OdometerGlyph;
@@ -229,6 +230,7 @@ fn switches(
         outer_ring: Arc::new(AtomicU8::new(outer.index())),
         time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
         speed,
+        shares_flipped: Rc::new(Cell::new(false)),
         hold: Rc::new(RefCell::new(SpeedHold::default())),
     }
 }
@@ -3689,9 +3691,17 @@ fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mod
         }];
         snapshot
     };
+    let mixed_view = rings(&mixed, ShareRings::Money, SharePeriod::Week);
+    let without_free_view = rings(&without_free, ShareRings::Money, SharePeriod::Week);
     assert_eq!(
-        rings(&mixed, ShareRings::Money, SharePeriod::Week),
-        rings(&without_free, ShareRings::Money, SharePeriod::Week),
+        ExpandedView {
+            share_legend_rows: 0,
+            ..mixed_view
+        },
+        ExpandedView {
+            share_legend_rows: 0,
+            ..without_free_view
+        },
         "a model that cost nothing changes what the money mode shows"
     );
     let token_view = rings(&mixed, ShareRings::Tokens, SharePeriod::Week);
@@ -4589,5 +4599,130 @@ fn an_empty_total_takes_no_room_in_the_hole() {
     assert!(
         empty * 4.0 < full,
         "an empty total still takes {empty}px of the hole while \"$955\" takes {full}px"
+    );
+}
+
+fn shares_row_centre(island: &IslandWindow) -> slint::LogicalPosition {
+    slint::LogicalPosition::new(
+        island.get_shares_row_x() + island.get_shares_row_width() / 2.0,
+        island.get_shares_row_y() + island.get_shares_row_height() / 2.0,
+    )
+}
+
+#[test]
+fn the_shares_row_reports_hover_once_in_and_once_out() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    assert!(island.get_shares_row_height() > 0.0, "the row has no box");
+    assert!(
+        island.get_shares_row_y() < island.get_refresh_link_y(),
+        "the shares row must sit above the refresh line, not at {}",
+        island.get_shares_row_y()
+    );
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    island.on_shares_hover(move |hovered| {
+        sink.borrow_mut().push(hovered);
+    });
+    let window = island.window();
+    let centre = shares_row_centre(&island);
+    window.dispatch_event(WindowEvent::PointerMoved { position: centre });
+    assert_eq!(
+        *events.borrow(),
+        vec![true],
+        "entering the row must report once"
+    );
+    window.dispatch_event(WindowEvent::PointerMoved { position: centre });
+    assert_eq!(
+        *events.borrow(),
+        vec![true],
+        "moving inside must not report again"
+    );
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert_eq!(*events.borrow(), vec![true, false]);
+    let refresh = slint::LogicalPosition::new(
+        island.get_refresh_link_x() + island.get_refresh_link_width() / 2.0,
+        island.get_refresh_link_y() + island.get_refresh_link_height() / 2.0,
+    );
+    window.dispatch_event(WindowEvent::PointerMoved { position: refresh });
+    assert_eq!(
+        *events.borrow(),
+        vec![true, false],
+        "the pointer outside the row must not report again"
+    );
+}
+
+#[test]
+fn a_press_on_the_shares_row_presses_and_releases_the_drag() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    let presses = Rc::new(Cell::new(0));
+    let releases = Rc::new(Cell::new(0));
+    let moves = Rc::new(Cell::new(0));
+    let press_counter = presses.clone();
+    let release_counter = releases.clone();
+    let move_counter = moves.clone();
+    island.on_drag_pressed(move || {
+        press_counter.set(press_counter.get() + 1);
+    });
+    island.on_drag_released(move || {
+        release_counter.set(release_counter.get() + 1);
+    });
+    island.on_drag_moved(move || {
+        move_counter.set(move_counter.get() + 1);
+    });
+    let position = shares_row_centre(&island);
+    let button = slint::platform::PointerEventButton::Left;
+    let window = island.window();
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    let dragged = slint::LogicalPosition::new(position.x + 6.0, position.y);
+    window.dispatch_event(WindowEvent::PointerMoved { position: dragged });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: dragged,
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerExited);
+    assert_eq!(presses.get(), 1, "the press never reached the drag");
+    assert_eq!(releases.get(), 1, "the release never reached the drag");
+    assert!(
+        moves.get() >= 1,
+        "moving over the row never reached the drag"
+    );
+}
+
+#[test]
+fn the_island_never_wants_the_cursor_for_the_shares_row() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    let window = island.window();
+    window.dispatch_event(WindowEvent::PointerMoved {
+        position: shares_row_centre(&island),
+    });
+    assert!(!island.get_wants_pointer());
+    window.dispatch_event(WindowEvent::PointerExited);
+}
+
+#[test]
+fn equal_legend_rows_keep_the_panel_the_same_height_whatever_shows() {
+    let wide = shares_window(
+        &[
+            ("opus", 9.0),
+            ("sonnet", 8.0),
+            ("haiku", 7.0),
+            ("qwen", 6.0),
+        ],
+        &[("Claude", 30.0)],
+    );
+    assert_eq!(
+        wide.get_share_legend_rows(),
+        4,
+        "show_expanded must push the largest legend length into the window"
+    );
+    let narrow = shares_window(&[("opus", 9.0), ("sonnet", 8.0)], &[("Claude", 30.0)]);
+    assert_eq!(narrow.get_share_legend_rows(), 2);
+    narrow.set_share_legend_rows(4);
+    wide.set_share_legend_rows(4);
+    assert_eq!(
+        wide.get_expanded_height(),
+        narrow.get_expanded_height(),
+        "a two-name legend must reserve the same height as a four-name one"
     );
 }
