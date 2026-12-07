@@ -5,17 +5,23 @@ mod mark_edge;
 mod share_flip;
 
 use super::*;
-use crate::OdometerGlyph;
 use crate::presence_driver::{presence_frame, presence_target};
-use chrono::TimeDelta;
+use crate::{OdometerGlyph, data::SpeedWindowSwitches};
+use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::session::Provider;
-use magic_island_core::settings::{Choice, LimitRingMode, OuterRing};
+use magic_island_core::settings::{
+    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
+    SpeedWindow, TimeMark,
+};
 use magic_island_core::spring::SpringValue;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
 
 fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
     IslandOdometers::default().show_collapsed(island, view);
@@ -223,16 +229,14 @@ fn switches(
 ) -> DisplaySwitches {
     let speed = SpeedWindowSwitches::default();
     speed.set_shown(show_speed);
-    DisplaySwitches {
-        rings: Arc::new(AtomicU8::new(rings.index())),
-        period: Arc::new(AtomicU8::new(period.index())),
-        limit_ring: Arc::new(AtomicU8::new(mode.index())),
-        outer_ring: Arc::new(AtomicU8::new(outer.index())),
-        time_mark: Arc::new(AtomicU8::new(TimeMark::On.index())),
-        speed,
-        shares_flipped: Rc::new(Cell::new(false)),
-        hold: Rc::new(RefCell::new(SpeedHold::default())),
-    }
+    let settings = Settings {
+        share_rings: rings,
+        share_period: period,
+        limit_ring: mode,
+        outer_ring: outer,
+        ..Settings::default()
+    };
+    DisplaySwitches::from_settings(&settings, speed)
 }
 
 fn live_snapshot_with_two_numbers(throughput: f64, row_speed: f64) -> IslandSnapshot {
