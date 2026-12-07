@@ -2,6 +2,30 @@ import { Theme, AgentIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { RowView } from "island_types.slint";
 
+export component DragHoverArea inherits TouchArea {
+    callback drag-pressed();
+    callback drag-moved();
+    callback drag-released();
+    callback hovered(bool);
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.cancel {
+            root.drag-released();
+        } else if event.button == PointerEventButton.left {
+            if event.kind == PointerEventKind.down {
+                root.drag-pressed();
+            } else if event.kind == PointerEventKind.up {
+                root.drag-released();
+            }
+        }
+    }
+    moved => {
+        root.drag-moved();
+    }
+    changed has-hover => {
+        root.hovered(self.has-hover);
+    }
+}
+
 export component SessionRow inherits Rectangle {
     in property <RowView> session;
     in property <bool> speed-column;

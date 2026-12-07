@@ -2,7 +2,7 @@ import { Theme, AgentLabel, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
-import { SessionRow } from "island_row.slint";
+import { DragHoverArea, SessionRow } from "island_row.slint";
 
 component ShadowedText inherits Rectangle {
     in property <string> text;
@@ -222,25 +222,20 @@ export component IslandPanel inherits VerticalLayout {
             agent-total: root.agent-total;
             total-room: root.total-room;
         }
-        shares-touch := TouchArea {
+        shares-touch := DragHoverArea {
             width: 100%;
             height: 100%;
-            pointer-event(event) => {
-                if event.kind == PointerEventKind.cancel {
-                    root.shares-drag-released();
-                } else if event.button == PointerEventButton.left {
-                    if event.kind == PointerEventKind.down {
-                        root.shares-drag-pressed();
-                    } else if event.kind == PointerEventKind.up {
-                        root.shares-drag-released();
-                    }
-                }
+            drag-pressed => {
+                root.shares-drag-pressed();
             }
-            moved => {
+            drag-moved => {
                 root.shares-drag-moved();
             }
-            changed has-hover => {
-                root.shares-hover(self.has-hover);
+            drag-released => {
+                root.shares-drag-released();
+            }
+            hovered(hovered) => {
+                root.shares-hover(hovered);
             }
         }
     }
