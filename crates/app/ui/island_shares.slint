@@ -3,6 +3,11 @@ import { LegendEntry, ShareSlice } from "island_types.slint";
 
 component ShareRing inherits Rectangle {
     in property <[ShareSlice]> slices;
+    in property <string> total;
+    in property <length> total-room;
+    out property <length> total-width: shown.preferred-width;
+    out property <length> total-size: shown.font-size;
+    property <length> probe-width: probe.preferred-width;
     width: 40px;
     height: 40px;
     for slice in root.slices : Path {
@@ -12,6 +17,28 @@ component ShareRing inherits Rectangle {
         viewbox-height: 40;
         commands: slice.commands;
         fill: slice.colour;
+    }
+    probe := Text {
+        x: 0px;
+        y: 0px;
+        visible: false;
+        text: root.total;
+        font-size: 10px;
+        font-weight: 600;
+    }
+    shown := Text {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        text: root.total;
+        color: Theme.label;
+        font-weight: 600;
+        font-size: root.probe-width > root.total-room
+            ? max(8px, 10px * root.total-room / root.probe-width)
+            : 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -77,15 +104,21 @@ component ShareLegend inherits HorizontalLayout {
 component SharePair inherits HorizontalLayout {
     in property <[ShareSlice]> slices;
     in property <[LegendEntry]> entries;
+    in property <string> total;
+    in property <length> total-room;
     out property <length> names-width: legend.names-width;
     out property <length> names-preferred: legend.names-preferred;
     out property <length> amounts-width: legend.amounts-width;
     out property <length> amounts-preferred: legend.amounts-preferred;
+    out property <length> total-width: ring.total-width;
+    out property <length> total-size: ring.total-size;
     spacing: 8px;
     VerticalLayout {
         alignment: center;
         ring := ShareRing {
             slices: root.slices;
+            total: root.total;
+            total-room: root.total-room;
         }
     }
     legend := ShareLegend {
@@ -99,6 +132,9 @@ export component SharesRow inherits HorizontalLayout {
     in property <[ShareSlice]> agent-slices;
     in property <[LegendEntry]> model-entries;
     in property <[LegendEntry]> agent-entries;
+    in property <string> model-total;
+    in property <string> agent-total;
+    in property <length> total-room;
     out property <length> pair-width: (root.width - root.spacing) / 2;
     out property <length> model-pair-width: model-pair.width;
     out property <length> agent-pair-width: agent-pair.width;
@@ -110,14 +146,22 @@ export component SharesRow inherits HorizontalLayout {
     out property <length> model-amounts-preferred: model-pair.amounts-preferred;
     out property <length> agent-amounts-width: agent-pair.amounts-width;
     out property <length> agent-amounts-preferred: agent-pair.amounts-preferred;
+    out property <length> model-total-width: model-pair.total-width;
+    out property <length> model-total-size: model-pair.total-size;
+    out property <length> agent-total-width: agent-pair.total-width;
+    out property <length> agent-total-size: agent-pair.total-size;
     model-pair := SharePair {
         width: root.pair-width;
         slices: root.model-slices;
         entries: root.model-entries;
+        total: root.model-total;
+        total-room: root.total-room;
     }
     agent-pair := SharePair {
         width: root.pair-width;
         slices: root.agent-slices;
         entries: root.agent-entries;
+        total: root.agent-total;
+        total-room: root.total-room;
     }
 }

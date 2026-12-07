@@ -58,6 +58,9 @@ export component IslandWindow inherits Window {
     in property <[LegendEntry]> model-legend;
     in property <[ShareSlice]> agent-slices;
     in property <[LegendEntry]> agent-legend;
+    in property <string> model-total;
+    in property <string> agent-total;
+    in property <length> share-total-room;
     in property <float> expansion: 0;
     in property <bool> drag-hint-shown;
     in property <string> drag-keys;
@@ -108,6 +111,10 @@ export component IslandWindow inherits Window {
     out property <length> model-amounts-preferred: shares-probe.model-amounts-preferred;
     out property <length> agent-amounts-width: shares-probe.agent-amounts-width;
     out property <length> agent-amounts-preferred: shares-probe.agent-amounts-preferred;
+    out property <length> model-total-width: shares-probe.model-total-width;
+    out property <length> model-total-size: shares-probe.model-total-size;
+    out property <length> agent-total-width: shares-probe.agent-total-width;
+    out property <length> agent-total-size: shares-probe.agent-total-size;
     out property <length> island-width: collapsed.content-width + (root.expanded-width - collapsed.content-width) * root.expansion;
     out property <length> island-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
     out property <length> island-x: (root.width - root.island-width) * root.h-align;
@@ -228,6 +235,9 @@ export component IslandWindow inherits Window {
                 agent-slices: root.agent-slices;
                 model-legend: root.model-legend;
                 agent-legend: root.agent-legend;
+                model-total: root.model-total;
+                agent-total: root.agent-total;
+                total-room: root.share-total-room;
                 shares-spacing: root.shares-spacing;
                 drag-hint-shown: root.drag-hint-shown;
                 drag-keys: root.drag-keys;
@@ -253,6 +263,9 @@ export component IslandWindow inherits Window {
             agent-slices: root.agent-slices;
             model-entries: root.model-legend;
             agent-entries: root.agent-legend;
+            model-total: root.model-total;
+            agent-total: root.agent-total;
+            total-room: root.share-total-room;
         }
     }
 }

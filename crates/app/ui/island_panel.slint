@@ -212,6 +212,9 @@ export component IslandPanel inherits VerticalLayout {
     in property <[ShareSlice]> agent-slices;
     in property <[LegendEntry]> model-legend;
     in property <[LegendEntry]> agent-legend;
+    in property <string> model-total;
+    in property <string> agent-total;
+    in property <length> total-room;
     in property <length> shares-spacing;
     in property <bool> drag-hint-shown;
     in property <string> drag-keys;
@@ -263,6 +266,9 @@ export component IslandPanel inherits VerticalLayout {
         agent-slices: root.agent-slices;
         model-entries: root.model-legend;
         agent-entries: root.agent-legend;
+        model-total: root.model-total;
+        agent-total: root.agent-total;
+        total-room: root.total-room;
     }
     HorizontalLayout {
         height: 16px;

@@ -48,6 +48,8 @@ fn empty_panel() -> ExpandedView {
         model_legend: Vec::new(),
         agent_slices: Vec::new(),
         agent_legend: Vec::new(),
+        model_total: String::new(),
+        agent_total: String::new(),
     }
 }
 

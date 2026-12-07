@@ -134,6 +134,8 @@ impl IslandOdometers {
         island.set_model_legend(model_of(&view.model_legend, slint_legend));
         island.set_agent_slices(model_of(&view.agent_slices, slint_slice));
         island.set_agent_legend(model_of(&view.agent_legend, slint_legend));
+        island.set_model_total(view.model_total.as_str().into());
+        island.set_agent_total(view.agent_total.as_str().into());
     }
 
     fn bind(&self, island: &IslandWindow) {
@@ -146,6 +148,7 @@ impl IslandOdometers {
         island.set_week_glyphs(self.week.glyphs());
         island.set_month_glyphs(self.month.glyphs());
         island.set_rows(ModelRc::from(self.rows.clone()));
+        island.set_share_total_room(TOTAL_ROOM);
         self.bound.set(true);
     }
 

@@ -24,6 +24,8 @@ pub struct ExpandedView {
     pub model_legend: Vec<LegendView>,
     pub agent_slices: Vec<SliceView>,
     pub agent_legend: Vec<LegendView>,
+    pub model_total: String,
+    pub agent_total: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,7 @@ pub struct LegendView {
 
 pub(super) const OUTER: f64 = 20.0;
 pub(super) const INNER: f64 = 13.0;
+pub(crate) const TOTAL_ROOM: f32 = (2.0 * INNER - 4.0) as f32;
 pub(super) const OTHER_COLOUR: (u8, u8, u8) = (0x66, 0x66, 0x66);
 pub(super) const MODEL_COLOURS: [(u8, u8, u8); 4] = [
     (0xe0, 0x7a, 0x4f),
@@ -172,6 +175,42 @@ pub(crate) fn token_amount(tokens: u64) -> String {
     }
 }
 
+pub(super) fn compact_money(usd: f64) -> String {
+    if usd <= 0.0 {
+        return "$0".to_string();
+    }
+    let tenths = (usd * 10.0).round();
+    if tenths < 100.0 {
+        if tenths < 1.0 {
+            return "<$0.1".to_string();
+        }
+        return format!("${:.1}", tenths / 10.0);
+    }
+    if usd < 999.5 {
+        return format!("${:.0}", usd.round());
+    }
+    let (scaled, suffix) = if usd < 999_500.0 {
+        (usd / 1_000.0, 'k')
+    } else if usd < 999_500_000.0 {
+        (usd / 1_000_000.0, 'M')
+    } else {
+        (usd / 1_000_000_000.0, 'B')
+    };
+    let tenths = (scaled * 10.0).round();
+    if tenths >= 100.0 {
+        format!("${:.0}{suffix}", scaled.round())
+    } else {
+        format!("${:.1}{suffix}", tenths / 10.0)
+    }
+}
+
+pub(super) fn total_text(total: f64, measure: Measure) -> String {
+    match measure {
+        Measure::Money => compact_money(total),
+        Measure::Tokens => token_amount(total as u64),
+    }
+}
+
 pub(super) fn amount_text(share_value: f64, measure: Measure) -> String {
     match measure {
         Measure::Money => money_amount(share_value),
@@ -245,11 +284,11 @@ pub(super) fn ring(
     shares: &[Share],
     model: bool,
     measure: Measure,
-) -> (Vec<SliceView>, Vec<LegendView>) {
+) -> (Vec<SliceView>, Vec<LegendView>, String) {
     let entries = displayed_entries(&ordered_shares(shares, measure), measure, model);
     let total: f64 = entries.iter().map(|entry| entry.value).sum();
     if total <= 0.0 {
-        return (Vec::new(), Vec::new());
+        return (Vec::new(), Vec::new(), String::new());
     }
     let mut slices = Vec::new();
     let mut legend = Vec::new();
@@ -275,7 +314,7 @@ pub(super) fn ring(
         });
         start += sweep;
     }
-    (slices, legend)
+    (slices, legend, total_text(total, measure))
 }
 
 pub fn format_turn(elapsed: TimeDelta) -> String {
@@ -372,8 +411,8 @@ pub fn expanded_view(
         ShareRings::Off | ShareRings::Money => Measure::Money,
         ShareRings::Tokens => Measure::Tokens,
     };
-    let (model_slices, model_legend) = ring(models, true, measure);
-    let (agent_slices, agent_legend) = ring(agents, false, measure);
+    let (model_slices, model_legend, model_total) = ring(models, true, measure);
+    let (agent_slices, agent_legend, agent_total) = ring(agents, false, measure);
     ExpandedView {
         rows,
         empty_text: empty_rows_text(snapshot.period).to_string(),
@@ -386,6 +425,8 @@ pub fn expanded_view(
         model_legend,
         agent_slices,
         agent_legend,
+        model_total,
+        agent_total,
     }
 }
 
