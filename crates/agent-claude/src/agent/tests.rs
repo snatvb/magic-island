@@ -155,13 +155,14 @@ fn a_cold_scan_leaves_no_spare_answer_slots() {
 }
 
 #[test]
-fn answers_appended_after_the_cold_scan_still_ingest() {
+fn answers_appended_after_the_cold_scan_still_ingest_and_merge() {
     use std::io::Write;
     let (dir, path) = session_log("shrink-append", 5);
     let mut agent = agent_for(&dir.0);
     agent.read_window(whole_history()).expect("the scan reads");
     {
         let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(file, "{}", ANSWER.replace("{}", "5")).unwrap();
         writeln!(file, "{}", ANSWER.replace("{}", "6")).unwrap();
     }
     agent.read_changes(vec![path], whole_history());
