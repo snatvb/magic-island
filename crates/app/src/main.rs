@@ -304,7 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.on_refresh(move || {
         refresh_panel.refresh();
     });
-    let island_updates = updates.clone();
+    updates.attach_island(&island);
     let app_windows = Rc::new(AppWindowSlot::new(
         Rc::clone(&usage_panel),
         Rc::clone(&settings_panel),
@@ -315,7 +315,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let open_settings = app_windows.opener(Page::Settings);
     let open_usage = app_windows.opener(Page::Usage);
     let open_about = app_windows.opener(Page::About);
-    island_updates.attach_island(&island, Rc::clone(&open_about));
     let _main_menu = main_menu::install_for_windows(
         Rc::clone(&app_windows),
         Rc::clone(&open_about),

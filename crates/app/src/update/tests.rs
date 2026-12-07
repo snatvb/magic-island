@@ -85,31 +85,41 @@ fn the_install_button_reads_idle_working_failed_and_non_release_builds() {
 
 #[test]
 fn the_island_button_offers_the_version_and_shows_install_progress() {
+    let offered = || UpdateView::Available("0.2.0".to_string());
     let cases = [
-        (UpdateView::Unknown, InstallState::Idle, None),
-        (UpdateView::UpToDate, InstallState::Idle, None),
+        (UpdateView::Unknown, InstallState::Idle, true, None),
+        (UpdateView::UpToDate, InstallState::Idle, true, None),
         (
-            UpdateView::Available("0.2.0".to_string()),
+            offered(),
             InstallState::Idle,
-            Some("Update 0.2.0"),
+            true,
+            Some(("Update 0.2.0", true)),
         ),
         (
-            UpdateView::Available("0.2.0".to_string()),
+            offered(),
             InstallState::Working(Step::Verifying),
-            Some("Verifying…"),
+            true,
+            Some(("Verifying…", false)),
         ),
         (
-            UpdateView::Available("0.2.0".to_string()),
+            offered(),
             InstallState::Failed(SIGNATURE_FAILED.to_string()),
-            Some("Update 0.2.0"),
+            true,
+            Some(("Update 0.2.0", true)),
+        ),
+        (
+            offered(),
+            InstallState::Idle,
+            false,
+            Some(("Install from a release build", false)),
         ),
     ];
-    for (view, install, expected) in cases {
-        assert_eq!(
-            island_label(&view, &install).as_deref(),
-            expected,
-            "{view:?} {install:?}"
-        );
+    for (view, install, installable, expected) in cases {
+        let button = island_button(&view, &install, installable);
+        let shown = button
+            .as_ref()
+            .map(|button| (button.label.as_str(), button.enabled));
+        assert_eq!(shown, expected, "{view:?} {install:?} {installable}");
     }
 }
 
@@ -118,14 +128,19 @@ fn the_island_window_keeps_its_open_width_while_the_update_button_grows() {
     let island = crate::test_platform::island_in_bundled_font();
     island.set_notch_gap(320.0);
     island.set_update_shown(true);
+    island.set_update_enabled(true);
     island.set_update_label(SharedString::from("Update 0.2.0"));
-    let mut open_widths = Vec::new();
-    for expansion in [0.0, 0.5, 1.0] {
-        island.set_expansion(expansion);
+    crate::test_platform::render_last_window(900, 300);
+    let open_width = island.get_expanded_width();
+    let resizes = Rc::new(std::cell::Cell::new(0));
+    let counter = Rc::clone(&resizes);
+    island.on_expanded_size_changed(move || counter.set(counter.get() + 1));
+    for step in 0..=40 {
+        island.set_expansion(step as f32 / 40.0);
         crate::test_platform::render_last_window(900, 300);
-        open_widths.push(island.get_expanded_width());
+        assert_eq!(island.get_expanded_width(), open_width, "step {step}");
     }
-    assert!(open_widths[0] > 380.0, "{open_widths:?}");
-    assert_eq!(open_widths, vec![open_widths[0]; 3]);
-    assert_eq!(island.get_island_width(), open_widths[0]);
+    assert!(open_width > 380.0, "{open_width}");
+    assert_eq!(island.get_island_width(), open_width);
+    assert_eq!(resizes.get(), 0);
 }

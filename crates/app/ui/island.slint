@@ -68,6 +68,7 @@ export component IslandWindow inherits Window {
     in property <float> v-align: 0;
     in property <bool> update-shown;
     in property <string> update-label;
+    in property <bool> update-enabled;
     callback install-update();
     out property <length> expanded-width: max(380px, collapsed.open-content-width + panel-padding * 2);
     out property <length> collapsed-height: 36px;
@@ -215,6 +216,7 @@ export component IslandWindow inherits Window {
             ring-inner-mark: root.ring-inner-mark;
             update-shown: root.update-shown;
             update-label: root.update-label;
+            update-enabled: root.update-enabled;
             update-reveal: root.panel-presence;
             update-clicked => {
                 root.install-update();

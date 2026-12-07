@@ -34,11 +34,14 @@ export component CollapsedRow inherits Rectangle {
     in property <bool> update-shown;
     in property <string> update-label;
     in property <float> update-reveal;
+    in property <bool> update-enabled;
+    property <length> right-padding: 10px;
+    property <length> update-gap: 8px;
     callback update-clicked();
     out property <bool> update-hover: update-button.has-hover;
     out property <length> content-width: row.preferred-width;
-    property <length> update-growth: root.update-shown ? update-button.full-width - update-button.width : 0px;
-    property <length> open-right-width: right-items.preferred-width + root.update-growth;
+    property <length> open-update-room: root.update-shown ? root.update-gap + update-button.full-width : 0px;
+    property <length> open-right-width: right-core.preferred-width + root.open-update-room + root.right-padding;
     out property <length> open-content-width: root.ears-split
         ? 2 * max(left-items.preferred-width, root.open-right-width) + root.notch-gap
         : left-items.preferred-width + root.open-right-width;
@@ -115,91 +118,90 @@ export component CollapsedRow inherits Rectangle {
             right-items := HorizontalLayout {
                 width: parent.width;
                 height: parent.height;
-                padding-right: 10px;
+                padding-right: root.right-padding;
                 alignment: end;
-                if !root.loading : Rectangle {
-                    width: tally.preferred-width * max(root.running-presence, 0);
-                    opacity: clamp(root.running-presence, 0, 1);
-                    clip: true;
-                    tally := HorizontalLayout {
-                        x: 0;
-                        width: self.preferred-width;
-                        padding-left: 8px;
-                        padding-top: max(0px, -2 * tally-text.cap-offset);
-                        padding-bottom: max(0px, 2 * tally-text.cap-offset);
-                        tally-text := CapCentredText {
-                            text: "×\{root.count}";
-                            color: Theme.secondary;
-                            font-size: 13px;
-                            vertical-alignment: center;
+                right-core := HorizontalLayout {
+                    if !root.loading : Rectangle {
+                        width: tally.preferred-width * max(root.running-presence, 0);
+                        opacity: clamp(root.running-presence, 0, 1);
+                        clip: true;
+                        tally := HorizontalLayout {
+                            x: 0;
+                            width: self.preferred-width;
+                            padding-left: 8px;
+                            padding-top: max(0px, -2 * tally-text.cap-offset);
+                            padding-bottom: max(0px, 2 * tally-text.cap-offset);
+                            tally-text := CapCentredText {
+                                text: "×\{root.count}";
+                                color: Theme.secondary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
                         }
                     }
-                }
-                if !root.loading : Rectangle {
-                    width: root.speed-slot-width;
-                    opacity: root.speed-slot-opacity;
-                    clip: true;
-                    speed-slot := HorizontalLayout {
-                        x: 0;
-                        width: self.preferred-width;
-                        Rectangle {
-                            width: root.speed-number-width;
-                            speed-digits := Odometer {
-                                x: parent.width - self.width;
-                                y: (parent.height - self.height) / 2;
-                                glyphs: root.speed-glyphs;
-                                font-family: root.font-name;
-                                font-size: root.speed-size;
-                                font-weight: root.speed-weight;
-                                ink: Theme.speed;
+                    if !root.loading : Rectangle {
+                        width: root.speed-slot-width;
+                        opacity: root.speed-slot-opacity;
+                        clip: true;
+                        speed-slot := HorizontalLayout {
+                            x: 0;
+                            width: self.preferred-width;
+                            Rectangle {
+                                width: root.speed-number-width;
+                                speed-digits := Odometer {
+                                    x: parent.width - self.width;
+                                    y: (parent.height - self.height) / 2;
+                                    glyphs: root.speed-glyphs;
+                                    font-family: root.font-name;
+                                    font-size: root.speed-size;
+                                    font-weight: root.speed-weight;
+                                    ink: Theme.speed;
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: root.ring-visible ? ring-slot.preferred-width : 0px;
+                        visible: root.ring-visible;
+                        clip: true;
+                        ring-slot := VerticalLayout {
+                            x: 0;
+                            width: self.preferred-width;
+                            padding-left: 8px;
+                            alignment: center;
+                            collapsed-ring := Ring {
+                                known: root.ring-known;
+                                left: root.ring-left;
+                                tone: root.ring-tone;
+                                has-inner: root.ring-has-inner;
+                                inner-known: root.ring-inner-known;
+                                inner-left: root.ring-inner-left;
+                                inner-tone: root.ring-inner-tone;
+                                refreshing: root.ring-visible && root.ring-refreshing;
+                                scale: root.ring-scale;
+                                mark-known: root.ring-mark-known;
+                                mark: root.ring-mark;
+                                inner-mark-known: root.ring-inner-mark-known;
+                                inner-mark: root.ring-inner-mark;
                             }
                         }
                     }
                 }
                 Rectangle {
-                    width: root.ring-visible ? ring-slot.preferred-width : 0px;
-                    visible: root.ring-visible;
-                    clip: true;
-                    ring-slot := VerticalLayout {
-                        x: 0;
-                        width: self.preferred-width;
-                        padding-left: 8px;
-                        alignment: center;
-                        collapsed-ring := Ring {
-                            known: root.ring-known;
-                            left: root.ring-left;
-                            tone: root.ring-tone;
-                            has-inner: root.ring-has-inner;
-                            inner-known: root.ring-inner-known;
-                            inner-left: root.ring-inner-left;
-                            inner-tone: root.ring-inner-tone;
-                            refreshing: root.ring-visible && root.ring-refreshing;
-                            scale: root.ring-scale;
-                            mark-known: root.ring-mark-known;
-                            mark: root.ring-mark;
-                            inner-mark-known: root.ring-inner-mark-known;
-                            inner-mark: root.ring-inner-mark;
-                        }
-                    }
-                }
-                Rectangle {
-                    width: root.update-shown ? update-slot.preferred-width : 0px;
-                    visible: root.update-shown;
-                    update-slot := VerticalLayout {
-                        x: 0;
-                        width: self.preferred-width;
-                        padding-left: 8px;
-                        alignment: center;
-                        update-button := UpdateButton {
-                            label: root.update-label;
-                            reveal: root.update-reveal;
-                            clicked => {
-                                root.update-clicked();
-                            }
-                        }
-                    }
+                    width: root.update-shown ? root.update-gap + update-button.width : 0px;
                 }
             }
+        }
+    }
+    update-button := UpdateButton {
+        x: root.width - root.right-padding - self.width;
+        y: row.y + (root.row-height - self.height) / 2;
+        visible: root.update-shown;
+        label: root.update-label;
+        enabled: root.update-enabled;
+        reveal: root.update-reveal;
+        clicked => {
+            root.update-clicked();
         }
     }
     speed-three := Odometer {

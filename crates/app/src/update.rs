@@ -89,15 +89,19 @@ fn install_view(install: &InstallState, installable: bool) -> InstallView {
     }
 }
 
-fn island_label(view: &UpdateView, install: &InstallState) -> Option<String> {
+fn island_button(
+    view: &UpdateView,
+    install: &InstallState,
+    installable: bool,
+) -> Option<InstallView> {
     let UpdateView::Available(version) = view else {
         return None;
     };
-    let label = match install {
-        InstallState::Working(step) => step.label().to_string(),
-        InstallState::Idle | InstallState::Failed(_) => format!("Update {version}"),
-    };
-    Some(label)
+    let mut button = install_view(install, installable);
+    if button.enabled {
+        button.label = format!("Update {version}");
+    }
+    Some(button)
 }
 
 fn install_error(install: &InstallState) -> String {
@@ -132,15 +136,9 @@ impl UpdateHub {
         publish_tray(&state);
     }
 
-    pub fn attach_island(&self, island: &IslandWindow, open_about: Rc<dyn Fn()>) {
+    pub fn attach_island(&self, island: &IslandWindow) {
         let hub = self.clone();
-        island.on_install_update(move || {
-            if lock_state(&hub.shared).installable {
-                hub.start_install();
-            } else {
-                open_about();
-            }
-        });
+        island.on_install_update(move || hub.start_install());
         let mut state = lock_state(&self.shared);
         state.island = Some(island.as_weak());
         publish_island(&state);
@@ -289,9 +287,14 @@ fn publish_island(state: &HubState) {
     let Some(island) = state.island.as_ref().and_then(slint::Weak::upgrade) else {
         return;
     };
-    let label = island_label(&update_view(state.status.as_ref()), &state.install);
-    island.set_update_shown(label.is_some());
-    island.set_update_label(SharedString::from(label.unwrap_or_default()));
+    let view = update_view(state.status.as_ref());
+    let Some(button) = island_button(&view, &state.install, state.installable) else {
+        island.set_update_shown(false);
+        return;
+    };
+    island.set_update_shown(true);
+    island.set_update_label(SharedString::from(button.label));
+    island.set_update_enabled(button.enabled);
 }
 
 fn publish_about(state: &mut HubState) {
