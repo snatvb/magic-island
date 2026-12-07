@@ -35,6 +35,24 @@ impl Default for FetchTimings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchTrigger {
+    Background,
+    Explicit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchState {
+    Idle,
+    Pending(FetchTrigger),
+}
+
+impl FetchState {
+    pub fn spins_ring(self) -> bool {
+        matches!(self, FetchState::Pending(FetchTrigger::Explicit))
+    }
+}
+
 #[derive(Clone)]
 pub struct LimitsSource {
     pub provider: Provider,
@@ -212,7 +230,7 @@ pub fn spawn_limits_thread(
     schedule: LimitsSchedule,
     sink: Sender<DataEvent>,
     wake: Receiver<()>,
-    fetching: impl Fn(bool) + Send + 'static,
+    fetching: impl Fn(FetchState) + Send + 'static,
 ) -> io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("limits".to_string())
@@ -224,13 +242,14 @@ pub fn spawn_limits_thread(
                     cache: LimitsCache::default(),
                 })
                 .collect();
+            let mut trigger = FetchTrigger::Background;
             loop {
                 let now = Utc::now();
-                fetching(true);
+                fetching(FetchState::Pending(trigger));
                 for entry in &mut watched {
                     record_fetch(&entry.source, &mut entry.cache, now, schedule.timings);
                 }
-                fetching(false);
+                fetching(FetchState::Idle);
                 for entry in &watched {
                     let event = DataEvent::Limits {
                         provider: entry.source.provider,
@@ -240,7 +259,7 @@ pub fn spawn_limits_thread(
                         return;
                     }
                 }
-                wait_for_wake(&wake, schedule.every);
+                trigger = wait_for_wake(&wake, schedule.every);
             }
         })
 }
@@ -257,13 +276,17 @@ fn record_fetch(
     }
 }
 
-pub fn wait_for_wake(wake: &Receiver<()>, every: Duration) {
+pub fn wait_for_wake(wake: &Receiver<()>, every: Duration) -> FetchTrigger {
     let started = Instant::now();
     match wake.recv_timeout(every) {
-        Ok(()) => while wake.try_recv().is_ok() {},
-        Err(mpsc::RecvTimeoutError::Timeout) => {}
+        Ok(()) => {
+            while wake.try_recv().is_ok() {}
+            FetchTrigger::Explicit
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => FetchTrigger::Background,
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             thread::sleep(every.saturating_sub(started.elapsed()));
+            FetchTrigger::Background
         }
     }
 }
