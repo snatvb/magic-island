@@ -215,17 +215,14 @@ fn the_list_puts_the_snapshot_unpriced_model_first_and_calls_the_rest_agent_pric
         events,
         Arc::new(Mutex::new(Some(snapshot))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

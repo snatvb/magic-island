@@ -1,6 +1,6 @@
 use super::*;
 
-use magic_island_core::settings::LimitsFrom;
+use magic_island_core::settings::{LIMITS_FROM, LimitsFrom};
 
 type Row = (&'static [(Provider, Option<f64>)], Option<f64>);
 
@@ -57,7 +57,7 @@ fn the_limits_setting_picks_the_shown_provider() {
     for (limits, choice, expected) in rows {
         let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
         let speed = SpeedWindowSwitches::default();
-        speed.set_limits_from(choice);
+        speed.choices().set(&LIMITS_FROM, choice);
         let mut source = root.source(clock).with_speed_switches(speed);
         for (provider, used) in limits {
             source.set_limits(*provider, vec![five_hour_used(*used)]);

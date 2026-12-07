@@ -2,7 +2,6 @@ mod limit_rings;
 mod update_check;
 
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 
 use magic_island_core::period::Period;
 use magic_island_core::settings::{
@@ -262,10 +261,7 @@ impl SettingsPanel {
     }
 
     pub(super) fn set_share_rings(&self, rings: ShareRings) {
-        self.rings
-            .switches
-            .rings
-            .store(rings.index(), Ordering::Relaxed);
+        self.rings.switches.speed.choices().set(&SHARE_RINGS, rings);
         self.settings.borrow_mut().share_rings = rings;
         self.save_share_choices();
         if let Some(window) = self.shown() {
@@ -278,8 +274,9 @@ impl SettingsPanel {
     pub(super) fn set_share_period(&self, period: SharePeriod) {
         self.rings
             .switches
-            .period
-            .store(period.index(), Ordering::Relaxed);
+            .speed
+            .choices()
+            .set(&SHARE_PERIOD, period);
         self.settings.borrow_mut().share_period = period;
         self.save_share_choices();
         if let Some(window) = self.shown() {
@@ -350,7 +347,7 @@ impl SettingsPanel {
 
     pub(super) fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
         self.choose(&ISLAND_SPEED_MODE, mode, |rings, mode| {
-            rings.switches.speed.set_mode(mode);
+            rings.switches.speed.choices().set(&ISLAND_SPEED_MODE, mode);
         });
         if let Some(window) = self.shown() {
             state(&window).set_island_speed_mode(i32::from(mode.index()));
@@ -362,17 +359,19 @@ impl SettingsPanel {
 
     fn set_period(&self, period: Period) {
         self.choose(&PERIOD, period, |rings, period| {
-            rings.switches.speed.set_period(period);
+            rings.switches.speed.choices().set(&PERIOD, period);
         });
         if let Some(window) = self.shown() {
-            state(&window).set_period(i32::from(self.rings.switches.speed.period().index()));
+            state(&window).set_period(i32::from(
+                self.rings.switches.speed.choices().get(&PERIOD).index(),
+            ));
         }
         self.wake_data_loop();
     }
 
     fn set_limits_from(&self, source: LimitsFrom) {
         self.choose(&LIMITS_FROM, source, |rings, source| {
-            rings.switches.speed.set_limits_from(source);
+            rings.switches.speed.choices().set(&LIMITS_FROM, source);
         });
         if let Some(window) = self.shown() {
             state(&window).set_limits_from(i32::from(source.index()));
@@ -382,7 +381,11 @@ impl SettingsPanel {
 
     fn set_island_speed_window(&self, speed: SpeedWindow) {
         self.choose(&ISLAND_SPEED_WINDOW, speed, |rings, speed| {
-            rings.switches.speed.set_island(speed);
+            rings
+                .switches
+                .speed
+                .choices()
+                .set(&ISLAND_SPEED_WINDOW, speed);
         });
         if let Some(window) = self.shown() {
             state(&window).set_island_window(i32::from(speed.index()));
@@ -392,7 +395,7 @@ impl SettingsPanel {
 
     fn set_row_speed_window(&self, speed: SpeedWindow) {
         self.choose(&ROW_SPEED_WINDOW, speed, |rings, speed| {
-            rings.switches.speed.set_row(speed);
+            rings.switches.speed.choices().set(&ROW_SPEED_WINDOW, speed);
         });
         if let Some(window) = self.shown() {
             state(&window).set_row_window(i32::from(speed.index()));

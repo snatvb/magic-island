@@ -30,7 +30,7 @@ fn choosing_a_period_saves_it_and_wakes_the_data_thread() {
     state(&window).invoke_period_changed(Period::Days30.index() as i32);
     assert_eq!(panel.settings.borrow().period, Period::Days30);
     assert_eq!(
-        panel.rings.switches.speed.period(),
+        panel.rings.switches.speed.choices().get(&PERIOD),
         Period::Days30,
         "the data thread's switch did not take the chosen period"
     );

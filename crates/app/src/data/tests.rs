@@ -21,7 +21,9 @@ use magic_island_core::period::Period;
 use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;
 use magic_island_core::settings::Choice;
-use magic_island_core::settings::{IslandSpeedMode, SpeedWindow};
+use magic_island_core::settings::{
+    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, PERIOD, SpeedWindow,
+};
 use magic_island_core::settings::{LimitRingMode, OuterRing};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -932,7 +934,9 @@ fn a_fifteen_second_island_window_wakes_the_loop_and_combined_keeps_the_run_spee
     let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:26Z"));
     let speed = SpeedWindowSwitches::new(SpeedWindow::S15, SpeedWindow::M5);
     speed.set_shown(true);
-    speed.set_mode(IslandSpeedMode::Combined);
+    speed
+        .choices()
+        .set(&ISLAND_SPEED_MODE, IslandSpeedMode::Combined);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
     let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
@@ -988,7 +992,9 @@ fn a_five_second_island_window_takes_the_throughput_out_and_combined_keeps_the_r
     let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:22Z"));
     let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5);
     speed.set_shown(true);
-    speed.set_mode(IslandSpeedMode::Combined);
+    speed
+        .choices()
+        .set(&ISLAND_SPEED_MODE, IslandSpeedMode::Combined);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
     let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
@@ -1051,7 +1057,7 @@ fn a_speed_window_change_wakes_the_loop_before_the_idle_rebuild() {
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(first.live_tokens_per_second, None);
 
-    speed.set_island(SpeedWindow::M1);
+    speed.choices().set(&ISLAND_SPEED_WINDOW, SpeedWindow::M1);
     events.send(DataEvent::ViewChanged).unwrap();
     let started = Instant::now();
     let lit = next_snapshot(&snapshots, Duration::from_secs(12));
@@ -2474,7 +2480,10 @@ pub(super) fn k5d_answer(
 }
 
 pub(super) fn k5d_row_cost(source: &DataSource<Utc>) -> f64 {
-    source.speed_switches().set_period(Period::Days7);
+    source
+        .speed_switches()
+        .choices()
+        .set(&PERIOD, Period::Days7);
     source
         .snapshot()
         .rows
@@ -2820,7 +2829,10 @@ fn a_forty_thousand_answer_session_since_august_stores_only_the_seven_day_answer
             .expect("the count reads")
     };
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
-    source.speed_switches().set_period(Period::Days7);
+    source
+        .speed_switches()
+        .choices()
+        .set(&PERIOD, Period::Days7);
 
     let started = Instant::now();
     source.cold_scan().expect("the scan succeeds");

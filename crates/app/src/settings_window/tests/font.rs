@@ -16,10 +16,7 @@ fn choosing_a_font_saves_it_and_applies_it_to_the_island_at_once() {
         events,
         Arc::new(Mutex::new(Some(snapshot_with(&[])))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings::default(),
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::default()),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

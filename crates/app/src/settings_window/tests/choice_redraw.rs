@@ -34,17 +34,14 @@ fn the_outer_ring_choice_swaps_the_island_at_once() {
         events,
         Arc::new(Mutex::new(Some(snapshot))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
@@ -112,17 +109,14 @@ fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
         events,
         Arc::new(Mutex::new(Some(snapshot))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
@@ -177,17 +171,14 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
         events,
         latest.clone(),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

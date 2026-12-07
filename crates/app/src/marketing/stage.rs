@@ -49,7 +49,7 @@ impl Stage {
             island,
             window,
             odometers: IslandOdometers::default(),
-            switches: DisplaySwitches::from_settings(&settings, speed),
+            switches: DisplaySwitches::new(speed),
             scale,
             epoch: offscreen::now(),
             origin: Instant::now(),

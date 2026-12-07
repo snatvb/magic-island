@@ -29,10 +29,7 @@ fn rig(name: &str, file_text: &str) -> Rig {
         events,
         Arc::new(Mutex::new(Some(snapshot_with(&[])))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings::default(),
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::default()),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

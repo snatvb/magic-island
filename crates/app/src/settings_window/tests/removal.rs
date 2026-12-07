@@ -194,17 +194,14 @@ fn no_own_price_row_shows_a_removal_before_the_first_snapshot() {
         events,
         Arc::new(Mutex::new(None)),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

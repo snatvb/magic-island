@@ -47,7 +47,6 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
     let policies: PolicyLog = Rc::new(RefCell::new(Vec::new()));
     let recorded = Rc::clone(&policies);
     let (events, _received) = mpsc::channel::<DataEvent>();
-    let settings = Settings::default();
     let settings_panel = crate::settings_window::SettingsPanel::new(
         slint::Weak::default(),
         Rc::new(Cell::new(None)),
@@ -56,7 +55,7 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
         events,
         Arc::new(Mutex::new(None)),
         ShareRingsHandle {
-            switches: DisplaySwitches::from_settings(&settings, SpeedWindowSwitches::default()),
+            switches: DisplaySwitches::new(SpeedWindowSwitches::default()),
             clock: Box::new(Utc::now) as Clock,
             odometers: Rc::new(IslandOdometers::default()),
         },

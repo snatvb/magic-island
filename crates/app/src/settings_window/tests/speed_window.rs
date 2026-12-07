@@ -30,10 +30,21 @@ fn the_speed_window_controls_start_at_the_saved_choices_and_save_their_clicks() 
     );
     state(&window).invoke_island_window_changed(SpeedWindow::M5.index() as i32);
     assert_eq!(panel.settings.borrow().island_speed_window, SpeedWindow::M5);
-    assert_eq!(panel.rings.switches.speed.island(), SpeedWindow::M5);
+    assert_eq!(
+        panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&ISLAND_SPEED_WINDOW),
+        SpeedWindow::M5
+    );
     state(&window).invoke_row_window_changed(SpeedWindow::S30.index() as i32);
     assert_eq!(panel.settings.borrow().row_speed_window, SpeedWindow::S30);
-    assert_eq!(panel.rings.switches.speed.row(), SpeedWindow::S30);
+    assert_eq!(
+        panel.rings.switches.speed.choices().get(&ROW_SPEED_WINDOW),
+        SpeedWindow::S30
+    );
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("island_speed_window = \"5m\""), "{text}");
     assert!(text.contains("row_speed_window = \"30s\""), "{text}");
@@ -125,7 +136,15 @@ fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
         SpeedWindow::M1,
         "an unknown island index did not fall back to 60 s"
     );
-    assert_eq!(panel.rings.switches.speed.island(), SpeedWindow::M1);
+    assert_eq!(
+        panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&ISLAND_SPEED_WINDOW),
+        SpeedWindow::M1
+    );
     assert_eq!(
         state(&window).get_island_window(),
         SpeedWindow::M1.index() as i32
@@ -136,7 +155,10 @@ fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
         SpeedWindow::M5,
         "an unknown row index did not fall back to 5 m"
     );
-    assert_eq!(panel.rings.switches.speed.row(), SpeedWindow::M5);
+    assert_eq!(
+        panel.rings.switches.speed.choices().get(&ROW_SPEED_WINDOW),
+        SpeedWindow::M5
+    );
     assert_eq!(
         state(&window).get_row_window(),
         SpeedWindow::M5.index() as i32
@@ -161,7 +183,7 @@ fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
         "a negative rings index chose the first segment instead of the default"
     );
     assert_eq!(
-        ShareRings::from_index(panel.rings.switches.rings.load(Ordering::Relaxed)),
+        panel.rings.switches.speed.choices().get(&SHARE_RINGS),
         ShareRings::Money
     );
     let text = std::fs::read_to_string(&path).unwrap();
@@ -207,7 +229,7 @@ fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
         IslandSpeedMode::Throughput
     );
     assert_eq!(
-        panel.rings.switches.speed.mode(),
+        panel.rings.switches.speed.choices().get(&ISLAND_SPEED_MODE),
         IslandSpeedMode::Throughput
     );
     assert!(

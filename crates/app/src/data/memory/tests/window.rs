@@ -3,6 +3,7 @@ use crate::data::*;
 use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_core::period::Period;
 use magic_island_core::session::Provider;
+use magic_island_core::settings::PERIOD;
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -105,7 +106,10 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
     since_monday.cold_scan().expect("the scan succeeds");
 
     let row_cost = |source: &DataSource<Utc>| {
-        source.speed_switches().set_period(Period::Days7);
+        source
+            .speed_switches()
+            .choices()
+            .set(&PERIOD, Period::Days7);
         source
             .snapshot()
             .rows

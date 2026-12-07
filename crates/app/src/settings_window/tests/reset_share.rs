@@ -26,7 +26,13 @@ fn a_share_rings_choice_shares_the_mode_and_keeps_the_rest_of_the_file() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     panel.set_share_rings(ShareRings::Tokens);
     assert_eq!(
-        panel.rings.switches.rings.load(Ordering::Relaxed),
+        panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&SHARE_RINGS)
+            .index(),
         ShareRings::Tokens.index()
     );
     assert_eq!(panel.settings.borrow().share_rings, ShareRings::Tokens);
@@ -50,7 +56,13 @@ fn a_period_choice_shares_the_period_and_saves_both_keys() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     panel.set_share_period(SharePeriod::Month);
     assert_eq!(
-        panel.rings.switches.period.load(Ordering::Relaxed),
+        panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&SHARE_PERIOD)
+            .index(),
         SharePeriod::Month.index()
     );
     assert_eq!(panel.settings.borrow().share_period, SharePeriod::Month);
@@ -69,7 +81,13 @@ fn a_broken_file_reports_that_the_share_rings_choice_was_not_saved() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     panel.set_share_rings(ShareRings::Off);
     assert_eq!(
-        panel.rings.switches.rings.load(Ordering::Relaxed),
+        panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&SHARE_RINGS)
+            .index(),
         ShareRings::Off.index()
     );
     assert_eq!(panel.settings.borrow().share_rings, ShareRings::Off);
@@ -109,7 +127,7 @@ fn the_limits_from_control_starts_at_the_saved_source_and_saves_each_click() {
             "segment {index}"
         );
         assert_eq!(
-            panel.rings.switches.speed.limits_from(),
+            panel.rings.switches.speed.choices().get(&LIMITS_FROM),
             source,
             "segment {index}"
         );
@@ -155,7 +173,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
         state(&window).invoke_limit_ring_changed(index);
         assert_eq!(panel.settings.borrow().limit_ring, mode, "segment {index}");
         assert_eq!(
-            LimitRingMode::from_index(panel.rings.switches.limit_ring.load(Ordering::Relaxed)),
+            panel.rings.switches.speed.choices().get(&LIMIT_RING),
             mode,
             "segment {index}"
         );
@@ -194,7 +212,7 @@ fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
     state(&window).invoke_outer_ring_changed(0);
     assert_eq!(panel.settings.borrow().outer_ring, OuterRing::FiveHour);
     assert_eq!(
-        OuterRing::from_index(panel.rings.switches.outer_ring.load(Ordering::Relaxed)),
+        panel.rings.switches.speed.choices().get(&OUTER_RING),
         OuterRing::FiveHour
     );
     let text = std::fs::read_to_string(&path).unwrap();

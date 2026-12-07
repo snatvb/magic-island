@@ -33,17 +33,14 @@ fn a_limit_ring_choice_redraws_the_island_at_once() {
         events,
         Arc::new(Mutex::new(Some(snapshot))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
@@ -97,17 +94,14 @@ fn a_time_mark_choice_redraws_the_island_at_once() {
         events,
         Arc::new(Mutex::new(Some(snapshot))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
@@ -139,7 +133,7 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
     state(&window).invoke_time_mark_changed(TimeMark::On.index() as i32);
     assert_eq!(panel.settings.borrow().time_mark, TimeMark::On);
     assert_eq!(
-        panel.rings.switches.time_mark.load(Ordering::Relaxed),
+        panel.rings.switches.speed.choices().get(&TIME_MARK).index(),
         TimeMark::On.index()
     );
     let saved = std::fs::read_to_string(&path).unwrap();
@@ -182,10 +176,7 @@ fn an_island_speed_choice_redraws_the_open_island_at_once() {
         events,
         Arc::new(Mutex::new(Some(snapshot))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &chosen,
-                SpeedWindowSwitches::from_settings(&chosen),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&chosen)),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
@@ -229,10 +220,7 @@ fn a_settings_click_keeps_the_held_island_speed() {
         events,
         latest.clone(),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &chosen,
-                SpeedWindowSwitches::from_settings(&chosen),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&chosen)),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

@@ -14,7 +14,16 @@ fn the_segmented_control_follows_the_choice_at_once() {
         ShareRings::Money.index() as i32
     );
     state(&window).invoke_share_rings_changed(0);
-    assert_eq!(panel.rings.switches.rings.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&SHARE_RINGS)
+            .index(),
+        0
+    );
     assert_eq!(
         Settings::from_toml(&std::fs::read_to_string(&path).unwrap())
             .unwrap()
@@ -50,7 +59,7 @@ fn each_segment_selects_its_mode_and_the_control_starts_at_the_saved_one() {
         state(&window).invoke_share_rings_changed(index);
         assert_eq!(panel.settings.borrow().share_rings, mode, "segment {index}");
         assert_eq!(
-            ShareRings::from_index(panel.rings.switches.rings.load(Ordering::Relaxed)),
+            panel.rings.switches.speed.choices().get(&SHARE_RINGS),
             mode,
             "segment {index}"
         );
@@ -294,7 +303,14 @@ fn island_window_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32>
         let y = 40.0 + step as f32 * 2.0;
         click(window, x, y);
         keep_island_window_live(window, panel);
-        if panel.rings.switches.speed.island() == SpeedWindow::M5 {
+        if panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&ISLAND_SPEED_WINDOW)
+            == SpeedWindow::M5
+        {
             return Some(y);
         }
     }
@@ -315,7 +331,14 @@ fn island_window_row_y_at(window: &AppWindow, panel: &SettingsPanel, x: f32) -> 
         let y = 40.0 + step as f32 * 2.0;
         click(window, x, y);
         keep_island_window_live(window, panel);
-        if panel.rings.switches.speed.island() == SpeedWindow::M5 {
+        if panel
+            .rings
+            .switches
+            .speed
+            .choices()
+            .get(&ISLAND_SPEED_WINDOW)
+            == SpeedWindow::M5
+        {
             return Some(y);
         }
     }

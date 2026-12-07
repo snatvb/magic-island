@@ -466,7 +466,7 @@ fn the_hover_flag_starts_off_and_only_moves_on_a_change() {
         share_rings: ShareRings::Money,
         ..Settings::default()
     };
-    let switches = DisplaySwitches::from_settings(&settings, SpeedWindowSwitches::default());
+    let switches = DisplaySwitches::new(SpeedWindowSwitches::from_settings(&settings));
     assert!(!switches.shares_flipped.get());
     assert!(!switches.note_shares_hover(false));
     assert!(switches.note_shares_hover(true));

@@ -7,13 +7,14 @@ use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot
 use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_core::pricing::TokenUsage;
 use magic_island_core::settings::{
-    Choice, IslandSize, IslandSpeedMode, LimitRingMode, LimitsFrom, OuterRing, Placement, Position,
-    SharePeriod, ShareRings, SpeedWindow, SpeedWindows, TimeMark,
+    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
+    LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, Placement, Position,
+    ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SharePeriod, ShareRings, SpeedWindow,
+    SpeedWindows, TIME_MARK, TimeMark,
 };
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::path::Path;
-use std::sync::atomic::Ordering;
 
 const SIDEBAR_WIDTH: u32 = 160;
 use std::sync::mpsc;
@@ -155,17 +156,14 @@ fn started_island(
         events,
         Arc::new(Mutex::new(Some(snapshot_with(models)))),
         ShareRingsHandle {
-            switches: bridge::DisplaySwitches::from_settings(
-                &Settings {
-                    share_rings: ShareRings::Money,
-                    share_period: SharePeriod::Week,
-                    limit_ring: LimitRingMode::Both,
-                    outer_ring: OuterRing::FiveHour,
-                    time_mark: TimeMark::On,
-                    ..Settings::default()
-                },
-                SpeedWindowSwitches::default(),
-            ),
+            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+                share_rings: ShareRings::Money,
+                share_period: SharePeriod::Week,
+                limit_ring: LimitRingMode::Both,
+                outer_ring: OuterRing::FiveHour,
+                time_mark: TimeMark::On,
+                ..Settings::default()
+            })),
             clock: fixed_clock(),
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },

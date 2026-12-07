@@ -150,7 +150,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _presence_driver = presence_driver::PresenceDriver::start(&island);
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
-    let switches = bridge::DisplaySwitches::from_settings(&settings.borrow(), speed_switches);
+    let switches = bridge::DisplaySwitches::new(speed_switches);
 
     let demo_width = options.demo_width;
     let weak = island.as_weak();

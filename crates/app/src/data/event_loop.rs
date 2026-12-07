@@ -10,7 +10,9 @@ use magic_island_core::ledger::LedgerDay;
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::session::Provider;
-use magic_island_core::settings::{IslandSpeedMode, SpeedWindow};
+use magic_island_core::settings::{
+    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow,
+};
 use magic_island_core::usage::{UsagePeriod, UsageReport};
 
 use super::*;
@@ -258,7 +260,7 @@ pub fn run_loop<Tz>(
         } else {
             timings.idle_rebuild
         };
-        let mode = source.speed.mode();
+        let mode = source.speed.choices().get(&ISLAND_SPEED_MODE);
         let speed_shown = source.speed.shown()
             && match mode {
                 IslandSpeedMode::Throughput => last.live_tokens_per_second.is_some(),
@@ -270,7 +272,9 @@ pub fn run_loop<Tz>(
             base
         };
         let timeout = if speed_shown {
-            timeout.min(speed_rebuild_interval(source.speed.island()))
+            timeout.min(speed_rebuild_interval(
+                source.speed.choices().get(&ISLAND_SPEED_WINDOW),
+            ))
         } else {
             timeout
         };

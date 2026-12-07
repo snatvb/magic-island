@@ -6,7 +6,7 @@ use magic_island_core::island::{
 use magic_island_core::limits::most_spent;
 use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;
-use magic_island_core::settings::LimitsFrom;
+use magic_island_core::settings::{LIMITS_FROM, LimitsFrom, PERIOD, SHARE_WINDOW};
 
 use super::DataSource;
 
@@ -31,13 +31,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 prices: &self.prices,
                 limits: SnapshotLimits {
                     by_provider: &self.limits,
-                    rings_from: self.rings_provider(self.speed.limits_from()),
-                    share_window: self.speed.share_window(),
+                    rings_from: self.rings_provider(self.speed.choices().get(&LIMITS_FROM)),
+                    share_window: self.speed.choices().get(&SHARE_WINDOW),
                 },
                 now,
                 tz: &self.tz,
                 windows: self.speed.windows(),
-                period: self.speed.period(),
+                period: self.speed.choices().get(&PERIOD),
                 ledger: ledger.as_deref(),
                 memory,
             },

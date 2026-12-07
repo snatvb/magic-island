@@ -13,16 +13,14 @@ use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, Sess
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::session::Provider;
 use magic_island_core::settings::{
-    Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
-    SpeedWindow, TimeMark,
+    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode, OUTER_RING,
+    OuterRing, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings,
+    SpeedWindow, TIME_MARK, TimeMark,
 };
 use magic_island_core::spring::SpringValue;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
-use std::{
-    sync::atomic::Ordering,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 fn show_collapsed(island: &IslandWindow, view: &CollapsedView) {
     IslandOdometers::default().show_collapsed(island, view);
@@ -228,8 +226,6 @@ fn switches(
     outer: OuterRing,
     show_speed: bool,
 ) -> DisplaySwitches {
-    let speed = SpeedWindowSwitches::default();
-    speed.set_shown(show_speed);
     let settings = Settings {
         share_rings: rings,
         share_period: period,
@@ -237,7 +233,9 @@ fn switches(
         outer_ring: outer,
         ..Settings::default()
     };
-    DisplaySwitches::from_settings(&settings, speed)
+    let speed = SpeedWindowSwitches::from_settings(&settings);
+    speed.set_shown(show_speed);
+    DisplaySwitches::new(speed)
 }
 
 fn live_snapshot_with_two_numbers(throughput: f64, row_speed: f64) -> IslandSnapshot {
@@ -297,7 +295,10 @@ fn the_island_speed_switch_answers_for_the_collapsed_number() {
     );
     let (collapsed, _) = switches.views(&snapshot, now);
     assert_eq!(collapsed.speed, "240 t/s");
-    switches.speed.set_mode(IslandSpeedMode::Combined);
+    switches
+        .speed
+        .choices()
+        .set(&ISLAND_SPEED_MODE, IslandSpeedMode::Combined);
     let (collapsed, _) = switches.views(&snapshot, now);
     assert_eq!(
         collapsed.speed, "98 t/s",
@@ -312,9 +313,11 @@ fn the_island_speed_switch_starts_where_the_settings_file_said() {
         island_speed_mode: IslandSpeedMode::Combined,
         ..Settings::default()
     };
-    let switches =
-        DisplaySwitches::from_settings(&settings, SpeedWindowSwitches::from_settings(&settings));
-    assert_eq!(switches.speed.mode(), IslandSpeedMode::Combined);
+    let switches = DisplaySwitches::new(SpeedWindowSwitches::from_settings(&settings));
+    assert_eq!(
+        switches.speed.choices().get(&ISLAND_SPEED_MODE),
+        IslandSpeedMode::Combined
+    );
     let snapshot = live_snapshot_with_two_numbers(240.0, 98.4);
     let collapsed = switches.collapsed(&snapshot);
     assert_eq!(collapsed.speed, "98 t/s");
@@ -381,7 +384,10 @@ fn a_speed_mode_change_drops_the_number_measured_the_other_way() {
         "240 t/s",
         "the island blinked its speed out mid-run"
     );
-    switches.speed.set_mode(IslandSpeedMode::Combined);
+    switches
+        .speed
+        .choices()
+        .set(&ISLAND_SPEED_MODE, IslandSpeedMode::Combined);
     assert_eq!(
         switches.collapsed(&gap).speed,
         "",
@@ -396,7 +402,10 @@ fn a_speed_window_change_drops_the_held_number() {
     assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
     snapshot.live_tokens_per_second = None;
     assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
-    switches.speed.set_island(SpeedWindow::S15);
+    switches
+        .speed
+        .choices()
+        .set(&ISLAND_SPEED_WINDOW, SpeedWindow::S15);
     assert_eq!(
         switches.collapsed(&snapshot).speed,
         "",
@@ -416,7 +425,10 @@ fn the_island_and_the_rows_hold_their_numbers_separately() {
     assert_eq!(switches.expanded(&measured, now).rows[0].speed, "98 t/s");
     assert_eq!(switches.collapsed(&gap).speed, "240 t/s");
     assert_eq!(switches.expanded(&gap, now).rows[0].speed, "98 t/s");
-    switches.speed.set_island(SpeedWindow::S15);
+    switches
+        .speed
+        .choices()
+        .set(&ISLAND_SPEED_WINDOW, SpeedWindow::S15);
     assert_eq!(
         switches.collapsed(&gap).speed,
         "",
@@ -428,7 +440,10 @@ fn the_island_and_the_rows_hold_their_numbers_separately() {
         "the row lost its held speed when only the island's window changed"
     );
     assert_eq!(switches.collapsed(&measured).speed, "240 t/s");
-    switches.speed.set_row(SpeedWindow::S30);
+    switches
+        .speed
+        .choices()
+        .set(&ROW_SPEED_WINDOW, SpeedWindow::S30);
     assert_eq!(
         switches.expanded(&gap, now).rows[0].speed,
         "",
@@ -456,7 +471,10 @@ fn a_row_window_change_drops_the_speeds_measured_over_the_old_window() {
         "120 t/s",
         "the running row blinked its speed out"
     );
-    switches.speed.set_row(SpeedWindow::S30);
+    switches
+        .speed
+        .choices()
+        .set(&ROW_SPEED_WINDOW, SpeedWindow::S30);
     assert_eq!(
         switches.expanded(&gap, now).rows[0].speed,
         "",
@@ -1246,8 +1264,9 @@ fn the_display_switches_answer_for_the_whole_view() {
     assert!(!expanded.shares_visible, "the off rings show nothing");
     switches.speed.set_shown(true);
     switches
-        .rings
-        .store(ShareRings::Money.index(), Ordering::Relaxed);
+        .speed
+        .choices()
+        .set(&SHARE_RINGS, ShareRings::Money);
     let (collapsed, expanded) = switches.views(&snapshot, now);
     assert_eq!(collapsed.speed, "240 t/s");
     assert_eq!(expanded.rows[0].speed.to_string(), "240 t/s");
@@ -1328,25 +1347,35 @@ fn the_display_switches_start_where_the_settings_file_said() {
         show_speed: true,
         ..Settings::default()
     };
-    let switches =
-        DisplaySwitches::from_settings(&settings, SpeedWindowSwitches::from_settings(&settings));
+    let switches = DisplaySwitches::new(SpeedWindowSwitches::from_settings(&settings));
     assert_eq!(
-        switches.rings.load(Ordering::Relaxed),
-        ShareRings::Tokens.index()
+        switches.speed.choices().get(&SHARE_RINGS),
+        ShareRings::Tokens
     );
     assert_eq!(
-        switches.period.load(Ordering::Relaxed),
-        SharePeriod::Month.index()
+        switches.speed.choices().get(&SHARE_PERIOD),
+        SharePeriod::Month
     );
     assert_eq!(
-        switches.limit_ring.load(Ordering::Relaxed),
-        LimitRingMode::Fuller.index()
+        switches.speed.choices().get(&LIMIT_RING),
+        LimitRingMode::Fuller
     );
-    assert_eq!(
-        switches.outer_ring.load(Ordering::Relaxed),
-        OuterRing::Week.index()
-    );
+    assert_eq!(switches.speed.choices().get(&OUTER_RING), OuterRing::Week);
     assert!(switches.speed.shown());
+}
+
+#[test]
+fn display_and_data_sides_share_one_choice_store() {
+    let data = SpeedWindowSwitches::default();
+    let display = DisplaySwitches::new(data.clone());
+    let display_clone = display.clone();
+    display_clone
+        .speed
+        .choices()
+        .set(&SHARE_RINGS, ShareRings::Tokens);
+    assert_eq!(data.choices().get(&SHARE_RINGS), ShareRings::Tokens);
+    data.choices().set(&TIME_MARK, TimeMark::Off);
+    assert_eq!(display.speed.choices().get(&TIME_MARK), TimeMark::Off);
 }
 
 fn limits_of(five: Option<f64>, week: Option<f64>) -> LimitRings {
