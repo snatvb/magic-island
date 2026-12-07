@@ -224,6 +224,34 @@ impl Choice for OuterRing {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ShareWindow {
+    #[default]
+    Week,
+    FiveHour,
+}
+
+impl ShareWindow {
+    pub fn other(self) -> ShareWindow {
+        match self {
+            ShareWindow::Week => ShareWindow::FiveHour,
+            ShareWindow::FiveHour => ShareWindow::Week,
+        }
+    }
+}
+
+impl Choice for ShareWindow {
+    const ALL: &'static [Self] = &[ShareWindow::Week, ShareWindow::FiveHour];
+    const LABELS: &'static [&'static str] = &["Week", "5 h"];
+
+    fn word(self) -> &'static str {
+        match self {
+            ShareWindow::Week => "week",
+            ShareWindow::FiveHour => "five_hour",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TimeMark {
     Off,
     #[default]

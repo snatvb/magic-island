@@ -11,6 +11,8 @@ export component IslandSettingsCard inherits Rectangle {
     in property <int> outer-ring;
     in property <[string]> outer-ring-options;
     in property <bool> outer-ring-dimmed;
+    in property <int> share-window;
+    in property <[string]> share-window-options;
     in property <int> time-mark;
     in property <[string]> time-mark-options;
     in property <int> show-speed;
@@ -34,6 +36,7 @@ export component IslandSettingsCard inherits Rectangle {
     callback limits-from-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
+    callback share-window-changed(int);
     callback time-mark-changed(int);
     callback show-speed-changed(int);
     callback island-speed-mode-changed(int);
@@ -283,6 +286,38 @@ export component IslandSettingsCard inherits Rectangle {
                     root.row-window-changed(index);
                 }
             }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Session share of the limit";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            SegmentedChoice {
+                width: 120px;
+                selected: root.share-window;
+                options: root.share-window-options;
+                chosen(index) => {
+                    root.share-window-changed(index);
+                }
+            }
+        }
+        Text {
+            text: "Hover the sessions to see the other window.";
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
         }
     }
 }

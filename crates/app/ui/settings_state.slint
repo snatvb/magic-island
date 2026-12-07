@@ -19,6 +19,8 @@ export global SettingsState {
     in property <int> outer-ring: 0;
     in property <[string]> outer-ring-options;
     in property <bool> outer-ring-dimmed: true;
+    in property <int> share-window: 0;
+    in property <[string]> share-window-options;
     in property <int> time-mark: 0;
     in property <[string]> time-mark-options;
     in property <int> check-updates: 1;
@@ -68,6 +70,7 @@ export global SettingsState {
     callback limits-from-changed(int);
     callback limit-ring-changed(int);
     callback outer-ring-changed(int);
+    callback share-window-changed(int);
     callback time-mark-changed(int);
     callback check-updates-changed(int);
     callback show-speed-changed(int);

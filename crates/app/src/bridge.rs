@@ -13,6 +13,7 @@ use crate::{IslandWindow, LegendEntry, RowView};
 
 mod collapsed;
 mod expanded;
+mod hover;
 mod limit_groups;
 mod ring;
 mod rows;
@@ -20,6 +21,7 @@ mod share_flip;
 mod switches;
 pub use collapsed::*;
 pub use expanded::*;
+pub use hover::*;
 pub use limit_groups::*;
 pub use ring::*;
 pub use rows::*;
@@ -63,6 +65,7 @@ struct RowHeld {
     key: RowKey,
     cost: OdometerModel,
     speed: OdometerModel,
+    share: OdometerModel,
 }
 
 #[derive(Default)]
@@ -145,6 +148,7 @@ impl IslandOdometers {
         self.bind(island);
         self.sync_rows(view);
         island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
+        island.set_rows_share_column(view.rows.iter().any(|row| !row.limit_share.is_empty()));
         island.set_rows_empty_text(view.empty_text.as_str().into());
         island.set_limit_groups(model_of(&view.limits.groups, slint_group));
         self.today.update(&view.today);
@@ -238,16 +242,19 @@ impl IslandOdometers {
                     key,
                     cost: OdometerModel::default(),
                     speed: OdometerModel::default(),
+                    share: OdometerModel::default(),
                 },
             };
             held.cost.update(row.cost.as_str());
             held.speed.update(row.speed.as_str());
+            held.share.update(row.limit_share.as_str());
             next.push(held);
         }
         for (index, (held, row)) in next.iter().zip(view.rows.iter()).enumerate() {
             let wanted = RowView {
                 cost_glyphs: held.cost.glyphs(),
                 speed_glyphs: held.speed.glyphs(),
+                share_glyphs: held.share.glyphs(),
                 ..row.clone()
             };
             if let Some(shown) = self.rows.row_data(index) {

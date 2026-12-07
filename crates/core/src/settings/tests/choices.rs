@@ -96,6 +96,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     choice_shape::<LimitRingMode>("limit_ring");
     choice_shape::<LimitsFrom>("limits_from");
     choice_shape::<OuterRing>("outer_ring");
+    choice_shape::<ShareWindow>("share_window");
     choice_shape::<TimeMark>("time_mark");
     choice_shape::<IslandSpeedMode>("island_speed_mode");
     choice_shape::<SpeedWindow>("speed_window");
@@ -118,6 +119,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
         ["Most spent", "Claude", "OpenCode", "Codex"].map(str::to_string)
     );
     assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
+    assert_eq!(labels::<ShareWindow>(), ["Week", "5 h"].map(str::to_string));
     assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
     assert_eq!(
         labels::<IslandSpeedMode>(),
@@ -138,6 +140,8 @@ fn every_stored_default_is_the_default_of_its_choice() {
     assert_eq!(SHARE_RINGS.default, ShareRings::default());
     assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
     assert_eq!(LIMIT_RING.default, LimitRingMode::default());
+    assert_eq!(SHARE_WINDOW.default, ShareWindow::default());
+    assert_eq!(ShareWindow::default(), ShareWindow::Week);
     assert_eq!(LIMITS_FROM.default, LimitsFrom::default());
     assert_eq!(OUTER_RING.default, OuterRing::default());
     assert_eq!(TIME_MARK.default, TimeMark::default());

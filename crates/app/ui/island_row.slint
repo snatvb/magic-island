@@ -2,6 +2,12 @@ import { Theme, AgentIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { RowView } from "island_types.slint";
 
+export global RowColumns {
+    out property <length> spacing: 8px;
+    out property <length> font-size: 12px;
+    out property <int> widest-share-digits: 3;
+}
+
 export component DragHoverArea inherits TouchArea {
     callback drag-pressed();
     callback drag-moved();
@@ -29,12 +35,15 @@ export component DragHoverArea inherits TouchArea {
 export component SessionRow inherits Rectangle {
     in property <RowView> session;
     in property <bool> speed-column;
+    in property <bool> share-column;
     in property <string> font-family;
     in property <[OdometerGlyph]> cost-glyphs;
     in property <[OdometerGlyph]> speed-glyphs;
+    in property <[OdometerGlyph]> share-glyphs;
+    in property <length> share-width;
     height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
-        spacing: 8px;
+        spacing: RowColumns.spacing;
         if root.session.sub : VerticalLayout {
             alignment: center;
             padding-left: 14px;
@@ -85,6 +94,17 @@ export component SessionRow inherits Rectangle {
             font-size: 12px;
             horizontal-alignment: right;
             vertical-alignment: center;
+        }
+        if root.share-column : Rectangle {
+            width: root.share-width;
+            share-digits := Odometer {
+                x: parent.width - self.width;
+                y: (parent.height - self.height) / 2;
+                glyphs: root.share-glyphs;
+                font-family: root.font-family;
+                font-size: RowColumns.font-size;
+                ink: Theme.secondary;
+            }
         }
         Rectangle {
             width: 64px;

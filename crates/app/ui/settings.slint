@@ -62,6 +62,11 @@ export component SettingsPage inherits Rectangle {
                 outer-ring-changed(index) => {
                     SettingsState.outer-ring-changed(index);
                 }
+                share-window: SettingsState.share-window;
+                share-window-options: SettingsState.share-window-options;
+                share-window-changed(index) => {
+                    SettingsState.share-window-changed(index);
+                }
                 time-mark: SettingsState.time-mark;
                 time-mark-options: SettingsState.time-mark-options;
                 time-mark-changed(index) => {

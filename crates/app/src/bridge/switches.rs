@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::settings::{
     Choice, IslandSpeedMode, LimitRingMode, OuterRing, Settings, SharePeriod, ShareRings,
-    SpeedWindow, TimeMark,
+    ShareWindow, SpeedWindow, TimeMark,
 };
 use slint::SharedString;
 
@@ -16,8 +16,7 @@ use crate::RowView;
 use crate::data::SpeedWindowSwitches;
 
 use super::{
-    CollapsedView, ExpandedView, collapsed_view, expanded_view, expanded_view_flipped,
-    flipped_rings,
+    CollapsedView, ExpandedView, RowOptions, collapsed_view, expanded_view_flipped, flipped_rings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +97,12 @@ impl SpeedHold {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoverZone {
+    Shares,
+    Rows,
+}
+
 #[derive(Clone)]
 pub struct DisplaySwitches {
     pub rings: Arc<AtomicU8>,
@@ -105,8 +110,10 @@ pub struct DisplaySwitches {
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
     pub time_mark: Arc<AtomicU8>,
+    pub share_window: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     pub shares_flipped: Rc<Cell<bool>>,
+    pub rows_flipped: Rc<Cell<bool>>,
     pub(super) hold: Rc<RefCell<SpeedHold>>,
 }
 
@@ -118,8 +125,10 @@ impl DisplaySwitches {
             limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.index())),
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
             time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
+            share_window: Arc::new(AtomicU8::new(settings.share_window.index())),
             speed,
             shares_flipped: Rc::new(Cell::new(false)),
+            rows_flipped: Rc::new(Cell::new(false)),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
@@ -158,23 +167,40 @@ impl DisplaySwitches {
         view
     }
 
-    pub fn note_shares_hover(&self, hovered: bool) -> bool {
-        if self.shares_flipped.get() == hovered {
+    pub fn note_hover(&self, zone: HoverZone, hovered: bool) -> bool {
+        let flipped = match zone {
+            HoverZone::Shares => &self.shares_flipped,
+            HoverZone::Rows => &self.rows_flipped,
+        };
+        if flipped.get() == hovered {
             return false;
         }
-        self.shares_flipped.set(hovered);
+        flipped.set(hovered);
         true
+    }
+
+    fn row_options(&self) -> RowOptions {
+        let setting = ShareWindow::from_index(self.share_window.load(Ordering::Relaxed));
+        RowOptions {
+            show_speed: self.speed.shown(),
+            share_window: if self.rows_flipped.get() {
+                setting.other()
+            } else {
+                setting
+            },
+        }
     }
 
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
         let rings = ShareRings::from_index(self.rings.load(Ordering::Relaxed));
         let period = SharePeriod::from_index(self.period.load(Ordering::Relaxed));
-        let speed = self.speed.shown();
-        let mut view = if self.shares_flipped.get() {
-            expanded_view_flipped(snapshot, now, flipped_rings(rings), rings, period, speed)
+        let shown = if self.shares_flipped.get() {
+            flipped_rings(rings)
         } else {
-            expanded_view(snapshot, now, rings, period, speed)
+            rings
         };
+        let rows = self.row_options();
+        let mut view = expanded_view_flipped(snapshot, now, shown, rings, period, rows);
         let speeds = self
             .hold
             .borrow_mut()

@@ -1,0 +1,159 @@
+use std::collections::BTreeMap;
+
+use crate::island::fixtures::{OPUS, assistant, dollars, push, tz, utc};
+use crate::island::*;
+use crate::limits::{LimitKind, LimitWindow};
+use crate::period::Period;
+use crate::session::script::{Script, Step};
+
+const FABLE: &str = "claude-fable-5-2";
+const NOW: &str = "2026-12-02T12:00:00Z";
+
+fn prices() -> PriceTable {
+    PriceTable::from_json(
+        r#"{"models":{"claude-opus-5-5":{"input":1.0,"output":0.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0},"claude-fable-5-2":{"input":2.0,"output":0.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{"opus":"claude-opus-5-5","fable":"claude-fable-5-2"}}"#,
+    )
+    .expect("valid price table")
+}
+
+fn session(id: &str, model: &str, answers: &[(&str, u64)]) -> Session {
+    let mut session = Session::new(Provider::Claude, id.to_string());
+    let mut script = Script::default();
+    for (index, (at, usd)) in answers.iter().enumerate() {
+        let at = utc(at);
+        let key = format!("msg_{index}");
+        push(
+            &mut session,
+            &mut script,
+            [
+                Step::Prompt {
+                    at: at - TimeDelta::seconds(1),
+                },
+                assistant(at, &key, model, true, dollars(*usd)),
+            ],
+        );
+    }
+    session
+}
+
+fn window(kind: LimitKind, resets_at: Option<&str>) -> LimitWindow {
+    LimitWindow {
+        window_minutes: kind.minutes(),
+        kind,
+        used_percent: 50.0,
+        resets_at: resets_at.map(utc),
+    }
+}
+
+fn memory_since(since: Option<&str>) -> Memory {
+    since.map_or_else(Memory::empty, |since| Memory {
+        since: utc(since),
+        whole: false,
+    })
+}
+
+fn shares(limits: Vec<LimitWindow>, memory: Memory) -> Vec<(String, LimitShare)> {
+    let sessions = [
+        session(
+            "opus",
+            OPUS,
+            &[("2026-12-02T08:00:00Z", 1), ("2026-12-02T11:00:00Z", 1)],
+        ),
+        session("fable", FABLE, &[("2026-12-02T11:00:00Z", 1)]),
+    ];
+    let by_provider = BTreeMap::from([(Provider::Claude, limits)]);
+    let snapshot = build_snapshot(
+        &sessions,
+        SnapshotInput {
+            links: &[],
+            prices: &prices(),
+            limits: SnapshotLimits {
+                by_provider: &by_provider,
+                rings_from: None,
+            },
+            now: utc(NOW),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period: Period::Today,
+            ledger: None,
+            memory,
+        },
+    );
+    let mut rows: Vec<(String, LimitShare)> = snapshot
+        .rows
+        .into_iter()
+        .map(|row| (row.id, row.limit_share))
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    rows
+}
+
+fn close(actual: Option<f64>, expected: Option<f64>) -> bool {
+    match (actual, expected) {
+        (Some(actual), Some(expected)) => (actual - expected).abs() < 1e-9,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+const FIVE_HOUR_RESET: &str = "2026-12-02T14:00:00Z";
+const WEEK_RESET: &str = "2026-12-05T14:00:00Z";
+
+#[test]
+fn a_session_gets_its_weighted_share_of_each_limit_window() {
+    let both = || {
+        vec![
+            window(LimitKind::FiveHour, Some(FIVE_HOUR_RESET)),
+            window(LimitKind::SevenDay, Some(WEEK_RESET)),
+        ]
+    };
+    let cases = [
+        (
+            "fable counts as opus times four, the five-hour window skips older answers",
+            both(),
+            None,
+            [Some(100.0 / 3.0), Some(50.0 / 3.0)],
+            [Some(40.0), Some(10.0)],
+        ),
+        (
+            "no five-hour window",
+            vec![window(LimitKind::SevenDay, Some(WEEK_RESET))],
+            None,
+            [Some(100.0 / 3.0), Some(50.0 / 3.0)],
+            [None, None],
+        ),
+        (
+            "windows without a reset time",
+            vec![
+                window(LimitKind::FiveHour, None),
+                window(LimitKind::SevenDay, None),
+            ],
+            None,
+            [None, None],
+            [None, None],
+        ),
+        (
+            "nothing spent inside the five-hour window",
+            vec![window(LimitKind::FiveHour, Some("2026-12-02T16:30:00Z"))],
+            None,
+            [None, None],
+            [None, None],
+        ),
+        (
+            "memory starts after the week window opened",
+            both(),
+            Some("2026-12-02T00:00:00Z"),
+            [None, None],
+            [Some(40.0), Some(10.0)],
+        ),
+    ];
+    for (name, limits, since, week, five_hour) in cases {
+        let rows = shares(limits, memory_since(since));
+        let ids: Vec<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["fable", "opus"], "{name}");
+        for ((_, actual), (week, five_hour)) in rows.iter().zip(week.into_iter().zip(five_hour)) {
+            assert!(close(actual.week, week), "{name}: week {actual:?}");
+            assert!(close(actual.five_hour, five_hour), "{name}: 5 h {actual:?}");
+        }
+    }
+}

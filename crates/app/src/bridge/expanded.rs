@@ -9,7 +9,9 @@ use std::rc::Rc;
 use crate::agent_colour;
 use crate::{LegendEntry, RowView, ShareSlice};
 
-use super::{MAX_SUB_ROWS, PanelLimits, empty_rows_text, panel_limits, row_view, usd_text};
+use super::{
+    MAX_SUB_ROWS, PanelLimits, RowOptions, empty_rows_text, panel_limits, row_view, usd_text,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {
@@ -512,6 +514,7 @@ pub(super) fn legend_rows(models: &[Share], agents: &[Share]) -> i32 {
         .unwrap_or_default() as i32
 }
 
+#[cfg(test)]
 pub fn expanded_view(
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
@@ -519,7 +522,11 @@ pub fn expanded_view(
     period: SharePeriod,
     show_speed: bool,
 ) -> ExpandedView {
-    expanded_view_flipped(snapshot, now, rings, rings, period, show_speed)
+    let rows = RowOptions {
+        show_speed,
+        ..RowOptions::default()
+    };
+    expanded_view_flipped(snapshot, now, rings, rings, period, rows)
 }
 
 pub(super) fn expanded_view_flipped(
@@ -528,16 +535,16 @@ pub(super) fn expanded_view_flipped(
     shown: ShareRings,
     colour_order: ShareRings,
     period: SharePeriod,
-    show_speed: bool,
+    row_options: RowOptions,
 ) -> ExpandedView {
     let mut rows: Vec<RowView> = Vec::new();
     for row in &snapshot.rows {
-        rows.push(row_view(row, false, now, show_speed));
+        rows.push(row_view(row, false, now, row_options));
         rows.extend(
             row.children
                 .iter()
                 .take(MAX_SUB_ROWS)
-                .map(|child| row_view(child, true, now, show_speed)),
+                .map(|child| row_view(child, true, now, row_options)),
         );
     }
     let (models, agents) = if shown == ShareRings::Off {

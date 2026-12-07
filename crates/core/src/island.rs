@@ -12,6 +12,7 @@ use crate::settings::SpeedWindows;
 #[cfg(test)]
 mod fixtures;
 mod limit_bars;
+mod limit_share;
 mod month;
 mod rows;
 mod speed;
@@ -20,6 +21,8 @@ mod tests;
 mod threads;
 
 pub use limit_bars::*;
+pub use limit_share::LimitShare;
+use limit_share::{LimitShares, ShareInput};
 pub use month::*;
 use month::{DayRule, MonthScan};
 pub use rows::*;
@@ -49,6 +52,7 @@ pub struct SessionRow {
     pub tokens_per_second: Option<f64>,
     pub running_since: Option<DateTime<Utc>>,
     pub last_activity: Option<DateTime<Utc>>,
+    pub limit_share: LimitShare,
     pub children: Vec<SessionRow>,
 }
 
@@ -63,6 +67,7 @@ impl SessionRow {
             tokens_per_second: None,
             running_since: None,
             last_activity: None,
+            limit_share: LimitShare::default(),
             children: Vec::new(),
         }
     }
@@ -157,6 +162,15 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         },
         now,
     );
+    let limit_shares = LimitShares::new(
+        &all,
+        ShareInput {
+            limits,
+            prices,
+            now,
+            memory,
+        },
+    );
     let visible: Vec<&Session> = all
         .iter()
         .copied()
@@ -207,6 +221,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         now,
         speed: windows.row,
         cost: row_cost,
+        limit_shares: &limit_shares,
     };
     let mut combined: Option<f64> = None;
     for (root, thread) in visible.iter().zip(&members) {

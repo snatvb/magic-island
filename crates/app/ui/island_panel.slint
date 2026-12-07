@@ -2,7 +2,7 @@ import { Theme, AgentLabel, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
-import { DragHoverArea, SessionRow } from "island_row.slint";
+import { DragHoverArea, RowColumns, SessionRow } from "island_row.slint";
 
 component ShadowedText inherits Rectangle {
     in property <string> text;
@@ -134,6 +134,9 @@ export component IslandPanel inherits VerticalLayout {
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
+    in property <bool> rows-share-column;
+    property <length> share-width: share-digit-probe.digit-width * RowColumns.widest-share-digits + share-percent-probe.preferred-width;
+    out property <length> rows-extra-width: root.rows-share-column ? root.share-width + RowColumns.spacing : 0px;
     in property <string> font-family;
     in property <[LimitGroupView]> limit-groups;
     in property <bool> shares-visible;
@@ -160,6 +163,7 @@ export component IslandPanel inherits VerticalLayout {
     callback shares-drag-moved();
     callback shares-drag-released();
     callback shares-hover(bool);
+    callback rows-hover(bool);
     out property <length> footer-width: footer.preferred-width;
     out property <length> refresh-link-x: refresh-row.absolute-position.x;
     out property <length> refresh-link-y: refresh-row.absolute-position.y;
@@ -174,19 +178,56 @@ export component IslandPanel inherits VerticalLayout {
     property <length> block-gap: 12px;
     out property <length> shares-row-gap: root.block-gap;
     spacing: root.block-gap;
-    VerticalLayout {
-        spacing: 6px;
-        for row in root.rows : SessionRow {
-            session: row;
-            speed-column: root.rows-speed-column;
-            font-family: root.font-family;
-            cost-glyphs: row.cost-glyphs;
-            speed-glyphs: row.speed-glyphs;
+    Rectangle {
+        height: rows-box.preferred-height;
+        rows-box := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: 6px;
+            for row in root.rows : SessionRow {
+                session: row;
+                speed-column: root.rows-speed-column;
+                share-column: root.rows-share-column;
+                font-family: root.font-family;
+                cost-glyphs: row.cost-glyphs;
+                speed-glyphs: row.speed-glyphs;
+                share-glyphs: row.share-glyphs;
+                share-width: root.share-width;
+            }
+            if root.rows.length == 0 : Text {
+                text: root.rows-empty-text;
+                color: Theme.secondary;
+                font-size: 13px;
+            }
         }
-        if root.rows.length == 0 : Text {
-            text: root.rows-empty-text;
-            color: Theme.secondary;
-            font-size: 13px;
+        share-digit-probe := Odometer {
+            visible: false;
+            font-family: root.font-family;
+            font-size: RowColumns.font-size;
+        }
+        share-percent-probe := Text {
+            visible: false;
+            text: "%";
+            font-family: root.font-family;
+            font-size: RowColumns.font-size;
+        }
+        DragHoverArea {
+            width: 100%;
+            height: 100%;
+            drag-pressed => {
+                root.shares-drag-pressed();
+            }
+            drag-moved => {
+                root.shares-drag-moved();
+            }
+            drag-released => {
+                root.shares-drag-released();
+            }
+            hovered(hovered) => {
+                root.rows-hover(hovered);
+            }
         }
     }
     for group in root.limit-groups : VerticalLayout {

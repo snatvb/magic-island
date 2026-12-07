@@ -1,7 +1,8 @@
 use std::sync::atomic::Ordering;
 
 use magic_island_core::settings::{
-    Choice, LIMIT_RING, LimitRingMode, OUTER_RING, OuterRing, TIME_MARK, TimeMark,
+    Choice, LIMIT_RING, LimitRingMode, OUTER_RING, OuterRing, SHARE_WINDOW, ShareWindow, TIME_MARK,
+    TimeMark,
 };
 
 use super::super::{SettingsPanel, state};
@@ -45,5 +46,18 @@ impl SettingsPanel {
             state(&window).set_time_mark(i32::from(mark.index()));
         }
         self.redraw_collapsed();
+    }
+
+    pub(in super::super) fn set_share_window(&self, window: ShareWindow) {
+        self.choose(&SHARE_WINDOW, window, |rings, window| {
+            rings
+                .switches
+                .share_window
+                .store(window.index(), Ordering::Relaxed);
+        });
+        if let Some(shown) = self.shown() {
+            state(&shown).set_share_window(i32::from(window.index()));
+        }
+        self.redraw_rings();
     }
 }

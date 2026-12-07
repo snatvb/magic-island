@@ -50,3 +50,19 @@ fn the_expanded_size_callback_fires_when_only_the_width_grows() {
         "the expanded size callback did not fire for a width-only change"
     );
 }
+
+#[test]
+fn a_share_column_widens_only_the_expanded_island_by_its_width_and_one_spacing() {
+    let island = island_in_bundled_font();
+    let _ = render_last_window_to_buffer(WIDTH, HEIGHT);
+    let expanded_before = island.get_expanded_width();
+    let collapsed_before = island.get_island_width();
+    island.set_rows_share_column(true);
+    let _ = render_last_window_to_buffer(WIDTH, HEIGHT);
+    let widened = island.get_expanded_width() - expanded_before;
+    assert!(widened > 8.0, "the share column added only {widened}px");
+    assert_eq!(island.get_island_width(), collapsed_before);
+    island.set_rows_share_column(false);
+    let _ = render_last_window_to_buffer(WIDTH, HEIGHT);
+    assert_eq!(island.get_expanded_width(), expanded_before);
+}

@@ -8,7 +8,8 @@ use magic_island_core::period::Period;
 use magic_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
     LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, PERIOD, ROW_SPEED_WINDOW, SHARE_PERIOD,
-    SHARE_RINGS, Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK, labels,
+    SHARE_RINGS, SHARE_WINDOW, Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK,
+    labels,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -79,6 +80,14 @@ impl SettingsPanel {
             |window, options| state(window).set_outer_ring_options(options),
             |window, callback| state(window).on_outer_ring_changed(callback),
             SettingsPanel::set_outer_ring,
+        );
+        self.bind_choice(
+            window,
+            &SHARE_WINDOW,
+            |window, value| state(window).set_share_window(value),
+            |window, options| state(window).set_share_window_options(options),
+            |window, callback| state(window).on_share_window_changed(callback),
+            SettingsPanel::set_share_window,
         );
         self.bind_choice(
             window,

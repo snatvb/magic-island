@@ -2,6 +2,7 @@ mod empty_text;
 mod icons;
 mod limit_bars;
 mod mark_edge;
+mod row_flip;
 mod share_flip;
 
 use super::*;
@@ -1098,7 +1099,7 @@ fn a_row_keeps_its_odometer_across_snapshots_and_a_new_row_shows_without_rolling
         &running_row("extra"),
         false,
         utc("2026-11-25T06:20:00Z"),
-        false,
+        RowOptions::default(),
     ));
     odometers.show_expanded(&island, &again);
     std::thread::sleep(MID_ROLL);

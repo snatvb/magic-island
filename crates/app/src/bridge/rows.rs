@@ -1,11 +1,24 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::island::SessionRow;
 use magic_island_core::money::format_usd;
+use magic_island_core::settings::ShareWindow;
 use slint::{ModelRc, SharedString};
 
 use crate::RowView;
 
 use super::expanded::speed_amount;
+
+#[cfg(test)]
+mod tests;
+
+const MIN_SHOWN_LIMIT_SHARE: f64 = 0.1;
+const WHOLE_LIMIT_SHARE_FROM: f64 = 10.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RowOptions {
+    pub show_speed: bool,
+    pub share_window: ShareWindow,
+}
 
 pub fn format_turn(elapsed: TimeDelta) -> String {
     let seconds = elapsed.num_seconds().max(0);
@@ -21,12 +34,7 @@ pub fn format_turn(elapsed: TimeDelta) -> String {
 
 pub(super) const MAX_SUB_ROWS: usize = 3;
 
-pub(super) fn row_view(
-    row: &SessionRow,
-    sub: bool,
-    now: DateTime<Utc>,
-    show_speed: bool,
-) -> RowView {
+pub fn row_view(row: &SessionRow, sub: bool, now: DateTime<Utc>, options: RowOptions) -> RowView {
     let timer = row
         .running_since
         .map_or_else(String::new, |since| format_turn(now - since));
@@ -35,7 +43,7 @@ pub(super) fn row_view(
         name: row.name.as_str().into(),
         model: row.model.as_str().into(),
         cost: format_usd(row.cost_usd).as_str().into(),
-        speed: if show_speed {
+        speed: if options.show_speed {
             row.tokens_per_second
                 .map_or_else(String::new, speed_amount)
                 .as_str()
@@ -44,10 +52,26 @@ pub(super) fn row_view(
             SharedString::default()
         },
         timer: timer.as_str().into(),
+        limit_share: limit_share_text(row.limit_share.of(options.share_window))
+            .as_str()
+            .into(),
         running: sub || row.running_since.is_some(),
         provider: row.provider.key().into(),
         sub,
         cost_glyphs: ModelRc::default(),
         speed_glyphs: ModelRc::default(),
+        share_glyphs: ModelRc::default(),
+    }
+}
+
+fn limit_share_text(percent: Option<f64>) -> String {
+    let Some(percent) = percent.filter(|percent| *percent >= MIN_SHOWN_LIMIT_SHARE) else {
+        return String::new();
+    };
+    let tenths = (percent * 10.0).round() / 10.0;
+    if tenths < WHOLE_LIMIT_SHARE_FROM {
+        format!("{tenths:.1}%")
+    } else {
+        format!("{percent:.0}%")
     }
 }

@@ -51,6 +51,7 @@ export component IslandWindow inherits Window {
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
     in property <bool> rows-speed-column;
+    in property <bool> rows-share-column;
     in property <[LimitGroupView]> limit-groups;
     in property <[OdometerGlyph]> today-glyphs;
     in property <[OdometerGlyph]> week-glyphs;
@@ -76,7 +77,7 @@ export component IslandWindow inherits Window {
     in property <string> update-label;
     in property <bool> update-enabled;
     callback install-update();
-    out property <length> expanded-width: max(380px, collapsed.open-content-width + panel-padding * 2);
+    out property <length> expanded-width: max(380px, collapsed.open-content-width + panel-padding * 2) + panel.rows-extra-width;
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: root.collapsed-height + root.separator-height + root.panel-height;
     out property <length> panel-height: panel.preferred-height;
@@ -149,6 +150,7 @@ export component IslandWindow inherits Window {
     callback drag-moved();
     callback drag-released();
     callback shares-hover(bool);
+    callback rows-hover(bool);
     changed expanded-width => {
         root.expanded-size-changed();
     }
@@ -255,6 +257,7 @@ export component IslandWindow inherits Window {
                 rows: root.rows;
                 rows-empty-text: root.rows-empty-text;
                 rows-speed-column: root.rows-speed-column;
+                rows-share-column: root.rows-share-column;
                 font-family: root.default-font-family;
                 limit-groups: root.limit-groups;
                 shares-visible: root.shares-visible;
@@ -292,6 +295,9 @@ export component IslandWindow inherits Window {
                 }
                 shares-hover(hovered) => {
                     root.shares-hover(hovered);
+                }
+                rows-hover(hovered) => {
+                    root.rows-hover(hovered);
                 }
             }
         }

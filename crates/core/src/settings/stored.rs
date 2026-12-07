@@ -56,6 +56,14 @@ pub const OUTER_RING: Stored<OuterRing> = Stored {
     default: OuterRing::FiveHour,
 };
 
+pub const SHARE_WINDOW: Stored<ShareWindow> = Stored {
+    key: "share_window",
+    retired: &[],
+    not_saved: "the limit share window was not saved",
+    field: |settings| &mut settings.share_window,
+    default: ShareWindow::Week,
+};
+
 pub const TIME_MARK: Stored<TimeMark> = Stored {
     key: "time_mark",
     retired: &[],

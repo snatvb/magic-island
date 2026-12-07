@@ -11,6 +11,7 @@ use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::SpeedWindow;
 
 use super::SessionRow;
+use super::limit_share::{LimitShare, LimitShares};
 use super::month::MonthScan;
 use super::speed::{running_speed, window_delta};
 use super::threads::session_key;
@@ -41,6 +42,7 @@ pub(super) struct RowContext<'a> {
     pub(super) now: DateTime<Utc>,
     pub(super) speed: SpeedWindow,
     pub(super) cost: RowCost<'a>,
+    pub(super) limit_shares: &'a LimitShares<'a>,
 }
 
 pub(super) struct Candidate {
@@ -70,6 +72,7 @@ pub(super) fn thread_candidate(
         now,
         speed: row_window,
         cost,
+        limit_shares,
     } = context;
     let running_since = members
         .iter()
@@ -115,6 +118,7 @@ pub(super) fn thread_candidate(
                 .iter()
                 .filter_map(|member| member.last_activity())
                 .max(),
+            limit_share: limit_shares.of_thread(members),
             children,
         },
         running: running_since.is_some(),
@@ -179,6 +183,7 @@ fn subagent_row(
             .tokens_per_second(),
         running_since: Some(subagent.running_since),
         last_activity: subagent.last_activity,
+        limit_share: LimitShare::default(),
         children: Vec::new(),
     }
 }
@@ -199,6 +204,7 @@ fn sub_session_row(
         tokens_per_second: None,
         running_since: Some(sub_session.running_since),
         last_activity: sub_session.last_activity,
+        limit_share: LimitShare::default(),
         children: Vec::new(),
     }
 }
@@ -215,6 +221,7 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
         tokens_per_second: running_speed(member, context.now, context.speed),
         running_since: member.running_since(context.now),
         last_activity: member.last_activity(),
+        limit_share: LimitShare::default(),
         children: Vec::new(),
     }
 }
@@ -230,6 +237,7 @@ pub(super) fn cold_candidate(session: &LedgerSession, cost_usd: f64) -> Candidat
             tokens_per_second: None,
             running_since: None,
             last_activity: session.last_activity,
+            limit_share: LimitShare::default(),
             children: Vec::new(),
         },
         running: false,
