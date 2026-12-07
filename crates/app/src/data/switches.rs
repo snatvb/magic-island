@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use magic_island_core::period::Period;
 use magic_island_core::settings::{
     Choice, ISLAND_SPEED_DEFAULT, IslandSpeedMode, LimitsFrom, ROW_SPEED_DEFAULT, Settings,
-    SpeedWindow, SpeedWindows,
+    ShareWindow, SpeedWindow, SpeedWindows,
 };
 
 #[derive(Clone, Debug)]
@@ -15,6 +15,7 @@ pub struct SpeedWindowSwitches {
     shown: Arc<AtomicBool>,
     period: Arc<AtomicU8>,
     limits_from: Arc<AtomicU8>,
+    share_window: Arc<AtomicU8>,
 }
 
 impl SpeedWindowSwitches {
@@ -26,6 +27,7 @@ impl SpeedWindowSwitches {
             shown: Arc::new(AtomicBool::new(false)),
             period: Arc::new(AtomicU8::new(Period::default().index())),
             limits_from: Arc::new(AtomicU8::new(LimitsFrom::default().index())),
+            share_window: Arc::new(AtomicU8::new(ShareWindow::default().index())),
         }
     }
 
@@ -37,6 +39,7 @@ impl SpeedWindowSwitches {
             shown: Arc::new(AtomicBool::new(settings.show_speed)),
             period: Arc::new(AtomicU8::new(settings.period.index())),
             limits_from: Arc::new(AtomicU8::new(settings.limits_from.index())),
+            share_window: Arc::new(AtomicU8::new(settings.share_window.index())),
         }
     }
 
@@ -89,6 +92,14 @@ impl SpeedWindowSwitches {
 
     pub fn set_limits_from(&self, source: LimitsFrom) {
         self.limits_from.store(source.index(), Ordering::Relaxed);
+    }
+
+    pub fn share_window(&self) -> ShareWindow {
+        ShareWindow::from_index(self.share_window.load(Ordering::Relaxed))
+    }
+
+    pub fn set_share_window(&self, window: ShareWindow) {
+        self.share_window.store(window.index(), Ordering::Relaxed);
     }
 
     pub fn windows(&self) -> SpeedWindows {

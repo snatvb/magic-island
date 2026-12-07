@@ -110,7 +110,6 @@ pub struct DisplaySwitches {
     pub limit_ring: Arc<AtomicU8>,
     pub outer_ring: Arc<AtomicU8>,
     pub time_mark: Arc<AtomicU8>,
-    pub share_window: Arc<AtomicU8>,
     pub speed: SpeedWindowSwitches,
     pub shares_flipped: Rc<Cell<bool>>,
     pub rows_flipped: Rc<Cell<bool>>,
@@ -125,7 +124,6 @@ impl DisplaySwitches {
             limit_ring: Arc::new(AtomicU8::new(settings.limit_ring.index())),
             outer_ring: Arc::new(AtomicU8::new(settings.outer_ring.index())),
             time_mark: Arc::new(AtomicU8::new(settings.time_mark.index())),
-            share_window: Arc::new(AtomicU8::new(settings.share_window.index())),
             speed,
             shares_flipped: Rc::new(Cell::new(false)),
             rows_flipped: Rc::new(Cell::new(false)),
@@ -170,6 +168,7 @@ impl DisplaySwitches {
     pub fn note_hover(&self, zone: HoverZone, hovered: bool) -> bool {
         let flipped = match zone {
             HoverZone::Shares => &self.shares_flipped,
+            HoverZone::Rows if self.speed.share_window() == ShareWindow::Off => return false,
             HoverZone::Rows => &self.rows_flipped,
         };
         if flipped.get() == hovered {
@@ -180,7 +179,7 @@ impl DisplaySwitches {
     }
 
     fn row_options(&self) -> RowOptions {
-        let setting = ShareWindow::from_index(self.share_window.load(Ordering::Relaxed));
+        let setting = self.speed.share_window();
         RowOptions {
             show_speed: self.speed.shown(),
             share_window: if self.rows_flipped.get() {

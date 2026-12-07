@@ -36,6 +36,7 @@ impl LimitShare {
         match window {
             ShareWindow::Week => self.week,
             ShareWindow::FiveHour => self.five_hour,
+            ShareWindow::Off => None,
         }
     }
 }
@@ -64,6 +65,12 @@ pub(super) struct LimitShares<'s> {
 
 impl<'s> LimitShares<'s> {
     pub(super) fn new(sessions: &[&'s Session], input: ShareInput<'_>) -> LimitShares<'s> {
+        if input.limits.share_window == ShareWindow::Off {
+            return LimitShares {
+                week: WindowShares::empty(),
+                five_hour: WindowShares::empty(),
+            };
+        }
         let mut pricer = Pricer::new(input.prices);
         LimitShares {
             week: WindowShares::new(sessions, &LimitKind::SevenDay, input, &mut pricer),
@@ -90,16 +97,20 @@ struct WindowShares<'s> {
 }
 
 impl<'s> WindowShares<'s> {
+    fn empty() -> WindowShares<'s> {
+        WindowShares {
+            windows: BTreeMap::new(),
+            costs: HashMap::new(),
+        }
+    }
+
     fn new(
         sessions: &[&'s Session],
         kind: &LimitKind,
         input: ShareInput<'_>,
         pricer: &mut Pricer<'_, 's>,
     ) -> WindowShares<'s> {
-        let mut shares = WindowShares {
-            windows: BTreeMap::new(),
-            costs: HashMap::new(),
-        };
+        let mut shares = WindowShares::empty();
         for &session in sessions {
             let provider = session.provider();
             let Some((used_percent, start)) = input.window_start(provider, kind) else {

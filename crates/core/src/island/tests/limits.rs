@@ -339,6 +339,7 @@ fn every_provider_with_windows_gets_a_group_while_the_rings_follow_the_choice() 
         let limits = SnapshotLimits {
             by_provider: &by_provider,
             rings_from: Some(choice),
+            ..SnapshotLimits::default()
         };
         let snapshot = snapshot_from(
             &[],

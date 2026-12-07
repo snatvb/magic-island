@@ -156,6 +156,7 @@ pub(crate) fn snapshot_with_windows(
     let limits = SnapshotLimits {
         by_provider: &claude_only,
         rings_from: Some(Provider::Claude),
+        ..SnapshotLimits::default()
     };
     snapshot_from(sessions, limits, now, offset, windows)
 }

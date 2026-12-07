@@ -5,6 +5,7 @@ use crate::island::*;
 use crate::limits::{LimitKind, LimitWindow};
 use crate::period::Period;
 use crate::session::script::{Script, Step};
+use crate::settings::ShareWindow;
 
 const FABLE: &str = "claude-fable-5-2";
 const NOW: &str = "2026-12-02T12:00:00Z";
@@ -45,14 +46,32 @@ fn window(kind: LimitKind, resets_at: Option<&str>) -> LimitWindow {
     }
 }
 
-fn memory_since(since: Option<&str>) -> Memory {
-    since.map_or_else(Memory::empty, |since| Memory {
-        since: utc(since),
-        whole: false,
-    })
+enum Context {
+    Full,
+    MemorySince(&'static str),
+    SharesOff,
 }
 
-fn shares(limits: Vec<LimitWindow>, memory: Memory) -> Vec<(String, LimitShare)> {
+impl Context {
+    fn memory(&self) -> Memory {
+        match self {
+            Context::MemorySince(since) => Memory {
+                since: utc(since),
+                whole: false,
+            },
+            Context::Full | Context::SharesOff => Memory::empty(),
+        }
+    }
+
+    fn share_window(&self) -> ShareWindow {
+        match self {
+            Context::SharesOff => ShareWindow::Off,
+            Context::Full | Context::MemorySince(_) => ShareWindow::Week,
+        }
+    }
+}
+
+fn shares(limits: Vec<LimitWindow>, context: &Context) -> Vec<(String, LimitShare)> {
     let sessions = [
         session(
             "opus",
@@ -70,13 +89,14 @@ fn shares(limits: Vec<LimitWindow>, memory: Memory) -> Vec<(String, LimitShare)>
             limits: SnapshotLimits {
                 by_provider: &by_provider,
                 rings_from: None,
+                share_window: context.share_window(),
             },
             now: utc(NOW),
             tz: &tz(0),
             windows: SpeedWindows::default(),
             period: Period::Today,
             ledger: None,
-            memory,
+            memory: context.memory(),
         },
     );
     let mut rows: Vec<(String, LimitShare)> = snapshot
@@ -111,14 +131,14 @@ fn a_session_gets_its_weighted_share_of_each_limit_window() {
         (
             "fable counts as opus times four, the five-hour window skips older answers",
             both(),
-            None,
+            Context::Full,
             [Some(100.0 / 3.0), Some(50.0 / 3.0)],
             [Some(40.0), Some(10.0)],
         ),
         (
             "no five-hour window",
             vec![window(LimitKind::SevenDay, Some(WEEK_RESET))],
-            None,
+            Context::Full,
             [Some(100.0 / 3.0), Some(50.0 / 3.0)],
             [None, None],
         ),
@@ -128,27 +148,34 @@ fn a_session_gets_its_weighted_share_of_each_limit_window() {
                 window(LimitKind::FiveHour, None),
                 window(LimitKind::SevenDay, None),
             ],
-            None,
+            Context::Full,
             [None, None],
             [None, None],
         ),
         (
             "nothing spent inside the five-hour window",
             vec![window(LimitKind::FiveHour, Some("2026-12-02T16:30:00Z"))],
-            None,
+            Context::Full,
             [None, None],
             [None, None],
         ),
         (
             "memory starts after the week window opened",
             both(),
-            Some("2026-12-02T00:00:00Z"),
+            Context::MemorySince("2026-12-02T00:00:00Z"),
             [None, None],
             [Some(40.0), Some(10.0)],
         ),
+        (
+            "the share setting is off",
+            both(),
+            Context::SharesOff,
+            [None, None],
+            [None, None],
+        ),
     ];
-    for (name, limits, since, week, five_hour) in cases {
-        let rows = shares(limits, memory_since(since));
+    for (name, limits, context, week, five_hour) in cases {
+        let rows = shares(limits, &context);
         let ids: Vec<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["fable", "opus"], "{name}");
         for ((_, actual), (week, five_hour)) in rows.iter().zip(week.into_iter().zip(five_hour)) {

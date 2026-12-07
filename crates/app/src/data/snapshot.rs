@@ -32,6 +32,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 limits: SnapshotLimits {
                     by_provider: &self.limits,
                     rings_from: self.rings_provider(self.speed.limits_from()),
+                    share_window: self.speed.share_window(),
                 },
                 now,
                 tz: &self.tz,

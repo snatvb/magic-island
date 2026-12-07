@@ -50,14 +50,12 @@ impl SettingsPanel {
 
     pub(in super::super) fn set_share_window(&self, window: ShareWindow) {
         self.choose(&SHARE_WINDOW, window, |rings, window| {
-            rings
-                .switches
-                .share_window
-                .store(window.index(), Ordering::Relaxed);
+            rings.switches.speed.set_share_window(window);
         });
         if let Some(shown) = self.shown() {
             state(&shown).set_share_window(i32::from(window.index()));
         }
+        self.wake_data_loop();
         self.redraw_rings();
     }
 }

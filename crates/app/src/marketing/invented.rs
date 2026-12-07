@@ -318,6 +318,7 @@ pub fn snapshot(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> 
             limits: SnapshotLimits {
                 by_provider: &limits,
                 rings_from: Some(Provider::Claude),
+                ..SnapshotLimits::default()
             },
             now,
             tz: &Utc,

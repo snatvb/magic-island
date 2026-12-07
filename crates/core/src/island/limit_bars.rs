@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 
 use crate::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use crate::session::Provider;
+use crate::settings::ShareWindow;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LimitBar {
@@ -48,6 +49,7 @@ impl LimitGroup {
 pub struct SnapshotLimits<'a> {
     pub by_provider: &'a BTreeMap<Provider, Vec<LimitWindow>>,
     pub rings_from: Option<Provider>,
+    pub share_window: ShareWindow,
 }
 
 static NO_LIMITS: BTreeMap<Provider, Vec<LimitWindow>> = BTreeMap::new();
@@ -57,6 +59,7 @@ impl Default for SnapshotLimits<'_> {
         SnapshotLimits {
             by_provider: &NO_LIMITS,
             rings_from: None,
+            share_window: ShareWindow::default(),
         }
     }
 }

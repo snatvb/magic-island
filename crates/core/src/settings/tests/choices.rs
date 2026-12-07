@@ -119,7 +119,10 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
         ["Most spent", "Claude", "OpenCode", "Codex"].map(str::to_string)
     );
     assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
-    assert_eq!(labels::<ShareWindow>(), ["Week", "5 h"].map(str::to_string));
+    assert_eq!(
+        labels::<ShareWindow>(),
+        ["5 h", "Week", "Off"].map(str::to_string)
+    );
     assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
     assert_eq!(
         labels::<IslandSpeedMode>(),
