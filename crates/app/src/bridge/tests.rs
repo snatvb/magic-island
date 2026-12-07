@@ -3411,6 +3411,63 @@ fn a_pointer_click_on_the_refresh_link_refreshes() {
 }
 
 #[test]
+fn the_refresh_link_fades_on_hover_and_press() {
+    let island = shares_window(&[("opus", 1014.4)], &[("Claude", 1021.0)]);
+    let x = island.get_refresh_link_x();
+    let y = island.get_refresh_link_y();
+    let width = island.get_refresh_link_width();
+    let height = island.get_refresh_link_height();
+    let max_blue = || -> u8 {
+        let buffer = crate::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let x0 = x.max(0.0) as usize;
+        let y0 = y.max(0.0) as usize;
+        let x1 = ((x + width).min(ISLAND_W as f32 - 1.0)) as usize;
+        let y1 = ((y + height).min(ISLAND_H as f32 - 1.0)) as usize;
+        (y0..=y1)
+            .flat_map(|row| (x0..=x1).map(move |column| (column, row)))
+            .map(|(column, row)| buffer[row * ISLAND_W as usize + column].b)
+            .max()
+            .expect("the refresh link box holds pixels")
+    };
+    let centre = slint::LogicalPosition::new(x + width / 2.0, y + height / 2.0);
+    let window = island.window();
+    let rest = max_blue();
+    assert!(
+        rest > 250,
+        "the refresh link does not draw full blue at rest"
+    );
+
+    window.dispatch_event(WindowEvent::PointerMoved { position: centre });
+    crate::test_platform::finish_animations();
+    let hovered = max_blue();
+    let hover_expected = (rest as f32 * 0.8).round() as u8;
+    assert!(
+        hovered.abs_diff(hover_expected) <= 3,
+        "hovering the refresh link left the blue channel at {hovered}, expected {hover_expected}"
+    );
+
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: centre,
+        button: slint::platform::PointerEventButton::Left,
+    });
+    crate::test_platform::finish_animations();
+    let pressed = max_blue();
+    let press_expected = (rest as f32 * 0.6).round() as u8;
+    assert!(
+        pressed.abs_diff(press_expected) <= 3,
+        "pressing the refresh link left the blue channel at {pressed}, expected {press_expected}"
+    );
+
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: centre,
+        button: slint::platform::PointerEventButton::Left,
+    });
+    window.dispatch_event(WindowEvent::PointerExited);
+    crate::test_platform::finish_animations();
+    assert_eq!(max_blue(), rest);
+}
+
+#[test]
 fn both_legends_show_every_name_in_full_at_the_real_panel_width() {
     let island = shares_window(
         &[("opus", 1014.4), ("sonnet", 3.96), ("haiku", 3.0)],

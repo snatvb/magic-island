@@ -278,6 +278,8 @@ export component IslandPanel inherits VerticalLayout {
             refresh-row := HorizontalLayout {
                 x: 0px;
                 height: 16px;
+                opacity: refresh-touch.pressed ? Theme.pressed-opacity : refresh-touch.has-hover ? Theme.hover-opacity : 1;
+                animate opacity { duration: Theme.press-time; easing: ease-out; }
                 VerticalLayout {
                     alignment: center;
                     RefreshIcon {
@@ -315,6 +317,8 @@ export component IslandPanel inherits VerticalLayout {
                 color: Theme.blue;
                 font-size: 12px;
                 vertical-alignment: center;
+                opacity: details-touch.pressed ? Theme.pressed-opacity : details-touch.has-hover ? Theme.hover-opacity : 1;
+                animate opacity { duration: Theme.press-time; easing: ease-out; }
             }
             details-touch := TouchArea {
                 width: 100%;

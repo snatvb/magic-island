@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme } from "common.slint";
+import { Theme, LinkText } from "common.slint";
 import { UpdateButton } from "island_update.slint";
 
 export enum AboutLink {
@@ -140,27 +140,20 @@ export component AboutPage inherits Rectangle {
                     font-size: 12px;
                     font-weight: root.update-state == UpdateState.available ? 600 : 400;
                 }
-                if root.update-state == UpdateState.available : Text {
+                if root.update-state == UpdateState.available : LinkText {
                     text: "Release notes";
-                    color: Theme.blue;
                     font-size: 12px;
-                    notes-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.open-release-notes();
-                        }
+                    clicked => {
+                        root.open-release-notes();
                     }
                 }
-                if root.update-state != UpdateState.available : Text {
+                if root.update-state != UpdateState.available : LinkText {
                     text: root.check-label;
                     color: root.check-enabled ? Theme.blue : Theme.secondary;
                     font-size: 12px;
-                    check-touch := TouchArea {
-                        enabled: root.check-enabled;
-                        mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-                        clicked => {
-                            root.check-update();
-                        }
+                    enabled: root.check-enabled;
+                    clicked => {
+                        root.check-update();
                     }
                 }
             }
@@ -287,15 +280,12 @@ export component AboutPage inherits Rectangle {
                     color: Theme.tertiary;
                     font-size: 11px;
                 }
-                Text {
+                LinkText {
                     text: "Rust";
                     color: Theme.secondary;
                     font-size: 11px;
-                    rust-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.open-link(AboutLink.rust);
-                        }
+                    clicked => {
+                        root.open-link(AboutLink.rust);
                     }
                 }
                 Text {
@@ -303,15 +293,12 @@ export component AboutPage inherits Rectangle {
                     color: Theme.tertiary;
                     font-size: 11px;
                 }
-                Text {
+                LinkText {
                     text: "Slint";
                     color: Theme.secondary;
                     font-size: 11px;
-                    slint-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.open-link(AboutLink.slint);
-                        }
+                    clicked => {
+                        root.open-link(AboutLink.slint);
                     }
                 }
             }

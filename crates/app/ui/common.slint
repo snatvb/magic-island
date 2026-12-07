@@ -16,6 +16,11 @@ export global Theme {
     out property <color> green: #30d158;
     out property <color> blue: #0a84ff;
     out property <color> speed: #66b5ff;
+    out property <color> pressed: #48484a;
+    out property <float> hover-alpha: 0.5;
+    out property <float> hover-opacity: 0.8;
+    out property <float> pressed-opacity: 0.6;
+    out property <duration> press-time: 100ms;
 }
 
 export component Spinner inherits Rectangle {
@@ -122,6 +127,55 @@ export component SegmentedChoice inherits Rectangle {
                     root.chosen(index);
                 }
             }
+        }
+    }
+}
+
+export component LinkText inherits Text {
+    in property <bool> enabled: true;
+    callback clicked();
+    out property <MouseCursor> cursor: touch.mouse-cursor;
+    color: Theme.blue;
+    opacity: touch.pressed ? Theme.pressed-opacity : touch.has-hover ? Theme.hover-opacity : 1;
+    animate opacity { duration: Theme.press-time; easing: ease-out; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component LinkTextProbe inherits Window {
+    width: 240px;
+    height: 120px;
+    background: Theme.ground;
+    callback clicked();
+    callback disabled-clicked();
+    out property <MouseCursor> link-cursor: link.cursor;
+    out property <MouseCursor> disabled-cursor: disabled-link.cursor;
+    link := LinkText {
+        x: 20px;
+        y: 20px;
+        width: 200px;
+        height: 40px;
+        text: "Reset";
+        font-size: 20px;
+        clicked => {
+            root.clicked();
+        }
+    }
+    disabled-link := LinkText {
+        x: 20px;
+        y: 70px;
+        width: 200px;
+        height: 40px;
+        text: "Reset";
+        font-size: 20px;
+        enabled: false;
+        clicked => {
+            root.disabled-clicked();
         }
     }
 }

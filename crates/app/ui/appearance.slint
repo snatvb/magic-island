@@ -23,7 +23,10 @@ component RingColorRow inherits VerticalLayout {
             height: 24px;
             border-radius: 12px;
             background: root.color;
-            TouchArea {
+            opacity: swatch-touch.pressed ? Theme.pressed-opacity : swatch-touch.has-hover ? Theme.hover-opacity : 1;
+            animate opacity { duration: Theme.press-time; easing: ease-out; }
+            swatch-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
                 clicked => {
                     SettingsState.ring-open = SettingsState.ring-open == root.slot ? -1 : root.slot;
                 }

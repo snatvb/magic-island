@@ -157,3 +157,49 @@ fn clicking_a_swatch_sets_the_color_and_fires_edited_once() {
     assert_eq!(probe.get_picked_color(), blue);
     assert_eq!(*edits.borrow(), vec![blue]);
 }
+
+fn centre_swatch_pixel() -> u8 {
+    let (x, y) = swatch_centre(0);
+    let buffer = crate::test_platform::render_last_window_to_buffer(260, 240);
+    let index = (y as usize) * 260 + (x as usize);
+    buffer[index].b
+}
+
+#[test]
+fn a_preset_swatch_fades_on_hover_and_press() {
+    let probe = probe();
+    probe.set_swatches(ModelRc::new(VecModel::from(vec![Color::from_rgb_u8(
+        0, 0, 255,
+    )])));
+    let (x, y) = swatch_centre(0);
+    assert_eq!(centre_swatch_pixel(), 255);
+
+    probe.window().dispatch_event(WindowEvent::PointerMoved {
+        position: LogicalPosition::new(x, y),
+    });
+    crate::test_platform::finish_animations();
+    let hovered = centre_swatch_pixel();
+    assert!(
+        hovered.abs_diff(204) <= 6,
+        "hovered blue channel {hovered} is not 0.8 of the rest value"
+    );
+
+    probe.window().dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(x, y),
+        button: PointerEventButton::Left,
+    });
+    crate::test_platform::finish_animations();
+    let pressed = centre_swatch_pixel();
+    assert!(
+        pressed.abs_diff(153) <= 6,
+        "pressed blue channel {pressed} is not 0.6 of the rest value"
+    );
+
+    probe.window().dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(x, y),
+        button: PointerEventButton::Left,
+    });
+    probe.window().dispatch_event(WindowEvent::PointerExited);
+    crate::test_platform::finish_animations();
+    assert_eq!(centre_swatch_pixel(), 255);
+}

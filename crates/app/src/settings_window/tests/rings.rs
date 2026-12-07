@@ -161,3 +161,98 @@ fn switching_custom_to_default_and_back_restores_the_stored_colors() {
         Color::from_rgb_u8(1, 2, 3)
     );
 }
+
+const PAGE_WIDTH: u32 = 880;
+const PAGE_HEIGHT: u32 = 660;
+const SWATCH_TOLERANCE: u8 = 3;
+
+fn appearance_page_with_blue_swatch(name: &str) -> Rig {
+    let rig = rig(name, "");
+    state(&rig.window).invoke_ring_style_chosen(2);
+    rig.window.set_page(Page::Appearance);
+    state(&rig.window).set_ring_outer_on_pace(Color::from_rgb_u8(0, 0, 255));
+    crate::test_platform::finish_animations();
+    rig
+}
+
+fn page_pixel(x: f32, y: f32) -> u8 {
+    let buffer = crate::test_platform::render_last_window_to_buffer(PAGE_WIDTH, PAGE_HEIGHT);
+    buffer[(y as usize) * PAGE_WIDTH as usize + (x as usize)].b
+}
+
+fn blue_swatch_centre() -> (f32, f32) {
+    let buffer = crate::test_platform::render_last_window_to_buffer(PAGE_WIDTH, PAGE_HEIGHT);
+    let mut sum_x = 0usize;
+    let mut sum_y = 0usize;
+    let mut count = 0usize;
+    for (index, pixel) in buffer.iter().enumerate() {
+        if pixel.r < 6 && pixel.g < 6 && pixel.b > 250 {
+            sum_x += index % PAGE_WIDTH as usize;
+            sum_y += index / PAGE_WIDTH as usize;
+            count += 1;
+        }
+    }
+    assert!(
+        count > 200,
+        "the pure blue ring swatch is not drawn ({count} pixels)"
+    );
+    (sum_x as f32 / count as f32, sum_y as f32 / count as f32)
+}
+
+fn assert_swatch_channel(actual: u8, expected: f32) {
+    let expected = expected.round() as u8;
+    assert!(
+        actual.abs_diff(expected) <= SWATCH_TOLERANCE,
+        "{actual} vs {expected}"
+    );
+}
+
+fn hover_swatch(rig: &Rig, (x, y): (f32, f32)) {
+    rig.window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(x, y),
+        });
+    crate::test_platform::finish_animations();
+}
+
+#[test]
+fn the_ring_swatch_fades_on_hover_and_press() {
+    let rig = appearance_page_with_blue_swatch("rings-swatch-fade");
+    let centre = blue_swatch_centre();
+    let rest = page_pixel(centre.0, centre.1);
+    assert_eq!(rest, 255);
+    let card = page_pixel(centre.0, centre.1 - 16.0);
+    assert!(
+        card < 250,
+        "the sample point above the swatch is not the card"
+    );
+
+    hover_swatch(&rig, centre);
+    assert_swatch_channel(
+        page_pixel(centre.0, centre.1),
+        rest as f32 * 0.8 + card as f32 * 0.2,
+    );
+
+    rig.window
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed {
+            position: slint::LogicalPosition::new(centre.0, centre.1),
+            button: PointerEventButton::Left,
+        });
+    crate::test_platform::finish_animations();
+    assert_swatch_channel(
+        page_pixel(centre.0, centre.1),
+        rest as f32 * 0.6 + card as f32 * 0.4,
+    );
+
+    rig.window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased {
+            position: slint::LogicalPosition::new(centre.0, centre.1),
+            button: PointerEventButton::Left,
+        });
+    rig.window
+        .window()
+        .dispatch_event(WindowEvent::PointerExited);
+}

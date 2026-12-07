@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
+import { Theme, SectionHeader, SegmentedChoice, LinkText } from "common.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { SettingsState } from "settings_state.slint";
 import { IosSwitch } from "settings_prices.slint";
@@ -15,7 +15,7 @@ export component SettingsPage inherits Rectangle {
     out property <length> island-window-control-x: island-card.island-window-control-x;
     out property <length> island-window-control-width: island-card.island-window-control-width;
     out property <MouseCursor> period-segment-cursor: for-period.segment-cursor;
-    out property <MouseCursor> reset-cursor: reset-touch.mouse-cursor;
+    out property <MouseCursor> reset-cursor: reset-link.cursor;
     scroll := ScrollView {
         width: 100%;
         height: 100%;
@@ -224,18 +224,12 @@ export component SettingsPage inherits Rectangle {
                             color: Theme.label;
                             font-size: 14px;
                         }
-                        Text {
+                        reset-link := LinkText {
                             text: "Reset";
-                            color: Theme.blue;
                             font-size: 14px;
                             font-weight: 600;
-                            opacity: reset-touch.pressed ? 0.6 : 1;
-                            animate opacity { duration: 100ms; easing: ease-out; }
-                            reset-touch := TouchArea {
-                                mouse-cursor: MouseCursor.pointer;
-                                clicked => {
-                                    SettingsState.reset-position();
-                                }
+                            clicked => {
+                                SettingsState.reset-position();
                             }
                         }
                     }

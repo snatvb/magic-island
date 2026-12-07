@@ -30,6 +30,8 @@ mod hover_driver;
 mod island_expansion_tests;
 mod island_size;
 mod limits;
+#[cfg(test)]
+mod link_text;
 mod main_menu;
 mod marketing;
 #[cfg(test)]

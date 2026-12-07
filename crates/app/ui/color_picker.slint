@@ -198,7 +198,10 @@ export component ColorPicker {
             height: 18px;
             border-radius: 9px;
             background: swatch;
-            TouchArea {
+            opacity: swatch-touch.pressed ? Theme.pressed-opacity : swatch-touch.has-hover ? Theme.hover-opacity : 1;
+            animate opacity { duration: Theme.press-time; easing: ease-out; }
+            swatch-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
                 clicked => {
                     root.pick-swatch(swatch);
                 }
@@ -210,6 +213,7 @@ export component ColorPicker {
 export component ColorPickerProbe inherits Window {
     width: 260px;
     height: 240px;
+    background: Theme.ground;
     in-out property <color> picked-color <=> picker.color;
     in-out property <float> hue <=> picker.hue;
     in-out property <float> saturation <=> picker.saturation;
