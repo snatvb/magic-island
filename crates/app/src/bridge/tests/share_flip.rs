@@ -56,7 +56,7 @@ fn the_money_view_shows_money_amounts_and_the_palette_by_money_rank() {
     let snapshot = week_flip_snapshot(&[("A", 10.0, 100), ("B", 5.0, 300), ("C", 1.0, 200)], &[]);
     let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
     assert_eq!(labels(&view.model_legend), ["A", "B", "C"]);
-    assert_eq!(amounts(&view.model_legend), ["$10", "$5.00", "$1.00"]);
+    assert_eq!(amounts(&view.model_legend), ["$10", "$5.0", "$1.0"]);
     assert_eq!(
         colours(&view.model_legend),
         [MODEL_COLOURS[0], MODEL_COLOURS[1], MODEL_COLOURS[2]]
@@ -114,7 +114,7 @@ fn hovering_the_token_view_shows_money_ranks_and_colours() {
     let snapshot = week_flip_snapshot(&[("A", 10.0, 100), ("B", 5.0, 300), ("C", 1.0, 200)], &[]);
     let view = hovered(ShareRings::Tokens).expanded(&snapshot, utc(NOW));
     assert_eq!(labels(&view.model_legend), ["A", "B", "C"]);
-    assert_eq!(amounts(&view.model_legend), ["$10", "$5.00", "$1.00"]);
+    assert_eq!(amounts(&view.model_legend), ["$10", "$5.0", "$1.0"]);
     assert_eq!(
         colours(&view.model_legend),
         [MODEL_COLOURS[2], MODEL_COLOURS[0], MODEL_COLOURS[1]]

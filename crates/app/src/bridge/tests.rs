@@ -3189,15 +3189,15 @@ fn each_measure_hides_the_line_when_its_period_counted_nothing() {
 }
 
 #[test]
-fn the_money_amount_is_whole_dollars_from_ten_cents_below_and_a_floor_under_a_cent() {
+fn the_money_legend_writes_amounts_like_the_ring_total() {
     let snapshot = ring_snapshot(
-        &[("big", 955.4), ("cents", 9.4), ("mote", 0.001)],
-        &[("Claude", 964.801)],
+        &[("big", 1576.41), ("cents", 7.26), ("mote", 0.001)],
+        &[("Claude", 1583.671)],
     );
     let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
-    assert_eq!(view.model_legend[0].amount, "$955");
-    assert_eq!(view.model_legend[1].amount, "$9.40");
-    assert_eq!(view.model_legend[2].amount, "<$0.01");
+    assert_eq!(view.model_legend[0].amount, "$1.6k");
+    assert_eq!(view.model_legend[1].amount, "$7.3");
+    assert_eq!(view.model_legend[2].amount, "<$0.1");
 }
 
 fn shares_window(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandWindow {
@@ -3550,7 +3550,7 @@ fn both_legends_show_every_name_in_full_at_the_real_panel_width() {
 fn a_wider_amount_elides_the_agent_name_rather_than_overflowing_the_pair() {
     let island = shares_window(
         &[("opus", 12345.4)],
-        &[("Claude", 12345.4), ("OpenCode", 1234.0)],
+        &[("Claude", 99_400.0), ("OpenCode", 0.04)],
     );
     assert!(
         island.get_agent_names_width() < island.get_agent_names_preferred(),
@@ -3612,25 +3612,6 @@ fn compact_token_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
         ]
         .map(String::from)
     );
-}
-
-#[test]
-fn compact_money_amounts_never_show_a_value_that_belongs_in_the_next_unit() {
-    let shown: Vec<String> = [
-        0.001_f64, 0.0049, 0.005, 0.01, 9.99, 9.994, 9.995, 9.999, 10.0, 12345.4, 99999.5,
-    ]
-    .into_iter()
-    .map(money_amount)
-    .collect();
-    assert_eq!(
-        shown,
-        [
-            "<$0.01", "<$0.01", "$0.01", "$0.01", "$9.99", "$9.99", "$9.99", "$10", "$10",
-            "$12345", "$100000"
-        ]
-        .map(String::from)
-    );
-    assert_eq!(money_amount(0.0), "$0.00");
 }
 
 #[test]

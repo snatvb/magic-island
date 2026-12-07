@@ -147,17 +147,6 @@ pub(super) fn measure_value(share: &Share, measure: Measure) -> f64 {
     }
 }
 
-pub(super) fn money_amount(usd: f64) -> String {
-    if usd > 0.0 && usd < 0.005 {
-        return "<$0.01".to_string();
-    }
-    let cents = (usd * 100.0).round();
-    if cents < 1_000.0 {
-        return format!("${:.2}", cents / 100.0);
-    }
-    format!("${:.0}", cents / 100.0)
-}
-
 pub(crate) fn speed_amount(speed: f64) -> String {
     if speed < 1_000.0 && speed.round() < 1_000.0 {
         return format!("{} t/s", speed.round());
@@ -228,7 +217,7 @@ pub(super) fn total_text(total: f64, measure: Measure) -> String {
 
 pub(super) fn amount_text(share_value: f64, measure: Measure) -> String {
     match measure {
-        Measure::Money => money_amount(share_value),
+        Measure::Money => compact_money(share_value),
         Measure::Tokens => token_amount(share_value as u64),
     }
 }
