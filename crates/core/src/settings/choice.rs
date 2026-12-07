@@ -226,8 +226,8 @@ impl Choice for OuterRing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ShareWindow {
     FiveHour,
-    #[default]
     Week,
+    #[default]
     Off,
 }
 

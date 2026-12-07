@@ -63,7 +63,7 @@ fn sample() -> Settings {
         limit_ring: LimitRingMode::Both,
         limits_from: LimitsFrom::MostSpent,
         outer_ring: OuterRing::FiveHour,
-        share_window: ShareWindow::Week,
+        share_window: ShareWindow::Off,
         time_mark: TimeMark::On,
         show_speed: false,
         drag_hint_seen: false,

@@ -21,6 +21,7 @@ fn hovering_the_rows_shows_the_other_limit_window_and_leaving_restores_the_setti
         OuterRing::FiveHour,
         false,
     );
+    switches.speed.set_share_window(ShareWindow::Week);
     let share = |switches: &DisplaySwitches| {
         let view = switches.expanded(&snapshot, utc(NOW));
         view.rows[0].limit_share.to_string()

@@ -144,7 +144,7 @@ fn every_stored_default_is_the_default_of_its_choice() {
     assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
     assert_eq!(LIMIT_RING.default, LimitRingMode::default());
     assert_eq!(SHARE_WINDOW.default, ShareWindow::default());
-    assert_eq!(ShareWindow::default(), ShareWindow::Week);
+    assert_eq!(ShareWindow::default(), ShareWindow::Off);
     assert_eq!(LIMITS_FROM.default, LimitsFrom::default());
     assert_eq!(OUTER_RING.default, OuterRing::default());
     assert_eq!(TIME_MARK.default, TimeMark::default());

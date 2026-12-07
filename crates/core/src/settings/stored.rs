@@ -61,7 +61,7 @@ pub const SHARE_WINDOW: Stored<ShareWindow> = Stored {
     retired: &[],
     not_saved: "the limit share window was not saved",
     field: |settings| &mut settings.share_window,
-    default: ShareWindow::Week,
+    default: ShareWindow::Off,
 };
 
 pub const TIME_MARK: Stored<TimeMark> = Stored {
