@@ -262,11 +262,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     data_events.clone(),
                     wake_receiver,
-                    move |busy| {
+                    move |state: limits::FetchState| {
                         let island = refreshing_island.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(island) = island.upgrade() {
-                                island.set_ring_refreshing(busy);
+                                island.set_ring_refreshing(state.spins_ring());
                             }
                         });
                     },

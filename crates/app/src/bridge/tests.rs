@@ -1834,9 +1834,11 @@ fn the_time_mark_is_out_while_the_ring_is_refreshing() {
             .map(|point| point.angle)
             .collect();
         if refreshing {
-            assert!(
-                inner_ticks.is_empty(),
-                "the inner tick stayed on the ring while refreshing: {inner_ticks:?}"
+            island.set_ring_inner_mark_known(false);
+            let unmarked = render_ring(&island, &view, 1.0);
+            assert_eq!(
+                sample.pixels, unmarked.pixels,
+                "the inner tick stayed on the ring while refreshing"
             );
         } else {
             assert!(
@@ -1930,6 +1932,36 @@ fn the_spinner_shows_while_the_first_limits_load() {
             "no spinner while the first limits load in {mode:?}"
         );
     }
+}
+
+const INNER_BAND: (f32, f32) = (4.0, 7.0);
+
+fn inner_band_pixels(sample: &RingSample) -> Vec<slint::Rgb8Pixel> {
+    sample
+        .points()
+        .iter()
+        .filter(|point| point.radius >= INNER_BAND.0 && point.radius < INNER_BAND.1)
+        .map(|point| sample.at(point))
+        .collect()
+}
+
+#[test]
+fn the_inner_ring_spins_with_the_outer_one_while_the_limits_refresh() {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let view = mark_render_view(LimitRingMode::Both);
+    let fuller = draw_ring(&island, &view, 1.0, Some(60.0), Some(90.0), 0, true);
+    let emptier = draw_ring(&island, &view, 1.0, Some(60.0), Some(20.0), 0, true);
+    assert_eq!(
+        inner_band_pixels(&fuller),
+        inner_band_pixels(&emptier),
+        "the inner ring showed its old limit while refreshing"
+    );
+    let spinner = inner_band_pixels(&fuller)
+        .iter()
+        .filter(|pixel| pixel.r > 200 && pixel.g > 200 && pixel.b > 200)
+        .count();
+    assert!(spinner > 0, "no spinner on the inner ring while refreshing");
 }
 
 use slint::ComponentHandle;

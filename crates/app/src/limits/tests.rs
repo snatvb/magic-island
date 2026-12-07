@@ -74,6 +74,13 @@ fn the_refresh_interval_is_five_minutes() {
 }
 
 #[test]
+fn only_an_explicit_fetch_spins_the_ring() {
+    assert!(!FetchState::Idle.spins_ring());
+    assert!(!FetchState::Pending(FetchTrigger::Background).spins_ring());
+    assert!(FetchState::Pending(FetchTrigger::Explicit).spins_ring());
+}
+
+#[test]
 fn the_default_timings_are_thirty_seconds_and_five() {
     let timings = FetchTimings::default();
     assert_eq!(timings.response, Duration::from_secs(30));
