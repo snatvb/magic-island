@@ -2,6 +2,7 @@ mod choices;
 mod font;
 mod island_size;
 mod prices;
+mod reading;
 mod rings;
 mod shares;
 mod speed;
