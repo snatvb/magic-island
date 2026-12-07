@@ -104,6 +104,54 @@ pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
     default: ROW_SPEED_DEFAULT,
 };
 
+pub trait AnyChoice: Sync {
+    fn key(&self) -> &'static str;
+    fn labels(&self) -> Vec<String>;
+    fn index_in(&self, settings: &mut Settings) -> u8;
+    fn set_index(&self, settings: &mut Settings, index: u8) -> bool;
+}
+
+impl<C: Choice + Sync> AnyChoice for Stored<C> {
+    fn key(&self) -> &'static str {
+        self.key
+    }
+
+    fn labels(&self) -> Vec<String> {
+        labels::<C>()
+    }
+
+    fn index_in(&self, settings: &mut Settings) -> u8 {
+        (self.field)(settings).index()
+    }
+
+    fn set_index(&self, settings: &mut Settings, index: u8) -> bool {
+        let Some(value) = C::ALL.get(usize::from(index)) else {
+            return false;
+        };
+        *(self.field)(settings) = *value;
+        true
+    }
+}
+
+pub const CHOICES: &[&dyn AnyChoice] = &[
+    &PERIOD,
+    &SHARE_RINGS,
+    &SHARE_PERIOD,
+    &LIMITS_FROM,
+    &LIMIT_RING,
+    &OUTER_RING,
+    &SHARE_WINDOW,
+    &TIME_MARK,
+    &CHECK_UPDATES,
+    &ISLAND_SPEED_MODE,
+    &ISLAND_SPEED_WINDOW,
+    &ROW_SPEED_WINDOW,
+];
+
+pub fn choice_slot(key: &str) -> Option<usize> {
+    CHOICES.iter().position(|choice| choice.key() == key)
+}
+
 pub fn with_position(text: &str, position: &Position) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;

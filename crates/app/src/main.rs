@@ -9,6 +9,7 @@ mod about;
 mod agent_colour;
 mod app_window;
 mod bridge;
+mod choice_switches;
 mod cli;
 #[cfg(test)]
 mod color_picker;

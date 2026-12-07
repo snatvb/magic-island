@@ -304,3 +304,42 @@ fn a_capitalised_choice_word_reads_the_default_of_its_key() {
     assert_eq!(settings.row_speed_window, SpeedWindow::M5);
     assert_eq!(settings.period, Period::Today);
 }
+
+#[test]
+fn every_registered_choice_round_trips_each_index_under_its_own_key() {
+    for choice in CHOICES {
+        let options = u8::try_from(choice.labels().len()).expect("few options");
+        for index in 0..options {
+            let mut settings = Settings::default();
+            assert!(choice.set_index(&mut settings, index), "{}", choice.key());
+            let text = settings.to_toml();
+            let table: toml::Table = toml::from_str(&text).expect("valid toml");
+            assert!(
+                table.contains_key(choice.key()),
+                "{} not in {text}",
+                choice.key()
+            );
+            let mut read = Settings::from_toml(&text).expect("settings read back");
+            assert_eq!(choice.index_in(&mut read), index, "{}", choice.key());
+        }
+    }
+}
+
+#[test]
+fn an_index_past_the_options_leaves_the_choice_alone() {
+    for choice in CHOICES {
+        let mut settings = Settings::default();
+        let before = choice.index_in(&mut settings);
+        let past = u8::try_from(choice.labels().len()).expect("few options");
+        assert!(!choice.set_index(&mut settings, past), "{}", choice.key());
+        assert_eq!(choice.index_in(&mut settings), before, "{}", choice.key());
+    }
+}
+
+#[test]
+fn registered_choices_have_distinct_keys_and_find_their_slot() {
+    for (slot, choice) in CHOICES.iter().enumerate() {
+        assert_eq!(choice_slot(choice.key()), Some(slot), "{}", choice.key());
+    }
+    assert_eq!(choice_slot("no_such_choice"), None);
+}
