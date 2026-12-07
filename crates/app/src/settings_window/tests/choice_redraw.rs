@@ -96,15 +96,12 @@ fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
     };
     snapshot.live_tokens_per_second = Some(240.0);
     snapshot.rows = vec![SessionRow {
-        id: "magic-island".to_string(),
-        provider: Provider::Claude,
-        name: "magic-island".to_string(),
         model: "qwen3.8-flash-next".to_string(),
         cost_usd: 2.0,
         tokens_per_second: Some(240.0),
         running_since: Some(fixed_clock()()),
         last_activity: Some(fixed_clock()()),
-        children: Vec::new(),
+        ..SessionRow::new(Provider::Claude, "magic-island")
     }];
     let (events, _received) = mpsc::channel();
     let panel = SettingsPanel::new(

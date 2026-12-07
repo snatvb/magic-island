@@ -199,15 +199,11 @@ mod tests {
         name: &str,
     ) -> SessionRow {
         SessionRow {
-            id: name.to_string(),
-            provider: Provider::Claude,
-            name: name.to_string(),
             model: model.to_string(),
             cost_usd,
-            tokens_per_second: None,
             running_since: state_at.map(utc),
             last_activity: last_at.map(utc),
-            children: Vec::new(),
+            ..SessionRow::new(Provider::Claude, name)
         }
     }
 

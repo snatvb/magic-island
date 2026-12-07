@@ -2280,15 +2280,11 @@ fn session_row(
     last_activity: Option<DateTime<Utc>>,
 ) -> SessionRow {
     SessionRow {
-        id: name.to_string(),
-        provider: Provider::Claude,
-        name: name.to_string(),
         model: model.to_string(),
         cost_usd,
-        tokens_per_second: None,
         running_since,
         last_activity,
-        children: Vec::new(),
+        ..SessionRow::new(Provider::Claude, name)
     }
 }
 
@@ -2299,15 +2295,14 @@ fn child_row(
     last_activity: &str,
 ) -> SessionRow {
     SessionRow {
-        id: name.to_string(),
         provider: Provider::OpenCode,
-        name: name.to_string(),
-        model: "qwen3.8-flash-next".to_string(),
-        cost_usd,
-        tokens_per_second: None,
-        running_since: running_since.map(utc),
-        last_activity: Some(utc(last_activity)),
-        children: Vec::new(),
+        ..session_row(
+            name,
+            "qwen3.8-flash-next",
+            cost_usd,
+            running_since.map(utc),
+            Some(utc(last_activity)),
+        )
     }
 }
 

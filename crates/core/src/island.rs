@@ -52,6 +52,22 @@ pub struct SessionRow {
     pub children: Vec<SessionRow>,
 }
 
+impl SessionRow {
+    pub fn new(provider: Provider, id: &str) -> SessionRow {
+        SessionRow {
+            id: id.to_string(),
+            provider,
+            name: id.to_string(),
+            model: String::new(),
+            cost_usd: 0.0,
+            tokens_per_second: None,
+            running_since: None,
+            last_activity: None,
+            children: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Share {
     pub label: String,
