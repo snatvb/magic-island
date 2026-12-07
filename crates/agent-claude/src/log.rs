@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, VecDeque};
 use chrono::{DateTime, Utc};
 
 use super::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
+use crate::store::response_key;
 use magic_island_core::session::{AnswerRecord, Lane, SessionEvent};
 use magic_island_core::turn::TurnEvent;
 
@@ -25,15 +26,8 @@ struct LaneLog {
 
 #[derive(Debug)]
 struct WindowEntry {
-    message_id: String,
-    request_id: String,
+    key: u64,
     record: AnswerRecord,
-}
-
-impl WindowEntry {
-    fn same_key(&self, message_id: &str, request_id: &str) -> bool {
-        self.message_id == message_id && self.request_id == request_id
-    }
 }
 
 impl SessionLog {
@@ -112,12 +106,9 @@ impl SessionLog {
     }
 
     fn answer_for(&mut self, lane: &Lane, message: &AssistantMessage) -> (AnswerRecord, bool) {
-        let request_id = message.request_id.clone().unwrap_or_default();
+        let key = response_key(&message.message_id, message.request_id.as_deref());
         let log = self.lanes.entry(lane.clone()).or_default();
-        let position = log
-            .window
-            .iter()
-            .position(|entry| entry.same_key(&message.message_id, &request_id));
+        let position = log.window.iter().position(|entry| entry.key == key);
         if let Some(position) = position {
             let mut entry = log
                 .window
@@ -129,11 +120,11 @@ impl SessionLog {
             log.window.push_front(entry);
             return (record, true);
         }
-        let key = self.next_key.to_string();
+        let record_key = self.next_key.to_string();
         self.next_key += 1;
         let record = AnswerRecord {
             lane: lane.clone(),
-            key,
+            key: record_key,
             at: message.at,
             model: message.model.clone(),
             speed: message.speed,
@@ -143,8 +134,7 @@ impl SessionLog {
             completed: Some(message.at),
         };
         log.window.push_front(WindowEntry {
-            message_id: message.message_id.clone(),
-            request_id,
+            key,
             record: record.clone(),
         });
         if log.window.len() > DEDUP_WINDOW {

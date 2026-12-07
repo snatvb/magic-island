@@ -43,6 +43,30 @@ fn assistant(
     )
 }
 
+fn assistant_with_request(
+    minute: u32,
+    message_id: &str,
+    request_id: Option<&str>,
+    output: u64,
+) -> Step {
+    Step::Line(
+        Lane::Main,
+        None,
+        ClaudeRecord::Assistant(AssistantMessage {
+            at: at(minute),
+            message_id: message_id.to_string(),
+            request_id: request_id.map(str::to_string),
+            model: "m".to_string(),
+            stop_reason: None,
+            usage: TokenUsage {
+                output,
+                ..Default::default()
+            },
+            speed: Speed::Standard,
+        }),
+    )
+}
+
 fn record(key: &str, model: &str, minute: u32, output: u64) -> AnswerRecord {
     AnswerRecord {
         lane: Lane::Main,
@@ -233,4 +257,32 @@ fn window_keeps_the_last_sixteen_messages() {
             "{distinct} distinct messages"
         );
     }
+}
+
+#[test]
+fn window_entry_is_keyed_by_one_hash() {
+    assert_eq!(
+        std::mem::size_of::<WindowEntry>(),
+        std::mem::size_of::<u64>() + std::mem::size_of::<AnswerRecord>()
+    );
+}
+
+#[test]
+fn missing_request_id_merges_with_an_empty_request_id() {
+    let answers: Vec<AnswerRecord> = run(vec![
+        prompt(Lane::Main, None, 0),
+        assistant_with_request(1, "m1", None, 5),
+        assistant_with_request(2, "m1", Some(""), 9),
+    ])
+    .into_iter()
+    .filter_map(|event| match event {
+        SessionEvent::Answer(answer) => Some(answer),
+        _ => None,
+    })
+    .collect();
+    assert_eq!(answers.len(), 2);
+    assert_eq!(answers[0].key, "0");
+    assert_eq!(answers[1].key, "0");
+    assert_eq!(answers[1].usage.output, 9);
+    assert_eq!(answers[1].completed, Some(at(2)));
 }

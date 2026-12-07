@@ -115,7 +115,7 @@ fn text_field(value: &serde_json::Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-fn response_key(message_id: &str, request_id: Option<&str>) -> u64 {
+pub(crate) fn response_key(message_id: &str, request_id: Option<&str>) -> u64 {
     let mut hasher = DefaultHasher::new();
     message_id.hash(&mut hasher);
     0u8.hash(&mut hasher);
