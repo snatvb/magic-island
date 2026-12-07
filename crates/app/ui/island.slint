@@ -66,7 +66,10 @@ export component IslandWindow inherits Window {
     in property <string> drag-keys;
     in property <float> h-align: 0.5;
     in property <float> v-align: 0;
-    out property <length> expanded-width: max(380px, collapsed.content-width + panel-padding * 2);
+    in property <bool> update-shown;
+    in property <string> update-label;
+    callback install-update();
+    out property <length> expanded-width: max(380px, collapsed.open-content-width + panel-padding * 2);
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: root.collapsed-height + root.separator-height + root.panel-height;
     out property <length> panel-height: panel.preferred-height;
@@ -98,7 +101,7 @@ export component IslandWindow inherits Window {
     out property <length> refresh-link-width: panel.refresh-link-width;
     out property <length> refresh-link-height: panel.refresh-link-height;
     out property <MouseCursor> refresh-cursor: panel.refresh-cursor;
-    out property <bool> wants-pointer: panel.wants-pointer;
+    out property <bool> wants-pointer: panel.wants-pointer || collapsed.update-hover;
     out property <length> footer-room: root.expanded-width - root.panel-padding * 2;
     property <length> shares-spacing: 12px;
     out property <length> model-pair-width: shares-probe.model-pair-width;
@@ -122,6 +125,7 @@ export component IslandWindow inherits Window {
     callback expanded-size-changed();
     callback panel-closed(bool);
     property <float> panel-reveal: 0.3;
+    property <float> panel-presence: clamp((root.expansion - root.panel-reveal) / (1 - root.panel-reveal), 0, 1);
     property <bool> panel-open;
     callback running-changed();
     callback open-details();
@@ -209,6 +213,12 @@ export component IslandWindow inherits Window {
             ring-mark: root.ring-mark;
             ring-inner-mark-known: root.ring-inner-mark-known;
             ring-inner-mark: root.ring-inner-mark;
+            update-shown: root.update-shown;
+            update-label: root.update-label;
+            update-reveal: root.panel-presence;
+            update-clicked => {
+                root.install-update();
+            }
         }
         Rectangle {
             x: (parent.width - root.expanded-width) * root.h-align;
@@ -216,7 +226,7 @@ export component IslandWindow inherits Window {
             width: root.expanded-width;
             height: root.separator-height + root.panel-height;
             visible: root.expansion > root.panel-reveal;
-            opacity: clamp((root.expansion - 0.3) / 0.7, 0, 1);
+            opacity: root.panel-presence;
             panel := IslandPanel {
                 x: 0px;
                 y: root.details-below ? root.separator-height : 0px;

@@ -1,0 +1,45 @@
+import { Theme } from "common.slint";
+
+export component UpdateButton inherits Rectangle {
+    in property <string> label;
+    in property <float> reveal;
+    callback clicked();
+    property <length> badge-size: 18px;
+    property <length> label-gap: 4px;
+    property <length> label-end-padding: 8px;
+    out property <length> full-width: root.badge-size + root.label-gap + label-text.preferred-width + root.label-end-padding;
+    out property <bool> has-hover: touch.has-hover;
+    property <float> shown-reveal: clamp(root.reveal, 0, 1);
+    width: root.badge-size + (root.full-width - root.badge-size) * root.shown-reveal;
+    height: root.badge-size;
+    border-radius: root.badge-size / 2;
+    background: touch.has-hover ? Theme.blue.brighter(15%) : Theme.blue;
+    clip: true;
+    Path {
+        x: 0px;
+        y: 0px;
+        width: root.badge-size;
+        height: root.badge-size;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        stroke: Theme.label;
+        stroke-width: 1.8px;
+        commands: "M 9 13.5 L 9 4.5 M 5 8.5 L 9 4.5 L 13 8.5";
+    }
+    label-text := Text {
+        x: root.badge-size + root.label-gap;
+        y: (parent.height - self.height) / 2;
+        text: root.label;
+        color: Theme.label;
+        font-size: 12px;
+        font-weight: 600;
+        opacity: root.shown-reveal;
+    }
+    touch := TouchArea {
+        enabled: root.reveal >= 1;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

@@ -11,7 +11,7 @@ use magic_island_core::update::{
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 
 use crate::platform;
-use crate::{AppWindow, IslandTray, UpdateState};
+use crate::{AppWindow, IslandTray, IslandWindow, UpdateState};
 
 mod install;
 #[cfg(test)]
@@ -42,6 +42,7 @@ struct HubState {
     installable: bool,
     about: Vec<slint::Weak<AppWindow>>,
     tray: Option<slint::Weak<IslandTray>>,
+    island: Option<slint::Weak<IslandWindow>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +89,17 @@ fn install_view(install: &InstallState, installable: bool) -> InstallView {
     }
 }
 
+fn island_label(view: &UpdateView, install: &InstallState) -> Option<String> {
+    let UpdateView::Available(version) = view else {
+        return None;
+    };
+    let label = match install {
+        InstallState::Working(step) => step.label().to_string(),
+        InstallState::Idle | InstallState::Failed(_) => format!("Update {version}"),
+    };
+    Some(label)
+}
+
 fn install_error(install: &InstallState) -> String {
     match install {
         InstallState::Failed(reason) => format!("Update failed: {reason}"),
@@ -107,6 +119,7 @@ impl UpdateHub {
                     installable: !cfg!(debug_assertions) && platform::install_supported(),
                     about: Vec::new(),
                     tray: None,
+                    island: None,
                 }),
                 checking: AtomicBool::new(false),
             }),
@@ -117,6 +130,20 @@ impl UpdateHub {
         let mut state = lock_state(&self.shared);
         state.tray = Some(tray.as_weak());
         publish_tray(&state);
+    }
+
+    pub fn attach_island(&self, island: &IslandWindow, open_about: Rc<dyn Fn()>) {
+        let hub = self.clone();
+        island.on_install_update(move || {
+            if lock_state(&hub.shared).installable {
+                hub.start_install();
+            } else {
+                open_about();
+            }
+        });
+        let mut state = lock_state(&self.shared);
+        state.island = Some(island.as_weak());
+        publish_island(&state);
     }
 
     pub fn attach_about(&self, window: &AppWindow) {
@@ -159,7 +186,7 @@ impl UpdateHub {
                 return;
             }
             state.install = InstallState::Working(Step::Downloading);
-            publish_about(&mut state);
+            publish(&mut state);
             release
         };
         let worker = Arc::clone(&self.shared);
@@ -214,8 +241,7 @@ fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {
     match outcome {
         Ok(latest) => {
             state.status = Some(judge(current_version(), latest));
-            publish_about(&mut state);
-            publish_tray(&state);
+            publish(&mut state);
         }
         Err(error) => {
             if state.failures.is_new_kind(&error) {
@@ -232,7 +258,7 @@ fn report_step(shared: &Arc<Shared>, step: Step) {
 fn set_install(shared: &Shared, install: InstallState) {
     let mut state = lock_state(shared);
     state.install = install;
-    publish_about(&mut state);
+    publish(&mut state);
 }
 
 fn finish_install(shared: &Shared, outcome: Result<(), String>) {
@@ -251,6 +277,21 @@ fn finish_install(shared: &Shared, outcome: Result<(), String>) {
 
 fn lock_state(shared: &Shared) -> MutexGuard<'_, HubState> {
     shared.state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn publish(state: &mut HubState) {
+    publish_about(state);
+    publish_tray(state);
+    publish_island(state);
+}
+
+fn publish_island(state: &HubState) {
+    let Some(island) = state.island.as_ref().and_then(slint::Weak::upgrade) else {
+        return;
+    };
+    let label = island_label(&update_view(state.status.as_ref()), &state.install);
+    island.set_update_shown(label.is_some());
+    island.set_update_label(SharedString::from(label.unwrap_or_default()));
 }
 
 fn publish_about(state: &mut HubState) {

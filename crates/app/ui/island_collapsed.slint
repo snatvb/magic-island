@@ -1,6 +1,7 @@
 import { Theme, Spinner, AgentIcon } from "common.slint";
 import { Odometer, OdometerGlyph, CapCentredText } from "odometer.slint";
 import { Ring } from "ring.slint";
+import { UpdateButton } from "island_update.slint";
 
 export component CollapsedRow inherits Rectangle {
     in property <bool> loading;
@@ -30,7 +31,17 @@ export component CollapsedRow inherits Rectangle {
     in property <float> ring-mark;
     in property <bool> ring-inner-mark-known;
     in property <float> ring-inner-mark;
+    in property <bool> update-shown;
+    in property <string> update-label;
+    in property <float> update-reveal;
+    callback update-clicked();
+    out property <bool> update-hover: update-button.has-hover;
     out property <length> content-width: row.preferred-width;
+    property <length> update-growth: root.update-shown ? update-button.full-width - update-button.width : 0px;
+    property <length> open-right-width: right-items.preferred-width + root.update-growth;
+    out property <length> open-content-width: root.ears-split
+        ? 2 * max(left-items.preferred-width, root.open-right-width) + root.notch-gap
+        : left-items.preferred-width + root.open-right-width;
     out property <length> row-y: row.y;
     out property <length> amount-x: amount-digits.absolute-position.x;
     out property <length> amount-y: amount-digits.absolute-position.y;
@@ -168,6 +179,23 @@ export component CollapsedRow inherits Rectangle {
                             mark: root.ring-mark;
                             inner-mark-known: root.ring-inner-mark-known;
                             inner-mark: root.ring-inner-mark;
+                        }
+                    }
+                }
+                Rectangle {
+                    width: root.update-shown ? update-slot.preferred-width : 0px;
+                    visible: root.update-shown;
+                    update-slot := VerticalLayout {
+                        x: 0;
+                        width: self.preferred-width;
+                        padding-left: 8px;
+                        alignment: center;
+                        update-button := UpdateButton {
+                            label: root.update-label;
+                            reveal: root.update-reveal;
+                            clicked => {
+                                root.update-clicked();
+                            }
                         }
                     }
                 }
