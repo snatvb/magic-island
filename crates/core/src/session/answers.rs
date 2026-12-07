@@ -43,6 +43,15 @@ impl AnswerLane {
             .collect()
     }
 
+    pub(super) fn shrink_to_fit(&mut self) {
+        self.messages.shrink_to_fit();
+        self.positions.shrink_to_fit();
+    }
+
+    pub(super) fn spare_slots(&self) -> usize {
+        self.messages.capacity() - self.messages.len()
+    }
+
     pub(super) fn forget_before(&mut self, before: i64) {
         let entries = self.in_order();
         self.messages.clear();

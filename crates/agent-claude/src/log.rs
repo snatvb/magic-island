@@ -153,6 +153,12 @@ impl SessionLog {
         (record, false)
     }
 
+    pub fn shrink_to_fit(&mut self) {
+        for lane in self.lanes.values_mut() {
+            lane.window.shrink_to_fit();
+        }
+    }
+
     fn lane_mut(&mut self, lane: &Lane) -> &mut LaneLog {
         self.lanes.entry(lane.clone()).or_default()
     }

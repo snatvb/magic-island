@@ -393,6 +393,20 @@ impl Session {
         index
     }
 
+    pub fn shrink_to_fit(&mut self) {
+        for lane in self.answer_lanes.values_mut() {
+            lane.shrink_to_fit();
+        }
+        self.model_ids.shrink_to_fit();
+    }
+
+    pub fn spare_answer_slots(&self) -> usize {
+        self.answer_lanes
+            .values()
+            .map(AnswerLane::spare_slots)
+            .sum()
+    }
+
     pub fn forget_answers_before(&mut self, before: DateTime<Utc>) {
         let before = before.timestamp();
         for lane in self.answer_lanes.values_mut() {

@@ -89,6 +89,7 @@ impl Agent for ClaudeAgent {
         for path in &paths {
             self.ingest_logged(path);
         }
+        self.store.shrink_to_fit();
         Ok(ReadReport {
             files: paths.len(),
             sessions: None,

@@ -127,3 +127,44 @@ fn absent_follows_the_logs_folder() {
     assert!(!agent_for(&dir.0).absent());
     assert!(agent_for(&dir.0.join("absent")).absent());
 }
+
+const ANSWER: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:07.000Z","requestId":"req_{}","message":{"id":"msg_{}","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":2,"output_tokens":3}}}"#;
+
+fn session_log(name: &str, answers: u32) -> (TempDir, PathBuf) {
+    let dir = TempDir::new(name);
+    let path = dir.0.join("p1").join("s1.jsonl");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let body: String = (1..=answers)
+        .map(|n| ANSWER.replace("{}", &n.to_string()) + "\n")
+        .collect();
+    fs::write(&path, body).unwrap();
+    (dir, path)
+}
+
+#[test]
+fn a_cold_scan_leaves_no_spare_answer_slots() {
+    let (dir, _) = session_log("shrink", 5);
+    let mut agent = agent_for(&dir.0);
+    agent.read_window(whole_history()).expect("the scan reads");
+    let sessions: Vec<&Session> = agent.sessions().collect();
+    assert_eq!(sessions.len(), 1);
+    for session in sessions {
+        assert_eq!(session.message_count(), 5);
+        assert_eq!(session.spare_answer_slots(), 0);
+    }
+}
+
+#[test]
+fn answers_appended_after_the_cold_scan_still_ingest() {
+    use std::io::Write;
+    let (dir, path) = session_log("shrink-append", 5);
+    let mut agent = agent_for(&dir.0);
+    agent.read_window(whole_history()).expect("the scan reads");
+    {
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(file, "{}", ANSWER.replace("{}", "6")).unwrap();
+    }
+    agent.read_changes(vec![path], whole_history());
+    let session = agent.sessions().next().expect("the session is tracked");
+    assert_eq!(session.message_count(), 6);
+}

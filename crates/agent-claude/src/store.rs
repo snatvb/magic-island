@@ -324,6 +324,18 @@ impl SessionStore {
         stale.len()
     }
 
+    pub fn shrink_to_fit(&mut self) {
+        for tracked in self.sessions.values_mut() {
+            tracked.log.shrink_to_fit();
+            tracked.session.shrink_to_fit();
+        }
+        self.sessions.shrink_to_fit();
+        self.files.shrink_to_fit();
+        self.owners.shrink_to_fit();
+        self.session_ids.shrink_to_fit();
+        self.session_indexes.shrink_to_fit();
+    }
+
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
         self.sessions.values().map(|tracked| &tracked.session)
     }

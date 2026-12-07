@@ -149,3 +149,71 @@ fn provider_and_id_are_reported() {
     assert_eq!(session.provider(), Provider::Claude);
     assert_eq!(session.id(), ID);
 }
+
+fn answer_on(lane: Lane, key: &str, at: DateTime<Utc>, output: u64) -> AnswerRecord {
+    AnswerRecord {
+        lane,
+        key: key.to_string(),
+        at,
+        model: OPUS.to_string(),
+        speed: Speed::Standard,
+        usage: usage(0, output),
+        reported_cost: None,
+        started: Some(at),
+        completed: Some(at),
+    }
+}
+
+#[test]
+fn shrink_to_fit_frees_spare_slots_and_keeps_every_answer() {
+    let mut session = new_session();
+    for n in 0..5u32 {
+        session.apply_event(SessionEvent::Answer(answer_on(
+            Lane::Main,
+            &format!("m{n}"),
+            at(10, 0, n),
+            10,
+        )));
+    }
+    for n in 0..3u32 {
+        session.apply_event(SessionEvent::Answer(answer_on(
+            Lane::Subagent("a1".to_string()),
+            &format!("s{n}"),
+            at(10, 1, n),
+            4,
+        )));
+    }
+    let prices = PriceTable::embedded();
+    let count_before = session.message_count();
+    let cost_before = session.cost_total(&prices);
+    session.shrink_to_fit();
+    assert_eq!(session.spare_answer_slots(), 0);
+    assert_eq!(session.message_count(), count_before);
+    assert!(within(session.cost_total(&prices), cost_before));
+}
+
+#[test]
+fn shrink_to_fit_of_a_session_without_answers_keeps_it_empty() {
+    let mut session = new_session();
+    session.shrink_to_fit();
+    assert_eq!(session.spare_answer_slots(), 0);
+    assert_eq!(session.message_count(), 0);
+}
+
+#[test]
+fn five_pushes_leave_spare_answer_slots_before_the_shrink() {
+    let mut session = new_session();
+    for n in 0..5u32 {
+        session.apply_event(SessionEvent::Answer(answer_on(
+            Lane::Main,
+            &format!("m{n}"),
+            at(10, 0, n),
+            10,
+        )));
+    }
+    assert!(
+        session.spare_answer_slots() > 0,
+        "{}",
+        session.spare_answer_slots()
+    );
+}
