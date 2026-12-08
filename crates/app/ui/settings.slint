@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
-import { Theme, SectionHeader, SegmentedChoice, LinkText } from "common.slint";
+import { Theme, SectionHeader, LinkText } from "common.slint";
 import { IslandSettingsCard } from "settings_island.slint";
+import { ChoiceSlot } from "settings_choice.slint";
 import { SettingsState } from "settings_state.slint";
 import { IosSwitch } from "settings_prices.slint";
 export { PriceRowView } from "settings_prices.slint";
@@ -41,54 +42,10 @@ export component SettingsPage inherits Rectangle {
             }
             Rectangle { height: 6px; }
             island-card := IslandSettingsCard {
-                period: SettingsState.period;
-                period-options: SettingsState.period-options;
-                period-changed(index) => {
-                    SettingsState.period-changed(index);
-                }
-                limits-from: SettingsState.limits-from;
-                limits-from-options: SettingsState.limits-from-options;
-                limits-from-changed(index) => {
-                    SettingsState.limits-from-changed(index);
-                }
-                limit-ring: SettingsState.limit-ring;
-                limit-ring-options: SettingsState.limit-ring-options;
-                limit-ring-changed(index) => {
-                    SettingsState.limit-ring-changed(index);
-                }
-                outer-ring: SettingsState.outer-ring;
-                outer-ring-options: SettingsState.outer-ring-options;
-                outer-ring-dimmed: SettingsState.outer-ring-dimmed;
-                outer-ring-changed(index) => {
-                    SettingsState.outer-ring-changed(index);
-                }
-                time-mark: SettingsState.time-mark;
-                time-mark-options: SettingsState.time-mark-options;
-                time-mark-changed(index) => {
-                    SettingsState.time-mark-changed(index);
-                }
                 show-speed: SettingsState.show-speed;
                 show-speed-options: SettingsState.show-speed-options;
                 show-speed-changed(index) => {
                     SettingsState.show-speed-changed(index);
-                }
-                island-speed-mode: SettingsState.island-speed-mode;
-                island-speed-mode-options: SettingsState.island-speed-mode-options;
-                island-speed-mode-dimmed: SettingsState.island-speed-mode-dimmed;
-                island-speed-mode-changed(index) => {
-                    SettingsState.island-speed-mode-changed(index);
-                }
-                island-window: SettingsState.island-window;
-                island-window-options: SettingsState.island-window-options;
-                island-window-dimmed: SettingsState.island-window-dimmed;
-                island-window-changed(index) => {
-                    SettingsState.island-window-changed(index);
-                }
-                row-window: SettingsState.row-window;
-                row-window-options: SettingsState.row-window-options;
-                row-window-dimmed: SettingsState.row-window-dimmed;
-                row-window-changed(index) => {
-                    SettingsState.row-window-changed(index);
                 }
             }
             Rectangle { height: 24px; }
@@ -119,13 +76,9 @@ export component SettingsPage inherits Rectangle {
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
-                        SegmentedChoice {
+                        ChoiceSlot {
                             width: 240px;
-                            selected: SettingsState.share-rings;
-                            options: SettingsState.share-rings-options;
-                            chosen(index) => {
-                                SettingsState.share-rings-changed(index);
-                            }
+                            key: "share_rings";
                         }
                     }
                     HorizontalLayout {
@@ -145,14 +98,9 @@ export component SettingsPage inherits Rectangle {
                             font-size: 14px;
                             vertical-alignment: center;
                         }
-                        for-period := SegmentedChoice {
+                        for-period := ChoiceSlot {
                             width: 240px;
-                            selected: SettingsState.share-period;
-                            options: SettingsState.share-period-options;
-                            dimmed: SettingsState.share-period-dimmed;
-                            chosen(index) => {
-                                SettingsState.share-period-changed(index);
-                            }
+                            key: "share_period";
                         }
                     }
                     Text {
@@ -178,13 +126,9 @@ export component SettingsPage inherits Rectangle {
                             font-size: 14px;
                             vertical-alignment: center;
                         }
-                        SegmentedChoice {
+                        ChoiceSlot {
                             width: 240px;
-                            selected: SettingsState.share-window;
-                            options: SettingsState.share-window-options;
-                            chosen(index) => {
-                                SettingsState.share-window-changed(index);
-                            }
+                            key: "share_window";
                         }
                     }
                     Text {
@@ -294,13 +238,9 @@ export component SettingsPage inherits Rectangle {
                             font-size: 14px;
                             vertical-alignment: center;
                         }
-                        SegmentedChoice {
+                        ChoiceSlot {
                             width: 240px;
-                            selected: SettingsState.check-updates;
-                            options: SettingsState.check-updates-options;
-                            chosen(index) => {
-                                SettingsState.check-updates-changed(index);
-                            }
+                            key: "check_updates";
                         }
                     }
                     Text {

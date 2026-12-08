@@ -25,3 +25,17 @@ fn two_choices_of_one_type_keep_their_own_values() {
     assert_eq!(switches.get(&ISLAND_SPEED_WINDOW), SpeedWindow::ALL[0]);
     assert_eq!(switches.get(&ROW_SPEED_WINDOW), SpeedWindow::ALL[1]);
 }
+
+#[test]
+fn set_index_moves_a_registered_choice_and_refuses_an_unknown_key_or_index() {
+    let switches = ChoiceSwitches::default();
+    assert!(switches.set_index(ISLAND_SPEED_WINDOW.key, SpeedWindow::S15.index()));
+    assert_eq!(switches.get(&ISLAND_SPEED_WINDOW), SpeedWindow::S15);
+    assert!(!switches.set_index("no_such_choice", 0));
+    assert!(!switches.set_index(ISLAND_SPEED_WINDOW.key, SpeedWindow::ALL.len() as u8));
+    assert_eq!(switches.get(&ISLAND_SPEED_WINDOW), SpeedWindow::S15);
+    assert_eq!(
+        switches.index_of(ISLAND_SPEED_WINDOW.key),
+        SpeedWindow::S15.index()
+    );
+}

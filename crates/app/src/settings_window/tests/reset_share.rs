@@ -24,7 +24,7 @@ fn a_share_rings_choice_shares_the_mode_and_keeps_the_rest_of_the_file() {
     let scratch = Scratch::new("share-rings");
     let path = scratch.file("session_filters = []\nstart_hidden = true\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    panel.set_share_rings(ShareRings::Tokens);
+    panel.choose_index("share_rings", ShareRings::Tokens.index().into());
     assert_eq!(
         panel
             .rings
@@ -54,7 +54,7 @@ fn a_period_choice_shares_the_period_and_saves_both_keys() {
     let scratch = Scratch::new("share-period");
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    panel.set_share_period(SharePeriod::Month);
+    panel.choose_index("share_period", SharePeriod::Month.index().into());
     assert_eq!(
         panel
             .rings
@@ -79,7 +79,7 @@ fn a_broken_file_reports_that_the_share_rings_choice_was_not_saved() {
     let scratch = Scratch::new("share-rings-broken");
     let path = scratch.file("session_filters = 5\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
-    panel.set_share_rings(ShareRings::Off);
+    panel.choose_index("share_rings", ShareRings::Off.index().into());
     assert_eq!(
         panel
             .rings
@@ -110,7 +110,7 @@ fn the_limits_from_control_starts_at_the_saved_source_and_saves_each_click() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_limits_from(),
+        choice_selected(&window, "limits_from"),
         LimitsFrom::Agent(Provider::Claude).index() as i32,
         "the file says Claude and the control starts elsewhere"
     );
@@ -120,7 +120,7 @@ fn the_limits_from_control_starts_at_the_saved_source_and_saves_each_click() {
         (2, LimitsFrom::Agent(Provider::OpenCode), "opencode"),
         (3, LimitsFrom::Agent(Provider::Codex), "codex"),
     ] {
-        state(&window).invoke_limits_from_changed(index);
+        state(&window).invoke_choice_changed("limits_from".into(), index);
         assert_eq!(
             panel.settings.borrow().limits_from,
             source,
@@ -132,7 +132,7 @@ fn the_limits_from_control_starts_at_the_saved_source_and_saves_each_click() {
             "segment {index}"
         );
         assert_eq!(
-            state(&window).get_limits_from(),
+            choice_selected(&window, "limits_from"),
             index,
             "segment {index} did not move the highlight"
         );
@@ -159,7 +159,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_limit_ring(),
+        choice_selected(&window, "limit_ring"),
         LimitRingMode::Week.index() as i32,
         "the file says Week and the control starts elsewhere"
     );
@@ -170,7 +170,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
         (3, LimitRingMode::Fuller, "fuller"),
         (4, LimitRingMode::Off, "off"),
     ] {
-        state(&window).invoke_limit_ring_changed(index);
+        state(&window).invoke_choice_changed("limit_ring".into(), index);
         assert_eq!(panel.settings.borrow().limit_ring, mode, "segment {index}");
         assert_eq!(
             panel.rings.switches.speed.choices().get(&LIMIT_RING),
@@ -178,7 +178,7 @@ fn the_limit_ring_control_starts_at_the_saved_choice_and_saves_each_click() {
             "segment {index}"
         );
         assert_eq!(
-            state(&window).get_limit_ring(),
+            choice_selected(&window, "limit_ring"),
             index,
             "segment {index} did not move the highlight"
         );
@@ -205,11 +205,11 @@ fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_outer_ring(),
+        choice_selected(&window, "outer_ring"),
         OuterRing::Week.index() as i32,
         "the file says Week and the control starts elsewhere"
     );
-    state(&window).invoke_outer_ring_changed(0);
+    state(&window).invoke_choice_changed("outer_ring".into(), 0);
     assert_eq!(panel.settings.borrow().outer_ring, OuterRing::FiveHour);
     assert_eq!(
         panel.rings.switches.speed.choices().get(&OUTER_RING),
@@ -222,7 +222,7 @@ fn the_outer_ring_control_starts_at_the_saved_choice_and_saves_its_click() {
         "one control wrote the other key: {text}"
     );
     assert_eq!(
-        state(&window).get_outer_ring(),
+        choice_selected(&window, "outer_ring"),
         0,
         "the control did not move the highlight"
     );
@@ -238,17 +238,17 @@ fn the_outer_ring_control_goes_dim_while_the_island_shows_one_ring() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert!(
-        !state(&window).get_outer_ring_dimmed(),
+        !choice_dimmed(&window, "outer_ring"),
         "Outer ring starts dim although the island shows both"
     );
-    state(&window).invoke_limit_ring_changed(3);
+    state(&window).invoke_choice_changed("limit_ring".into(), 3);
     assert!(
-        state(&window).get_outer_ring_dimmed(),
+        choice_dimmed(&window, "outer_ring"),
         "Outer ring stayed live while the island shows one ring"
     );
-    state(&window).invoke_limit_ring_changed(0);
+    state(&window).invoke_choice_changed("limit_ring".into(), 0);
     assert!(
-        !state(&window).get_outer_ring_dimmed(),
+        !choice_dimmed(&window, "outer_ring"),
         "Outer ring stayed dim after the island went back to both"
     );
 }

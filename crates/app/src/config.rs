@@ -172,8 +172,9 @@ mod tests {
     use std::fs;
 
     use magic_island_core::settings::{
-        ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
-        OUTER_RING, OuterRing, Position, ROW_SPEED_WINDOW, SharePeriod, ShareRings, SpeedWindow,
+        Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
+        OUTER_RING, OuterRing, Position, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SharePeriod,
+        ShareRings, SpeedWindow, Stored,
     };
 
     #[test]
@@ -303,6 +304,28 @@ mod tests {
     fn read_back(path: &Path) -> Settings {
         let text = fs::read_to_string(path).unwrap();
         Settings::from_toml(&text).unwrap()
+    }
+
+    fn save_choice<C: Choice + Sync>(
+        path: &Path,
+        stored: &Stored<C>,
+        value: C,
+    ) -> std::io::Result<()> {
+        save_choices(path, &[(stored, value.index())])
+    }
+
+    fn save_share_rings(
+        path: &Path,
+        rings: ShareRings,
+        period: SharePeriod,
+    ) -> std::io::Result<()> {
+        save_choices(
+            path,
+            &[
+                (&SHARE_RINGS, rings.index()),
+                (&SHARE_PERIOD, period.index()),
+            ],
+        )
     }
 
     fn tmp_files(dir: &Path) -> Vec<String> {

@@ -1,161 +1,130 @@
-mod limit_rings;
-mod update_check;
-
 use std::rc::Rc;
 
-use magic_island_core::period::Period;
 use magic_island_core::settings::{
-    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
-    LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, PERIOD, ROW_SPEED_WINDOW, SHARE_PERIOD,
-    SHARE_RINGS, SHARE_WINDOW, Settings, SharePeriod, ShareRings, SpeedWindow, Stored, TIME_MARK,
-    labels,
+    AnyChoice, CHOICES, Choice, IslandSize, LimitRingMode, SHARE_PERIOD, SHARE_RINGS, Settings,
+    ShareRings,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use super::{SettingsPanel, ShareRingsHandle, state};
+use super::{SettingsPanel, state};
 use crate::config;
 use crate::data::DataEvent;
 use crate::font;
 use crate::island_size;
 use crate::placement::replace_from_settings;
 use crate::platform::{ISLAND_SIZES, font_families};
-use crate::{AppFont, AppWindow};
+use crate::{AppFont, AppWindow, ChoiceView};
 
-pub(super) fn speed_dimming(settings: &Settings) -> (bool, bool, bool) {
-    let off = !settings.show_speed;
-    (off, off, off)
+pub(super) fn dimmed(key: &str, settings: &Settings) -> bool {
+    match key {
+        "share_period" => settings.share_rings == ShareRings::Off,
+        "outer_ring" => settings.limit_ring != LimitRingMode::Both,
+        "island_speed_mode" | "island_speed_window" | "row_speed_window" => !settings.show_speed,
+        _ => false,
+    }
+}
+
+fn registered(key: &str) -> Option<&'static dyn AnyChoice> {
+    CHOICES.iter().copied().find(|choice| choice.key() == key)
+}
+
+fn choice_view(choice: &dyn AnyChoice, settings: &mut Settings) -> ChoiceView {
+    ChoiceView {
+        key: choice.key().into(),
+        selected: i32::from(choice.index_in(settings)),
+        options: options_model(choice.labels()),
+        dimmed: dimmed(choice.key(), settings),
+    }
 }
 
 impl SettingsPanel {
     pub(super) fn bind_choices(self: &Rc<Self>, window: &AppWindow) {
-        self.bind_choice(
-            window,
-            &PERIOD,
-            |window, value| state(window).set_period(value),
-            |window, options| state(window).set_period_options(options),
-            |window, callback| state(window).on_period_changed(callback),
-            SettingsPanel::set_period,
-        );
-        self.bind_choice(
-            window,
-            &SHARE_RINGS,
-            |window, value| state(window).set_share_rings(value),
-            |window, options| state(window).set_share_rings_options(options),
-            |window, callback| state(window).on_share_rings_changed(callback),
-            SettingsPanel::set_share_rings,
-        );
-        state(window)
-            .set_share_period_dimmed(self.settings.borrow().share_rings == ShareRings::Off);
-        self.bind_choice(
-            window,
-            &SHARE_PERIOD,
-            |window, value| state(window).set_share_period(value),
-            |window, options| state(window).set_share_period_options(options),
-            |window, callback| state(window).on_share_period_changed(callback),
-            SettingsPanel::set_share_period,
-        );
-        self.bind_choice(
-            window,
-            &LIMITS_FROM,
-            |window, value| state(window).set_limits_from(value),
-            |window, options| state(window).set_limits_from_options(options),
-            |window, callback| state(window).on_limits_from_changed(callback),
-            SettingsPanel::set_limits_from,
-        );
-        self.bind_choice(
-            window,
-            &LIMIT_RING,
-            |window, value| state(window).set_limit_ring(value),
-            |window, options| state(window).set_limit_ring_options(options),
-            |window, callback| state(window).on_limit_ring_changed(callback),
-            SettingsPanel::set_limit_ring,
-        );
-        state(window)
-            .set_outer_ring_dimmed(self.settings.borrow().limit_ring != LimitRingMode::Both);
-        self.bind_choice(
-            window,
-            &OUTER_RING,
-            |window, value| state(window).set_outer_ring(value),
-            |window, options| state(window).set_outer_ring_options(options),
-            |window, callback| state(window).on_outer_ring_changed(callback),
-            SettingsPanel::set_outer_ring,
-        );
-        self.bind_choice(
-            window,
-            &SHARE_WINDOW,
-            |window, value| state(window).set_share_window(value),
-            |window, options| state(window).set_share_window_options(options),
-            |window, callback| state(window).on_share_window_changed(callback),
-            SettingsPanel::set_share_window,
-        );
-        self.bind_choice(
-            window,
-            &TIME_MARK,
-            |window, value| state(window).set_time_mark(value),
-            |window, options| state(window).set_time_mark_options(options),
-            |window, callback| state(window).on_time_mark_changed(callback),
-            SettingsPanel::set_time_mark,
-        );
+        let mut settings = self.settings.borrow().clone();
+        let views: Vec<ChoiceView> = CHOICES
+            .iter()
+            .map(|choice| choice_view(*choice, &mut settings))
+            .collect();
+        self.choice_views.set_vec(views);
+        state(window).set_choices(ModelRc::from(self.choice_views.clone()));
+        let for_choice = Rc::clone(self);
+        state(window).on_choice_changed(move |key, index| {
+            for_choice.choose_index(key.as_str(), index);
+        });
         state(window).set_show_speed(i32::from(self.settings.borrow().show_speed));
         let for_speed = Rc::clone(self);
         state(window).on_show_speed_changed(move |index| {
             for_speed.set_show_speed(index != 0);
         });
-        self.bind_choice(
-            window,
-            &ISLAND_SPEED_MODE,
-            |window, value| state(window).set_island_speed_mode(value),
-            |window, options| state(window).set_island_speed_mode_options(options),
-            |window, callback| state(window).on_island_speed_mode_changed(callback),
-            SettingsPanel::set_island_speed_mode,
-        );
-        self.repaint_speed_dimming(window);
-        self.bind_choice(
-            window,
-            &ISLAND_SPEED_WINDOW,
-            |window, value| state(window).set_island_window(value),
-            |window, options| state(window).set_island_window_options(options),
-            |window, callback| state(window).on_island_window_changed(callback),
-            SettingsPanel::set_island_speed_window,
-        );
-        self.bind_choice(
-            window,
-            &ROW_SPEED_WINDOW,
-            |window, value| state(window).set_row_window(value),
-            |window, options| state(window).set_row_window_options(options),
-            |window, callback| state(window).on_row_window_changed(callback),
-            SettingsPanel::set_row_speed_window,
-        );
         self.bind_island_size(window);
         self.bind_font(window);
         self.bind_rings(window);
-        self.bind_update_check(window);
     }
 
-    fn bind_choice<C: Choice>(
-        self: &Rc<Self>,
-        window: &AppWindow,
-        stored: &'static Stored<C>,
-        set_selected: fn(&AppWindow, i32),
-        set_options: fn(&AppWindow, ModelRc<SharedString>),
-        register: impl FnOnce(&AppWindow, Box<dyn FnMut(i32)>),
-        on_choice: fn(&SettingsPanel, C),
-    ) {
-        set_options(window, options_model(labels::<C>()));
-        set_selected(
-            window,
-            i32::from((stored.field)(&mut self.settings.borrow_mut()).index()),
-        );
-        let for_choice = Rc::clone(self);
-        register(
-            window,
-            Box::new(move |index| {
-                let chosen = u8::try_from(index).map_or(stored.default, |known| {
-                    C::from_index_or(known, stored.default)
-                });
-                on_choice(&for_choice, chosen);
-            }),
-        );
+    pub(super) fn choose_index(&self, key: &str, index: i32) {
+        let Some(choice) = registered(key) else {
+            return;
+        };
+        let Ok(index) = u8::try_from(index) else {
+            return;
+        };
+        if choice.word_at(index).is_none() {
+            return;
+        }
+        choice.set_index(&mut self.settings.borrow_mut(), index);
+        self.rings.switches.speed.choices().set_index(key, index);
+        let changes = self.written_together(key, choice, index);
+        self.save_choices_to_file(&changes);
+        self.refresh_choice_rows();
+        if choice.rebuilds_snapshot() {
+            self.wake_data_loop();
+        }
+        self.redraw_collapsed();
+        self.redraw_rings();
+    }
+
+    fn written_together(
+        &self,
+        key: &str,
+        choice: &'static dyn AnyChoice,
+        index: u8,
+    ) -> Vec<(&'static dyn AnyChoice, u8)> {
+        match key {
+            "share_rings" | "share_period" => {
+                let settings = self.settings.borrow();
+                let pair: [(&'static dyn AnyChoice, u8); 2] = [
+                    (&SHARE_RINGS, settings.share_rings.index()),
+                    (&SHARE_PERIOD, settings.share_period.index()),
+                ];
+                pair.to_vec()
+            }
+            _ => vec![(choice, index)],
+        }
+    }
+
+    fn save_choices_to_file(&self, changes: &[(&dyn AnyChoice, u8)]) {
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| config::save_choices(path, changes));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+    }
+
+    fn refresh_choice_rows(&self) {
+        let mut settings = self.settings.borrow().clone();
+        for row in 0..self.choice_views.row_count() {
+            let Some(mut view) = self.choice_views.row_data(row) else {
+                continue;
+            };
+            let Some(choice) = registered(view.key.as_str()) else {
+                continue;
+            };
+            view.selected = i32::from(choice.index_in(&mut settings));
+            view.dimmed = dimmed(choice.key(), &settings);
+            self.choice_views.set_row_data(row, view);
+        }
     }
 
     fn bind_island_size(self: &Rc<Self>, window: &AppWindow) {
@@ -260,60 +229,6 @@ impl SettingsPanel {
         }
     }
 
-    pub(super) fn set_share_rings(&self, rings: ShareRings) {
-        self.rings.switches.speed.choices().set(&SHARE_RINGS, rings);
-        self.settings.borrow_mut().share_rings = rings;
-        self.save_share_choices();
-        if let Some(window) = self.shown() {
-            state(&window).set_share_rings(i32::from(rings.index()));
-            state(&window).set_share_period_dimmed(rings == ShareRings::Off);
-        }
-        self.redraw_rings();
-    }
-
-    pub(super) fn set_share_period(&self, period: SharePeriod) {
-        self.rings
-            .switches
-            .speed
-            .choices()
-            .set(&SHARE_PERIOD, period);
-        self.settings.borrow_mut().share_period = period;
-        self.save_share_choices();
-        if let Some(window) = self.shown() {
-            state(&window).set_share_period(i32::from(period.index()));
-        }
-        self.redraw_rings();
-    }
-
-    fn save_share_choices(&self) {
-        let settings = self.settings.borrow();
-        let saved = self.settings_file.as_deref().map(|path| {
-            config::save_share_rings(path, settings.share_rings, settings.share_period)
-        });
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
-    }
-
-    fn choose<C: Choice>(
-        &self,
-        stored: &'static Stored<C>,
-        value: C,
-        remember: fn(&ShareRingsHandle, C),
-    ) {
-        remember(&self.rings, value);
-        *(stored.field)(&mut self.settings.borrow_mut()) = value;
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| config::save_choice(path, stored, value));
-        match saved {
-            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
-            _ => self.set_status("✓ Saved", true),
-        }
-    }
-
     fn redraw_rings(&self) {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
@@ -331,76 +246,11 @@ impl SettingsPanel {
         self.save_show_speed_choice();
         if let Some(window) = self.shown() {
             state(&window).set_show_speed(i32::from(show_speed));
-            self.repaint_speed_dimming(&window);
         }
+        self.refresh_choice_rows();
         self.wake_data_loop();
         self.redraw_collapsed();
         self.redraw_rings();
-    }
-
-    fn repaint_speed_dimming(&self, window: &AppWindow) {
-        let (mode_dimmed, island_dimmed, row_dimmed) = speed_dimming(&self.settings.borrow());
-        state(window).set_island_speed_mode_dimmed(mode_dimmed);
-        state(window).set_island_window_dimmed(island_dimmed);
-        state(window).set_row_window_dimmed(row_dimmed);
-    }
-
-    pub(super) fn set_island_speed_mode(&self, mode: IslandSpeedMode) {
-        self.choose(&ISLAND_SPEED_MODE, mode, |rings, mode| {
-            rings.switches.speed.choices().set(&ISLAND_SPEED_MODE, mode);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_island_speed_mode(i32::from(mode.index()));
-            self.repaint_speed_dimming(&window);
-        }
-        self.wake_data_loop();
-        self.redraw_collapsed();
-    }
-
-    fn set_period(&self, period: Period) {
-        self.choose(&PERIOD, period, |rings, period| {
-            rings.switches.speed.choices().set(&PERIOD, period);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_period(i32::from(
-                self.rings.switches.speed.choices().get(&PERIOD).index(),
-            ));
-        }
-        self.wake_data_loop();
-    }
-
-    fn set_limits_from(&self, source: LimitsFrom) {
-        self.choose(&LIMITS_FROM, source, |rings, source| {
-            rings.switches.speed.choices().set(&LIMITS_FROM, source);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_limits_from(i32::from(source.index()));
-        }
-        self.wake_data_loop();
-    }
-
-    fn set_island_speed_window(&self, speed: SpeedWindow) {
-        self.choose(&ISLAND_SPEED_WINDOW, speed, |rings, speed| {
-            rings
-                .switches
-                .speed
-                .choices()
-                .set(&ISLAND_SPEED_WINDOW, speed);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_island_window(i32::from(speed.index()));
-        }
-        self.wake_data_loop();
-    }
-
-    fn set_row_speed_window(&self, speed: SpeedWindow) {
-        self.choose(&ROW_SPEED_WINDOW, speed, |rings, speed| {
-            rings.switches.speed.choices().set(&ROW_SPEED_WINDOW, speed);
-        });
-        if let Some(window) = self.shown() {
-            state(&window).set_row_window(i32::from(speed.index()));
-        }
-        self.wake_data_loop();
     }
 
     fn wake_data_loop(&self) {

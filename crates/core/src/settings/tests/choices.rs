@@ -140,18 +140,63 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
 
 #[test]
 fn every_stored_default_is_the_default_of_its_choice() {
-    assert_eq!(SHARE_RINGS.default, ShareRings::default());
-    assert_eq!(SHARE_PERIOD.default, SharePeriod::default());
-    assert_eq!(LIMIT_RING.default, LimitRingMode::default());
-    assert_eq!(SHARE_WINDOW.default, ShareWindow::default());
+    let settings = Settings::default();
+    assert_eq!(settings.share_rings, ShareRings::default());
+    assert_eq!(settings.share_period, SharePeriod::default());
+    assert_eq!(settings.limit_ring, LimitRingMode::default());
+    assert_eq!(settings.share_window, ShareWindow::default());
     assert_eq!(ShareWindow::default(), ShareWindow::Off);
-    assert_eq!(LIMITS_FROM.default, LimitsFrom::default());
-    assert_eq!(OUTER_RING.default, OuterRing::default());
-    assert_eq!(TIME_MARK.default, TimeMark::default());
-    assert_eq!(ISLAND_SPEED_MODE.default, IslandSpeedMode::default());
-    assert_eq!(ISLAND_SPEED_WINDOW.default, ISLAND_SPEED_DEFAULT);
-    assert_eq!(ROW_SPEED_WINDOW.default, ROW_SPEED_DEFAULT);
-    assert_eq!(PERIOD.default, Period::Today);
+    assert_eq!(settings.limits_from, LimitsFrom::default());
+    assert_eq!(settings.outer_ring, OuterRing::default());
+    assert_eq!(settings.time_mark, TimeMark::default());
+    assert_eq!(settings.island_speed_mode, IslandSpeedMode::default());
+    assert_eq!(settings.island_speed_window, ISLAND_SPEED_DEFAULT);
+    assert_eq!(settings.row_speed_window, ROW_SPEED_DEFAULT);
+    assert_eq!(settings.period, Period::Today);
+}
+
+#[test]
+fn with_choice_index_writes_the_word_and_drops_the_retired_key() {
+    let text = "pill_speed_window = \"30s\"\nshow_speed = true\n";
+    let saved = with_choice_index(text, &ISLAND_SPEED_WINDOW, SpeedWindow::S15.index())
+        .expect("the choice saves");
+    assert!(saved.contains("island_speed_window = \"15s\""), "{saved}");
+    assert!(!saved.contains("pill_speed_window"), "{saved}");
+    let read = Settings::from_toml(&saved).unwrap();
+    assert_eq!(read.island_speed_window, SpeedWindow::S15);
+    assert!(read.show_speed);
+}
+
+#[test]
+fn with_choice_index_refuses_a_bad_index_and_a_bad_file() {
+    assert_eq!(
+        with_choice_index("", &LIMIT_RING, LimitRingMode::ALL.len() as u8),
+        None
+    );
+    assert_eq!(
+        with_choice_index(
+            "session_filters = 5\n",
+            &LIMIT_RING,
+            LimitRingMode::Week.index()
+        ),
+        None
+    );
+}
+
+#[test]
+fn every_registered_choice_writes_each_word_under_its_key() {
+    for choice in CHOICES {
+        let mut index = 0u8;
+        while let Some(word) = choice.word_at(index) {
+            let text = with_choice_index("", *choice, index).unwrap();
+            assert!(
+                text.contains(&format!("{} = \"{word}\"", choice.key())),
+                "{text}"
+            );
+            index += 1;
+        }
+        assert_eq!(with_choice_index("", *choice, index), None);
+    }
 }
 
 #[test]

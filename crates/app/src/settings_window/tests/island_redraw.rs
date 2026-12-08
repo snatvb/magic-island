@@ -45,19 +45,19 @@ fn a_limit_ring_choice_redraws_the_island_at_once() {
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
     );
-    panel.set_limit_ring(LimitRingMode::Both);
+    panel.choose_index("limit_ring", LimitRingMode::Both.index().into());
     assert!(island.get_ring_visible(), "Both did not show the ring slot");
     assert!(
         island.get_ring_has_inner(),
         "Both did not ask for the inner ring"
     );
     assert!(island.get_ring_known(), "Both hid the known five-hour side");
-    panel.set_limit_ring(LimitRingMode::Off);
+    panel.choose_index("limit_ring", LimitRingMode::Off.index().into());
     assert!(
         !island.get_ring_visible(),
         "Off left the ring in the island"
     );
-    panel.set_limit_ring(LimitRingMode::Week);
+    panel.choose_index("limit_ring", LimitRingMode::Week.index().into());
     assert!(island.get_ring_visible(), "Week hid the ring slot");
     assert!(
         !island.get_ring_has_inner(),
@@ -106,10 +106,10 @@ fn a_time_mark_choice_redraws_the_island_at_once() {
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
     );
-    panel.set_time_mark(TimeMark::On);
+    panel.choose_index("time_mark", TimeMark::On.index().into());
     assert!(island.get_ring_mark_known(), "On hid the time mark");
     assert_eq!(island.get_ring_mark(), 25.0);
-    panel.set_time_mark(TimeMark::Off);
+    panel.choose_index("time_mark", TimeMark::Off.index().into());
     assert!(
         !island.get_ring_mark_known(),
         "Off left the time mark in the island"
@@ -126,11 +126,11 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_time_mark(),
+        choice_selected(&window, "time_mark"),
         TimeMark::Off.index() as i32,
         "the file says Off and the control starts elsewhere"
     );
-    state(&window).invoke_time_mark_changed(TimeMark::On.index() as i32);
+    state(&window).invoke_choice_changed("time_mark".into(), TimeMark::On.index() as i32);
     assert_eq!(panel.settings.borrow().time_mark, TimeMark::On);
     assert_eq!(
         panel.rings.switches.speed.choices().get(&TIME_MARK).index(),
@@ -138,7 +138,7 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
     );
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("time_mark = \"on\""), "{saved}");
-    state(&window).invoke_time_mark_changed(TimeMark::Off.index() as i32);
+    state(&window).invoke_choice_changed("time_mark".into(), TimeMark::Off.index() as i32);
     assert_eq!(panel.settings.borrow().time_mark, TimeMark::Off);
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("time_mark = \"off\""), "{saved}");
@@ -181,9 +181,15 @@ fn an_island_speed_choice_redraws_the_open_island_at_once() {
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
     );
-    panel.set_island_speed_mode(IslandSpeedMode::Throughput);
+    panel.choose_index(
+        "island_speed_mode",
+        IslandSpeedMode::Throughput.index().into(),
+    );
     assert_eq!(island.get_speed().to_string(), "240 t/s");
-    panel.set_island_speed_mode(IslandSpeedMode::Combined);
+    panel.choose_index(
+        "island_speed_mode",
+        IslandSpeedMode::Combined.index().into(),
+    );
     assert_eq!(
         island.get_speed().to_string(),
         "98 t/s",
@@ -243,7 +249,7 @@ fn a_settings_click_keeps_the_held_island_speed() {
         .odometers
         .show_collapsed(&island, &data_loop.collapsed(&gap));
     *latest.lock().expect("the latest snapshot") = Some(gap.clone());
-    panel.set_limit_ring(LimitRingMode::Off);
+    panel.choose_index("limit_ring", LimitRingMode::Off.index().into());
     assert_eq!(
         island.get_speed().to_string(),
         "240 t/s",

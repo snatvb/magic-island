@@ -15,7 +15,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::data::{Clock, DataEvent};
 use crate::placement::Placed;
-use crate::{AppWindow, IslandWindow, PriceRowView, SettingsState};
+use crate::{AppWindow, ChoiceView, IslandWindow, PriceRowView, SettingsState};
 use crate::{bridge, config};
 use price_format::{
     PRICED_BY_AGENT, builtin_text, own_price_text, price_texts, price_values, tier_texts,
@@ -320,6 +320,7 @@ pub struct SettingsPanel {
     removed: RefCell<BTreeSet<String>>,
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
+    choice_views: Rc<VecModel<ChoiceView>>,
     pending: Timer,
     rings: ShareRingsHandle,
     me: RefCell<RcWeak<SettingsPanel>>,
@@ -349,6 +350,7 @@ impl SettingsPanel {
             removed: RefCell::new(BTreeSet::new()),
             status: RefCell::new((String::new(), true)),
             views: Rc::new(VecModel::default()),
+            choice_views: Rc::new(VecModel::default()),
             pending: Timer::default(),
             rings,
             me: RefCell::new(RcWeak::new()),

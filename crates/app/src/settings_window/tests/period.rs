@@ -12,7 +12,7 @@ fn the_period_control_starts_at_the_saved_choice() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_period(),
+        choice_selected(&window, "period"),
         Period::Days7.index() as i32,
         "the file says 7 days and the period control starts elsewhere"
     );
@@ -27,7 +27,7 @@ fn choosing_a_period_saves_it_and_wakes_the_data_thread() {
     let window = AppWindow::new().expect("settings window on the software platform");
     window.set_page(Page::Settings);
     panel.attach(&window);
-    state(&window).invoke_period_changed(Period::Days30.index() as i32);
+    state(&window).invoke_choice_changed("period".into(), Period::Days30.index() as i32);
     assert_eq!(panel.settings.borrow().period, Period::Days30);
     assert_eq!(
         panel.rings.switches.speed.choices().get(&PERIOD),
@@ -42,7 +42,7 @@ fn choosing_a_period_saves_it_and_wakes_the_data_thread() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("period = \"30d\""), "{text}");
     assert_eq!(
-        state(&window).get_period(),
+        choice_selected(&window, "period"),
         Period::Days30.index() as i32,
         "the period control did not move the highlight"
     );

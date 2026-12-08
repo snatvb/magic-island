@@ -1,0 +1,45 @@
+import { SegmentedChoice } from "common.slint";
+import { Dropdown } from "dropdown.slint";
+import { SettingsState } from "settings_state.slint";
+
+export component ChoiceSlot inherits Rectangle {
+    in property <string> key;
+    out property <MouseCursor> segment-cursor: MouseCursor.pointer;
+    height: 32px;
+    for choice in SettingsState.choices : Rectangle {
+        width: root.width;
+        height: root.height;
+        if choice.key == root.key : SegmentedChoice {
+            width: 100%;
+            selected: choice.selected;
+            options: choice.options;
+            dimmed: choice.dimmed;
+            init => {
+                root.segment-cursor = self.segment-cursor;
+            }
+            changed segment-cursor => {
+                root.segment-cursor = self.segment-cursor;
+            }
+            chosen(index) => {
+                SettingsState.choice-changed(root.key, index);
+            }
+        }
+    }
+}
+
+export component ChoiceDropdown inherits Rectangle {
+    in property <string> key;
+    height: 32px;
+    for choice in SettingsState.choices : Rectangle {
+        width: root.width;
+        height: root.height;
+        if choice.key == root.key : Dropdown {
+            width: 100%;
+            selected: choice.selected;
+            options: choice.options;
+            chosen(index) => {
+                SettingsState.choice-changed(root.key, index);
+            }
+        }
+    }
+}

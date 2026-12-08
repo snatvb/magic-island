@@ -1,44 +1,16 @@
 import { Theme, SegmentedChoice } from "common.slint";
-import { Dropdown } from "dropdown.slint";
+import { ChoiceSlot, ChoiceDropdown } from "settings_choice.slint";
 
 export component IslandSettingsCard inherits Rectangle {
-    in property <int> period;
-    in property <[string]> period-options;
-    in property <int> limits-from;
-    in property <[string]> limits-from-options;
-    in property <int> limit-ring;
-    in property <[string]> limit-ring-options;
-    in property <int> outer-ring;
-    in property <[string]> outer-ring-options;
-    in property <bool> outer-ring-dimmed;
-    in property <int> time-mark;
-    in property <[string]> time-mark-options;
     in property <int> show-speed;
     in property <[string]> show-speed-options;
-    in property <int> island-speed-mode;
-    in property <[string]> island-speed-mode-options;
-    in property <bool> island-speed-mode-dimmed;
-    in property <int> island-window;
-    in property <[string]> island-window-options;
-    in property <bool> island-window-dimmed;
-    in property <int> row-window;
-    in property <[string]> row-window-options;
-    in property <bool> row-window-dimmed;
     out property <length> outer-control-x: for-outer.absolute-position.x;
     out property <length> outer-control-width: for-outer.width;
     out property <length> speed-mode-control-x: for-speed-mode.absolute-position.x;
     out property <length> speed-mode-control-width: for-speed-mode.width;
     out property <length> island-window-control-x: for-island-window.absolute-position.x;
     out property <length> island-window-control-width: for-island-window.width;
-    callback period-changed(int);
-    callback limits-from-changed(int);
-    callback limit-ring-changed(int);
-    callback outer-ring-changed(int);
-    callback time-mark-changed(int);
     callback show-speed-changed(int);
-    callback island-speed-mode-changed(int);
-    callback island-window-changed(int);
-    callback row-window-changed(int);
     background: Theme.card;
     border-radius: 10px;
     clip: true;
@@ -58,13 +30,9 @@ export component IslandSettingsCard inherits Rectangle {
                 wrap: word-wrap;
                 vertical-alignment: center;
             }
-            Dropdown {
+            ChoiceDropdown {
                 width: 240px;
-                options: root.period-options;
-                selected: root.period;
-                chosen(index) => {
-                    root.period-changed(index);
-                }
+                key: "period";
             }
         }
         HorizontalLayout {
@@ -84,13 +52,9 @@ export component IslandSettingsCard inherits Rectangle {
                 font-size: 14px;
                 vertical-alignment: center;
             }
-            SegmentedChoice {
+            ChoiceSlot {
                 width: 280px;
-                selected: root.limits-from;
-                options: root.limits-from-options;
-                chosen(index) => {
-                    root.limits-from-changed(index);
-                }
+                key: "limits_from";
             }
         }
         HorizontalLayout {
@@ -111,13 +75,9 @@ export component IslandSettingsCard inherits Rectangle {
                 wrap: word-wrap;
                 vertical-alignment: center;
             }
-            SegmentedChoice {
+            ChoiceSlot {
                 width: 280px;
-                selected: root.limit-ring;
-                options: root.limit-ring-options;
-                chosen(index) => {
-                    root.limit-ring-changed(index);
-                }
+                key: "limit_ring";
             }
         }
         HorizontalLayout {
@@ -137,14 +97,9 @@ export component IslandSettingsCard inherits Rectangle {
                 font-size: 14px;
                 vertical-alignment: center;
             }
-            for-outer := SegmentedChoice {
+            for-outer := ChoiceSlot {
                 width: 280px;
-                selected: root.outer-ring;
-                options: root.outer-ring-options;
-                dimmed: root.outer-ring-dimmed;
-                chosen(index) => {
-                    root.outer-ring-changed(index);
-                }
+                key: "outer_ring";
             }
         }
         Text {
@@ -170,13 +125,9 @@ export component IslandSettingsCard inherits Rectangle {
                 font-size: 14px;
                 vertical-alignment: center;
             }
-            SegmentedChoice {
+            ChoiceSlot {
                 width: 120px;
-                selected: root.time-mark;
-                options: root.time-mark-options;
-                chosen(index) => {
-                    root.time-mark-changed(index);
-                }
+                key: "time_mark";
             }
         }
         HorizontalLayout {
@@ -222,14 +173,9 @@ export component IslandSettingsCard inherits Rectangle {
                 font-size: 14px;
                 vertical-alignment: center;
             }
-            for-speed-mode := SegmentedChoice {
+            for-speed-mode := ChoiceSlot {
                 width: 280px;
-                selected: root.island-speed-mode;
-                options: root.island-speed-mode-options;
-                dimmed: root.island-speed-mode-dimmed;
-                chosen(index) => {
-                    root.island-speed-mode-changed(index);
-                }
+                key: "island_speed_mode";
             }
         }
         Text {
@@ -255,14 +201,9 @@ export component IslandSettingsCard inherits Rectangle {
                 font-size: 14px;
                 vertical-alignment: center;
             }
-            for-island-window := SegmentedChoice {
+            for-island-window := ChoiceSlot {
                 width: 280px;
-                selected: root.island-window;
-                options: root.island-window-options;
-                dimmed: root.island-window-dimmed;
-                chosen(index) => {
-                    root.island-window-changed(index);
-                }
+                key: "island_speed_window";
             }
         }
         HorizontalLayout {
@@ -274,14 +215,9 @@ export component IslandSettingsCard inherits Rectangle {
                 font-size: 14px;
                 vertical-alignment: center;
             }
-            SegmentedChoice {
+            ChoiceSlot {
                 width: 280px;
-                selected: root.row-window;
-                options: root.row-window-options;
-                dimmed: root.row-window-dimmed;
-                chosen(index) => {
-                    root.row-window-changed(index);
-                }
+                key: "row_speed_window";
             }
         }
     }

@@ -21,6 +21,7 @@ use std::sync::mpsc;
 
 mod autosave;
 mod choice_redraw;
+mod choice_registry;
 mod font;
 mod hand_edits;
 mod island_redraw;
@@ -236,4 +237,35 @@ fn speed_mode_segment_x(window: &AppWindow, index: f32) -> f32 {
         IslandSpeedMode::ALL.len() as f32,
         index,
     )
+}
+
+fn choice_row(window: &AppWindow, key: &str) -> ChoiceView {
+    state(window)
+        .get_choices()
+        .iter()
+        .find(|row| row.key.as_str() == key)
+        .unwrap_or_else(|| panic!("{key} has no row"))
+}
+
+fn choice_selected(window: &AppWindow, key: &str) -> i32 {
+    choice_row(window, key).selected
+}
+
+fn choice_dimmed(window: &AppWindow, key: &str) -> bool {
+    choice_row(window, key).dimmed
+}
+
+fn choice_options(window: &AppWindow, key: &str) -> ModelRc<SharedString> {
+    choice_row(window, key).options
+}
+
+fn set_choice_dimmed(window: &AppWindow, key: &str, dimmed: bool) {
+    let rows = state(window).get_choices();
+    let index = rows
+        .iter()
+        .position(|row| row.key.as_str() == key)
+        .unwrap_or_else(|| panic!("{key} has no row"));
+    let mut row = rows.row_data(index).expect("the row is there");
+    row.dimmed = dimmed;
+    rows.set_row_data(index, row);
 }

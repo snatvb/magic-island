@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
-    Choice, IslandSize, Position, RingColors, RingStyle, SHARE_PERIOD, SHARE_RINGS, Settings,
-    SharePeriod, ShareRings, Stored, with_choice, with_drag_hint_seen, with_font, with_island_size,
-    with_position, with_price_changes, with_rings, with_share_rings, with_show_speed,
+    AnyChoice, IslandSize, Position, RingColors, RingStyle, Settings, with_choice_index,
+    with_drag_hint_seen, with_font, with_island_size, with_position, with_price_changes,
+    with_rings, with_show_speed,
 };
 
 use super::{LoadedSettings, write_atomically};
@@ -51,32 +51,23 @@ pub fn save_position(path: &Path, position: &Position) -> std::io::Result<()> {
     )
 }
 
-pub fn save_share_rings(
-    path: &Path,
-    rings: ShareRings,
-    period: SharePeriod,
-) -> std::io::Result<()> {
+pub fn save_choices(path: &Path, changes: &[(&dyn AnyChoice, u8)]) -> std::io::Result<()> {
+    let not_saved = changes.first().map_or("", |(choice, _)| choice.not_saved());
     save_field(
         path,
-        SHARE_RINGS.not_saved,
-        |text| with_share_rings(text, rings, period),
-        || {
-            let mut settings = Settings::default();
-            *(SHARE_RINGS.field)(&mut settings) = rings;
-            *(SHARE_PERIOD.field)(&mut settings) = period;
-            settings.to_toml()
+        not_saved,
+        |text| {
+            changes
+                .iter()
+                .try_fold(text.to_string(), |text, (choice, index)| {
+                    with_choice_index(&text, *choice, *index)
+                })
         },
-    )
-}
-
-pub fn save_choice<C: Choice>(path: &Path, stored: &Stored<C>, value: C) -> std::io::Result<()> {
-    save_field(
-        path,
-        stored.not_saved,
-        |text| with_choice(text, stored, value),
         || {
             let mut settings = Settings::default();
-            *(stored.field)(&mut settings) = value;
+            for (choice, index) in changes {
+                choice.set_index(&mut settings, *index);
+            }
             settings.to_toml()
         },
     )

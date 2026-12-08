@@ -11,24 +11,25 @@ fn the_speed_window_controls_start_at_the_saved_choices_and_save_their_clicks() 
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_island_window(),
+        choice_selected(&window, "island_speed_window"),
         SpeedWindow::S15.index() as i32,
         "the file says 15 s and the island window control starts elsewhere"
     );
     assert_eq!(
-        state(&window).get_row_window(),
+        choice_selected(&window, "row_speed_window"),
         SpeedWindow::M2.index() as i32,
         "the file says 2 m and the row control starts elsewhere"
     );
     assert!(
-        !state(&window).get_island_window_dimmed(),
+        !choice_dimmed(&window, "island_speed_window"),
         "the island window control is dim while the speed is on"
     );
     assert!(
-        !state(&window).get_row_window_dimmed(),
+        !choice_dimmed(&window, "row_speed_window"),
         "the row window control is dim while the speed is on"
     );
-    state(&window).invoke_island_window_changed(SpeedWindow::M5.index() as i32);
+    state(&window)
+        .invoke_choice_changed("island_speed_window".into(), SpeedWindow::M5.index() as i32);
     assert_eq!(panel.settings.borrow().island_speed_window, SpeedWindow::M5);
     assert_eq!(
         panel
@@ -39,7 +40,8 @@ fn the_speed_window_controls_start_at_the_saved_choices_and_save_their_clicks() 
             .get(&ISLAND_SPEED_WINDOW),
         SpeedWindow::M5
     );
-    state(&window).invoke_row_window_changed(SpeedWindow::S30.index() as i32);
+    state(&window)
+        .invoke_choice_changed("row_speed_window".into(), SpeedWindow::S30.index() as i32);
     assert_eq!(panel.settings.borrow().row_speed_window, SpeedWindow::S30);
     assert_eq!(
         panel.rings.switches.speed.choices().get(&ROW_SPEED_WINDOW),
@@ -52,12 +54,12 @@ fn the_speed_window_controls_start_at_the_saved_choices_and_save_their_clicks() 
     assert_eq!(text.matches("island_speed_window").count(), 1, "{text}");
     assert_eq!(text.matches("row_speed_window").count(), 1, "{text}");
     assert_eq!(
-        state(&window).get_island_window(),
+        choice_selected(&window, "island_speed_window"),
         SpeedWindow::M5.index() as i32,
         "the island window control did not move the highlight"
     );
     assert_eq!(
-        state(&window).get_row_window(),
+        choice_selected(&window, "row_speed_window"),
         SpeedWindow::S30.index() as i32,
         "the row control did not move the highlight"
     );
@@ -73,29 +75,29 @@ fn the_speed_window_controls_go_dim_while_the_speed_is_off() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert!(
-        state(&window).get_island_window_dimmed(),
+        choice_dimmed(&window, "island_speed_window"),
         "the island window control is live although the speed is off"
     );
     assert!(
-        state(&window).get_row_window_dimmed(),
+        choice_dimmed(&window, "row_speed_window"),
         "the row window control is live although the speed is off"
     );
     state(&window).invoke_show_speed_changed(1);
     assert!(
-        !state(&window).get_island_window_dimmed(),
+        !choice_dimmed(&window, "island_speed_window"),
         "the island window control stayed dim after the speed went on"
     );
     assert!(
-        !state(&window).get_row_window_dimmed(),
+        !choice_dimmed(&window, "row_speed_window"),
         "the row window control stayed dim after the speed went on"
     );
     state(&window).invoke_show_speed_changed(0);
     assert!(
-        state(&window).get_island_window_dimmed(),
+        choice_dimmed(&window, "island_speed_window"),
         "the island window control stayed live after the speed went off"
     );
     assert!(
-        state(&window).get_row_window_dimmed(),
+        choice_dimmed(&window, "row_speed_window"),
         "the row window control stayed live after the speed went off"
     );
 }
@@ -110,17 +112,17 @@ fn the_speed_window_controls_default_to_60s_and_5m_when_the_file_says_nothing() 
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_island_window(),
+        choice_selected(&window, "island_speed_window"),
         SpeedWindow::M1.index() as i32
     );
     assert_eq!(
-        state(&window).get_row_window(),
+        choice_selected(&window, "row_speed_window"),
         SpeedWindow::M5.index() as i32
     );
 }
 
 #[test]
-fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
+fn a_segment_index_out_of_reach_changes_nothing() {
     crate::test_platform::install();
     let scratch = Scratch::new("speed-windows-unknown-index");
     let path = scratch.file("show_speed = true\n");
@@ -128,14 +130,17 @@ fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
     let window = AppWindow::new().expect("settings window on the software platform");
     window.set_page(Page::Settings);
     panel.attach(&window);
-    state(&window).invoke_island_window_changed(SpeedWindow::S5.index() as i32);
-    state(&window).invoke_row_window_changed(SpeedWindow::S5.index() as i32);
-    state(&window).invoke_island_window_changed(SpeedWindow::ALL.len() as i32);
-    assert_eq!(
-        panel.settings.borrow().island_speed_window,
-        SpeedWindow::M1,
-        "an unknown island index did not fall back to 60 s"
-    );
+    state(&window)
+        .invoke_choice_changed("island_speed_window".into(), SpeedWindow::S5.index() as i32);
+    state(&window).invoke_choice_changed("row_speed_window".into(), SpeedWindow::S5.index() as i32);
+    let saved_before = std::fs::read_to_string(&path).unwrap();
+    let settings_before = panel.settings.borrow().clone();
+    state(&window)
+        .invoke_choice_changed("island_speed_window".into(), SpeedWindow::ALL.len() as i32);
+    state(&window).invoke_choice_changed("row_speed_window".into(), SpeedWindow::ALL.len() as i32);
+    state(&window).invoke_choice_changed("island_speed_window".into(), -1);
+    state(&window).invoke_choice_changed("row_speed_window".into(), -1);
+    assert_eq!(*panel.settings.borrow(), settings_before);
     assert_eq!(
         panel
             .rings
@@ -143,58 +148,21 @@ fn a_segment_index_out_of_reach_falls_back_to_the_control_default() {
             .speed
             .choices()
             .get(&ISLAND_SPEED_WINDOW),
-        SpeedWindow::M1
-    );
-    assert_eq!(
-        state(&window).get_island_window(),
-        SpeedWindow::M1.index() as i32
-    );
-    state(&window).invoke_row_window_changed(SpeedWindow::ALL.len() as i32);
-    assert_eq!(
-        panel.settings.borrow().row_speed_window,
-        SpeedWindow::M5,
-        "an unknown row index did not fall back to 5 m"
+        SpeedWindow::S5
     );
     assert_eq!(
         panel.rings.switches.speed.choices().get(&ROW_SPEED_WINDOW),
-        SpeedWindow::M5
+        SpeedWindow::S5
     );
     assert_eq!(
-        state(&window).get_row_window(),
-        SpeedWindow::M5.index() as i32
-    );
-    state(&window).invoke_island_window_changed(-1);
-    assert_eq!(
-        panel.settings.borrow().island_speed_window,
-        SpeedWindow::M1,
-        "a negative island index chose the first segment instead of the default"
-    );
-    state(&window).invoke_row_window_changed(-1);
-    assert_eq!(
-        panel.settings.borrow().row_speed_window,
-        SpeedWindow::M5,
-        "a negative row index chose the first segment instead of the default"
-    );
-    state(&window).invoke_share_rings_changed(ShareRings::Tokens.index() as i32);
-    state(&window).invoke_share_rings_changed(-1);
-    assert_eq!(
-        panel.settings.borrow().share_rings,
-        ShareRings::Money,
-        "a negative rings index chose the first segment instead of the default"
+        choice_selected(&window, "island_speed_window"),
+        SpeedWindow::S5.index() as i32
     );
     assert_eq!(
-        panel.rings.switches.speed.choices().get(&SHARE_RINGS),
-        ShareRings::Money
+        choice_selected(&window, "row_speed_window"),
+        SpeedWindow::S5.index() as i32
     );
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        text.contains("island_speed_window = \"60s\""),
-        "the fallback did not save: {text}"
-    );
-    assert!(
-        text.contains("row_speed_window = \"5m\""),
-        "the fallback did not save: {text}"
-    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), saved_before);
 }
 
 #[test]
@@ -207,23 +175,26 @@ fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_island_speed_mode(),
+        choice_selected(&window, "island_speed_mode"),
         IslandSpeedMode::Combined.index() as i32,
         "the file says Combined and the control starts elsewhere"
     );
     assert!(
-        !state(&window).get_island_speed_mode_dimmed(),
+        !choice_dimmed(&window, "island_speed_mode"),
         "the island speed control is dim while the speed is on"
     );
     assert!(
-        !state(&window).get_island_window_dimmed(),
+        !choice_dimmed(&window, "island_speed_window"),
         "the island window is dim although Combined sums the speeds over it"
     );
     assert!(
-        !state(&window).get_row_window_dimmed(),
+        !choice_dimmed(&window, "row_speed_window"),
         "the row window control is dim although Combined reads it"
     );
-    state(&window).invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.index() as i32);
+    state(&window).invoke_choice_changed(
+        "island_speed_mode".into(),
+        IslandSpeedMode::Throughput.index() as i32,
+    );
     assert_eq!(
         panel.settings.borrow().island_speed_mode,
         IslandSpeedMode::Throughput
@@ -233,11 +204,11 @@ fn the_island_speed_control_starts_at_the_saved_choice_and_saves_on_a_click() {
         IslandSpeedMode::Throughput
     );
     assert!(
-        !state(&window).get_island_window_dimmed(),
+        !choice_dimmed(&window, "island_speed_window"),
         "the island window stayed dim after the mode went back to Throughput"
     );
     assert_eq!(
-        state(&window).get_island_speed_mode(),
+        choice_selected(&window, "island_speed_mode"),
         IslandSpeedMode::Throughput.index() as i32,
         "the control did not move the highlight"
     );
@@ -272,11 +243,18 @@ fn the_speed_controls_wake_the_data_loop() {
     assert_woken(&events);
     state(&window).invoke_show_speed_changed(1);
     assert_woken(&events);
-    state(&window).invoke_island_speed_mode_changed(IslandSpeedMode::Combined.index() as i32);
+    state(&window).invoke_choice_changed(
+        "island_speed_mode".into(),
+        IslandSpeedMode::Combined.index() as i32,
+    );
     assert_woken(&events);
-    state(&window).invoke_island_window_changed(SpeedWindow::S15.index() as i32);
+    state(&window).invoke_choice_changed(
+        "island_speed_window".into(),
+        SpeedWindow::S15.index() as i32,
+    );
     assert_woken(&events);
-    state(&window).invoke_row_window_changed(SpeedWindow::S30.index() as i32);
+    state(&window)
+        .invoke_choice_changed("row_speed_window".into(), SpeedWindow::S30.index() as i32);
     assert_woken(&events);
 }
 
@@ -290,13 +268,13 @@ fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert!(
-        state(&window).get_island_speed_mode_dimmed(),
+        choice_dimmed(&window, "island_speed_mode"),
         "the island speed control is live although the speed is off"
     );
     state(&window).invoke_show_speed_changed(1);
     crate::test_platform::render_last_window(720, 640);
     let y = speed_mode_row_y(&window, &panel).expect("a click reaches the Island speed control");
-    assert!(!state(&window).get_island_speed_mode_dimmed());
+    assert!(!choice_dimmed(&window, "island_speed_mode"));
     click(&window, speed_mode_segment_x(&window, 1.0), y);
     assert_eq!(
         panel.settings.borrow().island_speed_mode,
@@ -325,8 +303,10 @@ fn speed_mode_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
             state(window).invoke_show_speed_changed(1);
         }
         if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
-            state(window)
-                .invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.index() as i32);
+            state(window).invoke_choice_changed(
+                "island_speed_mode".into(),
+                IslandSpeedMode::Throughput.index() as i32,
+            );
             return Some(y);
         }
     }

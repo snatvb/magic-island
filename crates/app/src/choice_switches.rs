@@ -27,6 +27,22 @@ impl ChoiceSwitches {
             .store(value.index(), Ordering::Relaxed);
     }
 
+    #[cfg(test)]
+    pub fn index_of(&self, key: &str) -> u8 {
+        self.slot(key).load(Ordering::Relaxed)
+    }
+
+    pub fn set_index(&self, key: &str, index: u8) -> bool {
+        let Some(slot) = choice_slot(key) else {
+            return false;
+        };
+        if CHOICES[slot].word_at(index).is_none() {
+            return false;
+        }
+        self.indices[slot].store(index, Ordering::Relaxed);
+        true
+    }
+
     fn slot(&self, key: &str) -> &AtomicU8 {
         let slot = choice_slot(key).expect("every stored choice is registered in CHOICES");
         &self.indices[slot]

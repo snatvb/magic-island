@@ -10,10 +10,10 @@ fn the_segmented_control_follows_the_choice_at_once() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_share_rings(),
+        choice_selected(&window, "share_rings"),
         ShareRings::Money.index() as i32
     );
-    state(&window).invoke_share_rings_changed(0);
+    state(&window).invoke_choice_changed("share_rings".into(), 0);
     assert_eq!(
         panel
             .rings
@@ -31,7 +31,7 @@ fn the_segmented_control_follows_the_choice_at_once() {
         ShareRings::Off
     );
     assert_eq!(
-        state(&window).get_share_rings(),
+        choice_selected(&window, "share_rings"),
         0,
         "the rings are Off and saved, but the control still highlights Money"
     );
@@ -47,7 +47,7 @@ fn each_segment_selects_its_mode_and_the_control_starts_at_the_saved_one() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_share_rings(),
+        choice_selected(&window, "share_rings"),
         0,
         "the file says Off and the control starts elsewhere"
     );
@@ -56,7 +56,7 @@ fn each_segment_selects_its_mode_and_the_control_starts_at_the_saved_one() {
         (2, ShareRings::Tokens, "tokens"),
         (0, ShareRings::Off, "off"),
     ] {
-        state(&window).invoke_share_rings_changed(index);
+        state(&window).invoke_choice_changed("share_rings".into(), index);
         assert_eq!(panel.settings.borrow().share_rings, mode, "segment {index}");
         assert_eq!(
             panel.rings.switches.speed.choices().get(&SHARE_RINGS),
@@ -64,7 +64,7 @@ fn each_segment_selects_its_mode_and_the_control_starts_at_the_saved_one() {
             "segment {index}"
         );
         assert_eq!(
-            state(&window).get_share_rings(),
+            choice_selected(&window, "share_rings"),
             index,
             "segment {index} did not move the highlight"
         );
@@ -91,12 +91,11 @@ fn the_period_control_offers_thirty_days_and_saves_that_choice() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert_eq!(
-        state(&window).get_share_period(),
+        choice_selected(&window, "share_period"),
         SharePeriod::Week.index() as i32
     );
     assert_eq!(
-        state(&window)
-            .get_share_period_options()
+        choice_options(&window, "share_period")
             .iter()
             .map(|text| text.to_string())
             .collect::<Vec<String>>(),
@@ -106,11 +105,11 @@ fn the_period_control_offers_thirty_days_and_saves_that_choice() {
             "30 days".to_string()
         ]
     );
-    state(&window).invoke_share_period_changed(2);
+    state(&window).invoke_choice_changed("share_period".into(), 2);
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("share_period = \"month\""), "{text}");
     assert_eq!(
-        state(&window).get_share_period(),
+        choice_selected(&window, "share_period"),
         2,
         "the period is on 30 days and saved, but the control still highlights Week"
     );
@@ -130,17 +129,17 @@ fn the_period_control_goes_dim_while_the_rings_are_off() {
     window.set_page(Page::Settings);
     panel.attach(&window);
     assert!(
-        !state(&window).get_share_period_dimmed(),
+        !choice_dimmed(&window, "share_period"),
         "Period starts dim although the rings are on"
     );
-    state(&window).invoke_share_rings_changed(0);
+    state(&window).invoke_choice_changed("share_rings".into(), 0);
     assert!(
-        state(&window).get_share_period_dimmed(),
+        choice_dimmed(&window, "share_period"),
         "Period stays live while the rings are Off"
     );
-    state(&window).invoke_share_rings_changed(2);
+    state(&window).invoke_choice_changed("share_rings".into(), 2);
     assert!(
-        !state(&window).get_share_period_dimmed(),
+        !choice_dimmed(&window, "share_period"),
         "Period stayed dim after the rings came back"
     );
 }
@@ -178,7 +177,8 @@ fn period_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
         let y = 80.0 + step as f32 * 2.0;
         click(window, x, y);
         if panel.settings.borrow().share_rings != ShareRings::Money {
-            state(window).invoke_share_rings_changed(ShareRings::Money.index() as i32);
+            state(window)
+                .invoke_choice_changed("share_rings".into(), ShareRings::Money.index() as i32);
         }
         if panel.settings.borrow().share_period == SharePeriod::Month {
             return Some(y);
@@ -222,9 +222,9 @@ fn the_controls_start_at_the_values_an_old_file_migrates_to() {
         panel.attach(&window);
         assert_eq!(
             (
-                state(&window).get_share_rings(),
-                state(&window).get_share_period(),
-                state(&window).get_share_period_dimmed()
+                choice_selected(&window, "share_rings"),
+                choice_selected(&window, "share_period"),
+                choice_dimmed(&window, "share_period")
             ),
             (rings, period, dimmed),
             "{text:?}"
@@ -245,8 +245,8 @@ fn a_click_on_the_dimmed_period_control_changes_nothing() {
     let y = period_row_y(&window, &panel).expect("a click reaches the Period control");
     click(&window, period_segment_x(&window, 0.0), y);
     let live = panel.settings.borrow().share_period;
-    state(&window).invoke_share_rings_changed(ShareRings::Off.index() as i32);
-    state(&window).invoke_share_period_changed(SharePeriod::Month.index() as i32);
+    state(&window).invoke_choice_changed("share_rings".into(), ShareRings::Off.index() as i32);
+    state(&window).invoke_choice_changed("share_period".into(), SharePeriod::Month.index() as i32);
     let before_off = std::fs::read_to_string(&path).unwrap();
     crate::test_platform::render_last_window(720, 800);
     click(&window, period_segment_x(&window, 0.0), y);
@@ -263,7 +263,8 @@ fn outer_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
         let y = 40.0 + step as f32 * 2.0;
         click(window, x, y);
         if panel.settings.borrow().limit_ring != LimitRingMode::Both {
-            state(window).invoke_limit_ring_changed(LimitRingMode::Both.index() as i32);
+            state(window)
+                .invoke_choice_changed("limit_ring".into(), LimitRingMode::Both.index() as i32);
         }
         if panel.settings.borrow().outer_ring == OuterRing::Week {
             return Some(y);
@@ -285,8 +286,8 @@ fn a_click_on_the_dimmed_outer_ring_control_changes_nothing() {
     let y = outer_row_y(&window, &panel).expect("a click reaches the Outer ring control");
     click(&window, outer_segment_x(&window, 0.0), y);
     let live = panel.settings.borrow().outer_ring;
-    state(&window).invoke_outer_ring_changed(OuterRing::Week.index() as i32);
-    state(&window).invoke_limit_ring_changed(LimitRingMode::Fuller.index() as i32);
+    state(&window).invoke_choice_changed("outer_ring".into(), OuterRing::Week.index() as i32);
+    state(&window).invoke_choice_changed("limit_ring".into(), LimitRingMode::Fuller.index() as i32);
     let before = std::fs::read_to_string(&path).unwrap();
     crate::test_platform::render_last_window(720, 640);
     click(&window, outer_segment_x(&window, 0.0), y);
@@ -319,7 +320,10 @@ fn island_window_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32>
 
 fn keep_island_window_live(window: &AppWindow, panel: &SettingsPanel) {
     if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
-        state(window).invoke_island_speed_mode_changed(IslandSpeedMode::Throughput.index() as i32);
+        state(window).invoke_choice_changed(
+            "island_speed_mode".into(),
+            IslandSpeedMode::Throughput.index() as i32,
+        );
     }
     if !panel.settings.borrow().show_speed {
         state(window).invoke_show_speed_changed(1);
@@ -360,11 +364,11 @@ fn the_speed_window_controls_offer_the_five_second_choice_first() {
     panel.attach(&window);
     let expected = vec!["5 s", "15 s", "30 s", "60 s", "2 m", "5 m"];
     assert_eq!(
-        window_options(state(&window).get_island_window_options()),
+        window_options(choice_options(&window, "island_speed_window")),
         expected
     );
     assert_eq!(
-        window_options(state(&window).get_row_window_options()),
+        window_options(choice_options(&window, "row_speed_window")),
         expected
     );
 }

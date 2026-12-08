@@ -5,7 +5,7 @@ pub struct Stored<C> {
     pub retired: &'static [&'static str],
     pub not_saved: &'static str,
     pub field: fn(&mut Settings) -> &mut C,
-    pub default: C,
+    pub rebuilds_snapshot: bool,
 }
 
 pub const SHARE_RINGS: Stored<ShareRings> = Stored {
@@ -13,7 +13,7 @@ pub const SHARE_RINGS: Stored<ShareRings> = Stored {
     retired: &[],
     not_saved: "the share rings were not saved",
     field: |settings| &mut settings.share_rings,
-    default: ShareRings::Money,
+    rebuilds_snapshot: false,
 };
 
 pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
@@ -21,7 +21,7 @@ pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
     retired: &[],
     not_saved: "the share period was not saved",
     field: |settings| &mut settings.share_period,
-    default: SharePeriod::Week,
+    rebuilds_snapshot: false,
 };
 
 pub const PERIOD: Stored<Period> = Stored {
@@ -29,7 +29,7 @@ pub const PERIOD: Stored<Period> = Stored {
     retired: &[],
     not_saved: "the period was not saved",
     field: |settings| &mut settings.period,
-    default: Period::Today,
+    rebuilds_snapshot: true,
 };
 
 pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
@@ -37,7 +37,7 @@ pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
     retired: &[],
     not_saved: "the limit ring was not saved",
     field: |settings| &mut settings.limit_ring,
-    default: LimitRingMode::Both,
+    rebuilds_snapshot: false,
 };
 
 pub const LIMITS_FROM: Stored<LimitsFrom> = Stored {
@@ -45,7 +45,7 @@ pub const LIMITS_FROM: Stored<LimitsFrom> = Stored {
     retired: &[],
     not_saved: "the limits source was not saved",
     field: |settings| &mut settings.limits_from,
-    default: LimitsFrom::MostSpent,
+    rebuilds_snapshot: true,
 };
 
 pub const OUTER_RING: Stored<OuterRing> = Stored {
@@ -53,7 +53,7 @@ pub const OUTER_RING: Stored<OuterRing> = Stored {
     retired: &[],
     not_saved: "the outer ring was not saved",
     field: |settings| &mut settings.outer_ring,
-    default: OuterRing::FiveHour,
+    rebuilds_snapshot: false,
 };
 
 pub const SHARE_WINDOW: Stored<ShareWindow> = Stored {
@@ -61,7 +61,7 @@ pub const SHARE_WINDOW: Stored<ShareWindow> = Stored {
     retired: &[],
     not_saved: "the limit share window was not saved",
     field: |settings| &mut settings.share_window,
-    default: ShareWindow::Off,
+    rebuilds_snapshot: true,
 };
 
 pub const TIME_MARK: Stored<TimeMark> = Stored {
@@ -69,7 +69,7 @@ pub const TIME_MARK: Stored<TimeMark> = Stored {
     retired: &[],
     not_saved: "the time mark was not saved",
     field: |settings| &mut settings.time_mark,
-    default: TimeMark::On,
+    rebuilds_snapshot: false,
 };
 
 pub const CHECK_UPDATES: Stored<UpdateCheck> = Stored {
@@ -77,7 +77,7 @@ pub const CHECK_UPDATES: Stored<UpdateCheck> = Stored {
     retired: &[],
     not_saved: "the update check was not saved",
     field: |settings| &mut settings.check_updates,
-    default: UpdateCheck::On,
+    rebuilds_snapshot: false,
 };
 
 pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
@@ -85,7 +85,7 @@ pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
     retired: &[],
     not_saved: "the island speed mode was not saved",
     field: |settings| &mut settings.island_speed_mode,
-    default: IslandSpeedMode::Throughput,
+    rebuilds_snapshot: true,
 };
 
 pub const ISLAND_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
@@ -93,7 +93,7 @@ pub const ISLAND_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
     retired: &["pill_speed_window"],
     not_saved: "the island speed window was not saved",
     field: |settings| &mut settings.island_speed_window,
-    default: ISLAND_SPEED_DEFAULT,
+    rebuilds_snapshot: true,
 };
 
 pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
@@ -101,12 +101,16 @@ pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
     retired: &[],
     not_saved: "the row speed window was not saved",
     field: |settings| &mut settings.row_speed_window,
-    default: ROW_SPEED_DEFAULT,
+    rebuilds_snapshot: true,
 };
 
 pub trait AnyChoice: Sync {
     fn key(&self) -> &'static str;
+    fn not_saved(&self) -> &'static str;
+    fn retired(&self) -> &'static [&'static str];
+    fn rebuilds_snapshot(&self) -> bool;
     fn labels(&self) -> Vec<String>;
+    fn word_at(&self, index: u8) -> Option<&'static str>;
     fn index_in(&self, settings: &mut Settings) -> u8;
     fn set_index(&self, settings: &mut Settings, index: u8) -> bool;
 }
@@ -116,8 +120,24 @@ impl<C: Choice + Sync> AnyChoice for Stored<C> {
         self.key
     }
 
+    fn not_saved(&self) -> &'static str {
+        self.not_saved
+    }
+
+    fn retired(&self) -> &'static [&'static str] {
+        self.retired
+    }
+
+    fn rebuilds_snapshot(&self) -> bool {
+        self.rebuilds_snapshot
+    }
+
     fn labels(&self) -> Vec<String> {
         labels::<C>()
+    }
+
+    fn word_at(&self, index: u8) -> Option<&'static str> {
+        C::ALL.get(usize::from(index)).map(|choice| choice.word())
     }
 
     fn index_in(&self, settings: &mut Settings) -> u8 {
@@ -192,6 +212,11 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
 
 pub fn with_choice<C: Choice>(text: &str, stored: &Stored<C>, value: C) -> Option<String> {
     with_word(text, stored.key, stored.retired, value.word())
+}
+
+pub fn with_choice_index(text: &str, choice: &dyn AnyChoice, index: u8) -> Option<String> {
+    let word = choice.word_at(index)?;
+    with_word(text, choice.key(), choice.retired(), word)
 }
 
 pub fn with_island_size(text: &str, size: IslandSize) -> Option<String> {

@@ -46,9 +46,9 @@ fn the_outer_ring_choice_swaps_the_island_at_once() {
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
     );
-    panel.set_limit_ring(LimitRingMode::Both);
+    panel.choose_index("limit_ring", LimitRingMode::Both.index().into());
     let five_outside = (island.get_ring_left(), island.get_ring_tone());
-    panel.set_outer_ring(OuterRing::Week);
+    panel.choose_index("outer_ring", OuterRing::Week.index().into());
     let week_outside = (
         island.get_ring_left(),
         island.get_ring_tone(),
@@ -183,15 +183,15 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
             odometers: Rc::new(bridge::IslandOdometers::default()),
         },
     );
-    panel.set_share_rings(ShareRings::Money);
+    panel.choose_index("share_rings", ShareRings::Money.index().into());
     assert!(island.get_shares_visible());
-    panel.set_share_rings(ShareRings::Off);
+    panel.choose_index("share_rings", ShareRings::Off.index().into());
     assert!(
         !island.get_shares_visible(),
         "Off did not hide the open panel's rings"
     );
-    panel.set_share_rings(ShareRings::Money);
-    panel.set_share_period(SharePeriod::Month);
+    panel.choose_index("share_rings", ShareRings::Money.index().into());
+    panel.choose_index("share_period", SharePeriod::Month.index().into());
     assert!(
         !island.get_shares_visible(),
         "a month the ledger has not filled must not draw rings"
@@ -211,7 +211,7 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
             tokens: 0,
         }];
     }
-    panel.set_share_period(SharePeriod::Month);
+    panel.choose_index("share_period", SharePeriod::Month.index().into());
     assert!(
         island.get_shares_visible(),
         "a filled month must draw rings on the open panel"
@@ -239,10 +239,15 @@ fn arrow_cursor() -> MouseCursorInner {
 #[test]
 fn an_active_segment_shows_the_pointer_and_a_dimmed_one_the_arrow() {
     crate::test_platform::install();
+    let scratch = Scratch::new("active-segment-cursor");
+    let path = scratch.file("session_filters = []\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     let window = AppWindow::new().expect("settings window on the software platform");
     window.set_page(Page::Settings);
+    panel.attach(&window);
     assert_eq!(window.get_period_segment_cursor(), pointer_cursor());
-    state(&window).set_share_period_dimmed(true);
+    set_choice_dimmed(&window, "share_period", true);
+    crate::test_platform::render_last_window_to_buffer(880, 2600);
     assert_eq!(window.get_period_segment_cursor(), arrow_cursor());
 }
 
