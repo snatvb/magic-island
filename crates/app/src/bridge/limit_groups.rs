@@ -5,7 +5,7 @@ use magic_island_core::session::Provider;
 
 use crate::{BarView, LimitGroupView};
 
-use super::{LOW_LEFT, format_reset, model_of, shown_left};
+use super::{format_reset, limit_tone, model_of, shown_left, tone_index};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PanelLimits {
@@ -45,7 +45,10 @@ fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
         label: label.into(),
         left: format!("{left}% left").into(),
         kind: bar_kind(&bar.kind),
-        low: left <= LOW_LEFT,
+        tone: tone_index(limit_tone(
+            100.0 - bar.remaining_percent,
+            bar.time_left_percent,
+        )),
         remaining: bar.remaining_percent as f32,
         time_left: bar.time_left_percent as f32,
         resets: reset_label(bar, now).as_str().into(),

@@ -7,7 +7,7 @@ const RING_HALF_WIDTH: f32 = 0.5;
 const TANGENT_WINDOW: f32 = 3.0;
 const LIGHT_HALF_WIDTH: f32 = 1.0;
 const EDGE_HALF_WIDTH: f32 = 2.0;
-const ARC_MIN: u8 = 150;
+const ARC_MIN: u8 = 100;
 const DARK_EDGE_MAX: u8 = 0x80;
 
 const MARK_RINGS: [(&str, bool, f32); 3] = [

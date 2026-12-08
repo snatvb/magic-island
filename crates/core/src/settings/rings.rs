@@ -13,7 +13,9 @@ const WHITE: Rgb = rgb(0xFFFFFF);
 const SILVER: Rgb = rgb(0x98989F);
 const SLATE: Rgb = rgb(0x636366);
 const MINT: Rgb = rgb(0x30D158);
-const YELLOW: Rgb = rgb(0xFFD60A);
+const DEEP_MINT: Rgb = rgb(0x218E3C);
+const ORANGE: Rgb = rgb(0xFF9F0A);
+const DEEP_ORANGE: Rgb = rgb(0xAD6C07);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RingStyle {
@@ -46,9 +48,9 @@ pub struct RingColors {
 
 pub const DEFAULT_RING_COLORS: RingColors = RingColors {
     outer_on_pace: MINT,
-    outer_over_pace: YELLOW,
-    inner_on_pace: MINT,
-    inner_over_pace: YELLOW,
+    outer_over_pace: ORANGE,
+    inner_on_pace: DEEP_MINT,
+    inner_over_pace: DEEP_ORANGE,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,9 +69,9 @@ const DEFAULT_PALETTE: RingPaletteColors = RingPaletteColors {
     outer_calm: WHITE,
     inner_calm: SILVER,
     outer_on_pace: MINT,
-    outer_over_pace: YELLOW,
-    inner_on_pace: MINT,
-    inner_over_pace: YELLOW,
+    outer_over_pace: ORANGE,
+    inner_on_pace: DEEP_MINT,
+    inner_over_pace: DEEP_ORANGE,
     track: rgb(0x2C2C2E),
     mark: rgb(0xF2F2F7),
 };

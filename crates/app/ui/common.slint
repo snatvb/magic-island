@@ -23,6 +23,36 @@ export global Theme {
     out property <duration> press-time: 100ms;
 }
 
+export global LimitInk {
+    out property <float> base-shade: 1;
+    out property <float> second-shade: 0.84;
+    out property <float> deep-shade: 0.68;
+    public pure function tone-color(tone: int) -> color {
+        if (tone == 2) {
+            return Theme.red;
+        }
+        if (tone == 1) {
+            return Theme.yellow;
+        }
+        if (tone == 4) {
+            return Theme.orange;
+        }
+        return Theme.green;
+    }
+    public pure function shade(kind: int) -> float {
+        if (kind == 2) {
+            return root.second-shade;
+        }
+        if (kind == 1 || kind == 3) {
+            return root.deep-shade;
+        }
+        return root.base-shade;
+    }
+    public pure function fill(tone: int, kind: int) -> color {
+        return LimitInk.tone-color(tone).mix(Theme.ground, LimitInk.shade(kind));
+    }
+}
+
 export component Spinner inherits Rectangle {
     width: 16px;
     height: 16px;
@@ -89,6 +119,7 @@ export component RefreshIcon inherits Rectangle {
 }
 
 component OverrunStripes inherits Rectangle {
+    in property <color> ink;
     property <length> period: 8px;
     property <length> stripe: 3px;
     property <float> rise: root.height / 1px;
@@ -99,7 +130,7 @@ component OverrunStripes inherits Rectangle {
         height: root.height;
         viewbox-width: self.width / 1px;
         viewbox-height: root.rise;
-        fill: Theme.red;
+        fill: root.ink;
         commands: "M 0 \{root.rise} L \{root.run} \{root.rise} L \{root.rise + root.run} 0 L \{root.rise} 0 Z";
     }
 }
@@ -107,6 +138,7 @@ component OverrunStripes inherits Rectangle {
 export component OverrunBand inherits Rectangle {
     in property <float> filled;
     in property <float> due;
+    in property <color> ink;
     band := Rectangle {
         x: root.width * root.filled;
         width: root.width * max(clamp(root.due, 0, 1) - root.filled, 0);
@@ -115,6 +147,7 @@ export component OverrunBand inherits Rectangle {
             x: -band.x;
             width: root.width;
             height: root.height;
+            ink: root.ink;
         }
     }
 }

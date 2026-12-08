@@ -25,8 +25,8 @@ apps.
 - **Agents:** Claude Code (with subagents), OpenCode, T3 Code.
 - **Money:** built-in model prices, or your own per model (long-context tier too). Choose the period the island sums:
   today, last 24 hours, 7 days or 30 days.
-- **Limits:** Claude 5-hour and weekly limits as rings, with an optional time mark that turns the ring green while
-  you spend slower than time passes and yellow when faster.
+- **Limits:** Claude 5-hour and weekly limits as rings and bars, coloured by risk: green on pace, yellow when little
+  is left, orange when you spend faster than time passes, red under 10 %.
 - **Looks:** island size, any system font, ring colours.
 - **Move it:** hold **Ctrl** (on a Mac **Ctrl** or **⌘**) and drag the island. It snaps to the corners and edges
   of any monitor. On a Mac, **Settings › Island position** can put it in the menu bar instead.

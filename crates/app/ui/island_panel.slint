@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, OverrunBand, RefreshIcon } from "common.slint";
+import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon } from "common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
@@ -62,7 +62,7 @@ component BarText inherits HorizontalLayout {
 component LimitBar inherits Rectangle {
     in property <BarView> bar;
     height: 16px;
-    property <color> fill-color: root.bar.low ? Theme.red : root.bar.kind == 0 ? Theme.orange : root.bar.kind == 1 || root.bar.kind == 3 ? Theme.purple : Theme.purple-light;
+    property <color> fill-color: LimitInk.fill(root.bar.tone, root.bar.kind);
     property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
     HorizontalLayout {
         spacing: 8px;
@@ -79,6 +79,7 @@ component LimitBar inherits Rectangle {
             OverrunBand {
                 filled: root.filled;
                 due: root.bar.time-left / 100;
+                ink: root.fill-color;
             }
             Rectangle {
                 property <length> core: max(2phx, Math.round(2px / 1phx) * 1phx);

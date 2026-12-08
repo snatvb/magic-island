@@ -1446,7 +1446,7 @@ fn spinner_pixels_in_ring_box(island: &IslandWindow, has_inner: bool) -> usize {
 #[cfg(not(target_os = "macos"))]
 const REVIEWED_RING_HASHES: [u64; 6] = [
     9581221551128512695,
-    12522216949780266969,
+    7900559581390480391,
     103765878657306444,
     11067685004495260054,
     296230036905863138,
@@ -1993,6 +1993,121 @@ fn the_inner_ring_spins_with_the_outer_one_while_the_limits_refresh() {
     assert!(spinner > 0, "no spinner on the inner ring while refreshing");
 }
 
+fn count_hue(
+    sample: &RingSample,
+    band: (f32, f32),
+    from: f32,
+    to: f32,
+    colour: (u8, u8, u8),
+) -> usize {
+    sample
+        .points()
+        .iter()
+        .filter(|point| {
+            point.radius >= band.0
+                && point.radius < band.1
+                && point.angle >= from
+                && point.angle <= to
+        })
+        .filter(|point| {
+            let pixel = sample.at(point);
+            pixel.r.abs_diff(colour.0) <= 8
+                && pixel.g.abs_diff(colour.1) <= 8
+                && pixel.b.abs_diff(colour.2) <= 8
+        })
+        .count()
+}
+
+fn band_pixels(sample: &RingSample, band: (f32, f32)) -> Vec<slint::Rgb8Pixel> {
+    sample
+        .points()
+        .iter()
+        .filter(|point| point.radius >= band.0 && point.radius < band.1)
+        .map(|point| sample.at(point))
+        .collect()
+}
+
+#[test]
+fn the_ring_wedges_the_overrun_between_the_mark_and_the_arc() {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let view = mark_render_view(LimitRingMode::Both);
+    let blended_outer = (139, 96, 30);
+    let blended_inner = (102, 73, 28);
+    let overrun = draw_ring(&island, &view, 1.0, Some(10.0), Some(40.0), 4, false);
+    assert!(
+        count_hue(&overrun, (8.5, 10.5), 273.0, 321.0, blended_outer) >= 8,
+        "no translucent band between the outer mark at 270 degrees and the arc end at 324 degrees"
+    );
+    assert!(
+        count_hue(&overrun, (4.2, 5.8), 41.0, 210.0, blended_inner) >= 10,
+        "no translucent band between the inner mark at 36 degrees and the arc end at 216 degrees"
+    );
+    let on_pace = draw_ring(&island, &view, 1.0, Some(40.0), Some(95.0), 3, false);
+    assert_eq!(
+        count_hue(&on_pace, (8.5, 10.5), 12.0, 200.0, (46, 118, 65)),
+        0,
+        "the band covered track the limit has not spent ahead of its mark"
+    );
+    let refreshing = draw_ring(&island, &view, 1.0, Some(10.0), Some(40.0), 4, true);
+    assert_eq!(
+        count_hue(&refreshing, (8.5, 10.5), 273.0, 321.0, blended_outer),
+        0,
+        "the band stayed on the ring while it refreshes"
+    );
+    let unmarked = draw_ring(
+        &island,
+        &idle_view(LimitRingMode::Both, LimitRings::default()),
+        1.0,
+        Some(10.0),
+        Some(40.0),
+        4,
+        false,
+    );
+    assert_eq!(
+        count_hue(&unmarked, (8.5, 10.5), 273.0, 321.0, blended_outer),
+        0,
+        "the band was drawn without a time mark"
+    );
+    let wide = draw_ring(&island, &view, 1.0, Some(95.0), Some(30.0), 4, false);
+    assert!(
+        count_hue(&wide, (4.2, 5.8), 41.0, 245.0, blended_inner) >= 20,
+        "the band over a quarter past its mark took the short way around"
+    );
+}
+
+#[test]
+fn the_inner_ring_darkens_the_risk_colours_of_warning_and_danger() {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let view = idle_view(LimitRingMode::Both, LimitRings::default());
+    let cases = [
+        (1, (0xAD, 0x92, 0x07), (0xFF, 0xD6, 0x0A)),
+        (2, (0xAD, 0x2F, 0x27), (0xFF, 0x45, 0x3A)),
+    ];
+    for (tone, deepened, plain) in cases {
+        let sample = draw_ring(&island, &view, 1.0, Some(50.0), Some(50.0), tone, false);
+        let inner = inner_band_pixels(&sample);
+        assert!(
+            inner.iter().any(|pixel| pixel.r.abs_diff(deepened.0) <= 8
+                && pixel.g.abs_diff(deepened.1) <= 8
+                && pixel.b.abs_diff(deepened.2) <= 8),
+            "tone {tone} on the inner ring never reaches {deepened:?}"
+        );
+        assert!(
+            inner.iter().all(|pixel| pixel.r <= 200),
+            "tone {tone} still paints the inner ring with the plain outer colour {plain:?}"
+        );
+        let outer = band_pixels(&sample, (8.5, 10.5));
+        assert!(
+            outer.iter().any(|pixel| pixel.r.abs_diff(plain.0) <= 8
+                && pixel.g.abs_diff(plain.1) <= 8
+                && pixel.b.abs_diff(plain.2) <= 8),
+            "tone {tone} on the outer ring is not the plain {plain:?}"
+        );
+    }
+}
+
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
@@ -2131,16 +2246,16 @@ fn ring_box_pixels(
     draw_ring(island, view, scale, outer, inner, 0, false).box_pixels()
 }
 
-fn arc_cover(arc: &RingSample, track: &RingSample, point: &RingPoint) -> f32 {
+fn arc_cover(arc: &RingSample, track: &RingSample, point: &RingPoint, ink_red: u8) -> f32 {
     let base = f32::from(track.at(point).r);
-    ((f32::from(arc.at(point).r) - base) / (255.0 - base)).clamp(0.0, 1.0)
+    ((f32::from(arc.at(point).r) - base) / (f32::from(ink_red) - base)).clamp(0.0, 1.0)
 }
 
 fn track_cover(track: &RingSample, point: &RingPoint) -> f32 {
     (f32::from(track.at(point).r) / TRACK_R).min(1.0)
 }
 
-fn arc_fit(arc: &RingSample, track: &RingSample, band: (f32, f32)) -> (usize, usize) {
+fn arc_fit(arc: &RingSample, track: &RingSample, band: (f32, f32), ink_red: u8) -> (usize, usize) {
     let (mut overflow, mut uncovered) = (0, 0);
     for point in arc.points() {
         if point.radius < band.0 - 1.0 || point.radius >= band.1 + 1.0 {
@@ -2149,7 +2264,7 @@ fn arc_fit(arc: &RingSample, track: &RingSample, band: (f32, f32)) -> (usize, us
         if point.angle <= 105.0 || point.angle >= 345.0 {
             continue;
         }
-        let a = arc_cover(arc, track, &point);
+        let a = arc_cover(arc, track, &point, ink_red);
         let t = track_cover(track, &point);
         if a > 0.1 && t < 0.02 {
             overflow += 1;
@@ -2202,12 +2317,12 @@ fn arcs_stay_on_their_tracks_at_every_window_scale() {
             scale,
             2,
         );
-        for (label, arc, track, band) in [
-            ("outer", &both_arcs, &both_tracks, (8.0, 11.0)),
-            ("inner", &both_arcs, &both_tracks, (4.0, 7.0)),
-            ("single", &single_arc, &single_tracks, (6.0, 9.0)),
+        for (label, arc, track, band, ink_red) in [
+            ("outer", &both_arcs, &both_tracks, (8.0, 11.0), 255),
+            ("inner", &both_arcs, &both_tracks, (4.0, 7.0), 173),
+            ("single", &single_arc, &single_tracks, (6.0, 9.0), 255),
         ] {
-            let (overflow, uncovered) = arc_fit(arc, track, band);
+            let (overflow, uncovered) = arc_fit(arc, track, band, ink_red);
             report.push((scale, label, overflow, uncovered));
         }
     }
@@ -2729,22 +2844,22 @@ fn bar_marker_rows_showing_fill(time_left: f64) -> usize {
     );
     show_expanded(&island, &view);
     let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-    let orange =
-        |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g > 100 && pixel.g < 190 && pixel.b < 90;
+    let fill =
+        |pixel: &slint::Rgb8Pixel| pixel.r < 90 && pixel.g > 150 && pixel.g < 230 && pixel.b < 120;
     let rows: Vec<usize> = (0..200)
-        .filter(|y| (0..640).filter(|x| orange(&buffer[y * 640 + x])).count() > 100)
+        .filter(|y| (0..640).filter(|x| fill(&buffer[y * 640 + x])).count() > 100)
         .collect();
     let (top, bottom) = (rows[0], rows[rows.len() - 1]);
     let dark = |pixel: &slint::Rgb8Pixel| pixel.r.max(pixel.g).max(pixel.b) < 40;
     let border = (1..639)
         .find(|x| {
             dark(&buffer[(top + 1) * 640 + x])
-                && orange(&buffer[(top + 1) * 640 + x - 1])
+                && fill(&buffer[(top + 1) * 640 + x - 1])
                 && dark(&buffer[(bottom - 1) * 640 + x])
         })
         .expect("the time marker's dark edge on the bar");
     (top + 1..bottom)
-        .filter(|y| orange(&buffer[y * 640 + border]))
+        .filter(|y| fill(&buffer[y * 640 + border]))
         .count()
 }
 
@@ -2779,15 +2894,15 @@ fn the_bar_label_has_a_dark_outline_against_the_fill() {
     );
     show_expanded(&island, &view);
     let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-    let orange =
-        |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g > 100 && pixel.g < 190 && pixel.b < 90;
+    let fill =
+        |pixel: &slint::Rgb8Pixel| pixel.r < 90 && pixel.g > 150 && pixel.g < 230 && pixel.b < 120;
     let white = |pixel: &slint::Rgb8Pixel| pixel.r.min(pixel.g).min(pixel.b) > 230;
     let rows: Vec<usize> = (0..200)
-        .filter(|y| (0..640).filter(|x| orange(&buffer[y * 640 + x])).count() > 100)
+        .filter(|y| (0..640).filter(|x| fill(&buffer[y * 640 + x])).count() > 100)
         .collect();
     let row = &buffer[((rows[0] + rows[rows.len() - 1]) / 2) * 640..][..640];
     let bar_left = (0..640)
-        .find(|&x| orange(&row[x]))
+        .find(|&x| fill(&row[x]))
         .expect("the fill in the middle row");
     let glyph_left = (bar_left..640)
         .find(|&x| white(&row[x]))
@@ -2800,6 +2915,41 @@ fn the_bar_label_has_a_dark_outline_against_the_fill() {
     assert!(
         darkest_left_of_glyph < 110,
         "the label edge meets the fill without a dark outline: the darkest pixel beside it peaks at {darkest_left_of_glyph}"
+    );
+}
+
+fn island_bar_orange_pixels(time_left: f64) -> usize {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island.set_expansion(1.0);
+    let view = expanded(
+        Vec::new(),
+        vec![limit_bar(
+            LimitKind::FiveHour,
+            40.0,
+            time_left,
+            "2026-11-25T09:05:00Z",
+        )],
+    );
+    show_expanded(&island, &view);
+    let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+    let orange = |pixel: &slint::Rgb8Pixel| {
+        pixel.r.abs_diff(0xFF) <= 8 && pixel.g.abs_diff(0x9F) <= 8 && pixel.b.abs_diff(0x0A) <= 8
+    };
+    buffer.iter().filter(|pixel| orange(pixel)).count()
+}
+
+#[test]
+fn the_island_bar_hatches_the_overrun_in_its_own_colour() {
+    let barely_behind = island_bar_orange_pixels(41.0);
+    let far_behind = island_bar_orange_pixels(90.0);
+    assert!(
+        barely_behind > 100,
+        "the over-pace 5 h fill is not orange: {barely_behind} orange pixels"
+    );
+    assert!(
+        far_behind > barely_behind + 50,
+        "the overrun from 40 % to 90 % shows no orange stripes: {far_behind} against {barely_behind}"
     );
 }
 
@@ -2831,21 +2981,16 @@ fn bar_marker_runs(scale: f32, time_left: f64) -> MarkerRuns {
     show_expanded(&island, &view);
     let (width, height) = ((640.0 * scale) as usize, (200.0 * scale) as usize);
     let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, height as u32);
-    let orange =
-        |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g > 100 && pixel.g < 190 && pixel.b < 90;
+    let fill =
+        |pixel: &slint::Rgb8Pixel| pixel.r < 90 && pixel.g > 150 && pixel.g < 230 && pixel.b < 120;
     let white = |pixel: &slint::Rgb8Pixel| pixel.r.min(pixel.g).min(pixel.b) > 230;
     let dark = |pixel: &slint::Rgb8Pixel| pixel.r.max(pixel.g).max(pixel.b) < 25;
     let top = (0..height)
-        .find(|y| {
-            (0..width)
-                .filter(|x| orange(&buffer[y * width + x]))
-                .count()
-                > 100
-        })
-        .expect("the orange fill of the bar");
+        .find(|y| (0..width).filter(|x| fill(&buffer[y * width + x])).count() > 100)
+        .expect("the green fill of the bar");
     let row = &buffer[(top + 1) * width..][..width];
     let first_white = (1..width)
-        .find(|&x| white(&row[x]) && !orange(&row[x - 1]))
+        .find(|&x| white(&row[x]) && !fill(&row[x - 1]))
         .expect("the white core of the marker");
     let left_border = row[..first_white]
         .iter()

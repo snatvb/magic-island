@@ -1,12 +1,12 @@
-import { Theme } from "common.slint";
+import { Theme, LimitInk } from "common.slint";
 
 export global RingPalette {
     in-out property <color> outer-calm: #ffffff;
     in-out property <color> inner-calm: #98989f;
     in-out property <color> outer-on-pace: #30d158;
-    in-out property <color> outer-over-pace: #ffd60a;
-    in-out property <color> inner-on-pace: #30d158;
-    in-out property <color> inner-over-pace: #ffd60a;
+    in-out property <color> outer-over-pace: #ff9f0a;
+    in-out property <color> inner-on-pace: #218e3c;
+    in-out property <color> inner-over-pace: #ad6c07;
     in-out property <color> track: #2c2c2e;
     in-out property <color> mark: #f2f2f7;
 }
@@ -40,7 +40,7 @@ export component Ring inherits Rectangle {
     property <bool> outer-full: root.fraction >= 1 - root.stroke / (2 * 3.14159 * root.outer-radius);
     property <bool> inner-full: root.inner-fraction >= 1 - root.stroke / (2 * 3.14159 * root.inner-radius);
     property <color> outer-ink: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : root.tone == 3 ? RingPalette.outer-on-pace : root.tone == 4 ? RingPalette.outer-over-pace : RingPalette.outer-calm;
-    property <color> inner-ink: root.inner-tone == 2 ? Theme.red : root.inner-tone == 1 ? Theme.yellow : root.inner-tone == 3 ? RingPalette.inner-on-pace : root.inner-tone == 4 ? RingPalette.inner-over-pace : RingPalette.inner-calm;
+    property <color> inner-ink: root.inner-tone == 2 ? Theme.red.mix(Theme.ground, LimitInk.deep-shade) : root.inner-tone == 1 ? Theme.yellow.mix(Theme.ground, LimitInk.deep-shade) : root.inner-tone == 3 ? RingPalette.inner-on-pace : root.inner-tone == 4 ? RingPalette.inner-over-pace : RingPalette.inner-calm;
     property <float> fraction: clamp(root.left / 100, 0, 0.9999);
     property <float> inner-fraction: clamp(root.inner-left / 100, 0, 0.9999);
     property <angle> spent: (1 - root.fraction) * 360deg;
@@ -63,6 +63,46 @@ export component Ring inherits Rectangle {
         border-radius: self.width / 2;
         border-width: root.stroke * 1px;
         border-color: RingPalette.track;
+    }
+    if root.known && root.mark-known && !root.refreshing && root.left < root.mark : Path {
+        width: 100%;
+        height: 100%;
+        fit: preserve;
+        stroke: root.outer-ink.with-alpha(0.45);
+        stroke-width: root.stroke * 1px;
+        stroke-line-cap: butt;
+        MoveTo {
+            x: root.centre + root.outer-radius * Math.sin(root.mark-angle);
+            y: root.centre - root.outer-radius * Math.cos(root.mark-angle);
+        }
+        ArcTo {
+            x: root.centre + root.outer-radius * Math.sin(root.spent);
+            y: root.centre - root.outer-radius * Math.cos(root.spent);
+            radius-x: root.outer-radius;
+            radius-y: root.outer-radius;
+            sweep: true;
+            large-arc: root.spent - root.mark-angle > 180deg;
+        }
+    }
+    if root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing && root.inner-left < root.inner-mark : Path {
+        width: 100%;
+        height: 100%;
+        fit: preserve;
+        stroke: root.inner-ink.with-alpha(0.45);
+        stroke-width: root.stroke * 1px;
+        stroke-line-cap: butt;
+        MoveTo {
+            x: root.centre + root.inner-radius * Math.sin(root.inner-mark-angle);
+            y: root.centre - root.inner-radius * Math.cos(root.inner-mark-angle);
+        }
+        ArcTo {
+            x: root.centre + root.inner-radius * Math.sin(root.inner-spent);
+            y: root.centre - root.inner-radius * Math.cos(root.inner-spent);
+            radius-x: root.inner-radius;
+            radius-y: root.inner-radius;
+            sweep: true;
+            large-arc: root.inner-spent - root.inner-mark-angle > 180deg;
+        }
     }
     if root.known && root.outer-full && !root.refreshing : Rectangle {
         x: (root.centre - root.outer-radius - root.stroke / 2) * 1px;

@@ -41,7 +41,7 @@ fn the_strip_shows_one_compact_item_per_limit_bar() {
     assert_eq!(five.left_line, "89 % left · +11 % in 26m");
     assert_eq!(five.remaining, 89.0);
     assert_eq!(five.time_left, 25.0);
-    assert!(!five.low);
+    assert_eq!(five.tone, 3);
     assert_eq!(limits.row_data(1).expect("the week item").name, "Week");
     let model = limits.row_data(2).expect("the model week item");
     assert_eq!(model.name, "Week · Fable");
@@ -57,7 +57,7 @@ fn a_new_snapshot_updates_the_limits_of_the_open_window() {
     push_limits(&handle, &drained, clock());
     let five = strip_limits(&window, 0).row_data(0).expect("the 5 h item");
     assert_eq!(five.left_line, "8 % left · +92 % in 1h 5m");
-    assert!(five.low, "8 % left must read as low");
+    assert_eq!(five.tone, 2, "8 % left must read as danger");
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
     let five_hour_bar = (110..180)
         .find(|&y| {
             let pixel = &buffer[y * (560 + SIDEBAR) + SIDEBAR + 24];
-            pixel.r > 200 && pixel.g > 100 && pixel.b < 90
+            pixel.r < 90 && pixel.g > 150 && pixel.b < 120
         })
         .expect("no 5 h bar in the strip");
     let row = five_hour_bar + 2;
@@ -263,8 +263,26 @@ fn a_row_of_four_bars_narrows_every_row_to_quarters() {
     assert_one_width(&rows);
 }
 
+fn strip_rows(buffer: &[slint::Rgb8Pixel], width: usize) -> Vec<(usize, usize, usize)> {
+    let mut rows: Vec<(usize, usize, usize)> = Vec::new();
+    let mut previous_had_bars = false;
+    for y in 100..400 {
+        let has_bars = !bar_runs(buffer, width, y).is_empty();
+        if has_bars && !previous_had_bars {
+            let below = bar_runs(buffer, width, y + 2).first().copied();
+            rows.extend(below.map(|(first, last)| (y + 2, first, last)));
+        }
+        previous_had_bars = has_bars;
+    }
+    rows
+}
+
+fn hue_close(pixel: &slint::Rgb8Pixel, (r, g, b): (u8, u8, u8)) -> bool {
+    pixel.r.abs_diff(r) <= 8 && pixel.g.abs_diff(g) <= 8 && pixel.b.abs_diff(b) <= 8
+}
+
 #[test]
-fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_red() {
+fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_its_tone() {
     let overrun = vec![LimitGroup::new(
         Provider::Claude,
         vec![bar(LimitKind::SevenDay, 40.0, 90.0, "2026-12-08T12:00:00Z")],
@@ -273,10 +291,55 @@ fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_red() {
     state(&window).set_loading(false);
     let width = 712 + SIDEBAR;
     let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
-    let red = |pixel: &slint::Rgb8Pixel| pixel.r > 200 && pixel.g < 100 && pixel.b < 100;
-    let hatched = (100..400).any(|y| (SIDEBAR..width).any(|x| red(&buffer[y * width + x])));
+    let rows = strip_rows(&buffer, width);
+    let (row, left, right) = *rows.first().expect("a bar in the strip");
+    let span = right - left;
+    let deep_orange = (0xAD, 0x6C, 0x07);
+    let fill: usize = (row..row + 6)
+        .flat_map(|y| (left + 5..left + span * 3 / 10).map(move |x| (y, x)))
+        .filter(|(y, x)| hue_close(&buffer[y * width + x], deep_orange))
+        .count();
     assert!(
-        hatched,
-        "the overrun between 40 % and 90 % shows no red stripes"
+        fill > 20,
+        "the 7 d fill is not drawn in its deep orange {deep_orange:?}"
+    );
+    let band: usize = (row..row + 6)
+        .flat_map(|y| (left + span / 2..left + span * 85 / 100).map(move |x| (y, x)))
+        .filter(|(y, x)| hue_close(&buffer[y * width + x], deep_orange))
+        .count();
+    assert!(
+        band > 10,
+        "the overrun between 40 % and 90 % shows no stripes in the bar's own colour"
+    );
+    let red = (0..700)
+        .flat_map(|y| (SIDEBAR..width).map(move |x| (y, x)))
+        .filter(|(y, x)| hue_close(&buffer[y * width + x], (0xFF, 0x45, 0x3A)))
+        .count();
+    assert_eq!(red, 0, "the strip still hatches the overrun in plain red");
+}
+
+#[test]
+fn the_strip_shades_the_longer_windows_below_the_five_hour_one() {
+    let (window, _) = window_with_limits(&limit_groups());
+    state(&window).set_loading(false);
+    let width = 712 + SIDEBAR;
+    let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
+    let count = |colour: (u8, u8, u8)| {
+        (100..200)
+            .flat_map(|y| (SIDEBAR..width).map(move |x| (y, x)))
+            .filter(|(y, x)| hue_close(&buffer[y * width + x], colour))
+            .count()
+    };
+    assert!(
+        count((0x30, 0xD1, 0x58)) > 20,
+        "the 5 h fill does not carry the plain on-pace green"
+    );
+    assert!(
+        count((0x21, 0x8E, 0x3C)) > 20,
+        "the 7 d fill is not the deepened on-pace green"
+    );
+    assert!(
+        count((0x28, 0xB0, 0x4A)) > 20,
+        "the model week fill is not the halfway shade"
     );
 }

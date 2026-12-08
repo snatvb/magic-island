@@ -5,7 +5,7 @@ use slint::SharedString;
 
 use super::limit_name::limit_name;
 use super::{UsageHandle, model, state};
-use crate::bridge::{LOW_LEFT, bar_kind, reset_label, shown_left};
+use crate::bridge::{bar_kind, limit_tone, reset_label, shown_left, tone_index};
 use crate::{AppWindow, UsageLimit, UsageLimitGroup};
 
 #[derive(Clone, Default)]
@@ -79,7 +79,10 @@ fn limit_row(bar: &LimitBar, now: DateTime<Utc>) -> UsageLimit {
         remaining: bar.remaining_percent as f32,
         time_left: bar.time_left_percent as f32,
         kind: bar_kind(&bar.kind),
-        low: left <= LOW_LEFT,
+        tone: tone_index(limit_tone(
+            100.0 - bar.remaining_percent,
+            bar.time_left_percent,
+        )),
     }
 }
 

@@ -16,7 +16,7 @@ pub struct RingView {
     pub mark_percent: Option<f64>,
 }
 
-pub(crate) const LOW_LEFT: f64 = 10.0;
+const LOW_LEFT: f64 = 10.0;
 const WARNING_LEFT: f64 = 30.0;
 
 pub fn shown_left(used_percent: f64) -> f64 {
@@ -39,24 +39,28 @@ pub fn ring_view(used_percent: f64) -> RingView {
     }
 }
 
-pub fn ring_marked(ring: &LimitRing) -> RingView {
-    let base = ring_view(ring.used_percent);
-    let mark_percent = shown_mark(ring.time_left_percent);
-    RingView {
-        tone: match base.tone {
-            RingTone::Calm => pace_tone(base.left_percent, mark_percent),
-            low_limit => low_limit,
-        },
-        mark_percent,
-        ..base
+pub fn limit_tone(used_percent: f64, time_left_percent: f64) -> RingTone {
+    let mark = shown_mark(time_left_percent);
+    if shown_left(used_percent) <= LOW_LEFT {
+        return RingTone::Danger;
     }
+    if mark.is_some_and(|mark| (100.0 - used_percent).clamp(0.0, 100.0) < mark) {
+        return RingTone::OverPace;
+    }
+    if shown_left(used_percent) <= WARNING_LEFT {
+        return RingTone::Warning;
+    }
+    if mark.is_some() {
+        return RingTone::OnPace;
+    }
+    RingTone::Calm
 }
 
-fn pace_tone(left: f64, mark_percent: Option<f64>) -> RingTone {
-    match mark_percent {
-        Some(mark) if left >= mark => RingTone::OnPace,
-        Some(_) => RingTone::OverPace,
-        None => RingTone::Calm,
+pub fn ring_marked(ring: &LimitRing) -> RingView {
+    RingView {
+        tone: limit_tone(ring.used_percent, ring.time_left_percent),
+        mark_percent: shown_mark(ring.time_left_percent),
+        ..ring_view(ring.used_percent)
     }
 }
 
@@ -66,7 +70,7 @@ fn shown_mark(time_left_percent: f64) -> Option<f64> {
         .then_some(time_left_percent)
 }
 
-pub(super) fn tone_index(tone: RingTone) -> i32 {
+pub(crate) fn tone_index(tone: RingTone) -> i32 {
     match tone {
         RingTone::Calm => 0,
         RingTone::Warning => 1,
@@ -94,8 +98,8 @@ mod tests {
         let cases = [
             (91.0, 50.0, RingTone::Danger),
             (90.0, 5.0, RingTone::Danger),
-            (89.0, 50.0, RingTone::Warning),
-            (70.0, 50.0, RingTone::Warning),
+            (89.0, 50.0, RingTone::OverPace),
+            (70.0, 50.0, RingTone::OverPace),
             (69.0, 31.0, RingTone::OnPace),
             (69.0, 32.0, RingTone::OverPace),
             (40.0, 50.0, RingTone::OnPace),
@@ -106,6 +110,38 @@ mod tests {
         for (used_percent, time_left_percent, tone) in cases {
             assert_eq!(
                 ring_marked(&limit_ring(used_percent, time_left_percent)).tone,
+                tone,
+                "used {used_percent}%, time left {time_left_percent}%",
+            );
+        }
+    }
+
+    #[test]
+    fn limit_tone_orders_danger_over_over_pace_over_warning() {
+        let cases = [
+            (91.0, 5.0, RingTone::Danger),
+            (90.0, 95.0, RingTone::Danger),
+            (99.6, 90.0, RingTone::Danger),
+            (100.0, 0.0, RingTone::Danger),
+            (89.6, 3.0, RingTone::Danger),
+            (89.0, 95.0, RingTone::OverPace),
+            (70.0, 50.0, RingTone::OverPace),
+            (75.0, 88.0, RingTone::OverPace),
+            (69.4, 30.9, RingTone::OverPace),
+            (69.4, 30.5, RingTone::OnPace),
+            (69.0, 31.0, RingTone::OnPace),
+            (60.0, 30.0, RingTone::OnPace),
+            (31.0, 5.0, RingTone::OnPace),
+            (80.0, 20.0, RingTone::Warning),
+            (85.0, 3.0, RingTone::Warning),
+            (89.4, 3.0, RingTone::Warning),
+            (40.0, 100.0, RingTone::Calm),
+            (40.0, -1.0, RingTone::Calm),
+            (40.0, f64::NAN, RingTone::Calm),
+        ];
+        for (used_percent, time_left_percent, tone) in cases {
+            assert_eq!(
+                limit_tone(used_percent, time_left_percent),
                 tone,
                 "used {used_percent}%, time left {time_left_percent}%",
             );

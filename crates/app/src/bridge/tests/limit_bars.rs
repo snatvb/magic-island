@@ -78,7 +78,7 @@ fn a_bar_names_its_window_and_when_it_resets() {
             label: "5h".into(),
             left: "38% left".into(),
             kind: 0,
-            low: false,
+            tone: 4,
             remaining: 38.0,
             time_left: 55.0,
             resets: "2h 45m".into(),
@@ -100,7 +100,7 @@ fn a_seven_day_bar_names_its_window_and_when_it_resets() {
             label: "7d".into(),
             left: "77% left".into(),
             kind: 1,
-            low: false,
+            tone: 3,
             remaining: 77.0,
             time_left: 67.3,
             resets: "4d 18h".into(),
@@ -113,6 +113,16 @@ fn bar_with_remaining(remaining: f64) -> BarView {
         LimitKind::FiveHour,
         remaining,
         50.0,
+        "2026-11-25T09:05:00Z",
+    )])
+    .remove(0)
+}
+
+fn bar_with(remaining: f64, time_left: f64) -> BarView {
+    panel_bars(vec![limit_bar(
+        LimitKind::FiveHour,
+        remaining,
+        time_left,
         "2026-11-25T09:05:00Z",
     )])
     .remove(0)
@@ -132,17 +142,44 @@ fn an_overrun_bar_still_says_zero_percent_left() {
 
 #[test]
 fn a_bar_turns_red_from_ten_percent_left() {
-    assert!(!bar_with_remaining(10.6).low);
-    assert!(bar_with_remaining(10.0).low);
-    assert!(bar_with_remaining(0.0).low);
+    assert_eq!(bar_with(10.6, 5.0).tone, 1);
+    assert_eq!(bar_with(10.0, 5.0).tone, 2);
+    assert_eq!(bar_with(0.0, 5.0).tone, 2);
 }
 
 #[test]
 fn the_bar_label_and_its_colour_agree_on_the_rounded_value() {
-    assert_eq!(bar_with_remaining(10.4).left, "10% left");
-    assert!(bar_with_remaining(10.4).low);
-    assert_eq!(bar_with_remaining(10.6).left, "11% left");
-    assert!(!bar_with_remaining(10.6).low);
+    let almost = bar_with(10.4, 5.0);
+    assert_eq!(almost.left, "10% left");
+    assert_eq!(almost.tone, 2);
+    let past = bar_with(10.6, 5.0);
+    assert_eq!(past.left, "11% left");
+    assert_eq!(past.tone, 1);
+}
+
+#[test]
+fn every_bar_tone_follows_the_risk_ladder() {
+    let cases = [
+        (89.0, 25.0, 3),
+        (40.0, 90.0, 4),
+        (25.0, 60.0, 4),
+        (10.0, 5.0, 2),
+        (10.4, 5.0, 2),
+        (10.5, 5.0, 1),
+        (25.0, 20.0, 1),
+        (30.6, 20.0, 3),
+        (60.0, 100.0, 0),
+        (60.0, -1.0, 0),
+        (60.0, 0.0, 3),
+        (0.0, -1.0, 2),
+    ];
+    for (remaining, time_left, tone) in cases {
+        assert_eq!(
+            bar_with(remaining, time_left).tone,
+            tone,
+            "{remaining} % left of the time left {time_left} %",
+        );
+    }
 }
 
 #[test]
