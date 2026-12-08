@@ -316,6 +316,25 @@ impl Choice for UpdateCheck {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Prerelease,
+}
+
+impl Choice for UpdateChannel {
+    const ALL: &'static [Self] = &[UpdateChannel::Stable, UpdateChannel::Prerelease];
+    const LABELS: &'static [&'static str] = &["Stable", "Pre-release"];
+
+    fn word(self) -> &'static str {
+        match self {
+            UpdateChannel::Stable => "stable",
+            UpdateChannel::Prerelease => "prerelease",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IslandSpeedMode {
     #[default]

@@ -103,7 +103,7 @@ fn turning_the_speed_on_undims_the_three_speed_rows() {
     }
 }
 
-const PINNED_REFRESH: [(&str, Refresh); 13] = [
+const PINNED_REFRESH: [(&str, Refresh); 14] = [
     ("period", Refresh::Rebuild),
     ("share_rings", Refresh::Redraw),
     ("share_period", Refresh::Redraw),
@@ -114,6 +114,7 @@ const PINNED_REFRESH: [(&str, Refresh); 13] = [
     ("share_window", Refresh::RedrawAndRebuild),
     ("time_mark", Refresh::Redraw),
     ("check_updates", Refresh::Redraw),
+    ("update_channel", Refresh::Redraw),
     ("island_speed_mode", Refresh::RedrawAndRebuild),
     ("island_speed_window", Refresh::Rebuild),
     ("row_speed_window", Refresh::Rebuild),

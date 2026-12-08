@@ -3,9 +3,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use magic_island_core::settings::{Settings, UpdateCheck};
+use magic_island_core::settings::{Settings, UpdateChannel, UpdateCheck};
 use magic_island_core::update::{
-    CheckError, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_latest, judge,
+    CheckError, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_newest, judge,
 };
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 
@@ -36,6 +36,7 @@ struct Shared {
 
 struct HubState {
     schedule: CheckSchedule,
+    channel: UpdateChannel,
     status: Option<UpdateStatus>,
     failures: FailureLog,
     checking: bool,
@@ -141,6 +142,7 @@ impl UpdateHub {
             shared: Arc::new(Shared {
                 state: Mutex::new(HubState {
                     schedule: CheckSchedule::new(Instant::now()),
+                    channel: UpdateChannel::default(),
                     status: None,
                     failures: FailureLog::default(),
                     checking: false,
@@ -227,8 +229,12 @@ impl UpdateHub {
         }
     }
 
-    fn tick(&self, now: Instant, enabled: bool) {
-        let due = lock_state(&self.shared).schedule.check_due(now, enabled);
+    fn tick(&self, now: Instant, channel: UpdateChannel, wanted: Option<UpdateChannel>) {
+        let due = {
+            let mut state = lock_state(&self.shared);
+            state.channel = channel;
+            state.schedule.check_due(now, wanted)
+        };
         if due {
             self.check_now();
         }
@@ -248,10 +254,11 @@ impl UpdateHub {
 
     fn start_fetch(&self) {
         let shared = Arc::clone(&self.shared);
+        let channel = lock_state(&self.shared).channel;
         let spawned = std::thread::Builder::new()
             .name("update-check".to_string())
             .spawn(move || {
-                let outcome = fetch_latest(platform::http_get);
+                let outcome = fetch_newest(channel, platform::http_get);
                 let _ = slint::invoke_from_event_loop(move || finish(&shared, outcome));
             });
         if let Err(error) = spawned {
@@ -269,10 +276,17 @@ pub fn start_ticks(hub: &UpdateHub, settings: Rc<RefCell<Settings>>) -> Timer {
     let timer = Timer::default();
     let hub = hub.clone();
     timer.start(TimerMode::Repeated, TICK_EVERY, move || {
-        let enabled = settings.borrow().check_updates == UpdateCheck::On;
-        hub.tick(Instant::now(), enabled);
+        let (channel, wanted) = {
+            let settings = settings.borrow();
+            (settings.update_channel, wanted_channel(&settings))
+        };
+        hub.tick(Instant::now(), channel, wanted);
     });
     timer
+}
+
+fn wanted_channel(settings: &Settings) -> Option<UpdateChannel> {
+    (settings.check_updates == UpdateCheck::On).then_some(settings.update_channel)
 }
 
 fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {

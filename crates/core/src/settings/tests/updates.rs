@@ -34,3 +34,37 @@ fn the_update_check_round_trips_through_its_stored_key() {
         assert_eq!(Settings::from_toml(&text).unwrap().check_updates, choice);
     }
 }
+
+#[test]
+fn the_update_channel_is_stable_unless_the_file_picks_pre_release() {
+    assert_eq!(Settings::default().update_channel, UpdateChannel::Stable);
+    let cases = [
+        ("", UpdateChannel::Stable),
+        ("update_channel = \"prerelease\"", UpdateChannel::Prerelease),
+        ("update_channel = \"sometimes\"", UpdateChannel::Stable),
+    ];
+    for (text, expected) in cases {
+        let settings = Settings::from_toml(text).expect("the channel never breaks the file");
+        assert_eq!(settings.update_channel, expected, "{text}");
+    }
+}
+
+#[test]
+fn the_update_channel_round_trips_through_its_stored_key() {
+    for (word, choice) in [
+        ("stable", UpdateChannel::Stable),
+        ("prerelease", UpdateChannel::Prerelease),
+    ] {
+        let text = with_choice_index(
+            &Settings::default().to_toml(),
+            &UPDATE_CHANNEL,
+            choice.index(),
+        )
+        .expect("a valid settings file takes the update channel");
+        assert!(
+            text.contains(&format!("update_channel = \"{word}\"")),
+            "{text}"
+        );
+        assert_eq!(Settings::from_toml(&text).unwrap().update_channel, choice);
+    }
+}

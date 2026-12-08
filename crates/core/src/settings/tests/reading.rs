@@ -16,6 +16,7 @@ island_speed_mode = "throughput"
 island_speed_window = "60s"
 row_speed_window = "5m"
 check_updates = "on"
+update_channel = "stable"
 
 [position.placement]
 mode = "snapped"
@@ -50,6 +51,7 @@ fn literal_defaults() -> Settings {
         row_speed_window: SpeedWindow::M5,
         island_size: None,
         check_updates: UpdateCheck::On,
+        update_channel: UpdateChannel::Stable,
         font: None,
         ring_style: None,
         limit_colors: None,

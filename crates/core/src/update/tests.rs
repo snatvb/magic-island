@@ -2,6 +2,9 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::settings::UpdateChannel;
+
+const STABLE: Option<UpdateChannel> = Some(UpdateChannel::Stable);
 
 const LATEST_JSON: &str = r#"{
   "url": "https://api.github.com/repos/snatvb/magic-island/releases/101",
@@ -238,20 +241,20 @@ fn only_https_urls_are_fetched() {
 fn the_first_check_starts_at_once_and_the_next_one_three_hours_later() {
     let start = Instant::now();
     let mut schedule = CheckSchedule::new(start);
-    assert!(schedule.check_due(start, true));
-    assert!(!schedule.check_due(start + Duration::from_secs(60), true));
-    assert!(!schedule.check_due(start + CHECK_EVERY - Duration::from_secs(1), true));
-    assert!(schedule.check_due(start + CHECK_EVERY, true));
-    assert!(!schedule.check_due(start + CHECK_EVERY + Duration::from_secs(1), true));
+    assert!(schedule.check_due(start, STABLE));
+    assert!(!schedule.check_due(start + Duration::from_secs(60), STABLE));
+    assert!(!schedule.check_due(start + CHECK_EVERY - Duration::from_secs(1), STABLE));
+    assert!(schedule.check_due(start + CHECK_EVERY, STABLE));
+    assert!(!schedule.check_due(start + CHECK_EVERY + Duration::from_secs(1), STABLE));
 }
 
 #[test]
 fn a_switched_off_check_sends_nothing_however_long_it_stays_off() {
     let start = Instant::now();
     let mut schedule = CheckSchedule::new(start);
-    assert!(schedule.check_due(start, true));
+    assert!(schedule.check_due(start, STABLE));
     for hours in 1..=10 {
-        assert!(!schedule.check_due(start + CHECK_EVERY * hours, false));
+        assert!(!schedule.check_due(start + CHECK_EVERY * hours, None));
     }
 }
 
@@ -259,11 +262,24 @@ fn a_switched_off_check_sends_nothing_however_long_it_stays_off() {
 fn switching_the_check_on_asks_for_exactly_one_check() {
     let start = Instant::now();
     let mut schedule = CheckSchedule::new(start);
-    assert!(schedule.check_due(start, true));
-    assert!(!schedule.check_due(start + Duration::from_secs(600), false));
+    assert!(schedule.check_due(start, STABLE));
+    assert!(!schedule.check_due(start + Duration::from_secs(600), None));
     let on_at = start + Duration::from_secs(1200);
-    assert!(schedule.check_due(on_at, true));
-    assert!(!schedule.check_due(on_at + Duration::from_secs(1), true));
+    assert!(schedule.check_due(on_at, STABLE));
+    assert!(!schedule.check_due(on_at + Duration::from_secs(1), STABLE));
+}
+
+#[test]
+fn switching_the_channel_while_the_check_is_on_asks_for_exactly_one_check() {
+    let start = Instant::now();
+    let mut schedule = CheckSchedule::new(start);
+    assert!(schedule.check_due(start, STABLE));
+    let switched_at = start + Duration::from_secs(600);
+    assert!(schedule.check_due(switched_at, Some(UpdateChannel::Prerelease)));
+    assert!(!schedule.check_due(
+        switched_at + Duration::from_secs(1),
+        Some(UpdateChannel::Prerelease)
+    ));
 }
 
 #[test]
@@ -277,4 +293,54 @@ fn the_first_failure_of_each_kind_is_logged_and_repeats_are_not() {
     assert!(!log.is_new_kind(&CheckError::Status(503)));
     assert!(log.is_new_kind(&CheckError::Status(500)));
     assert!(log.is_new_kind(&CheckError::Parse("bad".to_string())));
+}
+
+const MIXED_RELEASES_JSON: &str = r#"[
+  {"tag_name": "v0.2.0", "html_url": "https://example.test/v0.2.0", "draft": false, "prerelease": false},
+  {"tag_name": "v0.3.0", "html_url": "https://example.test/v0.3.0", "draft": false, "prerelease": true},
+  {"tag_name": "v0.4.0-beta", "html_url": "https://example.test/v0.4.0-beta", "draft": false, "prerelease": true},
+  {"tag_name": "v0.9.0", "html_url": "https://example.test/v0.9.0", "draft": true, "prerelease": true}
+]"#;
+
+#[test]
+fn each_channel_asks_github_for_its_own_release_list() {
+    let cases = [
+        (UpdateChannel::Stable, LATEST_RELEASE_URL),
+        (UpdateChannel::Prerelease, ALL_RELEASES_URL),
+    ];
+    for (channel, expected) in cases {
+        let github = FakeGitHub::default();
+        let _ = fetch_newest(channel, github.answer(Ok(reply(200, LATEST_JSON))));
+        assert_eq!(github.asked.borrow()[0].url, expected, "{channel:?}");
+    }
+}
+
+#[test]
+fn the_pre_release_channel_offers_the_newest_usable_release() {
+    let github = FakeGitHub::default();
+    let found = fetch_newest(
+        UpdateChannel::Prerelease,
+        github.answer(Ok(reply(200, MIXED_RELEASES_JSON))),
+    )
+    .expect("the list is readable");
+    assert_eq!(found.map(|release| release.version), Some(version(0, 3, 0)));
+}
+
+#[test]
+fn an_empty_or_missing_release_list_offers_nothing() {
+    for answer in [reply(200, "[]"), reply(404, "{}")] {
+        let github = FakeGitHub::default();
+        let found = fetch_newest(UpdateChannel::Prerelease, github.answer(Ok(answer)));
+        assert!(matches!(found, Ok(None)));
+    }
+}
+
+#[test]
+fn a_release_list_that_is_not_a_list_is_a_parse_failure() {
+    let github = FakeGitHub::default();
+    let result = fetch_newest(
+        UpdateChannel::Prerelease,
+        github.answer(Ok(reply(200, LATEST_JSON))),
+    );
+    assert!(matches!(result, Err(CheckError::Parse(_))));
 }

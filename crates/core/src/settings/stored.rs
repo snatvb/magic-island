@@ -105,6 +105,14 @@ pub const CHECK_UPDATES: Stored<UpdateCheck> = Stored {
     refresh: Refresh::Redraw,
 };
 
+pub const UPDATE_CHANNEL: Stored<UpdateChannel> = Stored {
+    key: "update_channel",
+    retired: &[],
+    not_saved: "the update channel was not saved",
+    field: |settings| &mut settings.update_channel,
+    refresh: Refresh::Redraw,
+};
+
 pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
     key: "island_speed_mode",
     retired: &[],
@@ -189,6 +197,7 @@ pub const CHOICES: &[&dyn AnyChoice] = &[
     &SHARE_WINDOW,
     &TIME_MARK,
     &CHECK_UPDATES,
+    &UPDATE_CHANNEL,
     &ISLAND_SPEED_MODE,
     &ISLAND_SPEED_WINDOW,
     &ROW_SPEED_WINDOW,

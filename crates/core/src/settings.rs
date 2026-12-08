@@ -170,6 +170,12 @@ pub struct Settings {
     pub check_updates: UpdateCheck,
     #[serde(
         default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
+    pub update_channel: UpdateChannel,
+    #[serde(
+        default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_font"
     )]
