@@ -34,6 +34,7 @@ mod removal;
 mod reset_share;
 mod rings;
 mod segments;
+mod speed_hold;
 mod speed_window;
 mod tiers;
 

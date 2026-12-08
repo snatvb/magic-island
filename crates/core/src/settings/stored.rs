@@ -1,11 +1,28 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refresh {
+    Redraw,
+    Rebuild,
+    RedrawAndRebuild,
+}
+
+impl Refresh {
+    pub fn wakes_data(self) -> bool {
+        matches!(self, Refresh::Rebuild | Refresh::RedrawAndRebuild)
+    }
+
+    pub fn redraws(self) -> bool {
+        matches!(self, Refresh::Redraw | Refresh::RedrawAndRebuild)
+    }
+}
+
 pub struct Stored<C> {
     pub key: &'static str,
     pub retired: &'static [&'static str],
     pub not_saved: &'static str,
     pub field: fn(&mut Settings) -> &mut C,
-    pub rebuilds_snapshot: bool,
+    pub refresh: Refresh,
 }
 
 pub const SHARE_RINGS: Stored<ShareRings> = Stored {
@@ -13,7 +30,7 @@ pub const SHARE_RINGS: Stored<ShareRings> = Stored {
     retired: &[],
     not_saved: "the share rings were not saved",
     field: |settings| &mut settings.share_rings,
-    rebuilds_snapshot: false,
+    refresh: Refresh::Redraw,
 };
 
 pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
@@ -21,7 +38,7 @@ pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
     retired: &[],
     not_saved: "the share period was not saved",
     field: |settings| &mut settings.share_period,
-    rebuilds_snapshot: false,
+    refresh: Refresh::Redraw,
 };
 
 pub const PERIOD: Stored<Period> = Stored {
@@ -29,7 +46,7 @@ pub const PERIOD: Stored<Period> = Stored {
     retired: &[],
     not_saved: "the period was not saved",
     field: |settings| &mut settings.period,
-    rebuilds_snapshot: true,
+    refresh: Refresh::Rebuild,
 };
 
 pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
@@ -37,7 +54,7 @@ pub const LIMIT_RING: Stored<LimitRingMode> = Stored {
     retired: &[],
     not_saved: "the limit ring was not saved",
     field: |settings| &mut settings.limit_ring,
-    rebuilds_snapshot: false,
+    refresh: Refresh::Redraw,
 };
 
 pub const LIMITS_FROM: Stored<LimitsFrom> = Stored {
@@ -45,7 +62,7 @@ pub const LIMITS_FROM: Stored<LimitsFrom> = Stored {
     retired: &[],
     not_saved: "the limits source was not saved",
     field: |settings| &mut settings.limits_from,
-    rebuilds_snapshot: true,
+    refresh: Refresh::Rebuild,
 };
 
 pub const OUTER_RING: Stored<OuterRing> = Stored {
@@ -53,7 +70,7 @@ pub const OUTER_RING: Stored<OuterRing> = Stored {
     retired: &[],
     not_saved: "the outer ring was not saved",
     field: |settings| &mut settings.outer_ring,
-    rebuilds_snapshot: false,
+    refresh: Refresh::Redraw,
 };
 
 pub const SHARE_WINDOW: Stored<ShareWindow> = Stored {
@@ -61,7 +78,7 @@ pub const SHARE_WINDOW: Stored<ShareWindow> = Stored {
     retired: &[],
     not_saved: "the limit share window was not saved",
     field: |settings| &mut settings.share_window,
-    rebuilds_snapshot: true,
+    refresh: Refresh::RedrawAndRebuild,
 };
 
 pub const TIME_MARK: Stored<TimeMark> = Stored {
@@ -69,7 +86,7 @@ pub const TIME_MARK: Stored<TimeMark> = Stored {
     retired: &[],
     not_saved: "the time mark was not saved",
     field: |settings| &mut settings.time_mark,
-    rebuilds_snapshot: false,
+    refresh: Refresh::Redraw,
 };
 
 pub const CHECK_UPDATES: Stored<UpdateCheck> = Stored {
@@ -77,7 +94,7 @@ pub const CHECK_UPDATES: Stored<UpdateCheck> = Stored {
     retired: &[],
     not_saved: "the update check was not saved",
     field: |settings| &mut settings.check_updates,
-    rebuilds_snapshot: false,
+    refresh: Refresh::Redraw,
 };
 
 pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
@@ -85,7 +102,7 @@ pub const ISLAND_SPEED_MODE: Stored<IslandSpeedMode> = Stored {
     retired: &[],
     not_saved: "the island speed mode was not saved",
     field: |settings| &mut settings.island_speed_mode,
-    rebuilds_snapshot: true,
+    refresh: Refresh::RedrawAndRebuild,
 };
 
 pub const ISLAND_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
@@ -93,7 +110,7 @@ pub const ISLAND_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
     retired: &["pill_speed_window"],
     not_saved: "the island speed window was not saved",
     field: |settings| &mut settings.island_speed_window,
-    rebuilds_snapshot: true,
+    refresh: Refresh::Rebuild,
 };
 
 pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
@@ -101,14 +118,14 @@ pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
     retired: &[],
     not_saved: "the row speed window was not saved",
     field: |settings| &mut settings.row_speed_window,
-    rebuilds_snapshot: true,
+    refresh: Refresh::Rebuild,
 };
 
 pub trait AnyChoice: Sync {
     fn key(&self) -> &'static str;
     fn not_saved(&self) -> &'static str;
     fn retired(&self) -> &'static [&'static str];
-    fn rebuilds_snapshot(&self) -> bool;
+    fn refresh(&self) -> Refresh;
     fn labels(&self) -> Vec<String>;
     fn word_at(&self, index: u8) -> Option<&'static str>;
     fn index_in(&self, settings: &mut Settings) -> u8;
@@ -128,8 +145,8 @@ impl<C: Choice + Sync> AnyChoice for Stored<C> {
         self.retired
     }
 
-    fn rebuilds_snapshot(&self) -> bool {
-        self.rebuilds_snapshot
+    fn refresh(&self) -> Refresh {
+        self.refresh
     }
 
     fn labels(&self) -> Vec<String> {
@@ -182,20 +199,6 @@ pub fn with_position(text: &str, position: &Position) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
-pub fn with_share_rings(text: &str, rings: ShareRings, period: SharePeriod) -> Option<String> {
-    Settings::from_toml(text).ok()?;
-    let mut table: toml::Table = toml::from_str(text).ok()?;
-    table.insert(
-        SHARE_RINGS.key.to_string(),
-        toml::Value::String(rings.word().to_string()),
-    );
-    table.insert(
-        SHARE_PERIOD.key.to_string(),
-        toml::Value::String(period.word().to_string()),
-    );
-    toml::to_string(&table).ok()
-}
-
 pub fn with_drag_hint_seen(text: &str) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
@@ -208,10 +211,6 @@ pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     let mut table: toml::Table = toml::from_str(text).ok()?;
     table.insert("show_speed".to_string(), toml::Value::Boolean(show_speed));
     toml::to_string(&table).ok()
-}
-
-pub fn with_choice<C: Choice>(text: &str, stored: &Stored<C>, value: C) -> Option<String> {
-    with_word(text, stored.key, stored.retired, value.word())
 }
 
 pub fn with_choice_index(text: &str, choice: &dyn AnyChoice, index: u8) -> Option<String> {

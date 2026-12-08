@@ -21,13 +21,6 @@ pub trait Choice: Copy + PartialEq + 'static {
             .unwrap_or(fallback)
     }
 
-    fn from_index(index: u8) -> Self
-    where
-        Self: Default,
-    {
-        Self::from_index_or(index, Self::default())
-    }
-
     fn of_word(word: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|known| known.word() == word)
     }

@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use magic_island_core::settings::{
-    AnyChoice, CHOICES, Choice, IslandSize, LimitRingMode, SHARE_PERIOD, SHARE_RINGS, Settings,
-    ShareRings,
+    AnyChoice, CHOICES, Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, LimitRingMode,
+    OUTER_RING, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, ShareRings,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -16,11 +16,20 @@ use crate::platform::{ISLAND_SIZES, font_families};
 use crate::{AppFont, AppWindow, ChoiceView};
 
 pub(super) fn dimmed(key: &str, settings: &Settings) -> bool {
-    match key {
-        "share_period" => settings.share_rings == ShareRings::Off,
-        "outer_ring" => settings.limit_ring != LimitRingMode::Both,
-        "island_speed_mode" | "island_speed_window" | "row_speed_window" => !settings.show_speed,
-        _ => false,
+    if key == SHARE_PERIOD.key {
+        settings.share_rings == ShareRings::Off
+    } else if key == OUTER_RING.key {
+        settings.limit_ring != LimitRingMode::Both
+    } else if [
+        ISLAND_SPEED_MODE.key,
+        ISLAND_SPEED_WINDOW.key,
+        ROW_SPEED_WINDOW.key,
+    ]
+    .contains(&key)
+    {
+        !settings.show_speed
+    } else {
+        false
     }
 }
 
@@ -75,11 +84,14 @@ impl SettingsPanel {
         let changes = self.written_together(key, choice, index);
         self.save_choices_to_file(&changes);
         self.refresh_choice_rows();
-        if choice.rebuilds_snapshot() {
+        let refresh = choice.refresh();
+        if refresh.wakes_data() {
             self.wake_data_loop();
         }
-        self.redraw_collapsed();
-        self.redraw_rings();
+        if refresh.redraws() {
+            self.redraw_collapsed();
+            self.redraw_rings();
+        }
     }
 
     fn written_together(
@@ -88,16 +100,15 @@ impl SettingsPanel {
         choice: &'static dyn AnyChoice,
         index: u8,
     ) -> Vec<(&'static dyn AnyChoice, u8)> {
-        match key {
-            "share_rings" | "share_period" => {
-                let settings = self.settings.borrow();
-                let pair: [(&'static dyn AnyChoice, u8); 2] = [
-                    (&SHARE_RINGS, settings.share_rings.index()),
-                    (&SHARE_PERIOD, settings.share_period.index()),
-                ];
-                pair.to_vec()
-            }
-            _ => vec![(choice, index)],
+        if key == SHARE_RINGS.key || key == SHARE_PERIOD.key {
+            let settings = self.settings.borrow();
+            let pair: [(&'static dyn AnyChoice, u8); 2] = [
+                (&SHARE_RINGS, settings.share_rings.index()),
+                (&SHARE_PERIOD, settings.share_period.index()),
+            ];
+            pair.to_vec()
+        } else {
+            vec![(choice, index)]
         }
     }
 

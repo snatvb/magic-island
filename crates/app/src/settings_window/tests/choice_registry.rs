@@ -1,5 +1,5 @@
 use super::*;
-use magic_island_core::settings::CHOICES;
+use magic_island_core::settings::{CHOICES, Refresh};
 
 fn attached_panel(scratch: &Scratch, text: &str) -> (Rc<SettingsPanel>, PathBuf, AppWindow) {
     crate::test_platform::install();
@@ -100,17 +100,43 @@ fn turning_the_speed_on_undims_the_three_speed_rows() {
     }
 }
 
-const SNAPSHOT_REBUILDS: [&str; 6] = [
-    "period",
-    "limits_from",
-    "share_window",
-    "island_speed_mode",
-    "island_speed_window",
-    "row_speed_window",
+const PINNED_REFRESH: [(&str, Refresh); 12] = [
+    ("period", Refresh::Rebuild),
+    ("share_rings", Refresh::Redraw),
+    ("share_period", Refresh::Redraw),
+    ("limits_from", Refresh::Rebuild),
+    ("limit_ring", Refresh::Redraw),
+    ("outer_ring", Refresh::Redraw),
+    ("share_window", Refresh::RedrawAndRebuild),
+    ("time_mark", Refresh::Redraw),
+    ("check_updates", Refresh::Redraw),
+    ("island_speed_mode", Refresh::RedrawAndRebuild),
+    ("island_speed_window", Refresh::Rebuild),
+    ("row_speed_window", Refresh::Rebuild),
 ];
 
+fn pinned_refresh(key: &str) -> Option<Refresh> {
+    PINNED_REFRESH
+        .iter()
+        .find(|(pinned, _)| *pinned == key)
+        .map(|(_, refresh)| *refresh)
+}
+
 #[test]
-fn a_choice_wakes_the_data_loop_exactly_when_it_rebuilds_the_snapshot() {
+fn every_registered_choice_refreshes_in_the_group_pinned_for_it() {
+    assert_eq!(PINNED_REFRESH.len(), CHOICES.len());
+    for choice in CHOICES {
+        assert_eq!(
+            pinned_refresh(choice.key()),
+            Some(choice.refresh()),
+            "{}",
+            choice.key()
+        );
+    }
+}
+
+#[test]
+fn a_choice_wakes_the_data_loop_exactly_for_the_groups_that_need_it() {
     let scratch = Scratch::new("registry-wake");
     for choice in CHOICES {
         crate::test_platform::install();
@@ -124,12 +150,70 @@ fn a_choice_wakes_the_data_loop_exactly_when_it_rebuilds_the_snapshot() {
         let woke = events
             .try_iter()
             .any(|event| matches!(event, DataEvent::ViewChanged));
-        assert_eq!(
-            choice.rebuilds_snapshot(),
-            SNAPSHOT_REBUILDS.contains(&choice.key()),
-            "{}",
-            choice.key()
+        assert_eq!(woke, choice.refresh().wakes_data(), "{}", choice.key());
+    }
+}
+
+const SETTINGS_SLINT: &str = include_str!("../../../ui/settings.slint");
+const SETTINGS_ISLAND_SLINT: &str = include_str!("../../../ui/settings_island.slint");
+
+fn slint_choice_keys(source: &str) -> Vec<&str> {
+    ["ChoiceSlot {", "ChoiceDropdown {"]
+        .into_iter()
+        .flat_map(|opening| source.match_indices(opening))
+        .filter_map(|(at, _)| {
+            let block = &source[at..];
+            let block = &block[..block.find('}')?];
+            block.split("key:").nth(1)?.split('"').nth(1)
+        })
+        .collect()
+}
+
+#[test]
+fn every_slint_choice_control_names_a_registered_key_exactly_once() {
+    let source = format!("{SETTINGS_SLINT}{SETTINGS_ISLAND_SLINT}");
+    let slint_keys = slint_choice_keys(&source);
+    let registered: Vec<&str> = CHOICES.iter().map(|choice| choice.key()).collect();
+    let missing: Vec<&str> = registered
+        .iter()
+        .copied()
+        .filter(|key| !slint_keys.contains(key))
+        .collect();
+    let unknown: Vec<&str> = slint_keys
+        .iter()
+        .copied()
+        .filter(|key| !registered.contains(key))
+        .collect();
+    let duplicated: Vec<&str> = slint_keys
+        .iter()
+        .enumerate()
+        .filter(|(index, key)| slint_keys[..*index].contains(key))
+        .map(|(_, key)| *key)
+        .collect();
+    assert!(
+        missing.is_empty() && unknown.is_empty() && duplicated.is_empty(),
+        "choice controls in the slint files: missing keys {missing:?}, unknown keys {unknown:?}, duplicated keys {duplicated:?}"
+    );
+}
+
+#[test]
+fn every_registered_choice_has_a_control_whose_pixels_follow_its_selection() {
+    let scratch = Scratch::new("registry-draws");
+    let (_panel, _path, window) = attached_panel(&scratch, "session_filters = []\n");
+    let rows = state(&window).get_choices();
+    for row in 0..rows.row_count() {
+        let original = rows.row_data(row).expect("a choice row");
+        let key = original.key.to_string();
+        let options = original.options.row_count() as i32;
+        let before = crate::test_platform::render_last_window_to_buffer(880, 2600);
+        let mut moved = original.clone();
+        moved.selected = (original.selected + 1) % options;
+        rows.set_row_data(row, moved);
+        let after = crate::test_platform::render_last_window_to_buffer(880, 2600);
+        rows.set_row_data(row, original);
+        assert!(
+            before != after,
+            "the control for {key} did not change when its selection moved"
         );
-        assert_eq!(woke, choice.rebuilds_snapshot(), "{}", choice.key());
     }
 }

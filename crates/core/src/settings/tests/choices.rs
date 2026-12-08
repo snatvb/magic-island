@@ -11,11 +11,15 @@ fn the_ring_and_period_choices_take_their_segment_indices() {
         (1, ShareRings::Money),
         (2, ShareRings::Tokens),
     ] {
-        assert_eq!(ShareRings::from_index(index), rings, "index {index}");
+        assert_eq!(
+            ShareRings::from_index_or(index, ShareRings::default()),
+            rings,
+            "index {index}"
+        );
     }
     for index in [3, 9, u8::MAX] {
         assert_eq!(
-            ShareRings::from_index(index),
+            ShareRings::from_index_or(index, ShareRings::default()),
             ShareRings::Money,
             "index {index}"
         );
@@ -28,11 +32,15 @@ fn the_ring_and_period_choices_take_their_segment_indices() {
         (1, SharePeriod::Week),
         (2, SharePeriod::Month),
     ] {
-        assert_eq!(SharePeriod::from_index(index), period, "index {index}");
+        assert_eq!(
+            SharePeriod::from_index_or(index, SharePeriod::default()),
+            period,
+            "index {index}"
+        );
     }
     for index in [3, 9, u8::MAX] {
         assert_eq!(
-            SharePeriod::from_index(index),
+            SharePeriod::from_index_or(index, SharePeriod::default()),
             SharePeriod::Week,
             "index {index}"
         );
@@ -53,22 +61,32 @@ fn the_limit_ring_controls_take_their_segment_indices() {
         (3, LimitRingMode::Fuller),
         (4, LimitRingMode::Off),
     ] {
-        assert_eq!(LimitRingMode::from_index(index), mode, "index {index}");
+        assert_eq!(
+            LimitRingMode::from_index_or(index, LimitRingMode::default()),
+            mode,
+            "index {index}"
+        );
     }
     for index in [5, 9, u8::MAX] {
         assert_eq!(
-            LimitRingMode::from_index(index),
+            LimitRingMode::from_index_or(index, LimitRingMode::default()),
             LimitRingMode::Both,
             "index {index}"
         );
     }
     assert_eq!(OuterRing::FiveHour.index(), 0);
     assert_eq!(OuterRing::Week.index(), 1);
-    assert_eq!(OuterRing::from_index(0), OuterRing::FiveHour);
-    assert_eq!(OuterRing::from_index(1), OuterRing::Week);
+    assert_eq!(
+        OuterRing::from_index_or(0, OuterRing::default()),
+        OuterRing::FiveHour
+    );
+    assert_eq!(
+        OuterRing::from_index_or(1, OuterRing::default()),
+        OuterRing::Week
+    );
     for index in [2, 9, u8::MAX] {
         assert_eq!(
-            OuterRing::from_index(index),
+            OuterRing::from_index_or(index, OuterRing::default()),
             OuterRing::FiveHour,
             "index {index}"
         );
@@ -156,6 +174,16 @@ fn every_stored_default_is_the_default_of_its_choice() {
 }
 
 #[test]
+fn a_refresh_wakes_the_data_loop_and_redraws_by_its_group() {
+    assert!(!Refresh::Redraw.wakes_data());
+    assert!(Refresh::Redraw.redraws());
+    assert!(Refresh::Rebuild.wakes_data());
+    assert!(!Refresh::Rebuild.redraws());
+    assert!(Refresh::RedrawAndRebuild.wakes_data());
+    assert!(Refresh::RedrawAndRebuild.redraws());
+}
+
+#[test]
 fn with_choice_index_writes_the_word_and_drops_the_retired_key() {
     let text = "pill_speed_window = \"30s\"\nshow_speed = true\n";
     let saved = with_choice_index(text, &ISLAND_SPEED_WINDOW, SpeedWindow::S15.index())
@@ -165,6 +193,19 @@ fn with_choice_index_writes_the_word_and_drops_the_retired_key() {
     let read = Settings::from_toml(&saved).unwrap();
     assert_eq!(read.island_speed_window, SpeedWindow::S15);
     assert!(read.show_speed);
+}
+
+#[test]
+fn with_choice_index_keeps_the_keys_and_tables_this_version_does_not_know() {
+    let text = "start_hidden = true\nshow_speed = true\n[position]\nmonitor = \"DISPLAY2\"\n[prices.\"hand-model\"]\ninput = 0.5\n";
+    let saved = with_choice_index(text, &LIMIT_RING, LimitRingMode::Week.index())
+        .expect("a valid file takes the choice");
+    assert!(saved.contains("start_hidden = true"), "{saved}");
+    assert!(saved.contains("limit_ring = \"week\""), "{saved}");
+    let settings = Settings::from_toml(&saved).unwrap();
+    assert_eq!(settings.limit_ring, LimitRingMode::Week);
+    assert!(settings.show_speed);
+    assert_eq!(settings.prices["hand-model"].input, 0.5);
 }
 
 #[test]
@@ -319,19 +360,11 @@ fn every_period_round_trips_as_a_word_through_its_stored_key() {
         ("7d", Period::Days7),
         ("30d", Period::Days30),
     ] {
-        let text = with_choice(&Settings::default().to_toml(), &PERIOD, period)
+        let text = with_choice_index(&Settings::default().to_toml(), &PERIOD, period.index())
             .expect("a valid settings file takes the period");
         assert!(text.contains(&format!("period = \"{word}\"")), "{text}");
         assert_eq!(Settings::from_toml(&text).unwrap().period, period);
     }
-}
-
-#[test]
-fn with_choice_refuses_a_valid_toml_that_is_not_settings() {
-    assert_eq!(
-        with_choice("session_filters = 5\n", &LIMIT_RING, LimitRingMode::Week),
-        None
-    );
 }
 
 #[test]

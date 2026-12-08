@@ -21,8 +21,12 @@ fn an_unknown_update_check_word_reads_as_on() {
 #[test]
 fn the_update_check_round_trips_through_its_stored_key() {
     for (word, choice) in [("off", UpdateCheck::Off), ("on", UpdateCheck::On)] {
-        let text = with_choice(&Settings::default().to_toml(), &CHECK_UPDATES, choice)
-            .expect("a valid settings file takes the update check");
+        let text = with_choice_index(
+            &Settings::default().to_toml(),
+            &CHECK_UPDATES,
+            choice.index(),
+        )
+        .expect("a valid settings file takes the update check");
         assert!(
             text.contains(&format!("check_updates = \"{word}\"")),
             "{text}"

@@ -108,14 +108,18 @@ fn an_unknown_speed_window_word_or_type_reads_the_default_without_breaking_the_f
 
 #[test]
 fn saving_a_speed_window_keeps_the_prices_the_position_and_the_other_window() {
-    let saved = with_choice(&sample().to_toml(), &ISLAND_SPEED_WINDOW, SpeedWindow::S15)
-        .expect("an island window must be savable over the sample file");
+    let saved = with_choice_index(
+        &sample().to_toml(),
+        &ISLAND_SPEED_WINDOW,
+        SpeedWindow::S15.index(),
+    )
+    .expect("an island window must be savable over the sample file");
     let settings = Settings::from_toml(&saved).unwrap();
     assert_eq!(settings.island_speed_window, SpeedWindow::S15);
     assert_eq!(settings.row_speed_window, SpeedWindow::M5);
     assert_eq!(settings.prices, sample().prices);
     assert_eq!(settings.position, sample().position);
-    let saved = with_choice(&saved, &ROW_SPEED_WINDOW, SpeedWindow::M2)
+    let saved = with_choice_index(&saved, &ROW_SPEED_WINDOW, SpeedWindow::M2.index())
         .expect("a row window must be savable");
     let settings = Settings::from_toml(&saved).unwrap();
     assert_eq!(settings.island_speed_window, SpeedWindow::S15);
@@ -163,7 +167,7 @@ fn saving_the_island_speed_window_writes_the_new_key_and_drops_the_old_one() {
         "pill_speed_window = \"30s\"",
     );
     assert!(old.contains("pill_speed_window"), "{old}");
-    let saved = with_choice(&old, &ISLAND_SPEED_WINDOW, SpeedWindow::S15)
+    let saved = with_choice_index(&old, &ISLAND_SPEED_WINDOW, SpeedWindow::S15.index())
         .expect("a valid file has a rewrite");
     assert!(saved.contains("island_speed_window = \"15s\""), "{saved}");
     assert!(!saved.contains("pill_speed_window"), "{saved}");
@@ -233,10 +237,10 @@ fn an_unknown_speed_mode_word_or_type_reads_the_default_without_breaking_the_fil
 
 #[test]
 fn saving_the_island_speed_mode_writes_one_key_and_keeps_the_other_choices() {
-    let saved = with_choice(
+    let saved = with_choice_index(
         &sample().to_toml(),
         &ISLAND_SPEED_MODE,
-        IslandSpeedMode::Combined,
+        IslandSpeedMode::Combined.index(),
     )
     .expect("a speed mode must be savable over the sample file");
     assert!(
@@ -289,11 +293,15 @@ fn the_speed_choice_survives_every_other_save() {
     let base = "show_speed = true\nshare_rings = \"tokens\"\n[prices.\"m\"]\ninput = 1.0\n";
     let moved = with_position(base, &Position::default()).expect("position saves");
     assert!(moved.contains("show_speed = true"), "{moved}");
-    let rings = with_share_rings(base, ShareRings::Money, SharePeriod::Month).expect("rings save");
+    let rings = with_choice_index(base, &SHARE_RINGS, ShareRings::Money.index())
+        .and_then(|text| with_choice_index(&text, &SHARE_PERIOD, SharePeriod::Month.index()))
+        .expect("rings save");
     assert!(rings.contains("show_speed = true"), "{rings}");
-    let ring = with_choice(base, &LIMIT_RING, LimitRingMode::Week).expect("the limit ring saves");
+    let ring = with_choice_index(base, &LIMIT_RING, LimitRingMode::Week.index())
+        .expect("the limit ring saves");
     assert!(ring.contains("show_speed = true"), "{ring}");
-    let outer = with_choice(base, &OUTER_RING, OuterRing::Week).expect("the outer ring saves");
+    let outer = with_choice_index(base, &OUTER_RING, OuterRing::Week.index())
+        .expect("the outer ring saves");
     assert!(outer.contains("show_speed = true"), "{outer}");
     for text in [moved, rings, ring, outer] {
         let back = Settings::from_toml(&text).expect("the file stays readable");
