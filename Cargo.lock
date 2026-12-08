@@ -2408,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "magic-island-agent-claude",
@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-claude"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "magic-island-core",
@@ -2437,7 +2437,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-codex"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "magic-island-core",
@@ -2447,7 +2447,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-opencode"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "magic-island-core",
@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "chrono",
  "minisign-verify",
@@ -2468,7 +2468,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-mac"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -2482,7 +2482,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-win"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "magic-island-core",
  "windows",
