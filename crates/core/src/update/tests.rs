@@ -4,7 +4,19 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::settings::UpdateChannel;
 
-const STABLE: Option<UpdateChannel> = Some(UpdateChannel::Stable);
+const THREE_HOURS: Duration = Duration::from_secs(3 * 60 * 60);
+
+const STABLE: Option<CheckPlan> = Some(CheckPlan {
+    channel: UpdateChannel::Stable,
+    every: THREE_HOURS,
+});
+
+fn three_hourly(channel: UpdateChannel) -> Option<CheckPlan> {
+    Some(CheckPlan {
+        channel,
+        every: THREE_HOURS,
+    })
+}
 
 const LATEST_JSON: &str = r#"{
   "url": "https://api.github.com/repos/snatvb/magic-island/releases/101",
@@ -240,28 +252,28 @@ fn only_https_urls_are_fetched() {
 #[test]
 fn the_first_check_starts_at_once_and_the_next_one_three_hours_later() {
     let start = Instant::now();
-    let mut schedule = CheckSchedule::new(start);
+    let mut schedule = CheckSchedule::default();
     assert!(schedule.check_due(start, STABLE));
     assert!(!schedule.check_due(start + Duration::from_secs(60), STABLE));
-    assert!(!schedule.check_due(start + CHECK_EVERY - Duration::from_secs(1), STABLE));
-    assert!(schedule.check_due(start + CHECK_EVERY, STABLE));
-    assert!(!schedule.check_due(start + CHECK_EVERY + Duration::from_secs(1), STABLE));
+    assert!(!schedule.check_due(start + THREE_HOURS - Duration::from_secs(1), STABLE));
+    assert!(schedule.check_due(start + THREE_HOURS, STABLE));
+    assert!(!schedule.check_due(start + THREE_HOURS + Duration::from_secs(1), STABLE));
 }
 
 #[test]
 fn a_switched_off_check_sends_nothing_however_long_it_stays_off() {
     let start = Instant::now();
-    let mut schedule = CheckSchedule::new(start);
+    let mut schedule = CheckSchedule::default();
     assert!(schedule.check_due(start, STABLE));
     for hours in 1..=10 {
-        assert!(!schedule.check_due(start + CHECK_EVERY * hours, None));
+        assert!(!schedule.check_due(start + THREE_HOURS * hours, None));
     }
 }
 
 #[test]
 fn switching_the_check_on_asks_for_exactly_one_check() {
     let start = Instant::now();
-    let mut schedule = CheckSchedule::new(start);
+    let mut schedule = CheckSchedule::default();
     assert!(schedule.check_due(start, STABLE));
     assert!(!schedule.check_due(start + Duration::from_secs(600), None));
     let on_at = start + Duration::from_secs(1200);
@@ -272,14 +284,34 @@ fn switching_the_check_on_asks_for_exactly_one_check() {
 #[test]
 fn switching_the_channel_while_the_check_is_on_asks_for_exactly_one_check() {
     let start = Instant::now();
-    let mut schedule = CheckSchedule::new(start);
+    let mut schedule = CheckSchedule::default();
     assert!(schedule.check_due(start, STABLE));
     let switched_at = start + Duration::from_secs(600);
-    assert!(schedule.check_due(switched_at, Some(UpdateChannel::Prerelease)));
+    assert!(schedule.check_due(switched_at, three_hourly(UpdateChannel::Prerelease)));
     assert!(!schedule.check_due(
         switched_at + Duration::from_secs(1),
-        Some(UpdateChannel::Prerelease)
+        three_hourly(UpdateChannel::Prerelease)
     ));
+}
+
+#[test]
+fn a_shorter_interval_applies_from_the_last_check() {
+    let start = Instant::now();
+    let hour = Duration::from_secs(60 * 60);
+    let daily = Some(CheckPlan {
+        channel: UpdateChannel::Stable,
+        every: hour * 24,
+    });
+    let hourly = Some(CheckPlan {
+        channel: UpdateChannel::Stable,
+        every: hour,
+    });
+    let mut schedule = CheckSchedule::default();
+    assert!(schedule.check_due(start, daily));
+    let switched_at = start + hour * 2;
+    assert!(schedule.check_due(switched_at, hourly));
+    assert!(!schedule.check_due(switched_at + hour - Duration::from_secs(1), hourly));
+    assert!(schedule.check_due(switched_at + hour, hourly));
 }
 
 #[test]

@@ -73,7 +73,7 @@ fn sample() -> Settings {
         island_speed_window: SpeedWindow::M1,
         row_speed_window: SpeedWindow::M5,
         island_size: None,
-        check_updates: UpdateCheck::On,
+        check_updates: UpdateCheck::ThreeHours,
         update_channel: UpdateChannel::Stable,
         font: None,
         ring_style: None,

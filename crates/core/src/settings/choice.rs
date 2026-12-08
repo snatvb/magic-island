@@ -2,6 +2,10 @@ use crate::period::Period;
 use crate::pricing::TokenUsage;
 use crate::session::Provider;
 
+mod updates;
+
+pub use updates::*;
+
 pub trait Choice: Copy + PartialEq + 'static {
     const ALL: &'static [Self];
     const LABELS: &'static [&'static str];
@@ -293,44 +297,6 @@ impl Choice for TimeMark {
             TimeMark::Off => "off",
             TimeMark::Tint => "tint",
             TimeMark::On => "on",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum UpdateCheck {
-    Off,
-    #[default]
-    On,
-}
-
-impl Choice for UpdateCheck {
-    const ALL: &'static [Self] = &[UpdateCheck::Off, UpdateCheck::On];
-    const LABELS: &'static [&'static str] = &["Off", "On"];
-
-    fn word(self) -> &'static str {
-        match self {
-            UpdateCheck::Off => "off",
-            UpdateCheck::On => "on",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum UpdateChannel {
-    #[default]
-    Stable,
-    Prerelease,
-}
-
-impl Choice for UpdateChannel {
-    const ALL: &'static [Self] = &[UpdateChannel::Stable, UpdateChannel::Prerelease];
-    const LABELS: &'static [&'static str] = &["Stable", "Pre-release"];
-
-    fn word(self) -> &'static str {
-        match self {
-            UpdateChannel::Stable => "stable",
-            UpdateChannel::Prerelease => "prerelease",
         }
     }
 }

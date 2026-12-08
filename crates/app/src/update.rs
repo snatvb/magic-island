@@ -3,9 +3,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use magic_island_core::settings::{Settings, UpdateChannel, UpdateCheck};
+use magic_island_core::settings::{Settings, UpdateChannel};
 use magic_island_core::update::{
-    CheckError, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_newest, judge,
+    CheckError, CheckPlan, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_newest,
+    judge,
 };
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 
@@ -141,7 +142,7 @@ impl UpdateHub {
         UpdateHub {
             shared: Arc::new(Shared {
                 state: Mutex::new(HubState {
-                    schedule: CheckSchedule::new(Instant::now()),
+                    schedule: CheckSchedule::default(),
                     channel: UpdateChannel::default(),
                     status: None,
                     failures: FailureLog::default(),
@@ -229,11 +230,11 @@ impl UpdateHub {
         }
     }
 
-    fn tick(&self, now: Instant, channel: UpdateChannel, wanted: Option<UpdateChannel>) {
+    fn tick(&self, now: Instant, channel: UpdateChannel, plan: Option<CheckPlan>) {
         let due = {
             let mut state = lock_state(&self.shared);
             state.channel = channel;
-            state.schedule.check_due(now, wanted)
+            state.schedule.check_due(now, plan)
         };
         if due {
             self.check_now();
@@ -276,17 +277,21 @@ pub fn start_ticks(hub: &UpdateHub, settings: Rc<RefCell<Settings>>) -> Timer {
     let timer = Timer::default();
     let hub = hub.clone();
     timer.start(TimerMode::Repeated, TICK_EVERY, move || {
-        let (channel, wanted) = {
+        let (channel, plan) = {
             let settings = settings.borrow();
-            (settings.update_channel, wanted_channel(&settings))
+            (settings.update_channel, check_plan(&settings))
         };
-        hub.tick(Instant::now(), channel, wanted);
+        hub.tick(Instant::now(), channel, plan);
     });
     timer
 }
 
-fn wanted_channel(settings: &Settings) -> Option<UpdateChannel> {
-    (settings.check_updates == UpdateCheck::On).then_some(settings.update_channel)
+fn check_plan(settings: &Settings) -> Option<CheckPlan> {
+    let every = settings.check_updates.every()?;
+    Some(CheckPlan {
+        channel: settings.update_channel,
+        every,
+    })
 }
 
 fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {

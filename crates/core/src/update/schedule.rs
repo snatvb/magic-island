@@ -2,33 +2,31 @@ use std::time::{Duration, Instant};
 
 use crate::settings::UpdateChannel;
 
-pub const CHECK_EVERY: Duration = Duration::from_secs(3 * 60 * 60);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckPlan {
+    pub channel: UpdateChannel,
+    pub every: Duration,
+}
 
+#[derive(Default)]
 pub struct CheckSchedule {
     wanted: Option<UpdateChannel>,
-    next_due: Instant,
+    last_check: Option<Instant>,
 }
 
 impl CheckSchedule {
-    pub fn new(now: Instant) -> CheckSchedule {
-        CheckSchedule {
-            wanted: None,
-            next_due: now,
-        }
-    }
-
-    pub fn check_due(&mut self, now: Instant, wanted: Option<UpdateChannel>) -> bool {
-        let Some(channel) = wanted else {
+    pub fn check_due(&mut self, now: Instant, plan: Option<CheckPlan>) -> bool {
+        let Some(plan) = plan else {
             self.wanted = None;
             return false;
         };
-        let asked_now = self.wanted != Some(channel);
-        self.wanted = Some(channel);
-        let timer_due = now >= self.next_due;
+        let asked_now = self.wanted != Some(plan.channel);
+        self.wanted = Some(plan.channel);
+        let timer_due = self.last_check.is_none_or(|last| now >= last + plan.every);
         if !(asked_now || timer_due) {
             return false;
         }
-        self.next_due = now + CHECK_EVERY;
+        self.last_check = Some(now);
         true
     }
 }

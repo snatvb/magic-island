@@ -1,26 +1,43 @@
 use super::*;
 
 #[test]
-fn the_update_check_is_on_unless_the_file_turns_it_off() {
-    assert_eq!(Settings::default().check_updates, UpdateCheck::On);
+fn the_update_check_is_every_three_hours_unless_the_file_changes_it() {
+    assert_eq!(Settings::default().check_updates, UpdateCheck::ThreeHours);
     assert_eq!(
         Settings::from_toml("").unwrap().check_updates,
-        UpdateCheck::On
+        UpdateCheck::ThreeHours
     );
     let off = Settings::from_toml("check_updates = \"off\"").unwrap();
     assert_eq!(off.check_updates, UpdateCheck::Off);
 }
 
 #[test]
-fn an_unknown_update_check_word_reads_as_on() {
-    let settings = Settings::from_toml("check_updates = \"sometimes\"")
-        .expect("an unknown word must not break the file");
-    assert_eq!(settings.check_updates, UpdateCheck::On);
+fn a_stored_update_check_word_reads_as_its_choice_and_unknown_as_the_default() {
+    let cases = [
+        ("off", UpdateCheck::Off),
+        ("1h", UpdateCheck::Hour),
+        ("3h", UpdateCheck::ThreeHours),
+        ("6h", UpdateCheck::SixHours),
+        ("24h", UpdateCheck::Day),
+        ("on", UpdateCheck::ThreeHours),
+        ("sometimes", UpdateCheck::ThreeHours),
+    ];
+    for (word, expected) in cases {
+        let settings = Settings::from_toml(&format!("check_updates = \"{word}\""))
+            .expect("an update check word must not break the file");
+        assert_eq!(settings.check_updates, expected, "{word}");
+    }
 }
 
 #[test]
 fn the_update_check_round_trips_through_its_stored_key() {
-    for (word, choice) in [("off", UpdateCheck::Off), ("on", UpdateCheck::On)] {
+    for (word, choice) in [
+        ("off", UpdateCheck::Off),
+        ("1h", UpdateCheck::Hour),
+        ("3h", UpdateCheck::ThreeHours),
+        ("6h", UpdateCheck::SixHours),
+        ("24h", UpdateCheck::Day),
+    ] {
         let text = with_choice_index(
             &Settings::default().to_toml(),
             &CHECK_UPDATES,
