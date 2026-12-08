@@ -1,7 +1,9 @@
 use super::*;
 use crate::UsageLimit;
 use magic_island_core::color::Rgb;
-use magic_island_core::settings::{DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, limit_palette};
+use magic_island_core::settings::{
+    DEFAULT_LIMIT_COLORS, LimitColors, LimitPalette, RingStyle, limit_palette,
+};
 
 pub(super) fn limit_groups() -> Vec<LimitGroup> {
     vec![LimitGroup {
@@ -284,36 +286,46 @@ fn hue_close(pixel: &slint::Rgb8Pixel, (r, g, b): (u8, u8, u8)) -> bool {
 }
 
 #[test]
-fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_red() {
-    let overrun = vec![LimitGroup::new(
-        Provider::Claude,
-        vec![bar(LimitKind::SevenDay, 40.0, 90.0, "2026-12-08T12:00:00Z")],
-    )];
-    let (window, _) = window_with_limits(&overrun);
-    state(&window).set_loading(false);
-    let width = 712 + SIDEBAR;
-    let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
-    let rows = strip_rows(&buffer, width);
-    let (row, left, right) = *rows.first().expect("a bar in the strip");
-    let span = right - left;
-    let deep_orange = (0xAD, 0x6C, 0x07);
-    let fill: usize = (row..row + 6)
-        .flat_map(|y| (left + 5..left + span * 3 / 10).map(move |x| (y, x)))
-        .filter(|(y, x)| hue_close(&buffer[y * width + x], deep_orange))
-        .count();
-    assert!(
-        fill > 20,
-        "the 7 d fill is not drawn in its deep orange {deep_orange:?}"
-    );
+fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_the_overrun_colour() {
     let red = (0xFF, 0x45, 0x3A);
-    let band: usize = (row..row + 6)
-        .flat_map(|y| (left + span / 2..left + span * 85 / 100).map(move |x| (y, x)))
-        .filter(|(y, x)| hue_close(&buffer[y * width + x], red))
-        .count();
-    assert!(
-        band > 10,
-        "the overrun between 40 % and 90 % shows no red stripes"
-    );
+    let purple = (0xBF, 0x5A, 0xF2);
+    for (overrun, stripes) in [(None, red), (Some("#BF5AF2"), purple)] {
+        let limits = vec![LimitGroup::new(
+            Provider::Claude,
+            vec![bar(LimitKind::SevenDay, 40.0, 90.0, "2026-12-08T12:00:00Z")],
+        )];
+        let (window, _) = window_with_limits(&limits);
+        if let Some(hex) = overrun {
+            let palette = LimitPalette {
+                overrun: Rgb::from_hex(hex).expect("a valid hex color"),
+                ..limit_palette(RingStyle::Default, None)
+            };
+            crate::ring_palette::apply_to_app(&window, &palette);
+        }
+        state(&window).set_loading(false);
+        let width = 712 + SIDEBAR;
+        let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
+        let rows = strip_rows(&buffer, width);
+        let (row, left, right) = *rows.first().expect("a bar in the strip");
+        let span = right - left;
+        let deep_orange = (0xAD, 0x6C, 0x07);
+        let fill: usize = (row..row + 6)
+            .flat_map(|y| (left + 5..left + span * 3 / 10).map(move |x| (y, x)))
+            .filter(|(y, x)| hue_close(&buffer[y * width + x], deep_orange))
+            .count();
+        assert!(
+            fill > 20,
+            "the 7 d fill is not drawn in its deep orange {deep_orange:?}"
+        );
+        let band: usize = (row..row + 6)
+            .flat_map(|y| (left + span / 2..left + span * 85 / 100).map(move |x| (y, x)))
+            .filter(|(y, x)| hue_close(&buffer[y * width + x], stripes))
+            .count();
+        assert!(
+            band > 10,
+            "the overrun between 40 % and 90 % shows no stripes in {stripes:?}"
+        );
+    }
 }
 
 #[test]

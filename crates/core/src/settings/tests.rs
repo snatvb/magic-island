@@ -77,6 +77,7 @@ fn sample() -> Settings {
         font: None,
         ring_style: None,
         limit_colors: None,
+        overrun_color: None,
     }
 }
 
@@ -293,6 +294,7 @@ fn rich_settings_round_trip() {
         font: None,
         ring_style: None,
         limit_colors: None,
+        overrun_color: Some(crate::color::Rgb::from_hex("#0A84FF").unwrap()),
     };
     let text = settings.to_toml();
     assert_eq!(Settings::from_toml(&text).unwrap(), settings);

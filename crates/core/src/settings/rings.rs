@@ -18,6 +18,8 @@ const YELLOW: Rgb = rgb(0xFFD60A);
 const ORANGE: Rgb = rgb(0xFF9F0A);
 const RED: Rgb = rgb(0xFF453A);
 
+pub const DEFAULT_OVERRUN_COLOR: Rgb = RED;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RingStyle {
     #[default]
@@ -64,6 +66,7 @@ pub struct LimitPalette {
     pub almost_out: Rgb,
     pub track: Rgb,
     pub mark: Rgb,
+    pub overrun: Rgb,
 }
 
 const DEFAULT_PALETTE: LimitPalette = LimitPalette {
@@ -75,6 +78,7 @@ const DEFAULT_PALETTE: LimitPalette = LimitPalette {
     almost_out: RED,
     track: rgb(0x2C2C2E),
     mark: rgb(0xF2F2F7),
+    overrun: DEFAULT_OVERRUN_COLOR,
 };
 
 const CALM_PALETTE: LimitPalette = LimitPalette {
@@ -86,6 +90,7 @@ const CALM_PALETTE: LimitPalette = LimitPalette {
     almost_out: RED,
     track: rgb(0x1C1C1E),
     mark: WHITE,
+    overrun: DEFAULT_OVERRUN_COLOR,
 };
 
 pub fn limit_palette(style: RingStyle, custom: Option<&LimitColors>) -> LimitPalette {
@@ -125,16 +130,24 @@ fn read_slot(table: &Table, key: &str, default: Rgb) -> Rgb {
         .unwrap_or(default)
 }
 
-pub fn with_rings(text: &str, style: RingStyle, colors: Option<&LimitColors>) -> Option<String> {
+pub fn with_rings(text: &str, settings: &Settings) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: Table = toml::from_str(text).ok()?;
     table.insert(
         "ring_style".to_string(),
-        Value::String(style.word().to_string()),
+        Value::String(settings.ring_style.unwrap_or_default().word().to_string()),
     );
     table.remove("ring_colors");
-    if let Some(colors) = colors {
+    if let Some(colors) = &settings.limit_colors {
         table.insert("limit_colors".to_string(), Value::try_from(colors).ok()?);
+    }
+    match settings.overrun_color {
+        Some(color) => {
+            table.insert("overrun_color".to_string(), Value::try_from(color).ok()?);
+        }
+        None => {
+            table.remove("overrun_color");
+        }
     }
     toml::to_string(&table).ok()
 }

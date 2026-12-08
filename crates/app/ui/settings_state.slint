@@ -30,6 +30,10 @@ export global SettingsState {
     in property <string> limit-over-pace-hex;
     in-out property <color> limit-almost-out;
     in property <string> limit-almost-out-hex;
+    in property <bool> limit-colors-changed;
+    in-out property <color> limit-overrun;
+    in property <string> limit-overrun-hex;
+    in property <bool> overrun-changed;
     in-out property <int> ring-open: -1;
     out property <[color]> ring-swatches: [#30d158, #ffd60a, #ff9f0a, #ff453a, #bf5af2, #0a84ff, #66b5ff, #98989f, #ffffff];
     callback field-edited(int, int, string);
@@ -50,4 +54,6 @@ export global SettingsState {
     callback ring-style-chosen(int);
     callback ring-edited(int, color);
     callback ring-hex-entered(int, string);
+    callback limit-colors-reset();
+    callback overrun-reset();
 }

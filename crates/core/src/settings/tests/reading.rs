@@ -53,6 +53,7 @@ fn literal_defaults() -> Settings {
         font: None,
         ring_style: None,
         limit_colors: None,
+        overrun_color: None,
     }
 }
 
@@ -115,6 +116,6 @@ fn a_non_boolean_flag_reads_false_and_the_file_still_loads() {
 
 #[test]
 fn bad_optional_fields_read_as_absent_alone() {
-    let text = "font = \"\"\nring_style = \"neon\"\nisland_size = \"huge\"\nlimit_colors = 4\nposition = 5\n";
+    let text = "font = \"\"\nring_style = \"neon\"\nisland_size = \"huge\"\nlimit_colors = 4\noverrun_color = \"pink\"\nposition = 5\n";
     assert_eq!(Settings::from_toml(text).unwrap(), Settings::default());
 }

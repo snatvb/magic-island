@@ -25,6 +25,7 @@ fn palette(hexes: [&str; 8]) -> LimitPalette {
         almost_out,
         track,
         mark,
+        overrun: DEFAULT_OVERRUN_COLOR,
     }
 }
 
@@ -170,7 +171,12 @@ fn limit_colors_read_each_table_on_its_own_and_fall_back_slot_by_slot() {
 fn with_rings_writes_the_limit_colors_and_keeps_everything_else() {
     let text = "zebra = 1\nisland_size = \"125%\"\n\n[ring_colors]\nouter_on_pace = \"#112233\"\n";
     let given = colors(["#112233", "#445566", "#778899", "#AABBCC"]);
-    let written = with_rings(text, RingStyle::Custom, Some(&given)).expect("a valid file writes");
+    let settings = Settings {
+        ring_style: Some(RingStyle::Custom),
+        limit_colors: Some(given),
+        ..Settings::default()
+    };
+    let written = with_rings(text, &settings).expect("a valid file writes");
     assert!(written.contains("ring_style = \"custom\""), "{written}");
     assert!(written.contains("on_pace = \"#112233\""), "{written}");
     assert!(written.contains("almost_out = \"#AABBCC\""), "{written}");
@@ -186,7 +192,11 @@ fn with_rings_writes_the_limit_colors_and_keeps_everything_else() {
 #[test]
 fn with_rings_for_calm_drops_the_legacy_table_and_writes_no_colors() {
     let text = "zebra = 1\n\n[ring_colors]\nouter_on_pace = \"#112233\"\n";
-    let written = with_rings(text, RingStyle::Calm, None).expect("a valid file writes");
+    let settings = Settings {
+        ring_style: Some(RingStyle::Calm),
+        ..Settings::default()
+    };
+    let written = with_rings(text, &settings).expect("a valid file writes");
     assert!(written.contains("ring_style = \"calm\""), "{written}");
     assert!(!written.contains("ring_colors"), "{written}");
     assert!(!written.contains("limit_colors"), "{written}");

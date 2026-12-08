@@ -28,6 +28,7 @@ export global LimitInk {
     in-out property <color> little-left: #ffd60a;
     in-out property <color> over-pace: #ff9f0a;
     in-out property <color> almost-out: #ff453a;
+    in-out property <color> overrun: #ff453a;
     out property <float> base-shade: 1;
     out property <float> second-shade: 0.84;
     out property <float> deep-shade: 0.68;
@@ -130,7 +131,7 @@ component OverrunStripes inherits Rectangle {
         height: root.height;
         viewbox-width: self.width / 1px;
         viewbox-height: root.rise;
-        fill: LimitInk.almost-out;
+        fill: LimitInk.overrun;
         commands: "M 0 \{root.rise} L \{root.run} \{root.rise} L \{root.rise + root.run} 0 L \{root.rise} 0 Z";
     }
 }

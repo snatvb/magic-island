@@ -1,14 +1,17 @@
 use magic_island_core::color::Rgb;
-use magic_island_core::settings::{LimitPalette, Settings, limit_palette};
+use magic_island_core::settings::{DEFAULT_OVERRUN_COLOR, LimitPalette, Settings, limit_palette};
 use slint::{Color, ComponentHandle};
 
 use crate::{AppWindow, IslandWindow, LimitInk, RingPalette};
 
 pub fn for_settings(settings: &Settings) -> LimitPalette {
-    limit_palette(
-        settings.ring_style.unwrap_or_default(),
-        settings.limit_colors.as_ref(),
-    )
+    LimitPalette {
+        overrun: settings.overrun_color.unwrap_or(DEFAULT_OVERRUN_COLOR),
+        ..limit_palette(
+            settings.ring_style.unwrap_or_default(),
+            settings.limit_colors.as_ref(),
+        )
+    }
 }
 
 pub fn apply(island: &IslandWindow, palette: &LimitPalette) {
@@ -37,6 +40,7 @@ fn set_limit_ink(ink: &LimitInk, colors: &LimitPalette) {
     ink.set_little_left(to_slint(colors.little_left));
     ink.set_over_pace(to_slint(colors.over_pace));
     ink.set_almost_out(to_slint(colors.almost_out));
+    ink.set_overrun(to_slint(colors.overrun));
 }
 
 pub fn to_slint(rgb: Rgb) -> Color {

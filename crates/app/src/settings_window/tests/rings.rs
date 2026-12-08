@@ -7,17 +7,17 @@ use slint::Color;
 const ON_PACE: &str = "#30D158";
 const LITTLE_LEFT: &str = "#FFD60A";
 const OVER_PACE: &str = "#FF9F0A";
-const ALMOST_OUT: &str = "#FF453A";
+pub(super) const ALMOST_OUT: &str = "#FF453A";
 const CALM_GREY: &str = "#98989F";
 
-struct Rig {
-    island: IslandWindow,
-    window: AppWindow,
-    path: PathBuf,
+pub(super) struct Rig {
+    pub(super) island: IslandWindow,
+    pub(super) window: AppWindow,
+    pub(super) path: PathBuf,
     _scratch: Scratch,
 }
 
-fn rig(name: &str, file_text: &str) -> Rig {
+pub(super) fn rig(name: &str, file_text: &str) -> Rig {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new(name);
@@ -64,12 +64,12 @@ fn app_ink(window: &AppWindow) -> [Color; 4] {
     ink(window.global::<LimitInk>())
 }
 
-fn color(hex: &str) -> Color {
+pub(super) fn color(hex: &str) -> Color {
     let rgb = Rgb::from_hex(hex).expect("a valid hex color");
     Color::from_rgb_u8(rgb.red, rgb.green, rgb.blue)
 }
 
-fn rgb(hex: &str) -> Rgb {
+pub(super) fn rgb(hex: &str) -> Rgb {
     Rgb::from_hex(hex).expect("a valid hex color")
 }
 
@@ -99,7 +99,7 @@ fn limit_colors_with(slot: usize, hex: &str) -> LimitColors {
     colors
 }
 
-fn saved(rig: &Rig) -> Settings {
+pub(super) fn saved(rig: &Rig) -> Settings {
     Settings::from_toml(&std::fs::read_to_string(&rig.path).unwrap()).unwrap()
 }
 
@@ -122,13 +122,13 @@ fn editing_little_left_repaints_both_windows_and_saves_only_that_color() {
 }
 
 #[test]
-fn an_index_outside_the_four_slots_changes_nothing() {
+fn an_index_outside_the_five_slots_changes_nothing() {
     let rig = rig("rings-index-outside", "");
     state(&rig.window).invoke_ring_style_chosen(2);
     let ink_before = island_ink(&rig.island);
     let saved_before = std::fs::read_to_string(&rig.path).unwrap();
 
-    for index in [-1, 4, 99] {
+    for index in [-1, 5, 99] {
         state(&rig.window).invoke_ring_edited(index, color("#123456"));
         state(&rig.window).invoke_ring_hex_entered(index, "#123456".into());
         assert_eq!(island_ink(&rig.island), ink_before, "index {index}");

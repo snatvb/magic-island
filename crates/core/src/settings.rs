@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::color::Rgb;
 use crate::period::Period;
 use crate::pricing::ModelPrice;
 
@@ -186,6 +187,12 @@ pub struct Settings {
         deserialize_with = "lenient_limit_colors"
     )]
     pub limit_colors: Option<LimitColors>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_rgb"
+    )]
+    pub overrun_color: Option<Rgb>,
 }
 
 fn deserialize_session_filters<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

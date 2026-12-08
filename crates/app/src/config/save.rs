@@ -3,9 +3,8 @@ use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
-    AnyChoice, IslandSize, LimitColors, Position, RingStyle, Settings, with_choice_index,
-    with_drag_hint_seen, with_font, with_island_size, with_position, with_price_changes,
-    with_rings, with_show_speed,
+    AnyChoice, IslandSize, Position, Settings, with_choice_index, with_drag_hint_seen, with_font,
+    with_island_size, with_position, with_price_changes, with_rings, with_show_speed,
 };
 
 use super::{LoadedSettings, write_atomically};
@@ -103,19 +102,16 @@ pub fn save_font(path: &Path, family: Option<&str>) -> std::io::Result<()> {
     )
 }
 
-pub fn save_rings(
-    path: &Path,
-    style: RingStyle,
-    colors: Option<&LimitColors>,
-) -> std::io::Result<()> {
+pub fn save_rings(path: &Path, settings: &Settings) -> std::io::Result<()> {
     save_field(
         path,
         "the rings were not saved",
-        |text| with_rings(text, style, colors),
+        |text| with_rings(text, settings),
         || {
             Settings {
-                ring_style: Some(style),
-                limit_colors: colors.copied(),
+                ring_style: Some(settings.ring_style.unwrap_or_default()),
+                limit_colors: settings.limit_colors,
+                overrun_color: settings.overrun_color,
                 ..Settings::default()
             }
             .to_toml()

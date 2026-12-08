@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use magic_island_core::color::Rgb;
-use magic_island_core::settings::{Choice, DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, labels};
+use magic_island_core::settings::{
+    Choice, DEFAULT_LIMIT_COLORS, DEFAULT_OVERRUN_COLOR, LimitColors, RingStyle, Settings, labels,
+};
 use slint::{Color, SharedString};
 
 use super::choices::options_model;
@@ -16,14 +18,16 @@ pub(super) enum RingSlot {
     LittleLeft,
     OverPace,
     AlmostOut,
+    Overrun,
 }
 
 impl RingSlot {
-    const ALL: [RingSlot; 4] = [
+    const ALL: [RingSlot; 5] = [
         RingSlot::OnPace,
         RingSlot::LittleLeft,
         RingSlot::OverPace,
         RingSlot::AlmostOut,
+        RingSlot::Overrun,
     ];
 
     fn from_index(index: i32) -> Option<RingSlot> {
@@ -31,14 +35,19 @@ impl RingSlot {
         Self::ALL.get(position).copied()
     }
 
-    fn field(self, colors: &mut LimitColors) -> &mut Rgb {
+    fn field(self, settings: &mut Settings) -> &mut Rgb {
         match self {
-            RingSlot::OnPace => &mut colors.on_pace,
-            RingSlot::LittleLeft => &mut colors.little_left,
-            RingSlot::OverPace => &mut colors.over_pace,
-            RingSlot::AlmostOut => &mut colors.almost_out,
+            RingSlot::OnPace => &mut risk_colors(settings).on_pace,
+            RingSlot::LittleLeft => &mut risk_colors(settings).little_left,
+            RingSlot::OverPace => &mut risk_colors(settings).over_pace,
+            RingSlot::AlmostOut => &mut risk_colors(settings).almost_out,
+            RingSlot::Overrun => settings.overrun_color.get_or_insert(DEFAULT_OVERRUN_COLOR),
         }
     }
+}
+
+fn risk_colors(settings: &mut Settings) -> &mut LimitColors {
+    settings.limit_colors.get_or_insert(DEFAULT_LIMIT_COLORS)
 }
 
 fn style_at(index: i32) -> RingStyle {
@@ -64,6 +73,14 @@ fn show_colors(state: &SettingsState<'_>, colors: LimitColors) {
     let (color, hex) = slot_view(colors.almost_out);
     state.set_limit_almost_out(color);
     state.set_limit_almost_out_hex(hex);
+    state.set_limit_colors_changed(colors != DEFAULT_LIMIT_COLORS);
+}
+
+fn show_overrun(state: &SettingsState<'_>, overrun: Option<Rgb>) {
+    let (color, hex) = slot_view(overrun.unwrap_or(DEFAULT_OVERRUN_COLOR));
+    state.set_limit_overrun(color);
+    state.set_limit_overrun_hex(hex);
+    state.set_overrun_changed(overrun.is_some_and(|color| color != DEFAULT_OVERRUN_COLOR));
 }
 
 impl SettingsPanel {
@@ -82,6 +99,24 @@ impl SettingsPanel {
         state(window).on_ring_hex_entered(move |index, text| {
             for_hex.ring_hex_entered(index, &text);
         });
+        let for_colors_reset = Rc::clone(self);
+        state(window).on_limit_colors_reset(move || {
+            for_colors_reset.reset_limit_colors();
+        });
+        let for_overrun_reset = Rc::clone(self);
+        state(window).on_overrun_reset(move || {
+            for_overrun_reset.reset_overrun();
+        });
+    }
+
+    fn reset_limit_colors(&self) {
+        self.settings.borrow_mut().limit_colors = Some(DEFAULT_LIMIT_COLORS);
+        self.commit_rings();
+    }
+
+    fn reset_overrun(&self) {
+        self.settings.borrow_mut().overrun_color = None;
+        self.commit_rings();
     }
 
     fn choose_ring_style(&self, style: RingStyle) {
@@ -110,21 +145,16 @@ impl SettingsPanel {
     }
 
     fn edit_limit(&self, slot: RingSlot, rgb: Rgb) {
-        {
-            let mut settings = self.settings.borrow_mut();
-            let colors = settings.limit_colors.get_or_insert(DEFAULT_LIMIT_COLORS);
-            *slot.field(colors) = rgb;
-        }
+        *slot.field(&mut self.settings.borrow_mut()) = rgb;
         self.commit_rings();
     }
 
     fn commit_rings(&self) {
         let settings = self.settings.borrow();
-        let style = settings.ring_style.unwrap_or_default();
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_rings(path, style, settings.limit_colors.as_ref()));
+            .map(|path| config::save_rings(path, &settings));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -148,6 +178,7 @@ impl SettingsPanel {
             &state,
             settings.limit_colors.unwrap_or(DEFAULT_LIMIT_COLORS),
         );
+        show_overrun(&state, settings.overrun_color);
         ring_palette::apply_to_app(window, &ring_palette::for_settings(&settings));
     }
 }
@@ -157,8 +188,8 @@ mod tests {
     use super::RingSlot;
 
     #[test]
-    fn a_color_index_selects_a_slot_only_inside_the_four_slots() {
-        let cases = [(-1, false), (0, true), (3, true), (4, false), (99, false)];
+    fn a_color_index_selects_a_slot_only_inside_the_five_slots() {
+        let cases = [(-1, false), (0, true), (4, true), (5, false), (99, false)];
         for (index, has_slot) in cases {
             assert_eq!(
                 RingSlot::from_index(index).is_some(),

@@ -1,4 +1,5 @@
 use super::{Choice, ISLAND_SPEED_DEFAULT, LimitColors, ROW_SPEED_DEFAULT, SpeedWindow};
+use crate::color::Rgb;
 use serde::{Deserialize, Deserializer};
 use toml::Value;
 
@@ -80,4 +81,11 @@ where
     D: Deserializer<'de>,
 {
     read_value(deserializer, |value| LimitColors::read(Some(value)))
+}
+
+pub(super) fn lenient_rgb<'de, D>(deserializer: D) -> Result<Option<Rgb>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, |value| value.clone().try_into().ok())
 }
