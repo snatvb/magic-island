@@ -18,12 +18,17 @@ pub fn apply(island: &IslandWindow, palette: &LimitPalette) {
 
 pub fn apply_to_app(window: &AppWindow, palette: &LimitPalette) {
     set_limit_ink(&window.global::<LimitInk>(), palette);
+    set_ring_inks(&window.global::<RingPalette>(), palette);
 }
 
 fn set_ring_palette(palette: &RingPalette, colors: &LimitPalette) {
+    set_ring_inks(palette, colors);
+    palette.set_track(to_slint(colors.track));
+}
+
+fn set_ring_inks(palette: &RingPalette, colors: &LimitPalette) {
     palette.set_outer_calm(to_slint(colors.outer_calm));
     palette.set_inner_calm(to_slint(colors.inner_calm));
-    palette.set_track(to_slint(colors.track));
     palette.set_mark(to_slint(colors.mark));
 }
 

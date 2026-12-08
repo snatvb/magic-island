@@ -1,0 +1,109 @@
+import { Theme, LimitInk, OverrunBand } from "common.slint";
+import { Ring } from "ring.slint";
+
+struct PreviewColumn {
+    left: float,
+    mark: float,
+    tone: int,
+    inner-left: float,
+    inner-mark: float,
+    inner-tone: int,
+}
+
+component PreviewBar inherits Rectangle {
+    in property <int> kind;
+    in property <float> left;
+    in property <float> mark;
+    in property <int> tone;
+    property <color> ink: LimitInk.tone-color(root.tone)
+        .mix(Theme.ground, LimitInk.shade(root.kind));
+    property <float> filled: clamp(root.left / 100, 0, 1);
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.fill;
+    clip: true;
+    Rectangle {
+        x: 0px;
+        width: parent.width * root.filled;
+        background: root.ink;
+    }
+    OverrunBand {
+        filled: root.filled;
+        due: root.mark / 100;
+        ink: root.ink;
+    }
+    Rectangle {
+        x: clamp(Math.round(parent.width * root.mark / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);
+        width: 4px;
+        height: 100%;
+        background: Theme.ground;
+        Rectangle {
+            x: 1px;
+            width: 2px;
+            background: Theme.label;
+        }
+    }
+}
+
+export component LimitPreview inherits Rectangle {
+    property <[string]> captions: ["On pace", "Little left", "Over pace", "Almost out"];
+    property <[PreviewColumn]> columns: [
+        { left: 60, mark: 45, tone: 3, inner-left: 70, inner-mark: 60, inner-tone: 3 },
+        { left: 25, mark: 15, tone: 1, inner-left: 28, inner-mark: 20, inner-tone: 1 },
+        { left: 50, mark: 75, tone: 4, inner-left: 54, inner-mark: 70, inner-tone: 4 },
+        { left: 8, mark: 40, tone: 2, inner-left: 6, inner-mark: 20, inner-tone: 2 },
+    ];
+    height: preview-columns.preferred-height;
+    preview-columns := HorizontalLayout {
+        width: 100%;
+        spacing: 10px;
+        for column[index] in root.columns : Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            VerticalLayout {
+                width: 100%;
+                height: 100%;
+                HorizontalLayout {
+                    alignment: center;
+                    Ring {
+                        known: true;
+                        left: column.left;
+                        tone: column.tone;
+                        mark-known: true;
+                        mark: column.mark;
+                        has-inner: true;
+                        inner-known: true;
+                        inner-left: column.inner-left;
+                        inner-tone: column.inner-tone;
+                        inner-mark-known: true;
+                        inner-mark: column.inner-mark;
+                        refreshing: false;
+                        scale: 1px / 1phx;
+                    }
+                }
+                Rectangle { height: 4px; }
+                PreviewBar {
+                    kind: 0;
+                    left: column.left;
+                    mark: column.mark;
+                    tone: column.tone;
+                }
+                Rectangle { height: 3px; }
+                PreviewBar {
+                    kind: 1;
+                    left: column.inner-left;
+                    mark: column.inner-mark;
+                    tone: column.inner-tone;
+                }
+                Rectangle { height: 4px; }
+                Text {
+                    text: root.captions[index];
+                    color: Theme.secondary;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

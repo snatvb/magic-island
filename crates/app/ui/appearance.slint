@@ -1,7 +1,8 @@
-import { Theme, SectionHeader, SegmentedChoice } from "common.slint";
+import { Theme, SectionHeader, SegmentedChoice, LimitInk } from "common.slint";
 import { SettingsState } from "settings_state.slint";
 import { ColorPicker } from "color_picker.slint";
 import { Dropdown } from "dropdown.slint";
+import { LimitPreview } from "limit_preview.slint";
 
 component RingColorRow inherits VerticalLayout {
     in property <int> slot;
@@ -19,12 +20,24 @@ component RingColorRow inherits VerticalLayout {
             vertical-alignment: center;
         }
         Rectangle {
-            width: 24px;
+            width: 36px;
             height: 24px;
             border-radius: 12px;
-            background: root.color;
+            clip: true;
             opacity: swatch-touch.pressed ? Theme.pressed-opacity : swatch-touch.has-hover ? Theme.hover-opacity : 1;
             animate opacity { duration: Theme.press-time; easing: ease-out; }
+            Rectangle {
+                x: 0px;
+                width: parent.width / 2;
+                height: 100%;
+                background: root.color;
+            }
+            Rectangle {
+                x: parent.width / 2;
+                width: parent.width / 2;
+                height: 100%;
+                background: root.color.mix(Theme.ground, LimitInk.deep-shade);
+            }
             swatch-touch := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
                 clicked => {
@@ -143,7 +156,7 @@ export component AppearancePage inherits Rectangle {
         HorizontalLayout {
             padding-left: 16px;
             SectionHeader {
-                text: "RINGS";
+                text: "LIMIT COLOURS";
             }
         }
         Rectangle { height: 6px; }
@@ -157,6 +170,16 @@ export component AppearancePage inherits Rectangle {
                 padding-left: 16px;
                 padding-right: 16px;
                 spacing: 12px;
+                LimitPreview { }
+                Rectangle {
+                    height: 1px;
+                    Rectangle {
+                        x: -16px;
+                        width: parent.width + 32px;
+                        height: 100%;
+                        background: Theme.separator;
+                    }
+                }
                 HorizontalLayout {
                     spacing: 12px;
                     Text {
