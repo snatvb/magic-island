@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use magic_island_core::color::Rgb;
-use magic_island_core::settings::{Choice, DEFAULT_RING_COLORS, RingColors, RingStyle, labels};
+use magic_island_core::settings::{Choice, DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, labels};
 use slint::{Color, SharedString};
 
 use super::choices::options_model;
@@ -12,18 +12,18 @@ use crate::{AppWindow, SettingsState};
 
 #[derive(Clone, Copy)]
 pub(super) enum RingSlot {
-    OuterOn,
-    OuterOver,
-    InnerOn,
-    InnerOver,
+    OnPace,
+    LittleLeft,
+    OverPace,
+    AlmostOut,
 }
 
 impl RingSlot {
     const ALL: [RingSlot; 4] = [
-        RingSlot::OuterOn,
-        RingSlot::OuterOver,
-        RingSlot::InnerOn,
-        RingSlot::InnerOver,
+        RingSlot::OnPace,
+        RingSlot::LittleLeft,
+        RingSlot::OverPace,
+        RingSlot::AlmostOut,
     ];
 
     fn from_index(index: i32) -> Option<RingSlot> {
@@ -31,12 +31,12 @@ impl RingSlot {
         Self::ALL.get(position).copied()
     }
 
-    fn field(self, colors: &mut RingColors) -> &mut Rgb {
+    fn field(self, colors: &mut LimitColors) -> &mut Rgb {
         match self {
-            RingSlot::OuterOn => &mut colors.outer_on_pace,
-            RingSlot::OuterOver => &mut colors.outer_over_pace,
-            RingSlot::InnerOn => &mut colors.inner_on_pace,
-            RingSlot::InnerOver => &mut colors.inner_over_pace,
+            RingSlot::OnPace => &mut colors.on_pace,
+            RingSlot::LittleLeft => &mut colors.little_left,
+            RingSlot::OverPace => &mut colors.over_pace,
+            RingSlot::AlmostOut => &mut colors.almost_out,
         }
     }
 }
@@ -51,19 +51,19 @@ fn slot_view(rgb: Rgb) -> (Color, SharedString) {
     (ring_palette::to_slint(rgb), rgb.to_hex().into())
 }
 
-fn show_colors(state: &SettingsState<'_>, colors: RingColors) {
-    let (color, hex) = slot_view(colors.outer_on_pace);
-    state.set_ring_outer_on_pace(color);
-    state.set_ring_outer_on_pace_hex(hex);
-    let (color, hex) = slot_view(colors.outer_over_pace);
-    state.set_ring_outer_over_pace(color);
-    state.set_ring_outer_over_pace_hex(hex);
-    let (color, hex) = slot_view(colors.inner_on_pace);
-    state.set_ring_inner_on_pace(color);
-    state.set_ring_inner_on_pace_hex(hex);
-    let (color, hex) = slot_view(colors.inner_over_pace);
-    state.set_ring_inner_over_pace(color);
-    state.set_ring_inner_over_pace_hex(hex);
+fn show_colors(state: &SettingsState<'_>, colors: LimitColors) {
+    let (color, hex) = slot_view(colors.on_pace);
+    state.set_limit_on_pace(color);
+    state.set_limit_on_pace_hex(hex);
+    let (color, hex) = slot_view(colors.little_left);
+    state.set_limit_little_left(color);
+    state.set_limit_little_left_hex(hex);
+    let (color, hex) = slot_view(colors.over_pace);
+    state.set_limit_over_pace(color);
+    state.set_limit_over_pace_hex(hex);
+    let (color, hex) = slot_view(colors.almost_out);
+    state.set_limit_almost_out(color);
+    state.set_limit_almost_out_hex(hex);
 }
 
 impl SettingsPanel {
@@ -88,8 +88,8 @@ impl SettingsPanel {
         {
             let mut settings = self.settings.borrow_mut();
             settings.ring_style = Some(style);
-            if style == RingStyle::Custom && settings.ring_colors.is_none() {
-                settings.ring_colors = Some(DEFAULT_RING_COLORS);
+            if style == RingStyle::Custom && settings.limit_colors.is_none() {
+                settings.limit_colors = Some(DEFAULT_LIMIT_COLORS);
             }
         }
         self.commit_rings();
@@ -99,20 +99,20 @@ impl SettingsPanel {
         let Some(slot) = RingSlot::from_index(index) else {
             return;
         };
-        self.edit_ring(slot, ring_palette::from_slint(color));
+        self.edit_limit(slot, ring_palette::from_slint(color));
     }
 
     fn ring_hex_entered(&self, index: i32, text: &str) {
         let (Some(slot), Some(rgb)) = (RingSlot::from_index(index), Rgb::from_hex(text)) else {
             return;
         };
-        self.edit_ring(slot, rgb);
+        self.edit_limit(slot, rgb);
     }
 
-    fn edit_ring(&self, slot: RingSlot, rgb: Rgb) {
+    fn edit_limit(&self, slot: RingSlot, rgb: Rgb) {
         {
             let mut settings = self.settings.borrow_mut();
-            let colors = settings.ring_colors.get_or_insert(DEFAULT_RING_COLORS);
+            let colors = settings.limit_colors.get_or_insert(DEFAULT_LIMIT_COLORS);
             *slot.field(colors) = rgb;
         }
         self.commit_rings();
@@ -124,13 +124,14 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_rings(path, style, settings.ring_colors.as_ref()));
+            .map(|path| config::save_rings(path, style, settings.limit_colors.as_ref()));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
         }
+        let palette = ring_palette::for_settings(&settings);
         if let Some(island) = self.island.upgrade() {
-            ring_palette::apply(&island, &ring_palette::for_settings(&settings));
+            ring_palette::apply(&island, &palette);
         }
         if let Some(window) = self.shown() {
             self.show_rings(&window);
@@ -143,7 +144,11 @@ impl SettingsPanel {
         let state = state(window);
         state.set_ring_style(i32::from(style.index()));
         state.set_ring_custom(style == RingStyle::Custom);
-        show_colors(&state, settings.ring_colors.unwrap_or(DEFAULT_RING_COLORS));
+        show_colors(
+            &state,
+            settings.limit_colors.unwrap_or(DEFAULT_LIMIT_COLORS),
+        );
+        ring_palette::apply_to_app(window, &ring_palette::for_settings(&settings));
     }
 }
 

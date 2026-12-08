@@ -1,5 +1,7 @@
 use super::*;
 use crate::UsageLimit;
+use magic_island_core::color::Rgb;
+use magic_island_core::settings::{DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, limit_palette};
 
 pub(super) fn limit_groups() -> Vec<LimitGroup> {
     vec![LimitGroup {
@@ -316,6 +318,35 @@ fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_its_tone() {
         .filter(|(y, x)| hue_close(&buffer[y * width + x], (0xFF, 0x45, 0x3A)))
         .count();
     assert_eq!(red, 0, "the strip still hatches the overrun in plain red");
+}
+
+#[test]
+fn a_custom_over_pace_color_deepens_to_its_own_shade_in_the_week_bar() {
+    let overrun = vec![LimitGroup::new(
+        Provider::Claude,
+        vec![bar(LimitKind::SevenDay, 40.0, 90.0, "2026-12-08T12:00:00Z")],
+    )];
+    let (window, _) = window_with_limits(&overrun);
+    let colors = LimitColors {
+        over_pace: Rgb::from_hex("#0A84FF").expect("a valid hex color"),
+        ..DEFAULT_LIMIT_COLORS
+    };
+    crate::ring_palette::apply_to_app(&window, &limit_palette(RingStyle::Custom, Some(&colors)));
+    state(&window).set_loading(false);
+    let width = 712 + SIDEBAR;
+    let buffer = crate::test_platform::render_last_window_to_buffer(width as u32, 700);
+    let rows = strip_rows(&buffer, width);
+    let (row, left, right) = *rows.first().expect("a bar in the strip");
+    let span = right - left;
+    let deepened = (0x07, 0x5A, 0xAD);
+    let fill: usize = (row..row + 6)
+        .flat_map(|y| (left + 5..left + span * 3 / 10).map(move |x| (y, x)))
+        .filter(|(y, x)| hue_close(&buffer[y * width + x], deepened))
+        .count();
+    assert!(
+        fill > 20,
+        "the over-pace 7 d fill is not the custom blue deepened to {deepened:?}"
+    );
 }
 
 #[test]

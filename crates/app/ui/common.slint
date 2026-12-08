@@ -24,20 +24,24 @@ export global Theme {
 }
 
 export global LimitInk {
+    in-out property <color> on-pace: #30d158;
+    in-out property <color> little-left: #ffd60a;
+    in-out property <color> over-pace: #ff9f0a;
+    in-out property <color> almost-out: #ff453a;
     out property <float> base-shade: 1;
     out property <float> second-shade: 0.84;
     out property <float> deep-shade: 0.68;
     public pure function tone-color(tone: int) -> color {
         if (tone == 2) {
-            return Theme.red;
+            return root.almost-out;
         }
         if (tone == 1) {
-            return Theme.yellow;
+            return root.little-left;
         }
         if (tone == 4) {
-            return Theme.orange;
+            return root.over-pace;
         }
-        return Theme.green;
+        return root.on-pace;
     }
     public pure function shade(kind: int) -> float {
         if (kind == 2) {
@@ -47,9 +51,6 @@ export global LimitInk {
             return root.deep-shade;
         }
         return root.base-shade;
-    }
-    public pure function fill(tone: int, kind: int) -> color {
-        return LimitInk.tone-color(tone).mix(Theme.ground, LimitInk.shade(kind));
     }
 }
 

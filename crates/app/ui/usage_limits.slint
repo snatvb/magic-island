@@ -3,7 +3,8 @@ import { UsageState, UsageLimit } from "usage_state.slint";
 
 component LimitStripItem inherits Rectangle {
     in property <UsageLimit> limit;
-    property <color> ink: LimitInk.fill(root.limit.tone, root.limit.kind);
+    property <color> ink: LimitInk.tone-color(root.limit.tone)
+        .mix(Theme.ground, LimitInk.shade(root.limit.kind));
     property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
     height: strip-rows.preferred-height;
     strip-rows := VerticalLayout {

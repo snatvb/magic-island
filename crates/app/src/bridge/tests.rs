@@ -9,13 +9,15 @@ use super::*;
 use crate::presence_driver::{presence_frame, presence_target};
 use crate::{OdometerGlyph, data::SpeedWindowSwitches};
 use chrono::{DateTime, TimeDelta, Utc};
+use magic_island_core::color::Rgb;
 use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
 use magic_island_core::limits::{LimitKind, PaceVerdict};
 use magic_island_core::session::Provider;
 use magic_island_core::settings::{
-    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode, OUTER_RING,
-    OuterRing, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, SharePeriod, ShareRings,
-    SpeedWindow, TIME_MARK, TimeMark,
+    DEFAULT_LIMIT_COLORS, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING,
+    LimitColors, LimitRingMode, OUTER_RING, OuterRing, ROW_SPEED_WINDOW, RingStyle, SHARE_PERIOD,
+    SHARE_RINGS, Settings, SharePeriod, ShareRings, SpeedWindow, TIME_MARK, TimeMark,
+    limit_palette,
 };
 use magic_island_core::spring::SpringValue;
 use std::collections::BTreeSet;
@@ -2108,6 +2110,37 @@ fn the_inner_ring_darkens_the_risk_colours_of_warning_and_danger() {
     }
 }
 
+#[test]
+fn a_custom_over_pace_colour_inks_the_ring_and_its_inner_one_is_the_deepened_one() {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let colors = LimitColors {
+        over_pace: Rgb::from_hex("#0A84FF").expect("a valid hex color"),
+        ..DEFAULT_LIMIT_COLORS
+    };
+    crate::ring_palette::apply(&island, &limit_palette(RingStyle::Custom, Some(&colors)));
+    let view = idle_view(LimitRingMode::Both, LimitRings::default());
+
+    let sample = draw_ring(&island, &view, 1.0, Some(50.0), Some(50.0), 4, false);
+
+    let plain = (0x0A, 0x84, 0xFF);
+    let outer = band_pixels(&sample, (8.5, 10.5));
+    assert!(
+        outer.iter().any(|pixel| pixel.r.abs_diff(plain.0) <= 8
+            && pixel.g.abs_diff(plain.1) <= 8
+            && pixel.b.abs_diff(plain.2) <= 8),
+        "the over-pace outer ring never reaches the custom {plain:?}"
+    );
+    let deepened = (0x07, 0x5A, 0xAD);
+    let inner = inner_band_pixels(&sample);
+    assert!(
+        inner.iter().any(|pixel| pixel.r.abs_diff(deepened.0) <= 8
+            && pixel.g.abs_diff(deepened.1) <= 8
+            && pixel.b.abs_diff(deepened.2) <= 8),
+        "the over-pace inner ring never reaches {deepened:?}, the custom colour deepened"
+    );
+}
+
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
@@ -2950,6 +2983,45 @@ fn the_island_bar_hatches_the_overrun_in_its_own_colour() {
     assert!(
         far_behind > barely_behind + 50,
         "the overrun from 40 % to 90 % shows no orange stripes: {far_behind} against {barely_behind}"
+    );
+}
+
+#[test]
+fn the_island_week_bar_paints_a_custom_over_pace_colour_in_its_deep_shade() {
+    use magic_island_core::color::Rgb;
+    use magic_island_core::settings::{
+        DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, limit_palette,
+    };
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let custom = LimitColors {
+        over_pace: Rgb::from_hex("#0A84FF").expect("a valid hex"),
+        ..DEFAULT_LIMIT_COLORS
+    };
+    crate::ring_palette::apply(&island, &limit_palette(RingStyle::Custom, Some(&custom)));
+    island.set_expansion(1.0);
+    let view = expanded(
+        Vec::new(),
+        vec![limit_bar(
+            LimitKind::SevenDay,
+            40.0,
+            90.0,
+            "2026-11-29T09:05:00Z",
+        )],
+    );
+    show_expanded(&island, &view);
+    let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+    let deep_blue = buffer
+        .iter()
+        .filter(|pixel| {
+            pixel.r.abs_diff(0x07) <= 8
+                && pixel.g.abs_diff(0x5A) <= 8
+                && pixel.b.abs_diff(0xAD) <= 8
+        })
+        .count();
+    assert!(
+        deep_blue > 100,
+        "the over-pace week bar is not the custom blue in its deep shade: {deep_blue} pixels"
     );
 }
 

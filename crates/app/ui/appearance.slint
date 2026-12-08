@@ -181,27 +181,27 @@ export component AppearancePage inherits Rectangle {
                     spacing: 12px;
                     RingColorRow {
                         slot: 0;
-                        label: "Outer ring · on pace";
-                        color <=> SettingsState.ring-outer-on-pace;
-                        hex: SettingsState.ring-outer-on-pace-hex;
+                        label: "On pace";
+                        color <=> SettingsState.limit-on-pace;
+                        hex: SettingsState.limit-on-pace-hex;
                     }
                     RingColorRow {
                         slot: 1;
-                        label: "Outer ring · over pace";
-                        color <=> SettingsState.ring-outer-over-pace;
-                        hex: SettingsState.ring-outer-over-pace-hex;
+                        label: "Little left";
+                        color <=> SettingsState.limit-little-left;
+                        hex: SettingsState.limit-little-left-hex;
                     }
                     RingColorRow {
                         slot: 2;
-                        label: "Inner ring · on pace";
-                        color <=> SettingsState.ring-inner-on-pace;
-                        hex: SettingsState.ring-inner-on-pace-hex;
+                        label: "Over pace";
+                        color <=> SettingsState.limit-over-pace;
+                        hex: SettingsState.limit-over-pace-hex;
                     }
                     RingColorRow {
                         slot: 3;
-                        label: "Inner ring · over pace";
-                        color <=> SettingsState.ring-inner-over-pace;
-                        hex: SettingsState.ring-inner-over-pace-hex;
+                        label: "Almost out";
+                        color <=> SettingsState.limit-almost-out;
+                        hex: SettingsState.limit-almost-out-hex;
                     }
                 }
             }

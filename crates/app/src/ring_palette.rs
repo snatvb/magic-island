@@ -1,26 +1,37 @@
 use magic_island_core::color::Rgb;
-use magic_island_core::settings::{RingPaletteColors, Settings, ring_palette};
+use magic_island_core::settings::{LimitPalette, Settings, limit_palette};
 use slint::{Color, ComponentHandle};
 
-use crate::{IslandWindow, RingPalette};
+use crate::{AppWindow, IslandWindow, LimitInk, RingPalette};
 
-pub fn for_settings(settings: &Settings) -> RingPaletteColors {
-    ring_palette(
+pub fn for_settings(settings: &Settings) -> LimitPalette {
+    limit_palette(
         settings.ring_style.unwrap_or_default(),
-        settings.ring_colors.as_ref(),
+        settings.limit_colors.as_ref(),
     )
 }
 
-pub fn apply(island: &IslandWindow, colors: &RingPaletteColors) {
-    let palette = island.global::<RingPalette>();
+pub fn apply(island: &IslandWindow, palette: &LimitPalette) {
+    set_ring_palette(&island.global::<RingPalette>(), palette);
+    set_limit_ink(&island.global::<LimitInk>(), palette);
+}
+
+pub fn apply_to_app(window: &AppWindow, palette: &LimitPalette) {
+    set_limit_ink(&window.global::<LimitInk>(), palette);
+}
+
+fn set_ring_palette(palette: &RingPalette, colors: &LimitPalette) {
     palette.set_outer_calm(to_slint(colors.outer_calm));
     palette.set_inner_calm(to_slint(colors.inner_calm));
-    palette.set_outer_on_pace(to_slint(colors.outer_on_pace));
-    palette.set_outer_over_pace(to_slint(colors.outer_over_pace));
-    palette.set_inner_on_pace(to_slint(colors.inner_on_pace));
-    palette.set_inner_over_pace(to_slint(colors.inner_over_pace));
     palette.set_track(to_slint(colors.track));
     palette.set_mark(to_slint(colors.mark));
+}
+
+fn set_limit_ink(ink: &LimitInk, colors: &LimitPalette) {
+    ink.set_on_pace(to_slint(colors.on_pace));
+    ink.set_little_left(to_slint(colors.little_left));
+    ink.set_over_pace(to_slint(colors.over_pace));
+    ink.set_almost_out(to_slint(colors.almost_out));
 }
 
 pub fn to_slint(rgb: Rgb) -> Color {

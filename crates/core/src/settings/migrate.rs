@@ -1,9 +1,29 @@
-use super::{Choice, SharePeriod, ShareRings, SpeedWindow};
+use super::{Choice, LimitColors, SharePeriod, ShareRings, SpeedWindow};
 use toml::{Table, Value};
+
+const RING_COLOR_SLOTS_KEPT: [(&str, &str); 2] = [
+    ("outer_on_pace", "on_pace"),
+    ("outer_over_pace", "over_pace"),
+];
 
 pub(super) fn migrate(table: &mut Table) {
     migrate_pill_speed_window(table);
     migrate_period_word_in_share_rings(table);
+    migrate_ring_colors(table);
+}
+
+fn migrate_ring_colors(table: &mut Table) {
+    let Some(Value::Table(ring_colors)) = table.remove("ring_colors") else {
+        return;
+    };
+    if LimitColors::read(table.get("limit_colors")).is_some() {
+        return;
+    }
+    let limit_colors: Table = RING_COLOR_SLOTS_KEPT
+        .iter()
+        .filter_map(|(old, new)| Some(((*new).to_string(), ring_colors.get(*old)?.clone())))
+        .collect();
+    table.insert("limit_colors".to_string(), Value::Table(limit_colors));
 }
 
 fn migrate_pill_speed_window(table: &mut Table) {

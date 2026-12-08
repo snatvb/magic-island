@@ -27,7 +27,7 @@ apps.
   today, last 24 hours, 7 days or 30 days.
 - **Limits:** Claude 5-hour and weekly limits as rings and bars, coloured by risk: green on pace, yellow when little
   is left, orange when you spend faster than time passes, red under 10 %.
-- **Looks:** island size, any system font, ring colours.
+- **Looks:** island size, any system font, limit colours.
 - **Move it:** hold **Ctrl** (on a Mac **Ctrl** or **⌘**) and drag the island. It snaps to the corners and edges
   of any monitor. On a Mac, **Settings › Island position** can put it in the menu bar instead.
 - **Updates:** checks GitHub for a new release at start and every 3 hours; installs a signed update in one click.

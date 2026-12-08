@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
-    AnyChoice, IslandSize, Position, RingColors, RingStyle, Settings, with_choice_index,
+    AnyChoice, IslandSize, LimitColors, Position, RingStyle, Settings, with_choice_index,
     with_drag_hint_seen, with_font, with_island_size, with_position, with_price_changes,
     with_rings, with_show_speed,
 };
@@ -106,7 +106,7 @@ pub fn save_font(path: &Path, family: Option<&str>) -> std::io::Result<()> {
 pub fn save_rings(
     path: &Path,
     style: RingStyle,
-    colors: Option<&RingColors>,
+    colors: Option<&LimitColors>,
 ) -> std::io::Result<()> {
     save_field(
         path,
@@ -115,7 +115,7 @@ pub fn save_rings(
         || {
             Settings {
                 ring_style: Some(style),
-                ring_colors: colors.copied(),
+                limit_colors: colors.copied(),
                 ..Settings::default()
             }
             .to_toml()

@@ -1,4 +1,4 @@
-use super::{Choice, ISLAND_SPEED_DEFAULT, ROW_SPEED_DEFAULT, RingColors, SpeedWindow};
+use super::{Choice, ISLAND_SPEED_DEFAULT, LimitColors, ROW_SPEED_DEFAULT, SpeedWindow};
 use serde::{Deserialize, Deserializer};
 use toml::Value;
 
@@ -75,9 +75,9 @@ where
     })
 }
 
-pub(super) fn lenient_ring_colors<'de, D>(deserializer: D) -> Result<Option<RingColors>, D::Error>
+pub(super) fn lenient_limit_colors<'de, D>(deserializer: D) -> Result<Option<LimitColors>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    read_value(deserializer, |value| RingColors::read(Some(value)))
+    read_value(deserializer, |value| LimitColors::read(Some(value)))
 }

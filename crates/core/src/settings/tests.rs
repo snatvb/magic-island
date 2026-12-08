@@ -75,7 +75,7 @@ fn sample() -> Settings {
         check_updates: UpdateCheck::On,
         font: None,
         ring_style: None,
-        ring_colors: None,
+        limit_colors: None,
     }
 }
 
@@ -290,7 +290,7 @@ fn rich_settings_round_trip() {
         check_updates: UpdateCheck::Off,
         font: None,
         ring_style: None,
-        ring_colors: None,
+        limit_colors: None,
     };
     let text = settings.to_toml();
     assert_eq!(Settings::from_toml(&text).unwrap(), settings);

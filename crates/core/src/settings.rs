@@ -177,9 +177,9 @@ pub struct Settings {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_ring_colors"
+        deserialize_with = "lenient_limit_colors"
     )]
-    pub ring_colors: Option<RingColors>,
+    pub limit_colors: Option<LimitColors>,
 }
 
 fn deserialize_session_filters<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

@@ -3,10 +3,6 @@ import { Theme, LimitInk } from "common.slint";
 export global RingPalette {
     in-out property <color> outer-calm: #ffffff;
     in-out property <color> inner-calm: #98989f;
-    in-out property <color> outer-on-pace: #30d158;
-    in-out property <color> outer-over-pace: #ff9f0a;
-    in-out property <color> inner-on-pace: #218e3c;
-    in-out property <color> inner-over-pace: #ad6c07;
     in-out property <color> track: #2c2c2e;
     in-out property <color> mark: #f2f2f7;
 }
@@ -39,8 +35,8 @@ export component Ring inherits Rectangle {
     property <float> inner-radius: (root.inner-edge - root.physical-stroke / 2) / root.scale;
     property <bool> outer-full: root.fraction >= 1 - root.stroke / (2 * 3.14159 * root.outer-radius);
     property <bool> inner-full: root.inner-fraction >= 1 - root.stroke / (2 * 3.14159 * root.inner-radius);
-    property <color> outer-ink: root.tone == 2 ? Theme.red : root.tone == 1 ? Theme.yellow : root.tone == 3 ? RingPalette.outer-on-pace : root.tone == 4 ? RingPalette.outer-over-pace : RingPalette.outer-calm;
-    property <color> inner-ink: root.inner-tone == 2 ? Theme.red.mix(Theme.ground, LimitInk.deep-shade) : root.inner-tone == 1 ? Theme.yellow.mix(Theme.ground, LimitInk.deep-shade) : root.inner-tone == 3 ? RingPalette.inner-on-pace : root.inner-tone == 4 ? RingPalette.inner-over-pace : RingPalette.inner-calm;
+    property <color> outer-ink: root.tone == 0 ? RingPalette.outer-calm : LimitInk.tone-color(root.tone);
+    property <color> inner-ink: root.inner-tone == 0 ? RingPalette.inner-calm : LimitInk.tone-color(root.inner-tone).mix(Theme.ground, LimitInk.deep-shade);
     property <float> fraction: clamp(root.left / 100, 0, 0.9999);
     property <float> inner-fraction: clamp(root.inner-left / 100, 0, 0.9999);
     property <angle> spent: (1 - root.fraction) * 360deg;
