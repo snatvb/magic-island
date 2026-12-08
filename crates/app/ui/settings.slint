@@ -123,34 +123,6 @@ export component SettingsPage inherits Rectangle {
                         font-size: 13px;
                         wrap: word-wrap;
                     }
-                    HorizontalLayout {
-                        padding-left: 0px;
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            height: 1px;
-                            background: Theme.separator;
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: "Session cost in limits";
-                            color: Theme.label;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                        }
-                        ChoiceSlot {
-                            width: 240px;
-                            key: "share_window";
-                        }
-                    }
-                    Text {
-                        text: "Hover a session to see the other window.";
-                        color: Theme.secondary;
-                        font-size: 13px;
-                        wrap: word-wrap;
-                    }
                 }
             }
             Rectangle { height: 24px; }

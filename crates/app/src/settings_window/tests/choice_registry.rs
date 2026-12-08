@@ -160,6 +160,7 @@ fn a_choice_wakes_the_data_loop_exactly_for_the_groups_that_need_it() {
 
 const SETTINGS_SLINT: &str = include_str!("../../../ui/settings.slint");
 const SETTINGS_ISLAND_SLINT: &str = include_str!("../../../ui/settings_island.slint");
+const LABS_SLINT: &str = include_str!("../../../ui/labs.slint");
 
 fn slint_choice_keys(source: &str) -> Vec<&str> {
     ["ChoiceSlot {", "ChoiceDropdown {"]
@@ -175,7 +176,7 @@ fn slint_choice_keys(source: &str) -> Vec<&str> {
 
 #[test]
 fn every_slint_choice_control_names_a_registered_key_exactly_once() {
-    let source = format!("{SETTINGS_SLINT}{SETTINGS_ISLAND_SLINT}");
+    let source = format!("{SETTINGS_SLINT}{SETTINGS_ISLAND_SLINT}{LABS_SLINT}");
     let slint_keys = slint_choice_keys(&source);
     let registered: Vec<&str> = CHOICES.iter().map(|choice| choice.key()).collect();
     let missing: Vec<&str> = registered
@@ -200,6 +201,13 @@ fn every_slint_choice_control_names_a_registered_key_exactly_once() {
     );
 }
 
+fn page_holding(key: &str) -> Page {
+    if slint_choice_keys(LABS_SLINT).contains(&key) {
+        return Page::Labs;
+    }
+    Page::Settings
+}
+
 #[test]
 fn every_registered_choice_has_a_control_whose_pixels_follow_its_selection() {
     let scratch = Scratch::new("registry-draws");
@@ -209,6 +217,7 @@ fn every_registered_choice_has_a_control_whose_pixels_follow_its_selection() {
         let original = rows.row_data(row).expect("a choice row");
         let key = original.key.to_string();
         let options = original.options.row_count() as i32;
+        window.set_page(page_holding(&key));
         let before = crate::test_platform::render_last_window_to_buffer(880, 2600);
         let mut moved = original.clone();
         moved.selected = (original.selected + 1) % options;

@@ -1,0 +1,66 @@
+import { Theme, SectionHeader } from "common.slint";
+import { ChoiceSlot } from "settings_choice.slint";
+
+export component LabsPage inherits Rectangle {
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 16px;
+        alignment: start;
+        Text {
+            text: "Labs";
+            color: Theme.label;
+            font-size: 26px;
+            font-weight: 700;
+        }
+        Rectangle { height: 6px; }
+        Text {
+            text: "Experimental options. They may change or go away.";
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 20px; }
+        HorizontalLayout {
+            padding-left: 16px;
+            SectionHeader {
+                text: "PANEL";
+            }
+        }
+        Rectangle { height: 6px; }
+        Rectangle {
+            background: Theme.card;
+            border-radius: 10px;
+            clip: true;
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Session cost in limits";
+                        color: Theme.label;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    ChoiceSlot {
+                        width: 240px;
+                        key: "share_window";
+                    }
+                }
+                Text {
+                    text: "Hover a session to see the other window.";
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

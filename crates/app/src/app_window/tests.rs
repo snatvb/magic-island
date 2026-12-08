@@ -232,7 +232,7 @@ fn the_details_link_opens_the_usage_page() {
 }
 
 #[test]
-fn the_save_status_shows_on_settings_prices_and_appearance_only() {
+fn the_save_status_shows_on_settings_prices_appearance_and_labs_only() {
     let scratch = Scratch::new("status");
     let slot = slot_with_settings(&scratch.path);
     let cases = [
@@ -240,6 +240,7 @@ fn the_save_status_shows_on_settings_prices_and_appearance_only() {
         (Page::Settings, true),
         (Page::Prices, true),
         (Page::Appearance, true),
+        (Page::Labs, true),
         (Page::About, false),
     ];
     for (page, shown) in cases {
@@ -278,6 +279,7 @@ fn each_sidebar_entry_opens_the_page_its_label_names() {
         ("Settings", Page::Settings),
         ("Prices", Page::Prices),
         ("Appearance", Page::Appearance),
+        ("Labs", Page::Labs),
         ("About", Page::About),
     ];
     for (index, (label, page)) in entries.into_iter().enumerate() {

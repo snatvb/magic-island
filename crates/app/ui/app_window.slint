@@ -6,6 +6,7 @@ import { PricesPage } from "prices.slint";
 import { AboutPage, AboutLink, UpdateState } from "about.slint";
 export { AboutLink, UpdateState } from "about.slint";
 import { AppearancePage } from "appearance.slint";
+import { LabsPage } from "labs.slint";
 import { AppFont } from "font.slint";
 import { SettingsState } from "settings_state.slint";
 
@@ -14,6 +15,7 @@ export enum AppPage {
     settings,
     prices,
     appearance,
+    labs,
     about,
 }
 
@@ -73,6 +75,7 @@ export component AppWindow inherits Window {
         { label: "Settings", page: AppPage.settings },
         { label: "Prices", page: AppPage.prices },
         { label: "Appearance", page: AppPage.appearance },
+        { label: "Labs", page: AppPage.labs },
         { label: "About", page: AppPage.about },
     ];
     in property <string> version-line;
@@ -94,7 +97,7 @@ export component AppWindow inherits Window {
     callback check-update();
     property <length> sidebar-width: 160px;
     property <length> status-height: 28px;
-    property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance;
+    property <bool> shows-status: root.page == AppPage.settings || root.page == AppPage.prices || root.page == AppPage.appearance || root.page == AppPage.labs;
     property <length> page-height: root.shows-status ? root.height - root.status-height : root.height;
 
     out property <length> chart-x: usage-page.chart-x;
@@ -192,6 +195,13 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-width;
         height: root.page-height;
         visible: root.page == AppPage.appearance;
+    }
+    LabsPage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.page-height;
+        visible: root.page == AppPage.labs;
     }
     Rectangle {
         x: root.sidebar-width;

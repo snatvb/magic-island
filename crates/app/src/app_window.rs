@@ -133,7 +133,7 @@ impl AppWindowSlot {
 fn became_visible(window: &AppWindow, page: Page, usage: &UsagePanel, settings: &SettingsPanel) {
     match page {
         Page::Usage => usage.open(window),
-        Page::Settings | Page::Prices => settings.open(),
+        Page::Settings | Page::Prices | Page::Labs => settings.open(),
         Page::Appearance | Page::About => {}
     }
 }
