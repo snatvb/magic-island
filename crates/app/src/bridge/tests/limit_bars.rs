@@ -196,3 +196,41 @@ fn a_snapshot_without_rows_or_bars_expands_to_nothing() {
     assert_eq!(view.rows, Vec::new());
     assert_eq!(view.limits.groups, Vec::new());
 }
+
+fn island_bar_pixels(time_left: f64, (r, g, b): (u8, u8, u8)) -> usize {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island.set_expansion(1.0);
+    let view = expanded(
+        Vec::new(),
+        vec![limit_bar(
+            LimitKind::FiveHour,
+            40.0,
+            time_left,
+            "2026-11-25T09:05:00Z",
+        )],
+    );
+    show_expanded(&island, &view);
+    let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
+    let close = |pixel: &slint::Rgb8Pixel| {
+        pixel.r.abs_diff(r) <= 8 && pixel.g.abs_diff(g) <= 8 && pixel.b.abs_diff(b) <= 8
+    };
+    buffer.iter().filter(|pixel| close(pixel)).count()
+}
+
+#[test]
+fn the_island_bar_hatches_the_overrun_in_red() {
+    let orange = (0xFF, 0x9F, 0x0A);
+    let red = (0xFF, 0x45, 0x3A);
+    let orange_fill = island_bar_pixels(41.0, orange);
+    let barely_behind = island_bar_pixels(41.0, red);
+    let far_behind = island_bar_pixels(90.0, red);
+    assert!(
+        orange_fill > 100,
+        "the over-pace 5 h fill is not orange: {orange_fill} orange pixels"
+    );
+    assert!(
+        far_behind > barely_behind + 50,
+        "the overrun from 40 % to 90 % shows no red stripes: {far_behind} against {barely_behind}"
+    );
+}

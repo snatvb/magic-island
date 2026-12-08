@@ -46,7 +46,6 @@ component LimitStripItem inherits Rectangle {
             OverrunBand {
                 filled: root.filled;
                 due: root.limit.time-left / 100;
-                ink: root.ink;
             }
             Rectangle {
                 x: clamp(Math.round(parent.width * root.limit.time-left / 100 / 1px) * 1px - 2px, 0px, parent.width - 4px);

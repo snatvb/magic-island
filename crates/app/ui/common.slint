@@ -120,7 +120,6 @@ export component RefreshIcon inherits Rectangle {
 }
 
 component OverrunStripes inherits Rectangle {
-    in property <color> ink;
     property <length> period: 8px;
     property <length> stripe: 3px;
     property <float> rise: root.height / 1px;
@@ -131,7 +130,7 @@ component OverrunStripes inherits Rectangle {
         height: root.height;
         viewbox-width: self.width / 1px;
         viewbox-height: root.rise;
-        fill: root.ink;
+        fill: LimitInk.almost-out;
         commands: "M 0 \{root.rise} L \{root.run} \{root.rise} L \{root.rise + root.run} 0 L \{root.rise} 0 Z";
     }
 }
@@ -139,7 +138,6 @@ component OverrunStripes inherits Rectangle {
 export component OverrunBand inherits Rectangle {
     in property <float> filled;
     in property <float> due;
-    in property <color> ink;
     band := Rectangle {
         x: root.width * root.filled;
         width: root.width * max(clamp(root.due, 0, 1) - root.filled, 0);
@@ -148,7 +146,6 @@ export component OverrunBand inherits Rectangle {
             x: -band.x;
             width: root.width;
             height: root.height;
-            ink: root.ink;
         }
     }
 }

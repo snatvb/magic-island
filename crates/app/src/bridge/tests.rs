@@ -2951,41 +2951,6 @@ fn the_bar_label_has_a_dark_outline_against_the_fill() {
     );
 }
 
-fn island_bar_orange_pixels(time_left: f64) -> usize {
-    crate::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
-    island.set_expansion(1.0);
-    let view = expanded(
-        Vec::new(),
-        vec![limit_bar(
-            LimitKind::FiveHour,
-            40.0,
-            time_left,
-            "2026-11-25T09:05:00Z",
-        )],
-    );
-    show_expanded(&island, &view);
-    let buffer = crate::test_platform::render_last_window_to_buffer(640, 200);
-    let orange = |pixel: &slint::Rgb8Pixel| {
-        pixel.r.abs_diff(0xFF) <= 8 && pixel.g.abs_diff(0x9F) <= 8 && pixel.b.abs_diff(0x0A) <= 8
-    };
-    buffer.iter().filter(|pixel| orange(pixel)).count()
-}
-
-#[test]
-fn the_island_bar_hatches_the_overrun_in_its_own_colour() {
-    let barely_behind = island_bar_orange_pixels(41.0);
-    let far_behind = island_bar_orange_pixels(90.0);
-    assert!(
-        barely_behind > 100,
-        "the over-pace 5 h fill is not orange: {barely_behind} orange pixels"
-    );
-    assert!(
-        far_behind > barely_behind + 50,
-        "the overrun from 40 % to 90 % shows no orange stripes: {far_behind} against {barely_behind}"
-    );
-}
-
 #[test]
 fn the_island_week_bar_paints_a_custom_over_pace_colour_in_its_deep_shade() {
     use magic_island_core::color::Rgb;

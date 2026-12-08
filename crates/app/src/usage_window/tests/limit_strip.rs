@@ -284,7 +284,7 @@ fn hue_close(pixel: &slint::Rgb8Pixel, (r, g, b): (u8, u8, u8)) -> bool {
 }
 
 #[test]
-fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_its_tone() {
+fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_red() {
     let overrun = vec![LimitGroup::new(
         Provider::Claude,
         vec![bar(LimitKind::SevenDay, 40.0, 90.0, "2026-12-08T12:00:00Z")],
@@ -305,19 +305,15 @@ fn a_bar_spent_ahead_of_time_hatches_the_overrun_in_its_tone() {
         fill > 20,
         "the 7 d fill is not drawn in its deep orange {deep_orange:?}"
     );
+    let red = (0xFF, 0x45, 0x3A);
     let band: usize = (row..row + 6)
         .flat_map(|y| (left + span / 2..left + span * 85 / 100).map(move |x| (y, x)))
-        .filter(|(y, x)| hue_close(&buffer[y * width + x], deep_orange))
+        .filter(|(y, x)| hue_close(&buffer[y * width + x], red))
         .count();
     assert!(
         band > 10,
-        "the overrun between 40 % and 90 % shows no stripes in the bar's own colour"
+        "the overrun between 40 % and 90 % shows no red stripes"
     );
-    let red = (0..700)
-        .flat_map(|y| (SIDEBAR..width).map(move |x| (y, x)))
-        .filter(|(y, x)| hue_close(&buffer[y * width + x], (0xFF, 0x45, 0x3A)))
-        .count();
-    assert_eq!(red, 0, "the strip still hatches the overrun in plain red");
 }
 
 #[test]

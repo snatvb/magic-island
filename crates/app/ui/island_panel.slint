@@ -80,7 +80,6 @@ component LimitBar inherits Rectangle {
             OverrunBand {
                 filled: root.filled;
                 due: root.bar.time-left / 100;
-                ink: root.fill-color;
             }
             Rectangle {
                 property <length> core: max(2phx, Math.round(2px / 1phx) * 1phx);
