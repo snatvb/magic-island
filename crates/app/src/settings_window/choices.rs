@@ -2,7 +2,8 @@ use std::rc::Rc;
 
 use magic_island_core::settings::{
     AnyChoice, CHOICES, Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, LimitRingMode,
-    OUTER_RING, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, ShareRings,
+    OUTER_RING, RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
+    ShareRings,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -16,7 +17,7 @@ use crate::platform::{ISLAND_SIZES, font_families};
 use crate::{AppFont, AppWindow, ChoiceView};
 
 pub(super) fn dimmed(key: &str, settings: &Settings) -> bool {
-    if key == SHARE_PERIOD.key {
+    if key == SHARE_PERIOD.key || key == RING_CACHE_READS.key {
         settings.share_rings == ShareRings::Off
     } else if key == OUTER_RING.key {
         settings.limit_ring != LimitRingMode::Both

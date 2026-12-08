@@ -3,7 +3,7 @@ use chrono::Utc;
 use magic_island_core::island::{Memory, SnapshotInput, SnapshotLimits, build_snapshot};
 use magic_island_core::period::Period;
 use magic_island_core::pricing::PriceTable;
-use magic_island_core::settings::SpeedWindows;
+use magic_island_core::settings::{CacheReads, SpeedWindows};
 
 fn stamp(text: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(text)
@@ -712,6 +712,7 @@ fn a_model_reported_in_one_answer_and_not_in_another_still_flags_the_zero_answer
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     );
     assert!(within(snapshot.today_usd, 0.5), "{:?}", snapshot.today_usd);
@@ -797,6 +798,7 @@ fn an_old_answer_without_a_price_does_not_flag_a_model_priced_this_week() {
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     );
     eprintln!(

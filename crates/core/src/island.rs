@@ -7,7 +7,7 @@ use crate::model_name::short_model;
 use crate::period::{Period, PeriodWindow};
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
-use crate::settings::SpeedWindows;
+use crate::settings::{CacheReads, SpeedWindows};
 
 #[cfg(test)]
 mod fixtures;
@@ -119,6 +119,7 @@ pub struct SnapshotInput<'a, Tz: TimeZone> {
     pub period: Period,
     pub ledger: Option<&'a Ledger>,
     pub memory: Memory,
+    pub cache_reads: CacheReads,
 }
 
 pub fn build_snapshot<'a, Tz: TimeZone>(
@@ -135,6 +136,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         period,
         ledger,
         memory,
+        cache_reads,
     } = input;
     let today_window = Period::Today.window(now, tz);
     let week_window = Period::Days7.window(now, tz);
@@ -171,6 +173,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         },
         now,
         limit_shares.weigher(),
+        cache_reads,
     );
     let visible: Vec<&Session> = all
         .iter()
@@ -188,8 +191,10 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         let today_shares =
             session.cost_by_model_between(prices, today_window.start, today_window.end);
         let week_shares = session.cost_by_model_between(prices, week_window.start, week_window.end);
-        let today_tokens = session.tokens_by_model_between(today_window.start, today_window.end);
-        let week_tokens = session.tokens_by_model_between(week_window.start, week_window.end);
+        let today_tokens =
+            session.tokens_by_model_between(today_window.start, today_window.end, cache_reads);
+        let week_tokens =
+            session.tokens_by_model_between(week_window.start, week_window.end, cache_reads);
         let today: f64 = today_shares.iter().map(|(_, usd)| usd).sum();
         let week: f64 = week_shares.iter().map(|(_, usd)| usd).sum();
         let today_agent_tokens: u64 = today_tokens.iter().map(|(_, tokens)| tokens).sum();

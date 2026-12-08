@@ -3,6 +3,7 @@ use super::*;
 const DEFAULT_TOML: &str = r#"session_filters = ["-t3code-claude-title-"]
 share_rings = "money"
 share_period = "week"
+ring_cache_reads = "counted"
 period = "today"
 limit_ring = "both"
 limits_from = "most_spent"
@@ -35,6 +36,7 @@ fn literal_defaults() -> Settings {
         session_filters: vec!["-t3code-claude-title-".to_string()],
         share_rings: ShareRings::Money,
         share_period: SharePeriod::Week,
+        ring_cache_reads: CacheReads::Counted,
         period: Period::Today,
         limit_ring: LimitRingMode::Both,
         limits_from: LimitsFrom::MostSpent,

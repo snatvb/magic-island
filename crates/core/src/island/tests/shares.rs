@@ -1,12 +1,14 @@
 use crate::island::fixtures::{
-    OPUS, answer, assistant, dollars, finished, labels, push, share_snapshot, share_sum, token_sum,
-    tokens, utc, within,
+    OPUS, answer, assistant, dollars, finished, labels, push, share_prices, share_snapshot,
+    share_sum, token_sum, tokens, tz, utc, within,
 };
 use crate::island::*;
+use crate::period::Period;
 use crate::pricing::{Speed, TokenUsage};
 use crate::session::script::reported_events;
 use crate::session::script::{Reply, Script, Step};
 use crate::session::{Lane, SessionEvent, SessionTotals};
+use crate::settings::{CacheReads, SpeedWindows};
 
 #[test]
 fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {
@@ -247,8 +249,29 @@ fn assistant_full(at: DateTime<Utc>, message_id: &str, model: &str, usage: Token
     })
 }
 
+fn whole_memory_snapshot(sessions: &[Session], cache_reads: CacheReads) -> IslandSnapshot {
+    build_snapshot(
+        sessions,
+        SnapshotInput {
+            links: &[],
+            prices: &share_prices(),
+            limits: SnapshotLimits::default(),
+            now: utc("2026-12-02T12:00:00Z"),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period: Period::default(),
+            ledger: None,
+            memory: Memory {
+                since: DateTime::<Utc>::MIN_UTC,
+                whole: true,
+            },
+            cache_reads,
+        },
+    )
+}
+
 #[test]
-fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_money() {
+fn token_shares_count_cache_reads_by_choice_and_the_lists_stay_ordered_by_money() {
     let mut session = Session::new(Provider::Claude, "tok".to_string());
     let mut session_script = Script::default();
     push(
@@ -275,17 +298,22 @@ fn token_shares_count_work_tokens_not_cache_reads_and_the_lists_stay_ordered_by_
             ),
         ],
     );
-    let snapshot = share_snapshot(&[session], "2026-12-02T12:00:00Z");
-    assert_eq!(labels(&snapshot.week_models), ["sonnet", "opus"]);
-    let week_tokens: Vec<u64> = snapshot
-        .week_models
-        .iter()
-        .map(|share| share.tokens)
-        .collect();
-    assert_eq!(week_tokens, vec![10_000, 10_500]);
-    assert_eq!(token_sum(&snapshot.week_agents), 20_500);
-    assert_eq!(token_sum(&snapshot.today_models), 10_500);
-    assert_eq!(token_sum(&snapshot.today_agents), 10_500);
+    let sessions = [session];
+    for (cache_reads, opus) in [
+        (CacheReads::Skipped, 10_500),
+        (CacheReads::Counted, 1_010_500),
+    ] {
+        let snapshot = whole_memory_snapshot(&sessions, cache_reads);
+        for models in [&snapshot.week_models, &snapshot.month_models] {
+            assert_eq!(labels(models), ["sonnet", "opus"], "{cache_reads:?}");
+            let counted: Vec<u64> = models.iter().map(|share| share.tokens).collect();
+            assert_eq!(counted, vec![10_000, opus], "{cache_reads:?}");
+        }
+        assert_eq!(token_sum(&snapshot.week_agents), 10_000 + opus);
+        assert_eq!(token_sum(&snapshot.month_agents), 10_000 + opus);
+        assert_eq!(token_sum(&snapshot.today_models), opus);
+        assert_eq!(token_sum(&snapshot.today_agents), opus);
+    }
 }
 
 #[test]

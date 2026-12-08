@@ -97,6 +97,7 @@ fn shares(limits: Vec<LimitWindow>, context: &Context) -> Vec<(String, LimitShar
             period: Period::Today,
             ledger: None,
             memory: context.memory(),
+            cache_reads: CacheReads::default(),
         },
     );
     let mut rows: Vec<(String, LimitShare)> = snapshot

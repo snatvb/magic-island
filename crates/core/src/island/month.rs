@@ -10,6 +10,7 @@ use crate::model_name::short_model;
 use crate::period::PeriodWindow;
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
+use crate::settings::CacheReads;
 
 use super::limit_share::{LimitShares, Weigher};
 use super::rows::{Candidate, RowSpend, cold_candidate};
@@ -82,6 +83,7 @@ pub(super) struct MonthScan {
 
 #[derive(Default)]
 struct Tally {
+    cache_reads: CacheReads,
     costs: BTreeMap<MonthKey, f64>,
     weighted_costs: BTreeMap<MonthKey, f64>,
     ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
@@ -121,7 +123,7 @@ impl Tally {
 
     fn add_row(&mut self, row: &LedgerRow, prices: &PriceTable) {
         let usd = row_cost(prices, row);
-        let tokens = row.tokens.work_tokens();
+        let tokens = self.cache_reads.tokens(&row.tokens);
         *self
             .costs
             .entry((row.provider, row.session.clone()))
@@ -152,10 +154,14 @@ impl MonthScan {
         rule: DayRule<'_, Tz>,
         now: DateTime<Utc>,
         weigher: Option<&Weigher<'_>>,
+        cache_reads: CacheReads,
     ) -> MonthScan {
         let today = now.with_timezone(rule.tz).date_naive();
         let window_start = add_days(today, -(LEDGER_MONTH_DAYS - 1));
-        let mut tally = Tally::default();
+        let mut tally = Tally {
+            cache_reads,
+            ..Tally::default()
+        };
         let mut complete = true;
         for offset in 0..LEDGER_MONTH_DAYS {
             let date = add_days(window_start, offset);

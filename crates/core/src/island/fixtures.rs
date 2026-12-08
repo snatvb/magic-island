@@ -180,6 +180,7 @@ pub(crate) fn snapshot_from(
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     )
 }
@@ -291,6 +292,7 @@ pub(crate) fn linked_in(
             period,
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     )
 }
@@ -357,6 +359,7 @@ pub(crate) fn share_snapshot(sessions: &[Session], now: &str) -> IslandSnapshot 
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     )
 }

@@ -103,8 +103,22 @@ export component SettingsPage inherits Rectangle {
                             key: "share_period";
                         }
                     }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Count cache reads";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        ChoiceSlot {
+                            width: 240px;
+                            key: "ring_cache_reads";
+                        }
+                    }
                     Text {
-                        text: "Tokens: input + output + cache writes; cache reads are not counted.";
+                        text: "Tokens: input + output + cache writes, plus cache reads when counted.";
                         color: Theme.secondary;
                         font-size: 13px;
                         wrap: word-wrap;

@@ -1,6 +1,7 @@
 use super::*;
 use magic_island_core::island::{Memory, SnapshotInput, SnapshotLimits};
 use magic_island_core::period::Period;
+use magic_island_core::settings::CacheReads;
 
 fn panel_now() -> DateTime<Utc> {
     DateTime::parse_from_rfc3339("2026-11-25T10:05:00Z")
@@ -42,6 +43,7 @@ fn island_snapshot(answers: &[OpenCodeAnswer], file: &Path) -> IslandSnapshot {
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     )
 }

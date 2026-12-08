@@ -24,6 +24,7 @@ pub(crate) fn ledgered_in(
             period,
             ledger,
             memory,
+            cache_reads: CacheReads::default(),
         },
     )
 }

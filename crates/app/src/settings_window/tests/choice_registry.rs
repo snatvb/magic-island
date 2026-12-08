@@ -60,14 +60,17 @@ fn an_unknown_key_or_an_index_past_the_options_changes_nothing() {
 }
 
 #[test]
-fn turning_the_panel_rings_off_dims_the_rings_period() {
+fn turning_the_panel_rings_off_dims_the_rings_period_and_cache_reads() {
     let scratch = Scratch::new("registry-share-dims");
     let (_panel, _path, window) = attached_panel(&scratch, "session_filters = []\n");
-    assert!(!choice_dimmed(&window, "share_period"));
-    state(&window).invoke_choice_changed("share_rings".into(), ShareRings::Off.index() as i32);
-    assert!(choice_dimmed(&window, "share_period"));
-    state(&window).invoke_choice_changed("share_rings".into(), ShareRings::Money.index() as i32);
-    assert!(!choice_dimmed(&window, "share_period"));
+    for key in ["share_period", "ring_cache_reads"] {
+        assert!(!choice_dimmed(&window, key), "{key}");
+        state(&window).invoke_choice_changed("share_rings".into(), ShareRings::Off.index() as i32);
+        assert!(choice_dimmed(&window, key), "{key}");
+        state(&window)
+            .invoke_choice_changed("share_rings".into(), ShareRings::Money.index() as i32);
+        assert!(!choice_dimmed(&window, key), "{key}");
+    }
 }
 
 #[test]
@@ -100,10 +103,11 @@ fn turning_the_speed_on_undims_the_three_speed_rows() {
     }
 }
 
-const PINNED_REFRESH: [(&str, Refresh); 12] = [
+const PINNED_REFRESH: [(&str, Refresh); 13] = [
     ("period", Refresh::Rebuild),
     ("share_rings", Refresh::Redraw),
     ("share_period", Refresh::Redraw),
+    ("ring_cache_reads", Refresh::Rebuild),
     ("limits_from", Refresh::Rebuild),
     ("limit_ring", Refresh::Redraw),
     ("outer_ring", Refresh::Redraw),

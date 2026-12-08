@@ -210,6 +210,7 @@ fn a_message_exactly_at_the_seven_day_and_day_start_is_counted() {
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     );
     assert!(
@@ -284,6 +285,7 @@ fn claude_and_opencode_labels_merge_by_short_name() {
             period: Period::default(),
             ledger: None,
             memory: Memory::empty(),
+            cache_reads: CacheReads::default(),
         },
     );
     let labelled: Vec<(&str, f64)> = snapshot

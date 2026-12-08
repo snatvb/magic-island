@@ -414,6 +414,7 @@ mod tests {
     use crate::pricing::{ModelPrice, Speed};
     use crate::session::script::{Reply, Script, Step, reported_events};
     use crate::session::{AnswerRecord, Lane};
+    use crate::settings::CacheReads;
     use crate::settings::SpeedWindows;
     use crate::test_zone::Seasonal;
     use chrono::{FixedOffset, NaiveDate};
@@ -870,6 +871,7 @@ mod tests {
                 period: Period::default(),
                 ledger: Some(&ledger),
                 memory,
+                cache_reads: CacheReads::default(),
             },
         );
         let month = snapshot

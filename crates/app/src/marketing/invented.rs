@@ -9,7 +9,7 @@ use magic_island_core::island::{
 use magic_island_core::limits::{LimitKind, LimitWindow};
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_core::session::{Lane, Provider, Session};
-use magic_island_core::settings::{PERIOD, Settings, SpeedWindow};
+use magic_island_core::settings::{PERIOD, RING_CACHE_READS, Settings, SpeedWindow};
 use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
 use crate::data::SpeedWindowSwitches;
@@ -329,6 +329,7 @@ pub fn snapshot(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> 
                 since: history_since(),
                 whole: false,
             },
+            cache_reads: speed.choices().get(&RING_CACHE_READS),
         },
     )
 }

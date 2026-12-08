@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 
 use super::Session;
 use crate::pricing::PriceTable;
+use crate::settings::CacheReads;
 
 impl Session {
     pub fn cost_by_model_between(
@@ -23,6 +24,7 @@ impl Session {
         &self,
         from: DateTime<Utc>,
         to: DateTime<Utc>,
+        cache_reads: CacheReads,
     ) -> Vec<(String, u64)> {
         let (from, to) = (from.timestamp(), to.timestamp());
         let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
@@ -31,7 +33,7 @@ impl Session {
             .filter(|message| message.at >= from && message.at < to)
         {
             let model = self.model_ids[message.model as usize].as_str();
-            *totals.entry(model).or_default() += message.usage.work_tokens();
+            *totals.entry(model).or_default() += cache_reads.tokens(&message.usage);
         }
         totals
             .into_iter()

@@ -1,4 +1,5 @@
 use crate::period::Period;
+use crate::pricing::TokenUsage;
 use crate::session::Provider;
 
 pub trait Choice: Copy + PartialEq + 'static {
@@ -65,6 +66,34 @@ impl Choice for ShareRings {
             ShareRings::Off => "off",
             ShareRings::Money => "money",
             ShareRings::Tokens => "tokens",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CacheReads {
+    Skipped,
+    #[default]
+    Counted,
+}
+
+impl Choice for CacheReads {
+    const ALL: &'static [Self] = &[CacheReads::Skipped, CacheReads::Counted];
+    const LABELS: &'static [&'static str] = &["Off", "On"];
+
+    fn word(self) -> &'static str {
+        match self {
+            CacheReads::Skipped => "skipped",
+            CacheReads::Counted => "counted",
+        }
+    }
+}
+
+impl CacheReads {
+    pub fn tokens(self, usage: &TokenUsage) -> u64 {
+        match self {
+            CacheReads::Skipped => usage.work_tokens(),
+            CacheReads::Counted => usage.processed_tokens(),
         }
     }
 }

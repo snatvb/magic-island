@@ -95,6 +95,12 @@ pub struct Settings {
         deserialize_with = "lenient_choice",
         serialize_with = "serialize_choice"
     )]
+    pub ring_cache_reads: CacheReads,
+    #[serde(
+        default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
     pub period: Period,
     #[serde(
         default,

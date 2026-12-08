@@ -41,6 +41,14 @@ pub const SHARE_PERIOD: Stored<SharePeriod> = Stored {
     refresh: Refresh::Redraw,
 };
 
+pub const RING_CACHE_READS: Stored<CacheReads> = Stored {
+    key: "ring_cache_reads",
+    retired: &[],
+    not_saved: "the cache reads choice was not saved",
+    field: |settings| &mut settings.ring_cache_reads,
+    refresh: Refresh::Rebuild,
+};
+
 pub const PERIOD: Stored<Period> = Stored {
     key: "period",
     retired: &[],
@@ -174,6 +182,7 @@ pub const CHOICES: &[&dyn AnyChoice] = &[
     &PERIOD,
     &SHARE_RINGS,
     &SHARE_PERIOD,
+    &RING_CACHE_READS,
     &LIMITS_FROM,
     &LIMIT_RING,
     &OUTER_RING,
