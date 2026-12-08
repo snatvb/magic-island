@@ -132,6 +132,7 @@ impl IslandOdometers {
         if let Some(percent) = view.outer_ring.and_then(|ring| ring.mark_percent) {
             island.set_ring_mark(percent as f32);
         }
+        island.set_ring_mark_line(view.mark_line);
         island.set_ring_inner_mark_known(
             view.inner_ring.and_then(|ring| ring.mark_percent).is_some(),
         );

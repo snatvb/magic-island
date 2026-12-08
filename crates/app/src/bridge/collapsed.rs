@@ -5,7 +5,7 @@ use magic_island_core::settings::{IslandSpeedMode, LimitRingMode, OuterRing, Tim
 
 use super::{RingView, ring_marked, ring_view, speed_amount, usd_text};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct CollapsedView {
     pub running: bool,
     pub amount: String,
@@ -16,6 +16,7 @@ pub struct CollapsedView {
     pub has_inner: bool,
     pub outer_ring: Option<RingView>,
     pub inner_ring: Option<RingView>,
+    pub mark_line: bool,
 }
 
 fn side_view(ring: &Option<LimitRing>) -> Option<RingView> {
@@ -68,17 +69,8 @@ pub fn collapsed_view(
     };
     let (has_inner, outer_ring, inner_ring) = rings_view(&snapshot.rings, mode, outer);
     let (outer_ring, inner_ring) = match time_mark {
-        TimeMark::On => (outer_ring, inner_ring),
-        TimeMark::Off => (
-            outer_ring.map(|ring| RingView {
-                mark_percent: None,
-                ..ring
-            }),
-            inner_ring.map(|ring| RingView {
-                mark_percent: None,
-                ..ring
-            }),
-        ),
+        TimeMark::Off => (outer_ring.map(unmarked), inner_ring.map(unmarked)),
+        TimeMark::Tint | TimeMark::On => (outer_ring, inner_ring),
     };
     let shown_speed = match speed_mode {
         IslandSpeedMode::Throughput => snapshot.live_tokens_per_second,
@@ -98,6 +90,14 @@ pub fn collapsed_view(
         has_inner,
         outer_ring,
         inner_ring,
+        mark_line: time_mark == TimeMark::On,
+    }
+}
+
+fn unmarked(ring: RingView) -> RingView {
+    RingView {
+        mark_percent: None,
+        ..ring
     }
 }
 
@@ -130,6 +130,7 @@ pub fn demo_view(step: u32) -> CollapsedView {
             mark_percent: Some(30.0),
             ..ring_view(45.0)
         }),
+        mark_line: true,
     }
 }
 

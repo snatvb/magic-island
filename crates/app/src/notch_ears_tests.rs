@@ -20,6 +20,7 @@ fn collapsed_pill() -> CollapsedView {
         has_inner: false,
         outer_ring: None,
         inner_ring: None,
+        ..Default::default()
     }
 }
 

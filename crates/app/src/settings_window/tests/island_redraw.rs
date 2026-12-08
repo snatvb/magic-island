@@ -109,6 +109,13 @@ fn a_time_mark_choice_redraws_the_island_at_once() {
     panel.choose_index("time_mark", TimeMark::On.index().into());
     assert!(island.get_ring_mark_known(), "On hid the time mark");
     assert_eq!(island.get_ring_mark(), 25.0);
+    assert!(island.get_ring_mark_line(), "On hid the mark line");
+    panel.choose_index("time_mark", TimeMark::Tint.index().into());
+    assert!(
+        island.get_ring_mark_known(),
+        "Tint dropped the overrun mark"
+    );
+    assert!(!island.get_ring_mark_line(), "Tint left the mark line");
     panel.choose_index("time_mark", TimeMark::Off.index().into());
     assert!(
         !island.get_ring_mark_known(),

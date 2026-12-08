@@ -21,6 +21,7 @@ export component Ring inherits Rectangle {
     in property <float> mark;
     in property <bool> inner-mark-known;
     in property <float> inner-mark;
+    in property <bool> mark-line: true;
     property <angle> mark-angle: (100 - root.mark) / 100 * 360deg;
     property <angle> inner-mark-angle: (100 - root.inner-mark) / 100 * 360deg;
     property <float> size: Math.round((root.has-inner ? 22 : 18) * root.scale) / root.scale;
@@ -194,7 +195,7 @@ export component Ring inherits Rectangle {
             sweep: true;
         }
     }
-    if root.known && root.mark-known && !root.refreshing : Path {
+    if root.mark-line && root.known && root.mark-known && !root.refreshing : Path {
         width: 100%;
         height: 100%;
         fit: preserve;
@@ -210,7 +211,7 @@ export component Ring inherits Rectangle {
             y: root.centre - (root.outer-radius + root.stroke / 2) * Math.cos(root.mark-angle);
         }
     }
-    if root.known && root.mark-known && !root.refreshing : Path {
+    if root.mark-line && root.known && root.mark-known && !root.refreshing : Path {
         width: 100%;
         height: 100%;
         fit: preserve;
@@ -227,7 +228,7 @@ export component Ring inherits Rectangle {
             y: root.centre - (root.outer-radius + root.stroke / 2) * Math.cos(root.mark-angle);
         }
     }
-    if root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing : Path {
+    if root.mark-line && root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing : Path {
         width: 100%;
         height: 100%;
         fit: preserve;
@@ -242,7 +243,7 @@ export component Ring inherits Rectangle {
             y: root.centre - (root.inner-radius + root.stroke / 2) * Math.cos(root.inner-mark-angle);
         }
     }
-    if root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing : Path {
+    if root.mark-line && root.has-inner && root.inner-known && root.inner-mark-known && !root.refreshing : Path {
         width: 100%;
         height: 100%;
         fit: preserve;

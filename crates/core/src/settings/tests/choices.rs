@@ -141,7 +141,10 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
         labels::<ShareWindow>(),
         ["5 h", "Week", "Off"].map(str::to_string)
     );
-    assert_eq!(labels::<TimeMark>(), ["Off", "On"].map(str::to_string));
+    assert_eq!(
+        labels::<TimeMark>(),
+        ["Off", "Tint", "On"].map(str::to_string)
+    );
     assert_eq!(
         labels::<IslandSpeedMode>(),
         ["Throughput", "Combined"].map(str::to_string)
@@ -311,7 +314,11 @@ fn every_outer_ring_choice_round_trips_as_a_lowercase_word() {
 #[test]
 fn the_time_mark_defaults_to_on_and_round_trips_as_a_lowercase_word() {
     assert_eq!(Settings::default().time_mark, TimeMark::On);
-    for (word, mark) in [("off", TimeMark::Off), ("on", TimeMark::On)] {
+    for (word, mark) in [
+        ("off", TimeMark::Off),
+        ("tint", TimeMark::Tint),
+        ("on", TimeMark::On),
+    ] {
         let settings = Settings {
             time_mark: mark,
             ..Settings::default()

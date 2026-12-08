@@ -94,6 +94,7 @@ fn a_running_snapshot_shows_marks_dollars_count_and_ring() {
                 mark_percent: None
             }),
             inner_ring: None,
+            mark_line: true,
         }
     );
 }
@@ -135,6 +136,7 @@ fn an_idle_snapshot_shows_todays_dollars_alone() {
             has_inner: true,
             outer_ring: None,
             inner_ring: None,
+            mark_line: true,
         }
     );
 }

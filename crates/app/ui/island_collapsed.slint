@@ -30,6 +30,7 @@ export component CollapsedRow inherits Rectangle {
     in property <bool> ring-mark-known;
     in property <float> ring-mark;
     in property <bool> ring-inner-mark-known;
+    in property <bool> ring-mark-line: true;
     in property <float> ring-inner-mark;
     in property <bool> update-shown;
     in property <string> update-label;
@@ -182,6 +183,7 @@ export component CollapsedRow inherits Rectangle {
                                 mark-known: root.ring-mark-known;
                                 mark: root.ring-mark;
                                 inner-mark-known: root.ring-inner-mark-known;
+                                mark-line: root.ring-mark-line;
                                 inner-mark: root.ring-inner-mark;
                             }
                         }

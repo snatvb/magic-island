@@ -279,17 +279,19 @@ impl Choice for ShareWindow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TimeMark {
     Off,
+    Tint,
     #[default]
     On,
 }
 
 impl Choice for TimeMark {
-    const ALL: &'static [Self] = &[TimeMark::Off, TimeMark::On];
-    const LABELS: &'static [&'static str] = &["Off", "On"];
+    const ALL: &'static [Self] = &[TimeMark::Off, TimeMark::Tint, TimeMark::On];
+    const LABELS: &'static [&'static str] = &["Off", "Tint", "On"];
 
     fn word(self) -> &'static str {
         match self {
             TimeMark::Off => "off",
+            TimeMark::Tint => "tint",
             TimeMark::On => "on",
         }
     }

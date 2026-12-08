@@ -19,6 +19,7 @@ fn pill(amount: &str, speed: &str) -> CollapsedView {
         has_inner: false,
         outer_ring: None,
         inner_ring: None,
+        ..Default::default()
     }
 }
 

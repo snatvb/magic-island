@@ -48,6 +48,7 @@ export component IslandWindow inherits Window {
     in property <bool> ring-mark-known;
     in property <float> ring-mark;
     in property <bool> ring-inner-mark-known;
+    in property <bool> ring-mark-line: true;
     in property <float> ring-inner-mark;
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
@@ -231,6 +232,7 @@ export component IslandWindow inherits Window {
             ring-mark-known: root.ring-mark-known;
             ring-mark: root.ring-mark;
             ring-inner-mark-known: root.ring-inner-mark-known;
+            ring-mark-line: root.ring-mark-line;
             ring-inner-mark: root.ring-inner-mark;
             update-shown: root.update-shown;
             update-label: root.update-label;
