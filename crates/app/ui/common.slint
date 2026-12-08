@@ -32,6 +32,7 @@ export global LimitInk {
     out property <float> base-shade: 1;
     out property <float> second-shade: 0.84;
     out property <float> deep-shade: 0.68;
+    out property <float> overrun-tail-shade: 0.4;
     public pure function tone-color(tone: int) -> color {
         if (tone == 2) {
             return root.almost-out;

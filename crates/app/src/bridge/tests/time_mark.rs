@@ -289,3 +289,41 @@ fn a_tint_keeps_the_overrun_wedge_without_the_mark_line() {
         "Tint still draws the white mark line"
     );
 }
+
+fn peak_blue_near(sample: &RingSample, angle: f32) -> u8 {
+    sample
+        .points()
+        .iter()
+        .filter(|point| {
+            point.radius >= 6.5 && point.radius < 8.5 && angle_distance(point.angle, angle) <= 3.0
+        })
+        .map(|point| sample.at(point).b)
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn the_overrun_wedge_glows_in_the_overrun_colour_towards_the_time_mark() {
+    crate::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island
+        .global::<crate::LimitInk>()
+        .set_overrun(slint::Color::from_rgb_u8(0, 0, 255));
+    let over_pace_tone = 4;
+    let sample = ring_sample(
+        &island,
+        &time_mark_view(80.0, 30.0, false, TimeMark::Tint),
+        1.0,
+        over_pace_tone,
+    );
+    let at_mark = peak_blue_near(&sample, 259.0);
+    let at_arc = peak_blue_near(&sample, 274.0);
+    assert!(
+        at_mark >= 180,
+        "the wedge by the time mark is not in the overrun colour: blue {at_mark}"
+    );
+    assert!(
+        i32::from(at_mark) - i32::from(at_arc) >= 25,
+        "the wedge does not darken towards the arc: blue {at_mark} by the mark, {at_arc} by the arc"
+    );
+}

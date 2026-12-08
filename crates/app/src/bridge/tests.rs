@@ -1755,13 +1755,12 @@ fn the_inner_ring_spins_with_the_outer_one_while_the_limits_refresh() {
     assert!(spinner > 0, "no spinner on the inner ring while refreshing");
 }
 
-fn count_hue(
-    sample: &RingSample,
-    band: (f32, f32),
-    from: f32,
-    to: f32,
-    colour: (u8, u8, u8),
-) -> usize {
+fn is_overrun_red(pixel: slint::Rgb8Pixel) -> bool {
+    let at_most_two_fifths_of_red = |channel: u8| u16::from(channel) * 5 <= u16::from(pixel.r) * 2;
+    pixel.r >= 90 && at_most_two_fifths_of_red(pixel.g) && at_most_two_fifths_of_red(pixel.b)
+}
+
+fn count_overrun(sample: &RingSample, band: (f32, f32), from: f32, to: f32) -> usize {
     sample
         .points()
         .iter()
@@ -1771,12 +1770,7 @@ fn count_hue(
                 && point.angle >= from
                 && point.angle <= to
         })
-        .filter(|point| {
-            let pixel = sample.at(point);
-            pixel.r.abs_diff(colour.0) <= 8
-                && pixel.g.abs_diff(colour.1) <= 8
-                && pixel.b.abs_diff(colour.2) <= 8
-        })
+        .filter(|point| is_overrun_red(sample.at(point)))
         .count()
 }
 
@@ -1794,26 +1788,24 @@ fn the_ring_wedges_the_overrun_between_the_mark_and_the_arc() {
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let view = mark_render_view(LimitRingMode::Both);
-    let blended_outer = (139, 96, 30);
-    let blended_inner = (102, 73, 28);
     let overrun = draw_ring(&island, &view, 1.0, Some(10.0), Some(40.0), 4, false);
     assert!(
-        count_hue(&overrun, (8.5, 10.5), 273.0, 321.0, blended_outer) >= 8,
-        "no translucent band between the outer mark at 270 degrees and the arc end at 324 degrees"
+        count_overrun(&overrun, (8.5, 10.5), 273.0, 321.0) >= 8,
+        "no overrun band between the outer mark at 270 degrees and the arc end at 324 degrees"
     );
     assert!(
-        count_hue(&overrun, (4.2, 5.8), 41.0, 210.0, blended_inner) >= 10,
-        "no translucent band between the inner mark at 36 degrees and the arc end at 216 degrees"
+        count_overrun(&overrun, (4.2, 5.8), 41.0, 210.0) >= 10,
+        "no overrun band between the inner mark at 36 degrees and the arc end at 216 degrees"
     );
     let on_pace = draw_ring(&island, &view, 1.0, Some(40.0), Some(95.0), 3, false);
     assert_eq!(
-        count_hue(&on_pace, (8.5, 10.5), 12.0, 200.0, (46, 118, 65)),
+        count_overrun(&on_pace, (8.5, 10.5), 12.0, 200.0),
         0,
         "the band covered track the limit has not spent ahead of its mark"
     );
     let refreshing = draw_ring(&island, &view, 1.0, Some(10.0), Some(40.0), 4, true);
     assert_eq!(
-        count_hue(&refreshing, (8.5, 10.5), 273.0, 321.0, blended_outer),
+        count_overrun(&refreshing, (8.5, 10.5), 273.0, 321.0),
         0,
         "the band stayed on the ring while it refreshes"
     );
@@ -1827,13 +1819,13 @@ fn the_ring_wedges_the_overrun_between_the_mark_and_the_arc() {
         false,
     );
     assert_eq!(
-        count_hue(&unmarked, (8.5, 10.5), 273.0, 321.0, blended_outer),
+        count_overrun(&unmarked, (8.5, 10.5), 273.0, 321.0),
         0,
         "the band was drawn without a time mark"
     );
     let wide = draw_ring(&island, &view, 1.0, Some(95.0), Some(30.0), 4, false);
     assert!(
-        count_hue(&wide, (4.2, 5.8), 41.0, 245.0, blended_inner) >= 20,
+        count_overrun(&wide, (4.2, 5.8), 41.0, 245.0) >= 20,
         "the band over a quarter past its mark took the short way around"
     );
 }
