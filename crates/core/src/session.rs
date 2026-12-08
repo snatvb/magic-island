@@ -9,6 +9,7 @@ mod activity;
 mod answers;
 mod event;
 mod message;
+mod model_shares;
 mod provider;
 #[cfg(test)]
 pub(crate) mod script;
@@ -308,39 +309,6 @@ impl Session {
         self.stored_messages()
             .map(|message| message.window_output(from, to))
             .sum()
-    }
-
-    pub fn cost_by_model_between(
-        &self,
-        prices: &PriceTable,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Vec<(String, f64)> {
-        let (from, to) = (from.timestamp(), to.timestamp());
-        self.costs_by_model(prices, |at| at >= from && at < to)
-            .into_iter()
-            .map(|(model, usd)| (model.to_string(), usd))
-            .collect()
-    }
-
-    pub fn tokens_by_model_between(
-        &self,
-        from: DateTime<Utc>,
-        to: DateTime<Utc>,
-    ) -> Vec<(String, u64)> {
-        let (from, to) = (from.timestamp(), to.timestamp());
-        let mut totals: BTreeMap<&str, u64> = BTreeMap::new();
-        for message in self
-            .stored_messages()
-            .filter(|message| message.at >= from && message.at < to)
-        {
-            let model = self.model_ids[message.model as usize].as_str();
-            *totals.entry(model).or_default() += message.usage.work_tokens();
-        }
-        totals
-            .into_iter()
-            .map(|(model, tokens)| (model.to_string(), tokens))
-            .collect()
     }
 
     pub fn models_seen(&self) -> BTreeSet<String> {
