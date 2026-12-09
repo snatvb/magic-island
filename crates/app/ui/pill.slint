@@ -1,1 +1,66 @@
-export component PillProbe inherits Window { }
+import { Theme } from "common.slint";
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: content.preferred-width;
+    height: 28px;
+    border-radius: 14px;
+    background: root.active ? Theme.green : Theme.fill;
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    content := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 6px;
+        Text {
+            text: root.text;
+            color: root.active ? #000000 : Theme.secondary;
+            font-size: 13px;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+export component TogglePill inherits Pill {
+    callback toggled();
+    clicked => {
+        root.toggled();
+    }
+}
+
+export component PillProbe inherits Window {
+    in property <string> pill-text: "5h";
+    in property <bool> pill-enabled: true;
+    in property <bool> toggle-enabled: true;
+    callback pill-clicked();
+    callback toggle-fired();
+    out property <length> plain-width: plain.width;
+    plain := Pill {
+        x: 10px;
+        y: 10px;
+        text: root.pill-text;
+        enabled: root.pill-enabled;
+        clicked => {
+            root.pill-clicked();
+        }
+    }
+    toggle := TogglePill {
+        x: 10px;
+        y: 50px;
+        text: "5h";
+        enabled: root.toggle-enabled;
+        toggled => {
+            root.toggle-fired();
+        }
+    }
+}

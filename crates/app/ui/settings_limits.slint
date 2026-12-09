@@ -1,29 +1,14 @@
 import { Theme, AgentIcon } from "common.slint";
 import { SettingsState, LimitChipView, LimitSwitchRowView } from "settings_state.slint";
 import { IosSwitch } from "settings_prices.slint";
+import { TogglePill } from "pill.slint";
 
-component LimitChip inherits Rectangle {
+component LimitChip inherits TogglePill {
     in property <LimitChipView> chip;
-    in property <bool> enabled;
-    width: label.preferred-width + 22px;
-    height: 28px;
-    border-radius: 14px;
-    background: root.chip.shown ? Theme.green : Theme.fill;
-    label := Text {
-        x: 11px;
-        height: parent.height;
-        text: root.chip.label;
-        color: root.chip.shown ? #000000 : Theme.secondary;
-        font-size: 13px;
-        font-weight: root.chip.shown ? 600 : 400;
-        vertical-alignment: center;
-    }
-    TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: MouseCursor.pointer;
-        clicked => {
-            SettingsState.limit-window-toggled(root.chip.id);
-        }
+    text: root.chip.label;
+    active: root.chip.shown;
+    toggled => {
+        SettingsState.limit-window-toggled(root.chip.id);
     }
 }
 
