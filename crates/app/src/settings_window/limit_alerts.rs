@@ -151,12 +151,15 @@ impl SettingsPanel {
         };
         let mut alerts = self.settings.borrow().limit_alerts.clone();
         alerts.remove(window, percent);
+        self.cancel_alert_input();
         self.commit_alerts(alerts);
     }
 
     fn cancel_alert_input(&self) {
         if self.alerts.input.take().is_some() {
-            self.alerts.invalid.set(false);
+            if self.alerts.invalid.replace(false) {
+                self.set_status("", true);
+            }
             self.show_alerts();
         }
     }
@@ -190,12 +193,16 @@ impl SettingsPanel {
             .iter()
             .map(|&window| row_view(window, &settings.limit_alerts, input, invalid))
             .collect();
-        if self.alerts.views.row_count() != views.len() {
-            self.alerts.views.set_vec(views);
-            return;
+        let rows = &self.alerts.views;
+        while rows.row_count() > views.len() {
+            rows.remove(rows.row_count() - 1);
         }
         for (index, view) in views.into_iter().enumerate() {
-            self.alerts.views.set_row_data(index, view);
+            if index < rows.row_count() {
+                rows.set_row_data(index, view);
+            } else {
+                rows.push(view);
+            }
         }
     }
 }

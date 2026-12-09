@@ -6,6 +6,7 @@ use magic_island_core::session::Provider;
 use slint::platform::Key;
 
 const PAGE: (usize, usize) = (880, 1100);
+const SIDEBAR_WIDTH: f32 = 160.0;
 const SWITCH_LEFT_EDGE: usize = 700;
 const PILL_MIN_SIZE: usize = 20;
 const CARD_PADDING: usize = 16;
@@ -403,4 +404,87 @@ fn six_pills_and_the_label_stay_inside_the_card() {
     assert_eq!(pills.len(), 8);
     let rightmost = pills.iter().map(|pill| pill.right).max().unwrap();
     assert!(rightmost <= inner_right, "{rightmost} > {inner_right}");
+}
+
+type Spot = fn(&[Blob]) -> (f32, f32);
+
+fn card_empty_point(row: &[Blob]) -> (f32, f32) {
+    let inner_right = card_inner_right(&page_pixels(), centre_y(&row[0]) as usize);
+    (inner_right as f32 - 4.0, centre_y(&row[0]))
+}
+
+fn page_margin_point(row: &[Blob]) -> (f32, f32) {
+    (SIDEBAR_WIDTH + 8.0, centre_y(&row[0]))
+}
+
+fn row_label_point(row: &[Blob]) -> (f32, f32) {
+    (row[0].left as f32 - 40.0, centre_y(&row[0]))
+}
+
+#[test]
+fn a_click_outside_the_input_closes_it_and_saves_nothing() {
+    let spots: [Spot; 3] = [card_empty_point, page_margin_point, row_label_point];
+    for spot in spots {
+        let rig = rig("alerts-click-away", None, five_hour_and_week());
+        open_input_on(&rig.window, 1);
+        type_keys(&rig.window, "40");
+        let (x, y) = spot(&alert_rows_on_page()[1]);
+        click(&rig.window, x, y);
+        let week = &rows(&rig.window)[1];
+        assert!(!week.input_open, "{x} {y}");
+        assert_eq!(thresholds(week), [50, 25], "{x} {y}");
+        assert!(!rig.path.exists(), "{x} {y}");
+    }
+}
+
+#[test]
+fn a_mark_on_another_row_closes_the_open_input() {
+    let rig = rig("alerts-mark-away", None, five_hour_and_week());
+    open_input_on(&rig.window, 1);
+    type_keys(&rig.window, "40");
+    let (x, y) = mark_point(&alert_rows_on_page()[0][0]);
+    click(&rig.window, x, y);
+    let week = &rows(&rig.window)[1];
+    assert!(!week.input_open);
+    assert_eq!(thresholds(week), [50, 25]);
+}
+
+#[test]
+fn limits_arriving_while_typing_keep_the_typed_text() {
+    let rig = rig(
+        "alerts-arrive-typing",
+        Some("zebra = 1\n"),
+        five_hour_and_week(),
+    );
+    open_input_on(&rig.window, 1);
+    type_keys(&rig.window, "3");
+    rig.panel.limits_arrived(&claude(vec![
+        LimitKind::FiveHour,
+        LimitKind::SevenDay,
+        LimitKind::Month,
+    ]));
+    rig.panel.limits_arrived(&five_hour_and_week());
+    assert!(rows(&rig.window)[1].input_open);
+    type_then_enter(&rig.window, "0");
+    assert_eq!(thresholds(&rows(&rig.window)[1]), [50, 30, 25]);
+}
+
+#[test]
+fn leaving_the_input_clears_its_rejected_message() {
+    let leaves: [fn(&AppWindow); 2] = [
+        |window| press(window, char::from(Key::Escape)),
+        |window| {
+            let (x, y) = page_margin_point(&alert_rows_on_page()[1]);
+            click(window, x, y);
+        },
+    ];
+    for leave in leaves {
+        let rig = rig("alerts-stale", Some("zebra = 1\n"), five_hour_and_week());
+        open_input_on(&rig.window, 1);
+        type_then_enter(&rig.window, "50");
+        assert_eq!(status(&rig.window), ("Already there".to_string(), false));
+        leave(&rig.window);
+        assert!(!rows(&rig.window)[1].input_open);
+        assert_eq!(status(&rig.window), (String::new(), true));
+    }
 }
