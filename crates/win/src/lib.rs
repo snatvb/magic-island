@@ -27,7 +27,7 @@ pub use input::{cursor_position, double_click_time, drag_modifier_pressed};
 pub use install::*;
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
 pub use shell::{copy_text, open_url, os_version, reveal_file};
-pub use thread::run_in_background_mode;
+pub use thread::{leave_background_mode, run_in_background_mode};
 pub use window::{
     WindowHandle, colorref, make_layered, make_non_activating, move_window, paint_title_bar,
     primary_top_center_anchor, primary_work_area, set_click_through, set_over_menu_bar,

@@ -288,3 +288,29 @@ fn each_sidebar_entry_opens_the_page_its_label_names() {
         assert_eq!(window.get_page(), page, "sidebar entry {index} ({label})");
     }
 }
+
+#[test]
+fn the_usage_page_raises_backfill_urgency_until_another_page_or_close() {
+    let scratch = Scratch::new("urgency");
+    let slot = slot_with_settings(&scratch.path);
+    let urgency = slot.backfill_urgency.clone();
+    let choose = |index: i32| {
+        let shown = slot.window.borrow();
+        shown
+            .as_ref()
+            .expect("the usage window is open")
+            .invoke_choose_page(index);
+    };
+    slot.open(Page::Usage);
+    assert!(urgency.urgent(), "the usage page did not raise urgency");
+    choose(1);
+    assert!(!urgency.urgent(), "the settings page kept urgency");
+    choose(0);
+    assert!(
+        urgency.urgent(),
+        "the usage page again did not raise urgency"
+    );
+    slot.close_window();
+    slint::platform::update_timers_and_animations();
+    assert!(!urgency.urgent(), "closing kept urgency");
+}

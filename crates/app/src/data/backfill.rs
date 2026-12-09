@@ -11,6 +11,9 @@ use magic_island_core::pricing::PriceTable;
 use magic_island_core::session::{Provider, Session};
 
 mod lifecycle;
+mod urgency;
+
+pub use urgency::BackfillUrgency;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackfillMessage {
@@ -53,6 +56,19 @@ pub(super) struct BackfillJob<Tz: TimeZone> {
 
 pub(super) struct BackfillControl {
     pub cancel: Arc<AtomicBool>,
+    pub urgency: BackfillUrgency,
+    pub set_urgent: Box<dyn FnMut(bool) + Send>,
+}
+
+impl BackfillControl {
+    fn apply_urgency(&mut self, applied: &mut bool) {
+        let urgent = self.urgency.urgent();
+        if urgent == *applied {
+            return;
+        }
+        (self.set_urgent)(urgent);
+        *applied = urgent;
+    }
 }
 
 pub(super) fn job_for_dates<Tz: TimeZone>(
@@ -151,13 +167,15 @@ impl Backfill {
 
     fn drive(
         &mut self,
-        control: &BackfillControl,
+        control: &mut BackfillControl,
         send: &mut dyn FnMut(BackfillMessage),
     ) -> BackfillOutcome {
+        let mut urgent_applied = false;
         loop {
             if control.cancel.load(Ordering::Relaxed) {
                 return BackfillOutcome::Cancelled;
             }
+            control.apply_urgency(&mut urgent_applied);
             let Some((index, front)) = self.next_walk() else {
                 self.close_ready(None, send);
                 return BackfillOutcome::Finished;
@@ -266,6 +284,8 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
     let job = job_for_dates(sources, dates, prices.clone(), tz.clone(), 0);
     let mut control = BackfillControl {
         cancel: Arc::new(AtomicBool::new(false)),
+        urgency: BackfillUrgency::default(),
+        set_urgent: Box::new(|_| {}),
     };
     let mut days = Vec::new();
     run_backfill(job, &mut control, &mut |message| {

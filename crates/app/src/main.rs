@@ -175,6 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage_handle = usage_window::usage_handle();
     let usage_panel = usage_window::UsagePanel::new(usage_handle.clone());
     let usage_for_data = usage_handle.clone();
+    let backfill_urgency = source.backfill_urgency();
     let data_events = data::spawn_data_thread(
         source,
         move |snapshot| {
@@ -331,13 +332,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         refresh_panel.refresh();
     });
     updates.attach_island(&island);
-    let app_windows = Rc::new(AppWindowSlot::new(
-        Rc::clone(&usage_panel),
-        Rc::clone(&settings_panel),
-        log_path(&options),
-        updates,
-        Rc::new(platform::set_activation_policy),
-    ));
+    let app_windows = Rc::new(
+        AppWindowSlot::new(
+            Rc::clone(&usage_panel),
+            Rc::clone(&settings_panel),
+            log_path(&options),
+            updates,
+            Rc::new(platform::set_activation_policy),
+        )
+        .with_backfill_urgency(backfill_urgency),
+    );
     let open_settings = app_windows.opener(Page::Settings);
     let open_usage = app_windows.opener(Page::Usage);
     let open_about = app_windows.opener(Page::About);

@@ -22,6 +22,7 @@ use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
 mod backfill;
 use backfill::BackfillMessage;
+pub use backfill::BackfillUrgency;
 mod memory;
 mod snapshot;
 mod switches;
@@ -70,6 +71,8 @@ pub struct DataSource<Tz: TimeZone> {
     ledger_warned: bool,
     backfill_tx: Option<Sender<BackfillMessage>>,
     backfill_join: Option<std::thread::JoinHandle<()>>,
+    backfill_urgency: BackfillUrgency,
+    backfill_urgent_seen: bool,
 }
 
 pub struct LedgerConfig {
@@ -100,6 +103,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
             ledger_warned: false,
             backfill_tx: None,
             backfill_join: None,
+            backfill_urgency: BackfillUrgency::default(),
+            backfill_urgent_seen: false,
         }
     }
 

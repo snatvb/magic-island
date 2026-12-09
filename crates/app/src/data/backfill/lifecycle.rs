@@ -9,8 +9,8 @@ use magic_island_core::island::ledger_sync_plan;
 use magic_island_core::period::memory_floor;
 
 use super::{
-    BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, HistorySource, job_for_dates,
-    run_backfill,
+    BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, BackfillUrgency, HistorySource,
+    job_for_dates, run_backfill,
 };
 use crate::data::DataSource;
 
@@ -76,12 +76,34 @@ impl<Tz: TimeZone> DataSource<Tz> {
         job
     }
 
+    pub fn backfill_urgency(&self) -> BackfillUrgency {
+        self.backfill_urgency.clone()
+    }
+
+    fn waiting_to_retry(&self) -> bool {
+        self.backfill_retry.is_some_and(|at| Instant::now() < at)
+    }
+
+    pub fn resume_urgent_backfill(&mut self)
+    where
+        Tz: Send + 'static,
+        Tz::Offset: Send,
+    {
+        let urgent = self.backfill_urgency.urgent();
+        let raised = urgent && !self.backfill_urgent_seen;
+        self.backfill_urgent_seen = urgent;
+        if raised && !self.backfill_running && self.waiting_to_retry() {
+            self.backfill_retry = None;
+            self.start_ledger_backfill();
+        }
+    }
+
     pub fn start_ledger_backfill(&mut self)
     where
         Tz: Send + 'static,
         Tz::Offset: Send,
     {
-        if self.backfill_running || self.backfill_retry.is_some_and(|at| Instant::now() < at) {
+        if self.backfill_running || self.waiting_to_retry() {
             return;
         }
         let Some(sender) = self.backfill_tx.clone() else {
@@ -113,9 +135,14 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let cancel = Arc::new(AtomicBool::new(false));
         self.backfill_running = true;
         self.backfill_cancel = Some(Arc::clone(&cancel));
+        let urgency = self.backfill_urgency.clone();
         let join = std::thread::spawn(move || {
             crate::platform::run_in_background_mode();
-            let mut control = BackfillControl { cancel };
+            let mut control = BackfillControl {
+                cancel,
+                urgency,
+                set_urgent: Box::new(set_thread_urgent),
+            };
             run_backfill(job, &mut control, &mut |message| {
                 let _ = sender.send(message);
             });
@@ -163,11 +190,21 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let retry = self.backfill_retry;
         let mut control = BackfillControl {
             cancel: Arc::new(AtomicBool::new(false)),
+            urgency: BackfillUrgency::default(),
+            set_urgent: Box::new(|_| {}),
         };
         run_backfill(job, &mut control, &mut |message| {
             self.receive_backfill(message);
         });
         self.backfill_retry = retry;
+    }
+}
+
+fn set_thread_urgent(urgent: bool) {
+    if urgent {
+        crate::platform::leave_background_mode();
+    } else {
+        crate::platform::run_in_background_mode();
     }
 }
 

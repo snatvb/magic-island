@@ -348,6 +348,7 @@ pub fn run_loop<Tz>(
                 }
             }
         }
+        source.resume_urgent_backfill();
         for (provider, windows) in latest_limits {
             source.set_limits(provider, windows);
         }

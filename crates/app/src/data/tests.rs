@@ -1390,7 +1390,7 @@ pub(super) fn expect_no_report(rx: &Receiver<UsageReport>, wait: Duration) {
     }
 }
 
-fn month_backfill_source(name: &str, skip: NaiveDate) -> (TempRoot, DataSource<Utc>) {
+pub(super) fn month_backfill_source(name: &str, skip: NaiveDate) -> (TempRoot, DataSource<Utc>) {
     let root = TempRoot::new(name);
     root.write(
         "p/far.jsonl",

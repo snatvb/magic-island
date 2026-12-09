@@ -129,6 +129,8 @@ fn run_fakes(
     let job = job_for_dates(sources, &dates(), PriceTable::embedded(), Utc, 0);
     let mut control = BackfillControl {
         cancel: Arc::clone(cancel),
+        urgency: BackfillUrgency::default(),
+        set_urgent: Box::new(|_| {}),
     };
     let mut sent = Vec::new();
     run_backfill(job, &mut control, &mut |message| {
@@ -141,6 +143,101 @@ fn run_fakes(
 
 fn quiet_run(specs: Vec<FakeSpec>, log: &Log) -> Vec<BackfillMessage> {
     run_fakes(specs, log, &Arc::new(AtomicBool::new(false)), |_| {})
+}
+
+fn run_with_urgency(
+    specs: Vec<FakeSpec>,
+    log: &Log,
+    urgency: &BackfillUrgency,
+    mut on_message: impl FnMut(&BackfillMessage),
+) {
+    let sources = specs
+        .into_iter()
+        .map(|spec| HistorySource {
+            spec: Arc::new(spec),
+            cover: None,
+        })
+        .collect();
+    let job = job_for_dates(sources, &dates(), PriceTable::embedded(), Utc, 0);
+    let recorder = Arc::clone(log);
+    let mut control = BackfillControl {
+        cancel: Arc::new(AtomicBool::new(false)),
+        urgency: urgency.clone(),
+        set_urgent: Box::new(move |urgent| push(&recorder, format!("urgent {urgent}"))),
+    };
+    run_backfill(job, &mut control, &mut |message| {
+        on_message(&message);
+        push(log, describe(&message));
+    });
+}
+
+fn three_day_walk(log: &Log) -> FakeSpec {
+    fake(
+        vec![
+            unit("a1", "2026-12-03T10:00:00Z", 0),
+            unit("a2", "2026-12-02T10:00:00Z", 0),
+            unit("a3", "2026-12-01T10:00:00Z", 0),
+        ],
+        log,
+    )
+}
+
+#[test]
+fn the_priority_follows_urgency_when_it_changes_between_steps() {
+    let log = new_log();
+    let urgency = BackfillUrgency::default();
+    let raise_then_lower = urgency.clone();
+    run_with_urgency(
+        vec![three_day_walk(&log)],
+        &log,
+        &urgency,
+        |message| match message {
+            BackfillMessage::Day { date, .. } if *date == dates()[2] => {
+                raise_then_lower.set(true);
+            }
+            BackfillMessage::Day { date, .. } if *date == dates()[1] => {
+                raise_then_lower.set(false);
+            }
+            _ => {}
+        },
+    );
+    assert_eq!(
+        entries(&log),
+        [
+            "step a1",
+            "day 2026-12-03",
+            "step a2",
+            "urgent true",
+            "day 2026-12-02",
+            "step a3",
+            "urgent false",
+            "day 2026-12-01",
+            "done Finished",
+        ]
+    );
+}
+
+#[test]
+fn the_priority_is_not_touched_while_urgency_stays_off() {
+    let log = new_log();
+    run_with_urgency(
+        vec![three_day_walk(&log)],
+        &log,
+        &BackfillUrgency::default(),
+        |_| {},
+    );
+    assert_eq!(
+        entries(&log),
+        [
+            "step a1",
+            "day 2026-12-03",
+            "step a2",
+            "day 2026-12-02",
+            "step a3",
+            "day 2026-12-01",
+            "done Finished",
+        ]
+    );
 }
 
 #[test]
