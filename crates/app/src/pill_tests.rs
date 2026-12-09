@@ -320,3 +320,15 @@ fn a_pill_dims_under_the_pointer_and_the_remove_mark_gets_a_ring() {
     hover_at(&probe, mark);
     assert!(same(probe_pixel(ring), SEPARATOR, 3));
 }
+
+#[test]
+fn losing_focus_cancels_the_input_pill() {
+    let probe = probe();
+    let (cancelled, on_cancelled) = counter();
+    probe.on_input_cancelled(on_cancelled);
+    probe
+        .window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(false));
+    slint::platform::update_timers_and_animations();
+    assert_eq!(cancelled.get(), 1);
+}
