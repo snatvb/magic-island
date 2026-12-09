@@ -2,6 +2,7 @@ use super::*;
 use limit_strip::limit_groups;
 
 mod limit_strip;
+mod progress;
 use crate::IslandWindow;
 use crate::Theme;
 use crate::app_window::Page;
@@ -377,16 +378,16 @@ fn recounting_old_days_replaces_the_lower_bound_note_with_a_spinner() {
     lagging.ledger.recounting = true;
     let recounting = shown(lagging);
     assert_eq!(
-        state(&recounting).get_note().to_string(),
+        state(&recounting).get_status_text().to_string(),
         "Recounting older days…"
     );
-    assert!(state(&recounting).get_recounting());
+    assert!(state(&recounting).get_counting());
     render(&recounting, &report());
     assert_eq!(
         state(&recounting).get_note().to_string(),
         "Some days are not stored yet, so this is a lower bound."
     );
-    assert!(!state(&recounting).get_recounting());
+    assert!(!state(&recounting).get_counting());
     let fresh = UsageReport {
         complete: true,
         ..report()
@@ -415,7 +416,7 @@ fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
     recounting.ledger.recounting = true;
     deliver(&handle, recounting);
     assert_eq!(
-        state(&window).get_note().to_string(),
+        state(&window).get_status_text().to_string(),
         "Recounting older days…"
     );
     let landed = UsageReport {

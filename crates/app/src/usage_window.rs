@@ -25,6 +25,8 @@ pub use limits::*;
 mod palette;
 use palette::{Palette, palette};
 
+mod progress;
+
 fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
 }
@@ -223,8 +225,7 @@ fn render(window: &AppWindow, report: &UsageReport) {
     };
     let total = format!("{prefix}{amount}");
     state(window).set_total(SharedString::from(total.as_str()));
-    state(window).set_note(SharedString::from(usage_note(report)));
-    state(window).set_recounting(report.ledger.recounting);
+    progress::show(window, report);
     state(window).set_period_caption(SharedString::from(period_caption(report.period)));
     state(window).set_chart_title(SharedString::from(chart_title(report.period, tokens)));
     let (amount_header, last_header) = if tokens {
@@ -263,16 +264,6 @@ pub(crate) fn period_index(period: UsagePeriod) -> i32 {
         UsagePeriod::Hours24 => 0,
         UsagePeriod::Days7 => 1,
         UsagePeriod::Days30 => 2,
-    }
-}
-
-fn usage_note(report: &UsageReport) -> &'static str {
-    if report.ledger.recounting {
-        "Recounting older days…"
-    } else if !report.complete && report.period != UsagePeriod::Hours24 {
-        "Some days are not stored yet, so this is a lower bound."
-    } else {
-        ""
     }
 }
 

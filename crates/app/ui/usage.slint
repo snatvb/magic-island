@@ -3,6 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+import { UsageStatus } from "usage_status.slint";
 export { ChartGeometry } from "usage_chart.slint";
 
 component Cell inherits Rectangle {
@@ -190,6 +191,26 @@ export component UsagePage inherits Rectangle {
     out property <length> totals-y: totals-row.absolute-position.y;
     out property <length> totals-width: totals-row.width;
     out property <length> totals-height: totals-row.height;
+    out property <length> status-line-height: UsageState.status-text == "" ? 0px : status-probe.preferred-height;
+    property <bool> pulse-high;
+    property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
+    property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
+
+    status-probe := Text {
+        visible: false;
+        width: 220px;
+        font-size: 11px;
+        wrap: word-wrap;
+        text: UsageState.status-text;
+    }
+
+    Timer {
+        interval: 1300ms;
+        running: UsageState.breathing;
+        triggered => {
+            root.pulse-high = !root.pulse-high;
+        }
+    }
 
     VerticalLayout {
         width: 100%;
@@ -297,17 +318,10 @@ export component UsagePage inherits Rectangle {
                                     color: Theme.label;
                                     font-size: 30px;
                                     font-weight: 700;
+                                    opacity: root.live-opacity;
+                                    animate opacity { duration: 1300ms; easing: ease-in-out; }
                                 }
-                                if UsageState.note != "" : HorizontalLayout {
-                                    spacing: 6px;
-                                    if UsageState.recounting : Spinner { }
-                                    Text {
-                                        text: UsageState.note;
-                                        color: Theme.secondary;
-                                        font-size: 11px;
-                                        wrap: word-wrap;
-                                    }
-                                }
+                                if UsageState.status-text != "" || UsageState.note != "" || UsageState.progress-shown : UsageStatus { }
                                 Text {
                                     text: UsageState.period-caption;
                                     color: Theme.secondary;
@@ -316,6 +330,8 @@ export component UsagePage inherits Rectangle {
                                 Rectangle { height: 6px; }
                                 for row in UsageState.agents : UsageAgentRow {
                                     agent: row;
+                                    opacity: root.dim-opacity;
+                                    animate opacity { duration: 300ms; }
                                 }
                             }
                             VerticalLayout {
@@ -347,6 +363,8 @@ export component UsagePage inherits Rectangle {
                                         tip-total: UsageState.tip-total;
                                         hovered: UsageState.hovered;
                                         marker-share: UsageState.marker-share;
+                                        bands: UsageState.pending-bands;
+                                        band-opacity: root.live-opacity;
                                         left-room: self.absolute-position.x - content-col.absolute-position.x;
                                         hovered-at(x) => {
                                             UsageState.hovered-at(x);
@@ -391,14 +409,20 @@ export component UsagePage inherits Rectangle {
                         SectionHeader { text: "Totals"; }
                         totals-row := TotalsRow {
                             rows: UsageState.totals;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
                         }
                         Rectangle { height: 1px; background: Theme.usage-separator; }
                         SectionHeader { text: UsageState.types-title; }
                         type-strip := TypeStrip {
                             types: UsageState.types;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
                         }
                         legend := TypeLegend {
                             types: UsageState.types;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
                         }
                         Rectangle { height: 1px; background: Theme.usage-separator; }
                         HorizontalLayout {
@@ -450,8 +474,15 @@ export component UsagePage inherits Rectangle {
                                 horizontal-alignment: right;
                             }
                         }
-                        for row in UsageState.breakdown : EntryLine {
-                            entry: row;
+                        for row in UsageState.breakdown : Rectangle {
+                            height: entry-line.preferred-height;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
+                            entry-line := EntryLine {
+                                width: parent.width;
+                                height: parent.height;
+                                entry: row;
+                            }
                         }
                     }
                 }

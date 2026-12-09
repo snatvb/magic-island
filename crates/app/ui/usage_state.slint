@@ -39,6 +39,11 @@ export struct ChartTick {
     share: float,
 }
 
+export struct ChartBand {
+    start: float,
+    end: float,
+}
+
 export struct UsageLimit {
     name: string,
     resets: string,
@@ -64,7 +69,12 @@ export global UsageState {
     in property <bool> loading: true;
     in property <string> total;
     in property <string> note;
-    in property <bool> recounting;
+    in property <bool> counting;
+    in property <bool> breathing;
+    in property <string> status-text;
+    in property <bool> progress-shown;
+    in property <float> progress;
+    in property <[ChartBand]> pending-bands;
     in property <string> period-caption;
     in property <[UsageAgent]> agents;
     in property <string> chart-title;

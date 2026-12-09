@@ -1,5 +1,5 @@
 import { Theme, AgentIcon } from "common.slint";
-import { ChartLayer, ChartTipRow, ChartTick } from "usage_state.slint";
+import { ChartBand, ChartLayer, ChartTipRow, ChartTick } from "usage_state.slint";
 
 export global ChartGeometry {
     out property <length> line-width: 1.5px;
@@ -80,6 +80,8 @@ export component UsageChart inherits Rectangle {
     in property <string> tip-total;
     in property <bool> hovered;
     in property <float> marker-share;
+    in property <[ChartBand]> bands;
+    in property <float> band-opacity;
     out property <length> card-x: card.x;
     out property <length> card-y: card.y;
     out property <length> card-width: card.width;
@@ -103,6 +105,15 @@ export component UsageChart inherits Rectangle {
         height: 100%;
         image-fit: fill;
         source: root.draw-plot(self.width / 1phx, self.height / 1phx, ChartGeometry.line-width / 1phx, root.layers);
+    }
+    for band in root.bands : Rectangle {
+        x: ChartGeometry.line-width / 2 + band.start * (root.width - ChartGeometry.line-width);
+        width: ChartGeometry.line-width / 2 + band.end * (root.width - ChartGeometry.line-width) - self.x;
+        height: 100%;
+        border-radius: 4px;
+        background: Theme.secondary.with-alpha(0.12);
+        opacity: root.band-opacity;
+        animate opacity { duration: 1300ms; easing: ease-in-out; }
     }
     Rectangle {
         x: root.line-x;

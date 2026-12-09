@@ -1,0 +1,25 @@
+import { Theme } from "common.slint";
+import { UsageState } from "usage_state.slint";
+
+export component UsageStatus inherits VerticalLayout {
+    spacing: 4px;
+    if UsageState.status-text != "" || UsageState.note != "" : Text {
+        text: UsageState.status-text != "" ? UsageState.status-text : UsageState.note;
+        color: Theme.secondary;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+    if UsageState.progress-shown : Rectangle {
+        width: 120px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.usage-separator;
+        Rectangle {
+            width: UsageState.progress * 120px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: Theme.secondary;
+            animate width { duration: 400ms; easing: ease-out; }
+        }
+    }
+}
