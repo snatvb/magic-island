@@ -20,7 +20,7 @@ export component Pill inherits Rectangle {
         padding-left: 11px;
         padding-right: 11px;
         spacing: 6px;
-        Text {
+        if root.text != "" : Text {
             text: root.text;
             color: root.active ? #000000 : Theme.secondary;
             font-size: 13px;
@@ -38,13 +38,91 @@ export component TogglePill inherits Pill {
     }
 }
 
+export component RemovablePill inherits Pill {
+    callback removed();
+    Rectangle {
+        width: 12px;
+        mark := Text {
+            width: parent.width;
+            height: parent.height;
+            text: "×";
+            color: Theme.secondary;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                root.removed();
+            }
+        }
+    }
+}
+
+export component AddPill inherits Pill {
+    text: "+";
+    background: transparent;
+    border-width: 1px;
+    border-color: Theme.separator;
+}
+
+export component InputPill inherits Pill {
+    in property <bool> invalid;
+    callback accepted(string);
+    callback cancelled();
+    background: Theme.fill;
+    border-width: root.invalid ? 1px : 0px;
+    border-color: Theme.red;
+    init => {
+        input.focus();
+    }
+    input := TextInput {
+        width: 36px;
+        font-size: 13px;
+        color: Theme.label;
+        vertical-alignment: center;
+        accepted => {
+            root.accepted(self.text);
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancelled();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                root.cancelled();
+            }
+        }
+    }
+    Text {
+        text: "%";
+        color: Theme.secondary;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
 export component PillProbe inherits Window {
+    width: 320px;
+    height: 240px;
+    background: Theme.ground;
     in property <string> pill-text: "5h";
     in property <bool> pill-enabled: true;
     in property <bool> toggle-enabled: true;
+    in property <string> removable-text: "Opus 7d";
+    in property <bool> input-invalid;
     callback pill-clicked();
     callback toggle-fired();
+    callback removable-removed();
+    callback add-clicked();
+    callback input-accepted(string);
+    callback input-cancelled();
     out property <length> plain-width: plain.width;
+    out property <length> removable-width: removable.width;
     plain := Pill {
         x: 10px;
         y: 10px;
@@ -61,6 +139,32 @@ export component PillProbe inherits Window {
         enabled: root.toggle-enabled;
         toggled => {
             root.toggle-fired();
+        }
+    }
+    removable := RemovablePill {
+        x: 10px;
+        y: 90px;
+        text: root.removable-text;
+        removed => {
+            root.removable-removed();
+        }
+    }
+    AddPill {
+        x: 10px;
+        y: 130px;
+        clicked => {
+            root.add-clicked();
+        }
+    }
+    InputPill {
+        x: 10px;
+        y: 170px;
+        invalid: root.input-invalid;
+        accepted(text) => {
+            root.input-accepted(text);
+        }
+        cancelled => {
+            root.input-cancelled();
         }
     }
 }

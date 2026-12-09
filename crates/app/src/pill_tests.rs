@@ -1,7 +1,7 @@
 use crate::{AppPage, AppWindow, LimitChipView, LimitSwitchRowView, PillProbe, SettingsState};
-use slint::platform::{PointerEventButton, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, ModelRc, Rgb8Pixel, VecModel};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 const PAGE: (usize, usize) = (880, 1100);
@@ -190,4 +190,99 @@ fn a_pill_is_as_wide_as_its_text_and_padding() {
     let long = probe.get_plain_width();
     assert!(short < long, "{short} is not narrower than {long}");
     assert!(short > 22.0, "{short} has no room for the padding");
+}
+
+const REMOVABLE_CENTRE_Y: f32 = 104.0;
+const REMOVABLE_TEXT_X: f32 = 25.0;
+const REMOVE_MARK_INSET: f32 = 17.0;
+const ADD_CENTRE: (f32, f32) = (20.0, 144.0);
+const INVALID_RED: (u8, u8, u8) = (0xff, 0x45, 0x3a);
+
+#[derive(Clone, Copy, Debug)]
+enum Spot {
+    Text,
+    Mark,
+}
+
+fn counter() -> (Rc<Cell<u32>>, impl Fn() + 'static) {
+    let count = Rc::new(Cell::new(0));
+    let handle = count.clone();
+    (count, move || handle.set(handle.get() + 1))
+}
+
+fn count_colour(pixels: &[Rgb8Pixel], colour: (u8, u8, u8)) -> usize {
+    pixels
+        .iter()
+        .filter(|pixel| same(**pixel, colour, 4))
+        .count()
+}
+
+fn type_keys(probe: &PillProbe, keys: &[char]) {
+    for key in keys {
+        let text = slint::SharedString::from(*key);
+        probe
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        probe
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text });
+    }
+    slint::platform::update_timers_and_animations();
+}
+
+#[test]
+fn the_remove_mark_removes_and_the_text_does_not() {
+    for (spot, expected) in [(Spot::Text, 0), (Spot::Mark, 1)] {
+        let probe = probe();
+        let (fired, on_removed) = counter();
+        probe.on_removable_removed(on_removed);
+        let x = match spot {
+            Spot::Text => REMOVABLE_TEXT_X,
+            Spot::Mark => 10.0 + probe.get_removable_width() - REMOVE_MARK_INSET,
+        };
+        tap_at(&probe, (x, REMOVABLE_CENTRE_Y));
+        assert_eq!(fired.get(), expected, "{spot:?}");
+    }
+}
+
+#[test]
+fn the_add_pill_fires_clicked() {
+    let probe = probe();
+    let (fired, on_clicked) = counter();
+    probe.on_add_clicked(on_clicked);
+    tap_at(&probe, ADD_CENTRE);
+    assert_eq!(fired.get(), 1);
+}
+
+#[test]
+fn the_input_pill_is_accepted_on_enter_with_the_typed_text() {
+    let probe = probe();
+    let accepted = Rc::new(RefCell::new(Vec::new()));
+    let sink = accepted.clone();
+    probe.on_input_accepted(move |text| sink.borrow_mut().push(text.to_string()));
+    type_keys(&probe, &['3', '0', char::from(Key::Return)]);
+    assert_eq!(*accepted.borrow(), ["30".to_string()]);
+}
+
+#[test]
+fn escape_cancels_the_input_pill() {
+    let probe = probe();
+    let (cancelled, on_cancelled) = counter();
+    probe.on_input_cancelled(on_cancelled);
+    type_keys(&probe, &['3', char::from(Key::Escape)]);
+    assert_eq!(cancelled.get(), 1);
+}
+
+#[test]
+fn an_invalid_input_pill_draws_a_red_border() {
+    let probe = probe();
+    probe.set_input_invalid(false);
+    let valid = crate::test_platform::render_last_window_to_buffer(320, 240);
+    assert_eq!(count_colour(&valid, INVALID_RED), 0);
+    probe.set_input_invalid(true);
+    let invalid = crate::test_platform::render_last_window_to_buffer(320, 240);
+    assert!(
+        count_colour(&invalid, INVALID_RED) > 0,
+        "no red border drawn"
+    );
 }
