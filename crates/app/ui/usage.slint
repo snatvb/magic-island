@@ -1,7 +1,9 @@
-import { Theme, Spinner, SegmentedChoice, SectionHeader, AgentIcon, RefreshIcon } from "common.slint";
+import { Theme, Spinner, SegmentedChoice, SectionHeader, RefreshIcon } from "common.slint";
 import { ScrollView } from "std-widgets.slint";
-import { UsageState, UsageEntry, UsageAgent, UsageType, ChartLayer, ChartTipRow, ChartTick } from "usage_state.slint";
+import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
+import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+export { ChartGeometry } from "usage_chart.slint";
 
 component Cell inherits Rectangle {
     in property <string> value;
@@ -108,152 +110,6 @@ component UsageAgentRow inherits Rectangle {
     }
 }
 
-export global ChartGeometry {
-    out property <length> line-width: 1.5px;
-    out property <float> view-width: 1000;
-    out property <float> view-height: 150;
-}
-
-component ChartCard inherits Rectangle {
-    in property <string> title;
-    in property <[ChartTipRow]> rows;
-    in property <string> total;
-    width: max(160px, card-rows.preferred-width);
-    height: card-rows.preferred-height;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.usage-separator;
-    background: Theme.card;
-    card-rows := VerticalLayout {
-        padding: 10px;
-        spacing: 5px;
-        Text {
-            text: root.title;
-            color: Theme.secondary;
-            font-size: 12px;
-        }
-        for row in root.rows : HorizontalLayout {
-            spacing: 6px;
-            VerticalLayout {
-                alignment: center;
-                AgentIcon {
-                    provider: row.provider;
-                    width: 12px;
-                    height: 12px;
-                }
-            }
-            Text {
-                text: row.name;
-                color: Theme.label;
-                font-size: 12px;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: row.amount;
-                color: Theme.label;
-                font-size: 12px;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-        }
-        Rectangle {
-            height: 1px;
-            background: Theme.usage-separator;
-        }
-        HorizontalLayout {
-            spacing: 6px;
-            Text {
-                text: "Total";
-                color: Theme.secondary;
-                font-size: 12px;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: root.total;
-                color: Theme.label;
-                font-size: 12px;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-        }
-    }
-}
-
-component UsageChart inherits Rectangle {
-    in property <[ChartLayer]> layers;
-    in property <[ChartTick]> ticks;
-    in property <string> tip-title;
-    in property <[ChartTipRow]> tip-rows;
-    in property <string> tip-total;
-    in property <bool> hovered;
-    in property <float> marker-share;
-    out property <length> card-x: card.x;
-    out property <length> card-y: card.y;
-    out property <length> card-width: card.width;
-    out property <length> card-height: card.height;
-    in property <length> left-room;
-    out property <length> line-x: Math.round((ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width)) / 1px) * 1px;
-    property <length> card-gap: 8px;
-    callback hovered-at(float);
-    callback hover-ended();
-    pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
-    for tick in root.ticks : Rectangle {
-        y: Math.round((ChartGeometry.line-width / 2 + (1 - tick.share) * (root.height - ChartGeometry.line-width)) / 1px - 0.5) * 1px;
-        width: 100%;
-        height: 1px;
-        background: Theme.card;
-    }
-    Image {
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        image-fit: fill;
-        source: root.draw-plot(self.width / 1phx, self.height / 1phx, ChartGeometry.line-width / 1phx, root.layers);
-    }
-    Rectangle {
-        x: root.line-x;
-        width: 1px;
-        height: 100%;
-        background: Theme.secondary;
-        visible: root.hovered;
-    }
-    card := ChartCard {
-        visible: root.hovered;
-        title: root.tip-title;
-        rows: root.tip-rows;
-        total: root.tip-total;
-        x: root.line-x + root.card-gap + self.width <= root.width ? root.line-x + root.card-gap : clamp(root.line-x - root.card-gap - self.width, -root.left-room, max(-root.left-room, root.width - self.width));
-        y: max(0px, Math.round((root.height - self.height) / 2 / 1px) * 1px);
-    }
-    touch := TouchArea {
-        width: 100%;
-        height: 100%;
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.move && root.width > 0px {
-                root.hovered-at(self.mouse-x / root.width);
-            }
-        }
-        changed has-hover => {
-            if !self.has-hover {
-                root.hover-ended();
-            }
-        }
-    }
-}
-
-component ChartAxisLabels inherits Rectangle {
-    in property <[ChartTick]> ticks;
-    in property <length> plot-height;
-    for tick in root.ticks : Text {
-        y: ChartGeometry.line-width / 2 + (1 - tick.share) * (root.plot-height - ChartGeometry.line-width) - self.preferred-height / 2;
-        width: 100%;
-        text: tick.label;
-        color: Theme.tertiary;
-        font-size: 11px;
-        horizontal-alignment: right;
-    }
-}
 
 component TypeStrip inherits Rectangle {
     in property <[UsageType]> types;
