@@ -22,6 +22,10 @@ impl AgentError {
     pub fn new(message: impl Into<String>) -> AgentError {
         AgentError(message.into())
     }
+
+    pub fn in_file(path: &Path, error: impl fmt::Display) -> AgentError {
+        AgentError(format!("{}: {error}", path.display()))
+    }
 }
 
 impl fmt::Display for AgentError {

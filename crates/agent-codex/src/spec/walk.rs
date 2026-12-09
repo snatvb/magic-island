@@ -142,7 +142,7 @@ fn owner_units(paths: Vec<PathBuf>) -> Result<Vec<Unit>, AgentError> {
         let modified = match fs::metadata(&path).and_then(|meta| meta.modified()) {
             Ok(modified) => DateTime::<Utc>::from(modified),
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(AgentError::new(error.to_string())),
+            Err(error) => return Err(AgentError::in_file(&path, error)),
         };
         match rollout_ids(&path) {
             Ok(Some(ids)) => owned.push(OwnedPath {
@@ -153,9 +153,9 @@ fn owner_units(paths: Vec<PathBuf>) -> Result<Vec<Unit>, AgentError> {
             Ok(None) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => units.push(Unit::Unreadable(UnreadableFile {
+                error: AgentError::in_file(&path, error),
                 path,
                 modified,
-                error: AgentError::new(error.to_string()),
             })),
         }
     }
@@ -212,7 +212,7 @@ fn ingest_group(store: &mut CodexStore, paths: &[PathBuf]) -> Result<(), AgentEr
         if let Err(error) = store.ingest(path)
             && error.kind() != io::ErrorKind::NotFound
         {
-            return Err(AgentError::new(error.to_string()));
+            return Err(AgentError::in_file(path, error));
         }
     }
     Ok(())

@@ -114,7 +114,7 @@ fn ingest_stream(store: &mut SessionStore, paths: &[PathBuf]) -> Result<(), Agen
         if let Err(error) = store.ingest(path)
             && error.kind() != io::ErrorKind::NotFound
         {
-            return Err(AgentError::new(error.to_string()));
+            return Err(AgentError::in_file(path, error));
         }
     }
     Ok(())

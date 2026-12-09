@@ -170,12 +170,11 @@ fn an_unreadable_unit_stays_in_place_and_the_next_step_retries_it() {
     let mut history = spec.history(request()).unwrap();
     let pending = history.walk.next_modified();
     let mut ids = Vec::new();
-    assert!(
-        history
-            .walk
-            .step(&mut |session| ids.push(session.id().to_string()))
-            .is_err()
-    );
+    let error = history
+        .walk
+        .step(&mut |session| ids.push(session.id().to_string()))
+        .unwrap_err();
+    assert!(error.to_string().starts_with(&file.display().to_string()));
     assert_eq!(history.walk.next_modified(), pending);
     assert!(ids.is_empty());
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();

@@ -206,7 +206,8 @@ fn a_file_with_an_unreadable_header_is_its_own_unit_whose_step_always_fails() {
     history.walk.step(&mut visit).unwrap();
     history.walk.step(&mut visit).unwrap();
     let pending = history.walk.next_modified();
-    assert!(history.walk.step(&mut visit).is_err());
+    let error = history.walk.step(&mut visit).unwrap_err();
+    assert!(error.to_string().starts_with(&broken.display().to_string()));
     assert_eq!(history.walk.next_modified(), pending);
     fs::set_permissions(&broken, fs::Permissions::from_mode(0o644)).unwrap();
     assert!(history.walk.step(&mut visit).is_err());
