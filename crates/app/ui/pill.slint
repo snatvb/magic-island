@@ -9,9 +9,11 @@ export component Pill inherits Rectangle {
     height: 28px;
     border-radius: 14px;
     background: root.active ? Theme.green : Theme.fill;
-    TouchArea {
+    opacity: touch.pressed ? Theme.pressed-opacity : touch.has-hover ? Theme.hover-opacity : 1;
+    animate opacity { duration: Theme.press-time; easing: ease-out; }
+    touch := TouchArea {
         enabled: root.enabled;
-        mouse-cursor: MouseCursor.pointer;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             root.clicked();
         }
@@ -40,21 +42,29 @@ export component TogglePill inherits Pill {
 
 export component RemovablePill inherits Pill {
     callback removed();
-    Rectangle {
-        width: 12px;
-        mark := Text {
-            width: parent.width;
-            height: parent.height;
-            text: "×";
-            color: root.active ? #000000a0 : Theme.secondary;
-            font-size: 13px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            mouse-cursor: MouseCursor.pointer;
-            clicked => {
-                root.removed();
+    property <color> mark-hover: root.active ? #0000002a : Theme.separator;
+    property <color> mark-pressed: root.active ? #00000048 : Theme.pressed;
+    enabled: false;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: mark-touch.pressed ? root.mark-pressed : mark-touch.has-hover ? root.mark-hover : transparent;
+            animate background { duration: Theme.press-time; easing: ease-out; }
+            Text {
+                text: "×";
+                color: root.active ? #000000a0 : Theme.secondary;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            mark-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    root.removed();
+                }
             }
         }
     }
@@ -123,6 +133,7 @@ export component PillProbe inherits Window {
     callback input-cancelled();
     out property <length> plain-width: plain.width;
     out property <length> removable-width: removable.width;
+    out property <float> toggle-opacity: toggle.opacity;
     plain := Pill {
         x: 10px;
         y: 10px;

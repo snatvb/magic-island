@@ -286,3 +286,37 @@ fn an_invalid_input_pill_draws_a_red_border() {
         "no red border drawn"
     );
 }
+
+const SEPARATOR: (u8, u8, u8) = (0x38, 0x38, 0x3a);
+const MARK_RING_OFFSET_Y: f32 = 6.0;
+const PROBE: (u32, u32) = (320, 240);
+
+fn hover_at(probe: &PillProbe, (x, y): (f32, f32)) {
+    let position = LogicalPosition::new(x, y);
+    probe
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    crate::test_platform::finish_animations();
+}
+
+fn probe_pixel((x, y): (f32, f32)) -> Rgb8Pixel {
+    let pixels = crate::test_platform::render_last_window_to_buffer(PROBE.0, PROBE.1);
+    pixels[y as usize * PROBE.0 as usize + x as usize]
+}
+
+#[test]
+fn a_pill_dims_under_the_pointer_and_the_remove_mark_gets_a_ring() {
+    let probe = probe();
+    assert_eq!(probe.get_toggle_opacity(), 1.0);
+    hover_at(&probe, TOGGLE_CENTRE);
+    assert!(probe.get_toggle_opacity() < 1.0);
+
+    let mark = (
+        10.0 + probe.get_removable_width() - REMOVE_MARK_INSET,
+        REMOVABLE_CENTRE_Y,
+    );
+    let ring = (mark.0, mark.1 - MARK_RING_OFFSET_Y);
+    assert!(same(probe_pixel(ring), FILL, 3));
+    hover_at(&probe, mark);
+    assert!(same(probe_pixel(ring), SEPARATOR, 3));
+}
