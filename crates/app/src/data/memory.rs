@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
@@ -55,7 +56,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
         provisional.absorb(stale);
         self.provisional = Some(provisional);
         self.settle_provisional();
-        self.backfill_stale = self.backfill_running;
+        self.backfill_generation += 1;
+        if let Some(cancel) = &self.backfill_cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
         self.backfill_retry = None;
     }
 

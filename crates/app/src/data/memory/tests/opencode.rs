@@ -1,3 +1,4 @@
+use crate::data::backfill::receive_thread_backfill;
 use crate::data::tests::*;
 use crate::data::*;
 use chrono::TimeDelta;
@@ -236,8 +237,7 @@ fn the_backfill_reads_opencode_answers() {
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
     source.start_ledger_backfill();
-    let days = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
-    source.finish_ledger_backfill(days);
+    receive_thread_backfill(&mut source, &rx);
     let month = source.snapshot().month_usd;
     assert!(
         month.is_some_and(|usd| usd > 0.0),

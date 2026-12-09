@@ -1,5 +1,6 @@
 mod agents;
 mod limits;
+mod reports;
 use super::*;
 use crate::dump::render_snapshot;
 use crate::t3_source::read_links;
@@ -25,6 +26,7 @@ use magic_island_core::settings::{
     ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, PERIOD, SpeedWindow,
 };
 use magic_island_core::settings::{LimitRingMode, OuterRing};
+use reports::next_complete_report;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1500,9 +1502,7 @@ fn a_month_request_after_the_rebuild_landed_is_complete() {
         .recv_timeout(Duration::from_secs(5))
         .expect("the first report arrives");
     assert!(!first.complete, "the rebuild is still in flight");
-    let landed = reports_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the landed rebuild re-delivers the report");
+    let landed = next_complete_report(&reports_rx, Duration::from_secs(5));
     assert_eq!(landed.period, UsagePeriod::Days30);
     assert!(landed.complete, "the rebuild completes the month");
 

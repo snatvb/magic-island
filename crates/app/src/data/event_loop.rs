@@ -3,10 +3,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use chrono::{NaiveDate, TimeZone};
+use chrono::TimeZone;
 
 use magic_island_core::island::IslandSnapshot;
-use magic_island_core::ledger::LedgerDay;
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::session::Provider;
@@ -92,12 +91,12 @@ fn remember_usage(latest: &mut Option<UsagePeriod>, event: &DataEvent) {
     }
 }
 
-fn drain_backfill(rx: &Receiver<Vec<(NaiveDate, LedgerDay)>>) -> Vec<(NaiveDate, LedgerDay)> {
-    let mut days = Vec::new();
-    while let Ok(batch) = rx.try_recv() {
-        days.extend(batch);
+fn drain_backfill(rx: &Receiver<BackfillMessage>) -> Vec<BackfillMessage> {
+    let mut messages = Vec::new();
+    while let Ok(message) = rx.try_recv() {
+        messages.push(message);
     }
-    days
+    messages
 }
 
 fn deliver_usage(
@@ -300,7 +299,11 @@ pub fn run_loop<Tz>(
                 };
                 let backfilled = drain_backfill(&backfill_rx);
                 let had_backfill = !backfilled.is_empty();
-                let days_added = had_backfill && source.finish_ledger_backfill(backfilled);
+                let backfill_done = backfilled.iter().any(BackfillMessage::is_done);
+                let days_added = source.receive_backfill_messages(backfilled);
+                if backfill_done {
+                    source.start_ledger_backfill();
+                }
                 let died = !had_backfill && source.note_backfill_stopped();
                 if read || had_backfill || died || speed_shown {
                     let snapshot = source.snapshot();
@@ -309,7 +312,7 @@ pub fn run_loop<Tz>(
                         last = snapshot;
                     }
                 }
-                if days_added || maintained {
+                if days_added || backfill_done || maintained {
                     redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
                 }
                 continue;
@@ -353,7 +356,11 @@ pub fn run_loop<Tz>(
             source.start_ledger_backfill();
         }
         let backfilled = drain_backfill(&backfill_rx);
-        let days_added = !backfilled.is_empty() && source.finish_ledger_backfill(backfilled);
+        let backfill_done = backfilled.iter().any(BackfillMessage::is_done);
+        let days_added = source.receive_backfill_messages(backfilled);
+        if backfill_done {
+            source.start_ledger_backfill();
+        }
         let known = source.session_keys();
         let (count, polled) = read_batch(&mut source, &changes);
         if polled {
@@ -376,7 +383,7 @@ pub fn run_loop<Tz>(
         if let Some(period) = usage_request {
             let report = source.usage_report(period);
             deliver_usage(report, &mut pending_usage, &mut on_usage);
-        } else if days_added || maintained {
+        } else if days_added || backfill_done || maintained {
             redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
         }
         let snapshot = source.snapshot();

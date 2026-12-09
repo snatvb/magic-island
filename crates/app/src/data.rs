@@ -2,20 +2,26 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+#[cfg(test)]
+use chrono::NaiveDate;
+use chrono::{DateTime, TimeZone, Utc};
 
 use magic_island_core::agent::{Agent, AgentError, AgentSpec};
 use magic_island_core::island::Memory;
-use magic_island_core::ledger::{Ledger, LedgerDay};
+use magic_island_core::ledger::Ledger;
+#[cfg(test)]
+use magic_island_core::ledger::LedgerDay;
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::{ModelPrice, PriceTable};
 use magic_island_core::session::{Provider, Session};
 use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
 mod backfill;
+use backfill::BackfillMessage;
 mod memory;
 mod snapshot;
 mod switches;
@@ -58,10 +64,11 @@ pub struct DataSource<Tz: TimeZone> {
     memory_since: Option<DateTime<Utc>>,
     scan_whole: bool,
     backfill_running: bool,
-    backfill_stale: bool,
+    backfill_generation: u64,
+    backfill_cancel: Option<Arc<AtomicBool>>,
     backfill_retry: Option<Instant>,
     ledger_warned: bool,
-    backfill_tx: Option<Sender<Vec<(NaiveDate, LedgerDay)>>>,
+    backfill_tx: Option<Sender<BackfillMessage>>,
     backfill_join: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -87,7 +94,8 @@ impl<Tz: TimeZone> DataSource<Tz> {
             memory_since: None,
             scan_whole: false,
             backfill_running: false,
-            backfill_stale: false,
+            backfill_generation: 0,
+            backfill_cancel: None,
             backfill_retry: None,
             ledger_warned: false,
             backfill_tx: None,
@@ -101,7 +109,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self
     }
 
-    pub fn attach_backfill_tx(&mut self, tx: Sender<Vec<(NaiveDate, LedgerDay)>>) {
+    pub fn attach_backfill_tx(&mut self, tx: Sender<BackfillMessage>) {
         self.backfill_tx = Some(tx);
     }
 

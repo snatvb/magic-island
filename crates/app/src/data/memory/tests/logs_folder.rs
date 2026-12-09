@@ -1,9 +1,8 @@
-use crate::data::backfill::collect_backfill_days;
+use crate::data::backfill::{collect_backfill_days, land_backfill_days_from};
 use crate::data::tests::*;
 use crate::data::watch::Watches;
 use crate::data::*;
 use chrono::TimeDelta;
-use magic_island_core::ledger::day_bounds;
 use magic_island_core::period::memory_floor;
 #[cfg(windows)]
 use std::path::Path;
@@ -17,7 +16,6 @@ fn a_logs_root_missing_during_the_backfill_stores_zero_days() {
         &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
-        utc("2026-11-22T00:00:00Z"),
         &[far_day()],
     );
     assert_eq!(
@@ -42,7 +40,6 @@ fn an_unreadable_logs_root_during_the_backfill_stores_no_complete_days() {
         &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
-        utc("2026-11-22T00:00:00Z"),
         &[far_day()],
     );
     assert!(
@@ -140,12 +137,11 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
         .sync_plan(start)
         .expect("a ledger plan")
         .backfill_dates;
-    let since = day_bounds(dates[0], &Utc).0;
+    let generation = source.backfill_generation;
     let in_flight = collect_backfill_days(
         &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
-        since,
         &dates,
     );
     assert!(
@@ -156,7 +152,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
     );
     old_log(&root);
     watch.refresh(&mut source);
-    source.finish_ledger_backfill(in_flight);
+    land_backfill_days_from(&mut source, generation, in_flight);
     source.maintain_ledger();
     let after = source.snapshot().month_usd;
     let truth = month_truth(&root.path, None, &Utc, start);

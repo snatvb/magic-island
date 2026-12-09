@@ -207,7 +207,7 @@ fn disagreements(copy: Copy, seed: u64, name: &str) -> (usize, String) {
     let root = fixture(name, copy, seed);
     let prices = PriceTable::embedded();
     let old = oracle(&root.path, &prices);
-    let new = collect_backfill_days(&claude_specs(&root.path), &prices, &Utc, since(), &dates());
+    let new = collect_backfill_days(&claude_specs(&root.path), &prices, &Utc, &dates());
     assert_eq!(old.len(), new.len());
     let mut report = String::new();
     let mut count = 0;

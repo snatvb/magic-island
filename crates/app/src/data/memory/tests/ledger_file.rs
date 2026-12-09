@@ -125,7 +125,6 @@ fn backfill_days_never_overwrite_a_day_the_ledger_already_has() {
         &claude_specs(&root.path),
         &PriceTable::embedded(),
         &Utc,
-        utc("2026-11-22T00:00:00Z"),
         &[day],
     );
     assert_eq!(

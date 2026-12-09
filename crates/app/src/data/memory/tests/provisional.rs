@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::backfill::collect_backfill_days;
+use crate::data::backfill::{collect_backfill_days, land_backfill_days_from};
 use crate::data::tests::claude_specs;
 use magic_island_core::ledger::day_bounds;
 use magic_island_core::period::memory_floor;
@@ -273,13 +273,12 @@ fn a_backfill_counted_under_the_old_tier_is_dropped_and_retried() {
     source.set_price_overrides(opus_price(None));
     source.cold_scan().expect("the scan succeeds");
     let dates = source.sync_plan(now).expect("a ledger plan").backfill_dates;
-    let since = day_bounds(dates[0], &Utc).0;
-    let in_flight =
-        collect_backfill_days(&claude_specs(&root.path), &old_prices, &Utc, since, &dates);
+    let generation = source.backfill_generation;
+    let in_flight = collect_backfill_days(&claude_specs(&root.path), &old_prices, &Utc, &dates);
     source.backfill_running = true;
 
     source.set_price_overrides(opus_price(Some((100_000, 3.0))));
-    assert!(!source.finish_ledger_backfill(in_flight));
+    assert!(!land_backfill_days_from(&mut source, generation, in_flight));
     assert!(source.backfill_retry.is_none(), "the recount starts again");
 
     source.run_ledger_backfill_sync();

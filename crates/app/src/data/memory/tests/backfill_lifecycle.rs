@@ -1,8 +1,20 @@
 use super::*;
+use crate::data::backfill::{
+    BackfillMessage, BackfillOutcome, land_backfill_days, receive_thread_backfill,
+};
+use chrono::TimeDelta;
 use magic_island_agent_opencode::OpenCodeSpec;
+use magic_island_core::agent::{
+    Agent, AgentError, AgentSpec, ChangeKind, History, HistoryRequest, ReadReport, ReadWindow,
+    WatchSpec,
+};
+use magic_island_core::ledger::LedgerDay;
 use magic_island_core::ledger::day_bounds;
 use magic_island_core::period::memory_floor;
+use magic_island_core::pricing::PriceTable;
+use magic_island_core::session::{Provider, Session};
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -131,9 +143,8 @@ fn two_starts_run_one_backfill() {
     source.attach_backfill_tx(tx);
     source.start_ledger_backfill();
     source.start_ledger_backfill();
-    let first = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
+    receive_thread_backfill(&mut source, &rx);
     assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
-    source.finish_ledger_backfill(first);
     source.start_ledger_backfill();
     assert!(!source.backfill_running, "a second backfill started");
     assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
@@ -151,9 +162,12 @@ fn finishing_a_backfill_reports_whether_it_stored_a_new_day() {
         ledger: preseeded_ledger(now, &[far_day()]),
         memory_since: memory_floor(now, &Utc),
     });
-    assert!(source.finish_ledger_backfill(vec![(far_day(), day.clone())]));
-    assert!(!source.finish_ledger_backfill(vec![(far_day(), day)]));
-    assert!(!source.finish_ledger_backfill(Vec::new()));
+    assert!(land_backfill_days(
+        &mut source,
+        vec![(far_day(), day.clone())]
+    ));
+    assert!(!land_backfill_days(&mut source, vec![(far_day(), day)]));
+    assert!(!land_backfill_days(&mut source, Vec::new()));
 }
 
 fn backfill_stop_noted(source: &mut DataSource<Utc>) -> bool {
@@ -269,6 +283,202 @@ fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
     assert!(third.complete, "the stored day completes the month");
     assert!(within(third.usd, 4.0), "{}", third.usd);
     expect_no_report(&reports_rx, Duration::from_millis(500));
+    drop(events);
+    handle.join().expect("the loop thread ends");
+}
+
+#[test]
+fn a_day_is_saved_before_the_backfill_ends_and_is_not_planned_again() {
+    let root = TempRoot::new("backfill-progress");
+    root.write(
+        "p/far.jsonl",
+        &dated_session("2026-11-22", "msg_far"),
+        Some(epoch("2026-11-22T10:01:00Z")),
+    );
+    root.write(
+        "p/second.jsonl",
+        &dated_session("2026-11-23", "msg_second"),
+        Some(epoch("2026-11-23T10:01:00Z")),
+    );
+    let path = ledger_file(&root, "progress");
+    let now = utc("2026-12-02T12:00:00Z");
+    let missing = [far_day(), utc("2026-11-23T00:00:00Z").date_naive()];
+    let (_, clock) = movable_clock(now);
+    let mut source = root.source(clock).with_ledger(LedgerConfig {
+        path: Some(path.clone()),
+        ledger: preseeded_ledger(now, &missing),
+        memory_since: memory_floor(now, &Utc),
+    });
+    source.cold_scan().expect("the scan succeeds");
+    let (tx, rx) = mpsc::channel();
+    source.attach_backfill_tx(tx);
+    source.start_ledger_backfill();
+    let first = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
+    let BackfillMessage::Day { date, .. } = &first else {
+        panic!("the first message is not a day: {first:?}");
+    };
+    let saved_date = *date;
+    assert_eq!(saved_date, missing[1], "the newest day comes first");
+    source.receive_backfill(first);
+    let saved = Ledger::from_json(&fs::read_to_string(&path).expect("the day is saved"))
+        .expect("the saved ledger parses");
+    assert!(
+        saved.contains_day(saved_date, &Utc),
+        "the first day was not saved"
+    );
+
+    let (_, reopen_clock) = movable_clock(now);
+    let mut reopened = root.source(reopen_clock).with_ledger(LedgerConfig {
+        path: Some(path.clone()),
+        ledger: saved,
+        memory_since: memory_floor(now, &Utc),
+    });
+    reopened.cold_scan().expect("the scan succeeds");
+    let planned = reopened.sync_plan(now).expect("a plan").backfill_dates;
+    assert!(
+        !planned.contains(&saved_date),
+        "the saved day is planned again: {planned:?}"
+    );
+    assert_eq!(
+        planned,
+        [missing[0]],
+        "the unsaved day is not planned: {planned:?}"
+    );
+    receive_thread_backfill(&mut source, &rx);
+}
+
+#[test]
+fn a_day_counted_before_a_recount_is_ignored_and_its_end_does_not_hold_the_next_start() {
+    let root = TempRoot::new("stale-generation");
+    let now = utc("2026-12-02T12:00:00Z");
+    let (_, clock) = movable_clock(now);
+    let mut source = root.source(clock).with_ledger(LedgerConfig {
+        path: None,
+        ledger: preseeded_ledger(now, &[far_day()]),
+        memory_since: memory_floor(now, &Utc),
+    });
+    source.cold_scan().expect("the scan succeeds");
+    let (tx, _rx) = mpsc::channel();
+    source.attach_backfill_tx(tx);
+    source.backfill_running = true;
+    let generation = source.backfill_generation;
+    source.recount_ledger();
+    let (start, end) = day_bounds(far_day(), &Utc);
+    source.receive_backfill(BackfillMessage::Day {
+        generation,
+        date: far_day(),
+        day: LedgerDay::empty(start, end),
+    });
+    assert!(
+        !source
+            .ledger
+            .as_ref()
+            .is_some_and(|ledger| ledger.contains_day(far_day(), &Utc)),
+        "a day counted before the recount was stored"
+    );
+    source.receive_backfill(BackfillMessage::Done {
+        generation,
+        outcome: BackfillOutcome::Finished,
+    });
+    assert!(!source.backfill_running);
+    source.start_ledger_backfill();
+    assert!(
+        source.backfill_running,
+        "the backfill waited for the retry after a recount"
+    );
+}
+
+#[derive(Clone)]
+struct StalledHistory;
+
+impl AgentSpec for StalledHistory {
+    fn provider(&self) -> Provider {
+        Provider::Codex
+    }
+
+    fn history(&self, _request: HistoryRequest) -> Result<History, AgentError> {
+        std::thread::sleep(Duration::from_secs(1));
+        Err(AgentError::new("history stalled"))
+    }
+
+    fn open(&self) -> Box<dyn Agent> {
+        Box::new(QuietAgent)
+    }
+}
+
+struct QuietAgent;
+
+impl Agent for QuietAgent {
+    fn provider(&self) -> Provider {
+        Provider::Codex
+    }
+
+    fn watch(&self) -> WatchSpec {
+        WatchSpec {
+            folder: PathBuf::from("quiet"),
+            recursive: false,
+            follows_folder: false,
+            filter: Arc::new(|_: ChangeKind, _: &Path| false),
+            label: "quiet".to_string(),
+            target: PathBuf::from("quiet"),
+        }
+    }
+
+    fn present(&self) -> bool {
+        true
+    }
+
+    fn absent(&self) -> bool {
+        false
+    }
+
+    fn sessions(&self) -> Box<dyn Iterator<Item = &Session> + '_> {
+        Box::new(std::iter::empty())
+    }
+
+    fn read_window(&mut self, _window: ReadWindow) -> Result<ReadReport, AgentError> {
+        Ok(ReadReport::default())
+    }
+
+    fn read_changes(&mut self, paths: Vec<PathBuf>, _window: ReadWindow) -> usize {
+        paths.len()
+    }
+
+    fn forget_inactive(&mut self, _before: DateTime<Utc>, _now: DateTime<Utc>) -> usize {
+        0
+    }
+}
+
+#[test]
+fn a_backfill_end_that_stores_no_day_redelivers_the_report_that_moved_on() {
+    let now = utc("2026-12-02T12:00:00Z");
+    let (seconds, clock) = movable_clock(now);
+    let source = DataSource::new(PriceTable::embedded(), clock, Utc)
+        .with_agent(Arc::new(StalledHistory))
+        .with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(now, &[far_day()]),
+            memory_since: memory_floor(now, &Utc),
+        });
+    let mut source = source;
+    source.cold_scan().expect("the scan succeeds");
+    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    events
+        .send(DataEvent::UsageRequested(UsagePeriod::Days30))
+        .unwrap();
+    let first = reports_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the first report arrives");
+    assert!(
+        !first.complete,
+        "the missing day makes the report incomplete"
+    );
+    seconds.store((now + TimeDelta::days(1)).timestamp(), Ordering::SeqCst);
+    let second = reports_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the stalled backfill's end brings the moved report");
+    assert!(!second.complete);
+    assert_ne!(second, first);
     drop(events);
     handle.join().expect("the loop thread ends");
 }

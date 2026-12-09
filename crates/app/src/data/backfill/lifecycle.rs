@@ -1,32 +1,58 @@
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use chrono::{NaiveDate, TimeZone};
+use chrono::TimeZone;
 
-use magic_island_core::agent::AgentSpec;
 use magic_island_core::island::ledger_sync_plan;
-use magic_island_core::ledger::{LedgerDay, day_bounds};
 use magic_island_core::period::memory_floor;
 
-use super::collect_backfill_days;
+use super::{
+    BackfillControl, BackfillMessage, BackfillOutcome, HistorySource, job_for_dates, run_backfill,
+};
 use crate::data::DataSource;
 
 impl<Tz: TimeZone> DataSource<Tz> {
-    pub fn finish_ledger_backfill(&mut self, days: Vec<(NaiveDate, LedgerDay)>) -> bool {
-        self.backfill_running = false;
-        self.backfill_join = None;
-        if std::mem::take(&mut self.backfill_stale) {
-            self.backfill_retry = None;
-            return false;
+    pub fn receive_backfill(&mut self, message: BackfillMessage) -> bool {
+        match message {
+            BackfillMessage::Day {
+                generation,
+                date,
+                day,
+            } => {
+                generation == self.backfill_generation
+                    && self.remember_ledger_days(vec![(date, day)])
+            }
+            BackfillMessage::Done { generation, .. } => {
+                self.end_backfill(generation);
+                false
+            }
         }
-        self.backfill_retry = Some(Instant::now() + LEDGER_BACKFILL_RETRY);
-        self.remember_ledger_days(days)
     }
 
-    fn history_specs(&self) -> Vec<Arc<dyn AgentSpec>> {
+    pub fn receive_backfill_messages(&mut self, messages: Vec<BackfillMessage>) -> bool {
+        let mut added = false;
+        for message in messages {
+            added |= self.receive_backfill(message);
+        }
+        added
+    }
+
+    fn end_backfill(&mut self, generation: u64) {
+        self.backfill_running = false;
+        self.backfill_join = None;
+        self.backfill_cancel = None;
+        self.backfill_retry = (generation == self.backfill_generation)
+            .then(|| Instant::now() + LEDGER_BACKFILL_RETRY);
+    }
+
+    fn history_sources(&self) -> Vec<HistorySource> {
         self.agents
             .iter()
-            .map(|slot| Arc::clone(&slot.spec))
+            .map(|slot| HistorySource {
+                spec: Arc::clone(&slot.spec),
+                cover: None,
+            })
             .collect()
     }
 
@@ -63,16 +89,22 @@ impl<Tz: TimeZone> DataSource<Tz> {
             self.backfill_retry = None;
             return;
         }
-        let dates = plan.backfill_dates;
-        let since = day_bounds(dates[0], &self.tz).0;
-        let specs = self.history_specs();
-        let prices = self.prices.clone();
-        let tz = self.tz.clone();
+        let job = job_for_dates(
+            self.history_sources(),
+            &plan.backfill_dates,
+            self.prices.clone(),
+            self.tz.clone(),
+            self.backfill_generation,
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
         self.backfill_running = true;
+        self.backfill_cancel = Some(Arc::clone(&cancel));
         let join = std::thread::spawn(move || {
             crate::platform::run_in_background_mode();
-            let days = collect_backfill_days(&specs, &prices, &tz, since, &dates);
-            let _ = sender.send(days);
+            let mut control = BackfillControl { cancel };
+            run_backfill(job, &mut control, &mut |message| {
+                let _ = sender.send(message);
+            });
         });
         self.backfill_join = Some(join);
     }
@@ -87,7 +119,10 @@ impl<Tz: TimeZone> DataSource<Tz> {
             return false;
         }
         self.backfill_join = None;
-        self.finish_ledger_backfill(Vec::new());
+        self.receive_backfill(BackfillMessage::Done {
+            generation: self.backfill_generation,
+            outcome: BackfillOutcome::Stalled,
+        });
         true
     }
 
@@ -110,13 +145,21 @@ impl<Tz: TimeZone> DataSource<Tz> {
         if plan.backfill_dates.is_empty() {
             return;
         }
-        let dates = plan.backfill_dates;
-        let since = day_bounds(dates[0], &self.tz).0;
-        let specs = self.history_specs();
-        let prices = self.prices.clone();
-        let tz = self.tz.clone();
-        let days = collect_backfill_days(&specs, &prices, &tz, since, &dates);
-        self.remember_ledger_days(days);
+        let job = job_for_dates(
+            self.history_sources(),
+            &plan.backfill_dates,
+            self.prices.clone(),
+            self.tz.clone(),
+            self.backfill_generation,
+        );
+        let retry = self.backfill_retry;
+        let mut control = BackfillControl {
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        run_backfill(job, &mut control, &mut |message| {
+            self.receive_backfill(message);
+        });
+        self.backfill_retry = retry;
     }
 }
 
