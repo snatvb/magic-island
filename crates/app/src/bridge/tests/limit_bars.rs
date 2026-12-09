@@ -52,6 +52,29 @@ fn bars_under_their_agent_header_name_only_the_window() {
 }
 
 #[test]
+fn a_model_window_follows_the_plan_bars_named_by_its_model() {
+    let panel = panel_of(vec![LimitGroup::new(
+        Provider::Claude,
+        vec![
+            limit_bar(LimitKind::FiveHour, 50.0, 50.0, "2026-11-30T00:00:00Z"),
+            limit_bar(LimitKind::SevenDay, 50.0, 50.0, "2026-11-30T00:00:00Z"),
+            limit_bar(
+                LimitKind::SevenDayModel("fable".to_string()),
+                50.0,
+                50.0,
+                "2026-11-30T00:00:00Z",
+            ),
+        ],
+    )]);
+    let labels: Vec<SharedString> = panel.groups[0]
+        .bars
+        .iter()
+        .map(|bar| bar.label.clone())
+        .collect();
+    assert_eq!(labels, ["5h", "7d", "Fable 7d"]);
+}
+
+#[test]
 fn a_group_of_model_windows_only_stays_out_of_the_panel() {
     let panel = panel_of(vec![
         group(

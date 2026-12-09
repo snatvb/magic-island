@@ -33,8 +33,9 @@ fn panel_group(group: &LimitGroup, now: DateTime<Utc>) -> PanelGroup {
     PanelGroup {
         provider: group.provider,
         bars: group
-            .plan_bars()
-            .map(|bar| bar_view(limit_label(&bar.kind).to_string(), bar, now))
+            .bars
+            .iter()
+            .map(|bar| bar_view(limit_label(&bar.kind), bar, now))
             .collect(),
     }
 }
@@ -70,11 +71,20 @@ pub(super) fn slint_group(group: &PanelGroup) -> LimitGroupView {
     }
 }
 
-pub fn limit_label(kind: &LimitKind) -> &'static str {
+pub fn limit_label(kind: &LimitKind) -> String {
     match kind {
-        LimitKind::FiveHour => "5h",
-        LimitKind::SevenDay | LimitKind::SevenDayModel(_) => "7d",
-        LimitKind::Month => "30d",
+        LimitKind::FiveHour => "5h".to_string(),
+        LimitKind::SevenDay => "7d".to_string(),
+        LimitKind::SevenDayModel(model) => format!("{} 7d", capitalised(model)),
+        LimitKind::Month => "30d".to_string(),
+    }
+}
+
+pub fn capitalised(name: &str) -> String {
+    let mut characters = name.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
+        None => String::new(),
     }
 }
 

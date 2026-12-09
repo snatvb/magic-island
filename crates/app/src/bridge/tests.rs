@@ -2366,8 +2366,8 @@ fn limit_labels_name_the_windows_short() {
     assert_eq!(limit_label(&LimitKind::FiveHour), "5h");
     assert_eq!(limit_label(&LimitKind::SevenDay), "7d");
     assert_eq!(
-        limit_label(&LimitKind::SevenDayModel("opus".to_string())),
-        "7d"
+        limit_label(&LimitKind::SevenDayModel("fable".to_string())),
+        "Fable 7d"
     );
 }
 
