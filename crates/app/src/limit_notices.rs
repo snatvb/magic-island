@@ -13,7 +13,7 @@ use magic_island_core::settings::LimitAlerts;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
-use crate::bridge::{format_reset, limit_label, shown_left};
+use crate::bridge::{format_reset, left_label, limit_label};
 use crate::hover_driver::{FRAME_EVERY, HoverDriver, POLL_FAR};
 use crate::placement::Placed;
 use crate::platform::window_shown;
@@ -33,7 +33,7 @@ pub struct LimitNotice {
 }
 
 pub fn limit_notice(alert: &LimitAlert, now: DateTime<Utc>) -> LimitNotice {
-    let left = format!("{}% left", shown_left(100.0 - alert.bar.remaining_percent));
+    let left = left_label(&alert.bar);
     let detail = match reset_part(&alert.bar, now) {
         Some(reset) => format!("{left} · {reset}"),
         None => left,

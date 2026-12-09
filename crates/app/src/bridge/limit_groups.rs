@@ -65,10 +65,9 @@ fn panel_group(
 }
 
 fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
-    let left = shown_left(100.0 - bar.remaining_percent);
     BarView {
         label: label.into(),
-        left: format!("{left}% left").into(),
+        left: left_label(bar).into(),
         kind: bar_kind(&bar.kind),
         tone: tone_index(limit_tone(
             100.0 - bar.remaining_percent,
@@ -78,6 +77,10 @@ fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
         time_left: bar.time_left_percent as f32,
         resets: reset_label(bar, now).as_str().into(),
     }
+}
+
+pub fn left_label(bar: &LimitBar) -> String {
+    format!("{}% left", shown_left(100.0 - bar.remaining_percent))
 }
 
 pub fn reset_label(bar: &LimitBar, now: DateTime<Utc>) -> String {
