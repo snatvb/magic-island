@@ -1,4 +1,4 @@
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::ffi::OsStr;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
@@ -123,7 +123,17 @@ pub(crate) fn response_key(message_id: &str, request_id: Option<&str>) -> u64 {
     hasher.finish()
 }
 
-fn claim_record(record: ClaudeRecord, owner: u32, owners: &mut HashMap<u64, u32>) -> ClaudeRecord {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owner {
+    Session(u32),
+    Foreign,
+}
+
+fn claim_record(
+    record: ClaudeRecord,
+    owner: Owner,
+    owners: &mut HashMap<u64, Owner>,
+) -> ClaudeRecord {
     let (key, at) = match &record {
         ClaudeRecord::Assistant(message) => (
             response_key(&message.message_id, message.request_id.as_deref()),
@@ -164,7 +174,7 @@ pub struct SessionStore {
     filters: Vec<String>,
     sessions: HashMap<String, TrackedSession>,
     files: HashMap<PathBuf, TrackedFile>,
-    owners: HashMap<u64, u32>,
+    owners: HashMap<u64, Owner>,
     session_ids: Vec<String>,
     session_indexes: HashMap<String, u32>,
     stats: IngestStats,
@@ -233,7 +243,7 @@ impl SessionStore {
             LogFile::NotALog => return Ok(false),
         };
         let size = std::fs::metadata(path)?.len();
-        let owner = self.register_session(&session_id);
+        let owner = Owner::Session(self.register_session(&session_id));
         let SessionStore {
             files,
             sessions,
@@ -312,7 +322,8 @@ impl SessionStore {
         for id in &stale {
             if let Some(index) = self.session_indexes.remove(id) {
                 self.session_ids[index as usize] = String::new();
-                self.owners.retain(|_, owner| *owner != index);
+                self.owners
+                    .retain(|_, owner| *owner != Owner::Session(index));
             }
             self.sessions.remove(id);
             self.files.retain(|_, tracked| &tracked.session_id != id);
@@ -334,6 +345,20 @@ impl SessionStore {
         self.owners.shrink_to_fit();
         self.session_ids.shrink_to_fit();
         self.session_indexes.shrink_to_fit();
+    }
+
+    pub fn file_paths(&self) -> HashSet<PathBuf> {
+        self.files.keys().cloned().collect()
+    }
+
+    pub fn owned_keys(&self) -> HashSet<u64> {
+        self.owners.keys().copied().collect()
+    }
+
+    pub fn claim_foreign(&mut self, keys: HashSet<u64>) {
+        for key in keys {
+            self.owners.insert(key, Owner::Foreign);
+        }
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
@@ -368,5 +393,7 @@ impl SessionStore {
     }
 }
 
+#[cfg(test)]
+mod foreign_claims;
 #[cfg(test)]
 mod tests;

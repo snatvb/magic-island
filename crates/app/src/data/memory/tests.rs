@@ -2,6 +2,7 @@ use crate::data::tests::*;
 use crate::data::*;
 use std::path::PathBuf;
 
+mod backfill_cover;
 mod backfill_lifecycle;
 mod failed_reads;
 mod ledger_file;

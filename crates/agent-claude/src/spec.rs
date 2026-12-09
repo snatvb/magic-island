@@ -54,6 +54,7 @@ impl AgentSpec for ClaudeSpec {
             &self.root,
             self.filters.clone(),
             SystemTime::from(request.since),
+            request.cover,
         ) {
             Ok(walk) => Ok(History {
                 absent: false,

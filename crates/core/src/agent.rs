@@ -111,4 +111,7 @@ pub trait Agent: Send {
     fn take_warning(&mut self) -> Option<String> {
         None
     }
+    fn history_cover(&self) -> Option<HistoryCover> {
+        None
+    }
 }

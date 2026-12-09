@@ -9,7 +9,8 @@ use chrono::{DateTime, Utc};
 use crate::scan::{cold_scan_paths, ingest_order};
 use crate::store::SessionStore;
 use magic_island_core::agent::{
-    Agent, AgentError, ChangeFilter, ChangeKind, FileReads, ReadReport, ReadWindow, WatchSpec,
+    Agent, AgentError, ChangeFilter, ChangeKind, FileReads, HistoryCover, ReadReport, ReadWindow,
+    WatchSpec,
 };
 use magic_island_core::session::{Provider, Session};
 
@@ -117,6 +118,13 @@ impl Agent for ClaudeAgent {
 
     fn complete(&self) -> bool {
         self.reads.complete()
+    }
+
+    fn history_cover(&self) -> Option<HistoryCover> {
+        self.complete().then(|| HistoryCover {
+            held: self.store.file_paths(),
+            claimed: self.store.owned_keys(),
+        })
     }
 }
 

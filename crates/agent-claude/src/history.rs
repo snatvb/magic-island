@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 
 use crate::scan::{StreamPaths, cold_scan_files, group_by_stream};
 use crate::store::SessionStore;
-use magic_island_core::agent::{AgentError, HistoryWalk};
+use magic_island_core::agent::{AgentError, HistoryCover, HistoryWalk};
 use magic_island_core::session::Session;
 
 struct Unit {
@@ -53,8 +53,18 @@ pub struct ClaudeWalk {
 }
 
 impl ClaudeWalk {
-    pub fn open(root: &Path, filters: Vec<String>, since: SystemTime) -> io::Result<ClaudeWalk> {
-        let files = cold_scan_files(root, since)?;
+    pub fn open(
+        root: &Path,
+        filters: Vec<String>,
+        since: SystemTime,
+        cover: Option<HistoryCover>,
+    ) -> io::Result<ClaudeWalk> {
+        let mut store = SessionStore::new(root.to_path_buf(), filters);
+        let mut files = cold_scan_files(root, since)?;
+        if let Some(cover) = cover {
+            store.claim_foreign(cover.claimed);
+            files.retain(|file| !cover.held.contains(&file.path));
+        }
         let modified_by_path: HashMap<PathBuf, SystemTime> = files
             .iter()
             .map(|file| (file.path.clone(), file.modified))
@@ -66,7 +76,7 @@ impl ClaudeWalk {
             .collect();
         units.sort_by(newest_first);
         Ok(ClaudeWalk {
-            store: SessionStore::new(root.to_path_buf(), filters),
+            store,
             units,
             next: 0,
         })

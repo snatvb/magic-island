@@ -2,13 +2,15 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use chrono::TimeZone;
+use chrono::{NaiveDate, TimeZone};
 
+use magic_island_core::agent::Agent;
 use magic_island_core::island::ledger_sync_plan;
 use magic_island_core::period::memory_floor;
 
 use super::{
-    BackfillControl, BackfillMessage, BackfillOutcome, HistorySource, job_for_dates, run_backfill,
+    BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, HistorySource, job_for_dates,
+    run_backfill,
 };
 use crate::data::DataSource;
 
@@ -46,14 +48,32 @@ impl<Tz: TimeZone> DataSource<Tz> {
             .then(|| Instant::now() + LEDGER_BACKFILL_RETRY);
     }
 
-    fn history_sources(&self) -> Vec<HistorySource> {
-        self.agents
-            .iter()
-            .map(|slot| HistorySource {
+    fn backfill_job(&self, dates: &[NaiveDate]) -> BackfillJob<Tz> {
+        let mut sources = Vec::with_capacity(self.agents.len());
+        let mut covered: Vec<&dyn Agent> = Vec::new();
+        for slot in &self.agents {
+            let cover = slot.agent.history_cover();
+            if cover.is_some() {
+                covered.push(slot.agent.as_ref());
+            }
+            sources.push(HistorySource {
                 spec: Arc::clone(&slot.spec),
-                cover: None,
-            })
-            .collect()
+                cover,
+            });
+        }
+        let mut job = job_for_dates(
+            sources,
+            dates,
+            self.prices.clone(),
+            self.tz.clone(),
+            self.backfill_generation,
+        );
+        for (_, totals) in &mut job.days {
+            for agent in &covered {
+                totals.add(agent.sessions(), &self.prices);
+            }
+        }
+        job
     }
 
     pub fn start_ledger_backfill(&mut self)
@@ -89,13 +109,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             self.backfill_retry = None;
             return;
         }
-        let job = job_for_dates(
-            self.history_sources(),
-            &plan.backfill_dates,
-            self.prices.clone(),
-            self.tz.clone(),
-            self.backfill_generation,
-        );
+        let job = self.backfill_job(&plan.backfill_dates);
         let cancel = Arc::new(AtomicBool::new(false));
         self.backfill_running = true;
         self.backfill_cancel = Some(Arc::clone(&cancel));
@@ -145,13 +159,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         if plan.backfill_dates.is_empty() {
             return;
         }
-        let job = job_for_dates(
-            self.history_sources(),
-            &plan.backfill_dates,
-            self.prices.clone(),
-            self.tz.clone(),
-            self.backfill_generation,
-        );
+        let job = self.backfill_job(&plan.backfill_dates);
         let retry = self.backfill_retry;
         let mut control = BackfillControl {
             cancel: Arc::new(AtomicBool::new(false)),

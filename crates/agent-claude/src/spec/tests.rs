@@ -4,8 +4,10 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
-use magic_island_core::agent::HistoryRequest;
+use crate::store::response_key;
+use magic_island_core::agent::{HistoryCover, HistoryRequest};
 use magic_island_core::pricing::PriceTable;
+use std::collections::HashSet;
 
 const ASSISTANT: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:00.000Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":20}}}"#;
 
@@ -221,4 +223,58 @@ fn a_file_deleted_after_the_listing_is_skipped_and_the_rest_is_visited() {
         .visit_all(&mut |session| ids.push(session.id().to_string()))
         .unwrap();
     assert_eq!(ids, ["s2"]);
+}
+
+fn at_hour(hour: i64) -> SystemTime {
+    SystemTime::from(since() + chrono::TimeDelta::hours(hour))
+}
+
+fn covered(held: &[PathBuf], claimed: HashSet<u64>) -> HistoryRequest {
+    HistoryRequest {
+        since: since(),
+        cover: Some(HistoryCover {
+            held: held.iter().cloned().collect(),
+            claimed,
+        }),
+    }
+}
+
+#[test]
+fn a_held_file_is_not_read_and_does_not_set_its_unit_time() {
+    let root = TempRoot::missing("cover-held-unit");
+    root.write("p/s.jsonl", Some(at_hour(3)));
+    root.write("p/s/subagents/a.jsonl", Some(at_hour(1)));
+    root.write("p/k.jsonl", Some(at_hour(2)));
+    let held = [root.path.join("p/s.jsonl")];
+    let spec = ClaudeSpec::new(root.path.clone(), Vec::new());
+    let mut history = spec
+        .history(covered(&held, HashSet::new()))
+        .expect("the history opens");
+    assert_eq!(
+        history.walk.next_modified(),
+        Some(DateTime::<Utc>::from(at_hour(2)))
+    );
+    let mut ids = Vec::new();
+    history
+        .walk
+        .visit_all(&mut |session| ids.push(session.id().to_string()))
+        .expect("the walk runs");
+    assert_eq!(ids, vec!["k", "s"]);
+}
+
+#[test]
+fn a_response_the_memory_claimed_is_not_counted_in_an_unheld_file() {
+    let root = TempRoot::new("cover-claimed");
+    root.write("p/old.jsonl", None);
+    let claimed = HashSet::from([response_key("msg_1", Some("req_1"))]);
+    let spec = ClaudeSpec::new(root.path.clone(), Vec::new());
+    let mut history = spec
+        .history(covered(&[], claimed))
+        .expect("the history opens");
+    let mut counted = Vec::new();
+    history
+        .walk
+        .visit_all(&mut |session| counted.push(session.message_count()))
+        .expect("the walk runs");
+    assert_eq!(counted, vec![0]);
 }
