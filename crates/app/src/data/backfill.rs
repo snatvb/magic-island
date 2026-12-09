@@ -7,6 +7,8 @@ use magic_island_core::agent::AgentSpec;
 use magic_island_core::ledger::{DayTotals, LedgerDay, day_bounds};
 use magic_island_core::pricing::PriceTable;
 
+mod lifecycle;
+
 pub(super) fn collect_backfill_days<Tz: TimeZone>(
     specs: &[Arc<dyn AgentSpec>],
     prices: &PriceTable,
