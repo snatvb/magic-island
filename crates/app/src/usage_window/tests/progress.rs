@@ -183,7 +183,7 @@ fn the_lower_bound_note_stays_for_an_incomplete_report_without_ledger_status() {
 #[test]
 fn the_status_line_fits_the_column_on_one_line() {
     let (window, _) = window_at(&counted_month(loading_at_12_of_23()), 1060 + SIDEBAR, 700);
-    let height = window.get_status_line_height();
+    let height = state(&window).get_status_line_height();
     assert!(
         height > 0.0 && height < 20.0,
         "the status line is {height} px tall, so it wraps in the 220 px column"

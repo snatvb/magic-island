@@ -191,18 +191,9 @@ export component UsagePage inherits Rectangle {
     out property <length> totals-y: totals-row.absolute-position.y;
     out property <length> totals-width: totals-row.width;
     out property <length> totals-height: totals-row.height;
-    out property <length> status-line-height: UsageState.status-text == "" ? 0px : status-probe.preferred-height;
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
-
-    status-probe := Text {
-        visible: false;
-        width: 220px;
-        font-size: 11px;
-        wrap: word-wrap;
-        text: UsageState.status-text;
-    }
 
     Timer {
         interval: 1300ms;

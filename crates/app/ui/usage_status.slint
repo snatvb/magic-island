@@ -8,6 +8,12 @@ export component UsageStatus inherits VerticalLayout {
         color: Theme.secondary;
         font-size: 11px;
         wrap: word-wrap;
+        init => {
+            UsageState.status-line-height = self.height;
+        }
+        changed height => {
+            UsageState.status-line-height = self.height;
+        }
     }
     if UsageState.progress-shown : Rectangle {
         width: 120px;

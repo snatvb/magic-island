@@ -97,6 +97,7 @@ export global UsageState {
     in property <string> last-header: "Tokens";
     in property <[UsageLimitGroup]> limit-groups;
     in property <int> limit-columns: 3;
+    in-out property <length> status-line-height;
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);
