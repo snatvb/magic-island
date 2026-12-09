@@ -29,6 +29,8 @@ mod font;
 mod hover_driver;
 #[cfg(test)]
 mod island_expansion_tests;
+#[cfg(test)]
+mod island_notice_tests;
 mod island_size;
 mod limits;
 #[cfg(test)]
@@ -41,6 +43,8 @@ mod odometer;
 mod offscreen;
 #[cfg(test)]
 mod pill_centre_tests;
+#[cfg(test)]
+mod pill_tests;
 mod placement;
 mod platform;
 mod position;
