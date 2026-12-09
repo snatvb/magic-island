@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
-use magic_island_core::agent::AgentSpec;
+use magic_island_core::agent::{AgentSpec, HistoryRequest};
 use magic_island_core::ledger::{DayTotals, LedgerDay, day_bounds};
 use magic_island_core::pricing::PriceTable;
 
@@ -25,14 +25,19 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
         .collect();
     let mut absent = BTreeSet::new();
     for spec in specs {
-        let history = spec.history(since, &mut |session| {
-            for (_, day) in &mut totals {
-                day.add(std::iter::once(session), prices);
-            }
-        });
-        match history {
-            Ok(history) => {
-                if history.absent {
+        let outcome = spec
+            .history(HistoryRequest { since, cover: None })
+            .and_then(|mut history| {
+                history.walk.visit_all(&mut |session| {
+                    for (_, day) in &mut totals {
+                        day.add(std::iter::once(session), prices);
+                    }
+                })?;
+                Ok(history.absent)
+            });
+        match outcome {
+            Ok(is_absent) => {
+                if is_absent {
                     absent.insert(spec.provider());
                 }
             }

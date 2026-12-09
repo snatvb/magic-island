@@ -1,12 +1,25 @@
 use super::*;
 use magic_island_core::agent::{
-    Agent, AgentError, AgentSpec, ChangeKind, History, ReadReport, ReadWindow, WatchSpec,
+    Agent, AgentError, AgentSpec, ChangeKind, History, HistoryRequest, HistoryWalk, ReadReport,
+    ReadWindow, WatchSpec,
 };
 use magic_island_core::session::Session;
 use std::sync::Mutex;
 use std::thread;
 
 type Calls = Arc<Mutex<Vec<(Provider, Vec<PathBuf>)>>>;
+
+struct EmptyWalk;
+
+impl HistoryWalk for EmptyWalk {
+    fn next_modified(&self) -> Option<DateTime<Utc>> {
+        None
+    }
+
+    fn step(&mut self, _visit: &mut dyn FnMut(&Session)) -> Result<(), AgentError> {
+        Ok(())
+    }
+}
 
 #[derive(Clone)]
 struct FakeSpec {
@@ -28,12 +41,11 @@ impl AgentSpec for FakeSpec {
         self.provider
     }
 
-    fn history(
-        &self,
-        _since: DateTime<Utc>,
-        _visit: &mut dyn FnMut(&Session),
-    ) -> Result<History, AgentError> {
-        Ok(History::default())
+    fn history(&self, _request: HistoryRequest) -> Result<History, AgentError> {
+        Ok(History {
+            absent: false,
+            walk: Box::new(EmptyWalk),
+        })
     }
 
     fn open(&self) -> Box<dyn Agent> {

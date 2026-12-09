@@ -2,7 +2,9 @@ use super::{OpenCodeAgent, OpenCodeSpec};
 use crate::fixtures;
 use crate::fixtures::{answer_data, create_fixture_db, insert_answer, insert_session};
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::agent::{Agent, AgentError, AgentSpec, ChangeKind, History, ReadWindow};
+use magic_island_core::agent::{
+    Agent, AgentError, AgentSpec, ChangeKind, HistoryRequest, ReadWindow,
+};
 use magic_island_core::island::LEDGER_GRACE_SECONDS;
 use magic_island_core::period::memory_floor;
 use rusqlite::params;
@@ -49,10 +51,22 @@ fn since() -> DateTime<Utc> {
     utc("2026-11-23T00:00:00Z")
 }
 
-fn visited(db: &Path) -> (Result<History, AgentError>, Vec<String>) {
+fn request() -> HistoryRequest {
+    HistoryRequest {
+        since: since(),
+        cover: None,
+    }
+}
+
+fn visited(db: &Path) -> (Result<bool, AgentError>, Vec<String>) {
     let spec = OpenCodeSpec::new(db.to_path_buf());
     let mut ids = Vec::new();
-    let result = spec.history(since(), &mut |session| ids.push(session.id().to_string()));
+    let result = spec.history(request()).and_then(|mut history| {
+        history
+            .walk
+            .visit_all(&mut |session| ids.push(session.id().to_string()))?;
+        Ok(history.absent)
+    });
     (result, ids)
 }
 
@@ -60,7 +74,7 @@ fn visited(db: &Path) -> (Result<History, AgentError>, Vec<String>) {
 fn a_missing_db_is_empty_and_visits_nothing() {
     let dir = TempDir::new("missing-db");
     let (result, ids) = visited(&dir.db("absent"));
-    assert_eq!(result, Ok(History::default()));
+    assert_eq!(result, Ok(false));
     assert!(ids.is_empty());
 }
 
@@ -89,7 +103,7 @@ fn a_parent_session_with_an_answer_is_visited_once() {
     );
     drop(connection);
     let (result, ids) = visited(&path);
-    assert_eq!(result, Ok(History::default()));
+    assert_eq!(result, Ok(false));
     assert_eq!(ids, vec!["s1"]);
 }
 
@@ -108,7 +122,7 @@ fn a_child_session_is_absorbed_by_its_parent_in_the_db() {
         .expect("the child session row inserts");
     drop(connection);
     let (result, ids) = visited(&path);
-    assert_eq!(result, Ok(History::default()));
+    assert_eq!(result, Ok(false));
     assert_eq!(ids, vec!["p1"]);
 }
 
@@ -278,4 +292,18 @@ fn a_failing_read_warns_once_until_a_good_read() {
             .take_warning()
             .is_some_and(|warning| warning.starts_with("opencode: "))
     );
+}
+
+#[test]
+fn the_db_is_one_unit_at_the_far_future_and_is_done_after_one_step() {
+    let dir = TempDir::new("one-unit");
+    let path = dir.db("one-unit");
+    let connection = create_fixture_db(&path, false);
+    let busy = ms("2026-11-25T10:00:00Z");
+    insert_session(&connection, "s1", busy, None, busy);
+    drop(connection);
+    let mut history = OpenCodeSpec::new(path).history(request()).unwrap();
+    assert_eq!(history.walk.next_modified(), Some(DateTime::<Utc>::MAX_UTC));
+    history.walk.step(&mut |_| {}).unwrap();
+    assert_eq!(history.walk.next_modified(), None);
 }

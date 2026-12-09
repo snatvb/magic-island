@@ -4,11 +4,15 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::store::{LogFile, classify_path};
-use magic_island_core::files;
+use magic_island_core::files::{self, ModifiedFile};
 use magic_island_core::session::Lane;
 
+pub fn cold_scan_files(root: &Path, modified_since: SystemTime) -> io::Result<Vec<ModifiedFile>> {
+    files::modified_since(root, modified_since, "jsonl")
+}
+
 pub fn cold_scan_paths(root: &Path, modified_since: SystemTime) -> io::Result<Vec<PathBuf>> {
-    let files = files::modified_since(root, modified_since, "jsonl")?;
+    let files = cold_scan_files(root, modified_since)?;
     let (mains, others): (Vec<_>, Vec<_>) = files
         .into_iter()
         .partition(|file| is_main_session(root, &file.path));

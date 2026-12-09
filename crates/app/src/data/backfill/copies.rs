@@ -1,9 +1,10 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::*;
 use crate::data::tests::{TempRoot, assistant, claude_specs};
-use magic_island_agent_claude::scan::cold_scan_paths;
+use magic_island_agent_claude::scan::{StreamPaths, cold_scan_files, group_by_stream};
 use magic_island_agent_claude::store::SessionStore;
 use magic_island_core::ledger::{LedgerRow, summarize_day};
 
@@ -54,6 +55,10 @@ struct Line {
 }
 
 impl Line {
+    fn offset(&self) -> u64 {
+        self.day * 86_400 + self.second
+    }
+
     fn text(&self) -> String {
         assistant(
             &stamp(self.day, self.second),
@@ -138,17 +143,44 @@ fn fixture(name: &str, copy: Copy, seed: u64) -> TempRoot {
     }
     for (relative, lines) in &files {
         let text: Vec<String> = lines.iter().map(Line::text).collect();
-        let modified = SystemTime::from(since()) + Duration::from_secs(60 + rng.below(9 * 86_400));
+        let latest = lines
+            .iter()
+            .map(Line::offset)
+            .max()
+            .expect("a file has lines");
+        let modified = SystemTime::from(since()) + Duration::from_secs(60 + latest);
         root.write(relative, &text.join("\n"), Some(modified));
     }
     root
 }
 
+type Unit = (SystemTime, PathBuf, Vec<PathBuf>);
+
+fn unit(group: StreamPaths, modified_by_path: &HashMap<PathBuf, SystemTime>) -> Unit {
+    let newest = group.paths.iter().map(|path| modified_by_path[path]).max();
+    let first = group.paths.iter().min().cloned();
+    (newest.unwrap(), first.unwrap(), group.paths)
+}
+
+fn newest_first_paths(root: &Path) -> Vec<PathBuf> {
+    let files = cold_scan_files(root, SystemTime::from(since())).unwrap();
+    let modified_by_path: HashMap<PathBuf, SystemTime> = files
+        .iter()
+        .map(|file| (file.path.clone(), file.modified))
+        .collect();
+    let paths = files.iter().map(|file| file.path.clone()).collect();
+    let mut units: Vec<Unit> = group_by_stream(root, paths)
+        .into_iter()
+        .map(|group| unit(group, &modified_by_path))
+        .collect();
+    units.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    units.into_iter().flat_map(|unit| unit.2).collect()
+}
+
 fn oracle(root: &Path, prices: &PriceTable) -> Vec<(NaiveDate, LedgerDay)> {
     let mut store = SessionStore::new(root.to_path_buf(), Vec::new());
-    let paths = cold_scan_paths(root, SystemTime::from(since())).unwrap();
-    for path in &paths {
-        store.ingest(path).unwrap();
+    for path in newest_first_paths(root) {
+        store.ingest(&path).unwrap();
     }
     dates()
         .iter()

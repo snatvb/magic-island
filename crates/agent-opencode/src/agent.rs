@@ -4,7 +4,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 
 use magic_island_core::agent::{
-    Agent, AgentError, AgentSpec, ChangeKind, History, ReadReport, ReadWindow, WatchSpec,
+    Agent, AgentError, AgentSpec, ChangeKind, History, HistoryRequest, HistoryWalk, ReadReport,
+    ReadWindow, WatchSpec,
 };
 use magic_island_core::session::{Provider, Session};
 
@@ -30,16 +31,36 @@ impl AgentSpec for OpenCodeSpec {
         Box::new(OpenCodeAgent::new(self.db.clone()))
     }
 
-    fn history(
-        &self,
-        since: DateTime<Utc>,
-        visit: &mut dyn FnMut(&Session),
-    ) -> Result<History, AgentError> {
-        if !self.db.is_file() {
-            return Ok(History::default());
+    fn history(&self, request: HistoryRequest) -> Result<History, AgentError> {
+        let walk = OpenCodeWalk {
+            db: self.db.clone(),
+            since: request.since,
+            pending: self.db.is_file(),
+        };
+        Ok(History {
+            absent: false,
+            walk: Box::new(walk),
+        })
+    }
+}
+
+struct OpenCodeWalk {
+    db: PathBuf,
+    since: DateTime<Utc>,
+    pending: bool,
+}
+
+impl HistoryWalk for OpenCodeWalk {
+    fn next_modified(&self) -> Option<DateTime<Utc>> {
+        self.pending.then_some(DateTime::<Utc>::MAX_UTC)
+    }
+
+    fn step(&mut self, visit: &mut dyn FnMut(&Session)) -> Result<(), AgentError> {
+        if !self.pending {
+            return Ok(());
         }
-        let rows = OpenCodeReader::new(self.db.clone(), since)
-            .read_since(since)
+        let rows = OpenCodeReader::new(self.db.clone(), self.since)
+            .read_since(self.since)
             .map_err(|error| AgentError::new(error.to_string()))?;
         let mut store = OpenCodeStore::default();
         for row in rows.sessions {
@@ -51,7 +72,8 @@ impl AgentSpec for OpenCodeSpec {
         for session in store.sessions() {
             visit(session);
         }
-        Ok(History::default())
+        self.pending = false;
+        Ok(())
     }
 }
 

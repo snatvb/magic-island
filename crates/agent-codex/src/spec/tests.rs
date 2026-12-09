@@ -1,7 +1,10 @@
 use super::*;
 use std::fs;
+use std::path::PathBuf;
 
-use chrono::Duration;
+use chrono::{Duration, Utc};
+use magic_island_core::agent::HistoryRequest;
+use magic_island_core::session::Session;
 
 use crate::names::tests::index_line;
 use crate::store::tests::{
@@ -9,14 +12,21 @@ use crate::store::tests::{
     usage,
 };
 
-fn since() -> DateTime<Utc> {
-    Utc::now() - Duration::hours(1)
+const BROKEN: &str = "0195a1b2-0000-7000-8000-000000000bad";
+
+fn request() -> HistoryRequest {
+    HistoryRequest {
+        since: Utc::now() - Duration::hours(1),
+        cover: None,
+    }
 }
 
 fn visited_sessions(spec: &CodexSpec) -> (History, Vec<(String, usize)>) {
     let mut seen: Vec<(String, usize)> = Vec::new();
-    let history = spec
-        .history(since(), &mut |session: &Session| {
+    let mut history = spec.history(request()).unwrap();
+    history
+        .walk
+        .visit_all(&mut |session: &Session| {
             seen.push((session.id().to_string(), session.message_count()));
         })
         .unwrap();
@@ -124,7 +134,81 @@ fn history_names_sessions_from_the_index() {
     );
     let spec = CodexSpec::new(root.path.clone());
     let mut names: Vec<String> = Vec::new();
-    spec.history(since(), &mut |session: &Session| names.push(session.name()))
+    spec.history(request())
+        .unwrap()
+        .walk
+        .visit_all(&mut |session: &Session| names.push(session.name()))
         .unwrap();
     assert_eq!(names, vec!["Fix login".to_string()]);
+}
+
+#[test]
+fn owner_groups_are_visited_newest_first_by_their_latest_file() {
+    let root = TempRoot::new("spec-newest-group");
+    write_aged(
+        &root,
+        GRANDCHILD,
+        &[main_meta(GRANDCHILD), turn_context(), usage(2, "resp_g")],
+        40,
+    );
+    write_aged(
+        &root,
+        PARENT,
+        &[main_meta(PARENT), turn_context(), usage(3, "resp_p")],
+        30,
+    );
+    write_aged(
+        &root,
+        CHILD,
+        &[
+            child_meta(CHILD, PARENT, "Ada"),
+            turn_context(),
+            usage(4, "resp_c"),
+        ],
+        5,
+    );
+    let spec = CodexSpec::new(root.path.clone());
+    let (_, seen) = visited_sessions(&spec);
+    let ids: Vec<&str> = seen.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, [PARENT, GRANDCHILD]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_with_an_unreadable_header_is_its_own_unit_whose_step_always_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = TempRoot::new("spec-unreadable-header");
+    write_aged(
+        &root,
+        PARENT,
+        &[main_meta(PARENT), turn_context(), usage(3, "resp_p")],
+        10,
+    );
+    write_aged(
+        &root,
+        CHILD,
+        &[main_meta(CHILD), turn_context(), usage(4, "resp_c")],
+        20,
+    );
+    write_aged(
+        &root,
+        BROKEN,
+        &[main_meta(BROKEN), turn_context(), usage(9, "resp_b")],
+        30,
+    );
+    let broken: PathBuf = root.path.join(format!("sessions/{}", rollout_name(BROKEN)));
+    fs::set_permissions(&broken, fs::Permissions::from_mode(0o000)).unwrap();
+    let spec = CodexSpec::new(root.path.clone());
+    let mut history = spec.history(request()).unwrap();
+    let mut seen: Vec<String> = Vec::new();
+    let mut visit = |session: &Session| seen.push(session.id().to_string());
+    history.walk.step(&mut visit).unwrap();
+    history.walk.step(&mut visit).unwrap();
+    let pending = history.walk.next_modified();
+    assert!(history.walk.step(&mut visit).is_err());
+    assert_eq!(history.walk.next_modified(), pending);
+    fs::set_permissions(&broken, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(history.walk.step(&mut visit).is_err());
+    assert_eq!(seen, [PARENT, CHILD]);
 }

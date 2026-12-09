@@ -1,6 +1,8 @@
 mod file_reads;
+mod history;
 mod program;
 pub use file_reads::*;
+pub use history::*;
 pub use program::*;
 
 use std::ffi::OsString;
@@ -46,18 +48,9 @@ pub trait LimitsProbe: Send + Sync {
     fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError>;
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct History {
-    pub absent: bool,
-}
-
 pub trait AgentSpec: Send + Sync {
     fn provider(&self) -> Provider;
-    fn history(
-        &self,
-        since: DateTime<Utc>,
-        visit: &mut dyn FnMut(&Session),
-    ) -> Result<History, AgentError>;
+    fn history(&self, request: HistoryRequest) -> Result<History, AgentError>;
     fn open(&self) -> Box<dyn Agent>;
     fn limits(&self) -> Option<Arc<dyn LimitsProbe>> {
         None

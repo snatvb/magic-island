@@ -1,4 +1,5 @@
 mod agent;
+mod history;
 mod limits;
 mod log;
 pub mod record;
