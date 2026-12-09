@@ -4,6 +4,7 @@ export component Pill inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> enabled: true;
+    in property <length> side-padding: 11px;
     callback clicked();
     width: content.preferred-width;
     height: 28px;
@@ -19,8 +20,8 @@ export component Pill inherits Rectangle {
         }
     }
     content := HorizontalLayout {
-        padding-left: 11px;
-        padding-right: 11px;
+        padding-left: root.side-padding;
+        padding-right: root.side-padding;
         spacing: 6px;
         if root.text != "" : Text {
             text: root.text;
@@ -75,10 +76,24 @@ export component RemovablePill inherits Pill {
 }
 
 export component AddPill inherits Pill {
-    text: "+";
+    side-padding: 0px;
     background: transparent;
     border-width: 1px;
     border-color: Theme.separator;
+    Rectangle {
+        width: root.height;
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            stroke: Theme.secondary;
+            stroke-width: 1.5px;
+            commands: "M 5 1 L 5 9 M 1 5 L 9 5";
+        }
+    }
 }
 
 export component InputPill inherits Pill {
