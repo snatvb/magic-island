@@ -78,7 +78,7 @@ fn rig(name: &str, file_text: Option<&str>, groups: Vec<LimitGroup>) -> Rig {
         },
     );
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Settings);
+    window.set_page(Page::Appearance);
     panel.attach(&window);
     Rig {
         island,
@@ -279,23 +279,52 @@ fn is_green(pixel: &slint::Rgb8Pixel) -> bool {
 
 fn green_blob(pixels: &[slint::Rgb8Pixel], wanted: impl Fn(usize) -> bool) -> Blob {
     let width = PAGE.0 as usize;
+    let seed = pixels
+        .iter()
+        .enumerate()
+        .position(|(index, pixel)| is_green(pixel) && wanted(index % width))
+        .expect("no green pixels found");
     let mut blob = Blob {
         left: usize::MAX,
         right: 0,
         top: usize::MAX,
         bottom: 0,
     };
-    for (index, pixel) in pixels.iter().enumerate() {
+    let mut seen = vec![false; pixels.len()];
+    let mut stack = vec![seed];
+    seen[seed] = true;
+    while let Some(index) = stack.pop() {
         let (x, y) = (index % width, index / width);
-        if is_green(pixel) && wanted(x) {
-            blob.left = blob.left.min(x);
-            blob.right = blob.right.max(x);
-            blob.top = blob.top.min(y);
-            blob.bottom = blob.bottom.max(y);
+        blob.left = blob.left.min(x);
+        blob.right = blob.right.max(x);
+        blob.top = blob.top.min(y);
+        blob.bottom = blob.bottom.max(y);
+        for next in green_neighbours(pixels, index) {
+            if !seen[next] {
+                seen[next] = true;
+                stack.push(next);
+            }
         }
     }
-    assert!(blob.right > 0, "no green pixels found");
     blob
+}
+
+fn green_neighbours(pixels: &[slint::Rgb8Pixel], index: usize) -> Vec<usize> {
+    let width = PAGE.0 as usize;
+    let (x, y) = (index % width, index / width);
+    let mut found = Vec::with_capacity(4);
+    let candidates = [
+        (x > 0).then(|| index - 1),
+        (x + 1 < width).then(|| index + 1),
+        (y > 0).then(|| index - width),
+        (index + width < pixels.len()).then(|| index + width),
+    ];
+    for candidate in candidates.into_iter().flatten() {
+        if is_green(&pixels[candidate]) {
+            found.push(candidate);
+        }
+    }
+    found
 }
 
 fn first_chip_point(pixels: &[slint::Rgb8Pixel]) -> (f32, f32) {
