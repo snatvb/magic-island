@@ -5,7 +5,8 @@ use std::rc::Rc;
 use magic_island_core::island::LimitGroup;
 use magic_island_core::limits::LimitKind;
 use magic_island_core::settings::{
-    AlertWindow, LimitAlerts, MAX_THRESHOLDS, ThresholdRejected, parse_threshold,
+    AlertWindow, DEFAULT_THRESHOLDS, LimitAlerts, MAX_THRESHOLDS, ThresholdRejected,
+    parse_threshold,
 };
 use slint::{Model, ModelRc, VecModel};
 
@@ -15,6 +16,7 @@ use crate::config;
 use crate::{AlertRowView, AppWindow};
 
 const NOT_A_PERCENT: &str = "Enter a whole number from 1 to 99";
+const ALWAYS_SHOWN: [AlertWindow; 2] = [AlertWindow::FiveHour, AlertWindow::Week];
 
 #[derive(Default)]
 pub struct AlertCard {
@@ -32,7 +34,7 @@ fn label_kind(window: AlertWindow) -> LimitKind {
     }
 }
 
-fn reported_windows(groups: &[LimitGroup]) -> Vec<AlertWindow> {
+fn shown_windows(groups: &[LimitGroup], alerts: &LimitAlerts) -> Vec<AlertWindow> {
     let reported: BTreeSet<AlertWindow> = groups
         .iter()
         .flat_map(|group| &group.bars)
@@ -40,8 +42,16 @@ fn reported_windows(groups: &[LimitGroup]) -> Vec<AlertWindow> {
         .collect();
     AlertWindow::ALL
         .into_iter()
-        .filter(|window| reported.contains(window))
+        .filter(|window| {
+            ALWAYS_SHOWN.contains(window)
+                || reported.contains(window)
+                || customised(alerts, *window)
+        })
         .collect()
+}
+
+fn customised(alerts: &LimitAlerts, window: AlertWindow) -> bool {
+    alerts.thresholds(window) != DEFAULT_THRESHOLDS
 }
 
 fn rejection_message(rejected: ThresholdRejected) -> String {
@@ -89,7 +99,7 @@ impl SettingsPanel {
     }
 
     pub(super) fn limits_reported(&self, groups: &[LimitGroup]) {
-        let windows = reported_windows(groups);
+        let windows = shown_windows(groups, &self.settings.borrow().limit_alerts);
         if self
             .alerts
             .input

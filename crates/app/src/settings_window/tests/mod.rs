@@ -35,6 +35,7 @@ mod period;
 mod prices;
 mod removal;
 mod reset_share;
+mod ring_preview;
 mod rings;
 mod segments;
 mod speed_hold;

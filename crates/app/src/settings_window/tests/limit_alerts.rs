@@ -236,22 +236,37 @@ fn open_input_on(window: &AppWindow, row: usize) {
 }
 
 #[test]
-fn the_rows_are_the_windows_the_agents_report() {
-    let cases: [(Vec<LimitKind>, Vec<&str>); 3] = [
+fn five_hours_and_week_always_show_and_month_when_reported_or_set() {
+    let cases: [(Vec<LimitKind>, &str, Vec<&str>); 5] = [
         (
             vec![
                 LimitKind::FiveHour,
                 LimitKind::SevenDay,
                 LimitKind::SevenDayModel("opus".to_string()),
             ],
+            "zebra = 1\n",
             vec!["5h", "7d"],
         ),
-        (vec![LimitKind::Month], vec!["30d"]),
-        (Vec::new(), Vec::new()),
+        (
+            vec![LimitKind::Month],
+            "zebra = 1\n",
+            vec!["5h", "7d", "30d"],
+        ),
+        (Vec::new(), "zebra = 1\n", vec!["5h", "7d"]),
+        (
+            Vec::new(),
+            "[limit_alerts]\nmonth = [40]\n",
+            vec!["5h", "7d", "30d"],
+        ),
+        (
+            Vec::new(),
+            "[limit_alerts]\nmonth = [50, 25]\n",
+            vec!["5h", "7d"],
+        ),
     ];
-    for (kinds, expected) in cases {
-        let rig = rig("alerts-rows", Some("zebra = 1\n"), claude(kinds));
-        assert_eq!(labels(&rig.window), expected);
+    for (kinds, settings, expected) in cases {
+        let rig = rig("alerts-rows", Some(settings), claude(kinds));
+        assert_eq!(labels(&rig.window), expected, "{settings}");
     }
 }
 
@@ -269,9 +284,9 @@ fn the_default_rows_show_50_and_25_and_a_plus() {
 #[test]
 fn limits_that_arrive_while_the_card_is_open_add_their_rows() {
     let rig = rig("alerts-arrive", Some("zebra = 1\n"), Vec::new());
-    assert!(rows(&rig.window).is_empty());
-    rig.panel.limits_arrived(&five_hour_and_week());
     assert_eq!(labels(&rig.window), ["5h", "7d"]);
+    rig.panel.limits_arrived(&claude(vec![LimitKind::Month]));
+    assert_eq!(labels(&rig.window), ["5h", "7d", "30d"]);
 }
 
 #[test]

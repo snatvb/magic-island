@@ -61,12 +61,6 @@ export component LimitAlertsCard inherits Rectangle {
                 row-index: index;
             }
         }
-        if SettingsState.limit-alert-rows.length == 0 : Text {
-            text: "Alerts appear here once an agent reports limits.";
-            color: Theme.secondary;
-            font-size: 13px;
-            wrap: word-wrap;
-        }
         if SettingsState.limit-alert-rows.length > 0 : Text {
             text: "Alert when this much of the limit is left.";
             color: Theme.secondary;
