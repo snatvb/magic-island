@@ -3,7 +3,7 @@ use super::*;
 use slint::Color;
 
 const PAGE_WIDTH: u32 = 880;
-const PAGE_HEIGHT: u32 = 800;
+const PAGE_HEIGHT: u32 = 660;
 const SWATCH_TOLERANCE: u8 = 3;
 
 fn appearance_page_with_blue_swatch(name: &str) -> Rig {

@@ -8,6 +8,7 @@ use slint::platform::Key;
 const PAGE: (usize, usize) = (880, 1100);
 const SWITCH_LEFT_EDGE: usize = 700;
 const PILL_MIN_SIZE: usize = 20;
+const CARD_PADDING: usize = 16;
 const SIX_ALERTS: &str = "[limit_alerts]\nweek = [90, 80, 70, 60, 40, 10]\n";
 
 struct Rig {
@@ -66,7 +67,7 @@ fn rig(name: &str, file_text: Option<&str>, groups: Vec<LimitGroup>) -> Rig {
         },
     );
     let window = AppWindow::new().expect("settings window on the software platform");
-    window.set_page(Page::Appearance);
+    window.set_page(Page::Settings);
     panel.attach(&window);
     Rig {
         window,
@@ -175,22 +176,20 @@ fn flood(pixels: &[slint::Rgb8Pixel], seed: usize, seen: &mut [bool]) -> Blob {
     blob
 }
 
-fn limits_switch(pixels: &[slint::Rgb8Pixel]) -> Blob {
-    let seed = pixels
-        .iter()
-        .enumerate()
-        .position(|(index, pixel)| is_green(pixel) && index % PAGE.0 >= SWITCH_LEFT_EDGE)
-        .expect("no limits switch drawn");
-    let mut seen = vec![false; pixels.len()];
-    flood(pixels, seed, &mut seen)
+fn is_card(pixel: &slint::Rgb8Pixel) -> bool {
+    pixel.r.abs_diff(0x1c) <= 2 && pixel.g.abs_diff(0x1c) <= 2 && pixel.b.abs_diff(0x1e) <= 2
+}
+
+fn card_inner_right(pixels: &[slint::Rgb8Pixel], y: usize) -> usize {
+    let row = &pixels[y * PAGE.0..(y + 1) * PAGE.0];
+    row.iter().rposition(is_card).expect("the alerts card") - CARD_PADDING
 }
 
 fn alert_pills(pixels: &[slint::Rgb8Pixel]) -> Vec<Blob> {
-    let below = limits_switch(pixels).bottom;
     let mut seen = vec![false; pixels.len()];
     let mut pills = Vec::new();
     for seed in 0..pixels.len() {
-        if seen[seed] || seed / PAGE.0 <= below || !is_green(&pixels[seed]) {
+        if seen[seed] || seed % PAGE.0 >= SWITCH_LEFT_EDGE || !is_green(&pixels[seed]) {
             continue;
         }
         let blob = flood(pixels, seed, &mut seen);
@@ -399,8 +398,8 @@ fn a_plus_on_another_row_closes_the_open_input() {
 fn six_pills_and_the_label_stay_inside_the_card() {
     let _rig = rig("alerts-fit", Some(SIX_ALERTS), five_hour_and_week());
     let pixels = page_pixels();
-    let inner_right = limits_switch(&pixels).right;
     let pills = alert_pills(&pixels);
+    let inner_right = card_inner_right(&pixels, centre_y(&pills[0]) as usize);
     assert_eq!(pills.len(), 8);
     let rightmost = pills.iter().map(|pill| pill.right).max().unwrap();
     assert!(rightmost <= inner_right, "{rightmost} > {inner_right}");

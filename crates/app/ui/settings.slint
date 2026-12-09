@@ -1,5 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, LinkText } from "common.slint";
+import { LimitAlertsCard } from "settings_alerts.slint";
 import { IslandSettingsCard } from "settings_island.slint";
 import { ChoiceSlot } from "settings_choice.slint";
 import { SettingsState } from "settings_state.slint";
@@ -125,6 +126,15 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
             }
+            Rectangle { height: 24px; }
+            VerticalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "LIMIT ALERTS";
+                }
+            }
+            Rectangle { height: 6px; }
+            LimitAlertsCard { }
             Rectangle { height: 24px; }
             VerticalLayout {
                 padding-left: 16px;

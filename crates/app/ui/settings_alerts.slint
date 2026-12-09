@@ -8,6 +8,7 @@ component AlertRow inherits HorizontalLayout {
     spacing: 10px;
     Text {
         min-width: 76px;
+        horizontal-stretch: 0;
         text: root.entry.label;
         color: Theme.label;
         font-size: 14px;
@@ -16,6 +17,7 @@ component AlertRow inherits HorizontalLayout {
     HorizontalLayout {
         spacing: 6px;
         alignment: start;
+        horizontal-stretch: 1;
         for threshold in root.entry.thresholds : RemovablePill {
             text: "\{threshold}%";
             active: true;
