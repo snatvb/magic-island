@@ -4,7 +4,6 @@ import { IslandSettingsCard } from "settings_island.slint";
 import { ChoiceSlot } from "settings_choice.slint";
 import { SettingsState } from "settings_state.slint";
 import { IosSwitch } from "settings_prices.slint";
-import { LimitsInPanelCard } from "settings_limits.slint";
 export { PriceRowView } from "settings_prices.slint";
 
 export component SettingsPage inherits Rectangle {
@@ -126,15 +125,6 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
             }
-            Rectangle { height: 24px; }
-            HorizontalLayout {
-                padding-left: 16px;
-                SectionHeader {
-                    text: "LIMITS IN PANEL";
-                }
-            }
-            Rectangle { height: 6px; }
-            LimitsInPanelCard { }
             Rectangle { height: 24px; }
             VerticalLayout {
                 padding-left: 16px;
