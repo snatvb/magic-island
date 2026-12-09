@@ -25,9 +25,9 @@ pub(super) fn agent_specs(
         options.logs_dir.as_deref(),
         environment,
     ) {
-        specs.push(Arc::new(OpenCodeSpec::new(db).with_process_probe(Arc::new(
-            || running_process(is_opencode_executable),
-        ))));
+        specs.push(Arc::new(OpenCodeSpec::new(db).with_process_probe(
+            Arc::new(|| running_process(is_opencode_executable)),
+        )));
     }
     if let Some(home) = codex_home(
         options.codex_home.as_deref(),
