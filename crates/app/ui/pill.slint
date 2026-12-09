@@ -53,12 +53,16 @@ export component RemovablePill inherits Pill {
             border-radius: 8px;
             background: mark-touch.pressed ? root.mark-pressed : mark-touch.has-hover ? root.mark-hover : transparent;
             animate background { duration: Theme.press-time; easing: ease-out; }
-            Text {
-                text: "×";
-                color: root.active ? #000000a0 : Theme.secondary;
-                font-size: 13px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            Path {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 8px;
+                height: 8px;
+                viewbox-width: 8;
+                viewbox-height: 8;
+                stroke: root.active ? #000000a0 : Theme.secondary;
+                stroke-width: 1.5px;
+                commands: "M 1 1 L 7 7 M 7 1 L 1 7";
             }
             mark-touch := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
