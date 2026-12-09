@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
-    AnyChoice, HiddenLimits, IslandSize, Position, Settings, with_choice_index,
-    with_drag_hint_seen, with_font, with_island_size, with_panel_limits, with_position,
-    with_price_changes, with_rings, with_show_speed,
+    AnyChoice, HiddenLimits, IslandSize, LimitAlerts, Position, Settings, with_choice_index,
+    with_drag_hint_seen, with_font, with_island_size, with_limit_alerts, with_panel_limits,
+    with_position, with_price_changes, with_rings, with_show_speed,
 };
 
 use super::{LoadedSettings, write_atomically};
@@ -143,6 +143,21 @@ pub fn save_panel_limits(path: &Path, hidden: &HiddenLimits) -> std::io::Result<
         || {
             Settings {
                 panel_limits: hidden.clone(),
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_limit_alerts(path: &Path, alerts: &LimitAlerts) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the limit alerts were not saved",
+        |text| with_limit_alerts(text, alerts),
+        || {
+            Settings {
+                limit_alerts: alerts.clone(),
                 ..Settings::default()
             }
             .to_toml()

@@ -26,6 +26,7 @@ mod font;
 mod hand_edits;
 mod island_redraw;
 mod island_size;
+mod limit_alerts;
 mod notch;
 mod opencode_add;
 mod overrun;

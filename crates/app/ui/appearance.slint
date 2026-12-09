@@ -5,6 +5,7 @@ import { ColorPicker } from "color_picker.slint";
 import { Dropdown } from "dropdown.slint";
 import { LimitPreview } from "limit_preview.slint";
 import { LimitsInPanelCard } from "settings_limits.slint";
+import { LimitAlertsCard } from "settings_alerts.slint";
 
 component RingColorRow inherits VerticalLayout {
     in property <int> slot;
@@ -178,6 +179,15 @@ export component AppearancePage inherits Rectangle {
             }
             Rectangle { height: 6px; }
             LimitsInPanelCard { }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "LIMIT ALERTS";
+                }
+            }
+            Rectangle { height: 6px; }
+            LimitAlertsCard { }
             Rectangle { height: 20px; }
             HorizontalLayout {
                 padding-left: 16px;

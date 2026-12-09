@@ -250,7 +250,7 @@ fn a_file_that_stores_the_risk_colors_shows_them_and_paints_both_windows() {
 }
 
 const PAGE_WIDTH: u32 = 880;
-const PAGE_HEIGHT: u32 = 660;
+const PAGE_HEIGHT: u32 = 750;
 const SWATCH_TOLERANCE: u8 = 3;
 
 fn appearance_page_with_blue_swatch(name: &str) -> Rig {

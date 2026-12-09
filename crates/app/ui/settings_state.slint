@@ -20,10 +20,23 @@ export struct LimitSwitchRowView {
     chips: [LimitChipView],
 }
 
+export struct AlertRowView {
+    label: string,
+    thresholds: [int],
+    can-add: bool,
+    input-open: bool,
+    input-invalid: bool,
+}
+
 export global SettingsState {
     in property <[LimitSwitchRowView]> limit-switch-rows;
     callback limit-agent-toggled(string);
     callback limit-window-toggled(string);
+    in property <[AlertRowView]> limit-alert-rows;
+    callback alert-input-opened(int);
+    callback alert-added(int, string);
+    callback alert-removed(int, int);
+    callback alert-input-cancelled();
     in property <[PriceRowView]> rows;
     in property <string> status;
     in property <bool> status-ok: true;

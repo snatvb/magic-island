@@ -23,6 +23,7 @@ use price_format::{PRICED_BY_AGENT, builtin_text, own_price_text};
 pub use price_rows::*;
 
 mod choices;
+mod limit_alerts;
 mod panel_limits;
 mod position;
 mod price_format;
@@ -59,6 +60,7 @@ pub struct SettingsPanel {
     choice_views: Rc<VecModel<ChoiceView>>,
     limit_rows: RefCell<Vec<LimitSwitchRow>>,
     limit_views: Rc<VecModel<LimitSwitchRowView>>,
+    alerts: limit_alerts::AlertCard,
     pending: Timer,
     rings: ShareRingsHandle,
     me: RefCell<RcWeak<SettingsPanel>>,
@@ -91,6 +93,7 @@ impl SettingsPanel {
             choice_views: Rc::new(VecModel::default()),
             limit_rows: RefCell::new(Vec::new()),
             limit_views: Rc::new(VecModel::default()),
+            alerts: limit_alerts::AlertCard::default(),
             pending: Timer::default(),
             rings,
             me: RefCell::new(RcWeak::new()),
@@ -136,6 +139,7 @@ impl SettingsPanel {
         });
         self.bind_choices(window);
         self.bind_panel_limits(window);
+        self.bind_limit_alerts(window);
     }
 
     fn shown(&self) -> Option<AppWindow> {

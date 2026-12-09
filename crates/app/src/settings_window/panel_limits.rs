@@ -51,11 +51,11 @@ impl SettingsPanel {
 
     pub fn limits_arrived(&self, groups: &[LimitGroup]) {
         self.show_limit_switches(groups);
+        self.limits_reported(groups);
     }
 
-    fn refresh_limit_switches(&self) {
-        let groups = self
-            .latest
+    pub(super) fn latest_limit_groups(&self) -> Vec<LimitGroup> {
+        self.latest
             .lock()
             .ok()
             .and_then(|snapshot| {
@@ -63,8 +63,11 @@ impl SettingsPanel {
                     .as_ref()
                     .map(|snapshot| snapshot.limit_groups.clone())
             })
-            .unwrap_or_default();
-        self.show_limit_switches(&groups);
+            .unwrap_or_default()
+    }
+
+    fn refresh_limit_switches(&self) {
+        self.show_limit_switches(&self.latest_limit_groups());
     }
 
     fn show_limit_switches(&self, groups: &[LimitGroup]) {
