@@ -1,4 +1,6 @@
-use super::{Choice, ISLAND_SPEED_DEFAULT, LimitColors, ROW_SPEED_DEFAULT, SpeedWindow};
+use super::{
+    Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitColors, ROW_SPEED_DEFAULT, SpeedWindow,
+};
 use crate::color::Rgb;
 use serde::{Deserialize, Deserializer};
 use toml::Value;
@@ -88,4 +90,11 @@ where
     D: Deserializer<'de>,
 {
     read_value(deserializer, |value| value.clone().try_into().ok())
+}
+
+pub(super) fn lenient_hidden_limits<'de, D>(deserializer: D) -> Result<HiddenLimits, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, HiddenLimits::read)
 }

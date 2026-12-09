@@ -7,7 +7,23 @@ export struct ChoiceView {
     dimmed: bool,
 }
 
+export struct LimitChipView {
+    id: string,
+    label: string,
+    shown: bool,
+}
+
+export struct LimitSwitchRowView {
+    provider: string,
+    name: string,
+    shown: bool,
+    chips: [LimitChipView],
+}
+
 export global SettingsState {
+    in property <[LimitSwitchRowView]> limit-switch-rows;
+    callback limit-agent-toggled(string);
+    callback limit-window-toggled(string);
     in property <[PriceRowView]> rows;
     in property <string> status;
     in property <bool> status-ok: true;

@@ -1,0 +1,101 @@
+import { Theme, AgentIcon } from "common.slint";
+import { SettingsState, LimitChipView, LimitSwitchRowView } from "settings_state.slint";
+import { IosSwitch } from "settings_prices.slint";
+
+component LimitChip inherits Rectangle {
+    in property <LimitChipView> chip;
+    in property <bool> enabled;
+    width: label.preferred-width + 22px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.chip.shown ? Theme.green : Theme.fill;
+    label := Text {
+        x: 11px;
+        height: parent.height;
+        text: root.chip.label;
+        color: root.chip.shown ? #000000 : Theme.secondary;
+        font-size: 13px;
+        font-weight: root.chip.shown ? 600 : 400;
+        vertical-alignment: center;
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            SettingsState.limit-window-toggled(root.chip.id);
+        }
+    }
+}
+
+component LimitSwitchRow inherits HorizontalLayout {
+    in property <LimitSwitchRowView> entry;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        AgentIcon {
+            provider: root.entry.provider;
+            width: 16px;
+            height: 16px;
+        }
+    }
+    Text {
+        min-width: 76px;
+        text: root.entry.name;
+        color: Theme.label;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        opacity: root.entry.shown ? 1 : 0.4;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for chip in root.entry.chips : VerticalLayout {
+                alignment: center;
+                LimitChip {
+                    chip: chip;
+                    enabled: root.entry.shown;
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IosSwitch {
+            checked: root.entry.shown;
+            toggled => {
+                SettingsState.limit-agent-toggled(root.entry.provider);
+            }
+        }
+    }
+}
+
+export component LimitsInPanelCard inherits Rectangle {
+    background: Theme.card;
+    border-radius: 10px;
+    clip: true;
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        for row[index] in SettingsState.limit-switch-rows : VerticalLayout {
+            spacing: 12px;
+            if index > 0 : Rectangle {
+                height: 1px;
+                background: Theme.separator;
+            }
+            LimitSwitchRow {
+                entry: row;
+            }
+        }
+        if SettingsState.limit-switch-rows.length == 0 : Text {
+            text: "Limits appear here once an agent reports them.";
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+}

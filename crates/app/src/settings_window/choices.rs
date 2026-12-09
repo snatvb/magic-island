@@ -241,7 +241,7 @@ impl SettingsPanel {
         }
     }
 
-    fn redraw_rings(&self) {
+    pub(super) fn redraw_rings(&self) {
         if let Some(island) = self.island.upgrade()
             && let Some(snapshot) = self.latest.lock().ok().and_then(|guard| guard.clone())
         {

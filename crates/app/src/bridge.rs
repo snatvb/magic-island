@@ -152,6 +152,7 @@ impl IslandOdometers {
         island.set_rows_share_column(view.rows.iter().any(|row| !row.limit_share.is_empty()));
         island.set_rows_empty_text(view.empty_text.as_str().into());
         island.set_limit_groups(model_of(&view.limits.groups, slint_group));
+        island.set_limits_reported(view.limits.reported);
         self.today.update(&view.today);
         self.week.update(&view.week);
         self.month.update(&view.month);

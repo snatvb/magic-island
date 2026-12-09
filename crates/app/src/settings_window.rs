@@ -10,12 +10,12 @@ use magic_island_core::island::IslandSnapshot;
 use magic_island_core::pricing::{
     ModelPrice, PriceInputError, PriceLookup, PriceTable, Tier, parse_price_input, parse_threshold,
 };
-use magic_island_core::settings::Settings;
+use magic_island_core::settings::{LimitSwitchRow, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::data::{Clock, DataEvent};
 use crate::placement::Placed;
-use crate::{AppWindow, ChoiceView, IslandWindow, PriceRowView, SettingsState};
+use crate::{AppWindow, ChoiceView, IslandWindow, LimitSwitchRowView, PriceRowView, SettingsState};
 use crate::{bridge, config};
 use price_format::{
     PRICED_BY_AGENT, builtin_text, own_price_text, price_texts, price_values, tier_texts,
@@ -23,6 +23,7 @@ use price_format::{
 };
 
 mod choices;
+mod panel_limits;
 mod position;
 mod price_format;
 mod rings;
@@ -321,6 +322,8 @@ pub struct SettingsPanel {
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
     choice_views: Rc<VecModel<ChoiceView>>,
+    limit_rows: RefCell<Vec<LimitSwitchRow>>,
+    limit_views: Rc<VecModel<LimitSwitchRowView>>,
     pending: Timer,
     rings: ShareRingsHandle,
     me: RefCell<RcWeak<SettingsPanel>>,
@@ -351,6 +354,8 @@ impl SettingsPanel {
             status: RefCell::new((String::new(), true)),
             views: Rc::new(VecModel::default()),
             choice_views: Rc::new(VecModel::default()),
+            limit_rows: RefCell::new(Vec::new()),
+            limit_views: Rc::new(VecModel::default()),
             pending: Timer::default(),
             rings,
             me: RefCell::new(RcWeak::new()),
@@ -395,6 +400,7 @@ impl SettingsPanel {
             for_remove.remove_model(row);
         });
         self.bind_choices(window);
+        self.bind_panel_limits(window);
     }
 
     fn shown(&self) -> Option<AppWindow> {

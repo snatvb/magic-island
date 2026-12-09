@@ -5,7 +5,7 @@ use std::rc::Rc;
 use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::settings::{
-    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, OUTER_RING,
+    HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, OUTER_RING,
     ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, ShareWindow, SpeedWindow, TIME_MARK,
 };
 use slint::SharedString;
@@ -14,7 +14,7 @@ use crate::RowView;
 use crate::data::SpeedWindowSwitches;
 
 use super::{
-    CollapsedView, ExpandedView, RowOptions, collapsed_view, expanded_view_flipped, flipped_rings,
+    CollapsedView, ExpandedView, RowOptions, collapsed_view, expanded_view_hiding, flipped_rings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +100,7 @@ pub struct DisplaySwitches {
     pub speed: SpeedWindowSwitches,
     pub shares_flipped: Rc<Cell<bool>>,
     pub hovered_row: Rc<RefCell<Option<String>>>,
+    pub hidden_limits: Rc<RefCell<HiddenLimits>>,
     pub(super) hold: Rc<RefCell<SpeedHold>>,
 }
 
@@ -109,6 +110,7 @@ impl DisplaySwitches {
             speed,
             shares_flipped: Rc::new(Cell::new(false)),
             hovered_row: Rc::new(RefCell::new(None)),
+            hidden_limits: Rc::new(RefCell::new(HiddenLimits::default())),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
     }
@@ -186,7 +188,8 @@ impl DisplaySwitches {
             share_window: choices.get(&SHARE_WINDOW),
             hovered_row: hovered_row.as_deref(),
         };
-        let mut view = expanded_view_flipped(snapshot, now, shown, rings, period, rows);
+        let hidden = self.hidden_limits.borrow();
+        let mut view = expanded_view_hiding(snapshot, now, shown, rings, period, rows, &hidden);
         let speeds = self
             .hold
             .borrow_mut()

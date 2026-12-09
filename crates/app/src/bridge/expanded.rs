@@ -2,7 +2,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::island::{IslandSnapshot, Share};
 use magic_island_core::money::format_usd;
 use magic_island_core::session::Provider;
-use magic_island_core::settings::{SharePeriod, ShareRings};
+use magic_island_core::settings::{HiddenLimits, SharePeriod, ShareRings};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -10,7 +10,7 @@ use crate::agent_colour;
 use crate::{LegendEntry, RowView, ShareSlice};
 
 use super::{
-    MAX_SUB_ROWS, PanelLimits, RowOptions, empty_rows_text, panel_limits, row_view, usd_text,
+    MAX_SUB_ROWS, PanelLimits, RowOptions, empty_rows_text, row_view, shown_panel_limits, usd_text,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -529,6 +529,7 @@ pub fn expanded_view(
     expanded_view_flipped(snapshot, now, rings, rings, period, rows)
 }
 
+#[cfg(test)]
 pub(super) fn expanded_view_flipped(
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
@@ -536,6 +537,27 @@ pub(super) fn expanded_view_flipped(
     colour_order: ShareRings,
     period: SharePeriod,
     row_options: RowOptions<'_>,
+) -> ExpandedView {
+    let everything = HiddenLimits::default();
+    expanded_view_hiding(
+        snapshot,
+        now,
+        shown,
+        colour_order,
+        period,
+        row_options,
+        &everything,
+    )
+}
+
+pub(super) fn expanded_view_hiding(
+    snapshot: &IslandSnapshot,
+    now: DateTime<Utc>,
+    shown: ShareRings,
+    colour_order: ShareRings,
+    period: SharePeriod,
+    row_options: RowOptions<'_>,
+    hidden: &HiddenLimits,
 ) -> ExpandedView {
     let mut rows: Vec<RowView> = Vec::new();
     for row in &snapshot.rows {
@@ -572,7 +594,7 @@ pub(super) fn expanded_view_flipped(
     ExpandedView {
         rows,
         empty_text: empty_rows_text(snapshot.period).to_string(),
-        limits: panel_limits(snapshot, now),
+        limits: shown_panel_limits(snapshot, now, hidden),
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),
         month: usd_text(snapshot.month_usd),

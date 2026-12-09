@@ -1,6 +1,7 @@
 mod choices;
 mod font;
 mod island_size;
+mod panel_limits;
 mod prices;
 mod reading;
 mod rings;
@@ -79,6 +80,7 @@ fn sample() -> Settings {
         ring_style: None,
         limit_colors: None,
         overrun_color: None,
+        panel_limits: HiddenLimits::default(),
     }
 }
 
@@ -297,6 +299,7 @@ fn rich_settings_round_trip() {
         ring_style: None,
         limit_colors: None,
         overrun_color: Some(crate::color::Rgb::from_hex("#0A84FF").unwrap()),
+        panel_limits: HiddenLimits::default(),
     };
     let text = settings.to_toml();
     assert_eq!(Settings::from_toml(&text).unwrap(), settings);

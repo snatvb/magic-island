@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
 use magic_island_core::settings::{
-    AnyChoice, IslandSize, Position, Settings, with_choice_index, with_drag_hint_seen, with_font,
-    with_island_size, with_position, with_price_changes, with_rings, with_show_speed,
+    AnyChoice, HiddenLimits, IslandSize, Position, Settings, with_choice_index,
+    with_drag_hint_seen, with_font, with_island_size, with_panel_limits, with_position,
+    with_price_changes, with_rings, with_show_speed,
 };
 
 use super::{LoadedSettings, write_atomically};
@@ -127,6 +128,21 @@ pub fn save_drag_hint_seen(path: &Path) -> std::io::Result<()> {
         || {
             Settings {
                 drag_hint_seen: true,
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_panel_limits(path: &Path, hidden: &HiddenLimits) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the panel limits were not saved",
+        |text| with_panel_limits(text, hidden),
+        || {
+            Settings {
+                panel_limits: hidden.clone(),
                 ..Settings::default()
             }
             .to_toml()

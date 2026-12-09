@@ -56,6 +56,7 @@ fn literal_defaults() -> Settings {
         ring_style: None,
         limit_colors: None,
         overrun_color: None,
+        panel_limits: HiddenLimits::default(),
     }
 }
 

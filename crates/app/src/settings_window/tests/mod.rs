@@ -29,6 +29,7 @@ mod island_size;
 mod notch;
 mod opencode_add;
 mod overrun;
+mod panel_limits;
 mod period;
 mod prices;
 mod removal;

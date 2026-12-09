@@ -7,7 +7,7 @@ export { OdometerGlyph, OdometerProbe } from "odometer.slint";
 export { ChartGeometry } from "usage.slint";
 export { AppWindow, AppPage, AboutLink } from "app_window.slint";
 export { PriceRowView } from "settings.slint";
-export { ChoiceView } from "settings_state.slint";
+export { ChoiceView, LimitChipView, LimitSwitchRowView } from "settings_state.slint";
 export { AboutProbe } from "about.slint";
 export { SwitchProbe } from "settings_prices.slint";
 export { UsageState } from "usage_state.slint";
@@ -55,6 +55,7 @@ export component IslandWindow inherits Window {
     in property <bool> rows-speed-column;
     in property <bool> rows-share-column;
     in property <[LimitGroupView]> limit-groups;
+    in property <bool> limits-reported;
     in property <[OdometerGlyph]> today-glyphs;
     in property <[OdometerGlyph]> week-glyphs;
     in property <[OdometerGlyph]> month-glyphs;
@@ -263,6 +264,7 @@ export component IslandWindow inherits Window {
                 rows-share-column: root.rows-share-column;
                 font-family: root.default-font-family;
                 limit-groups: root.limit-groups;
+                limits-reported: root.limits-reported;
                 shares-visible: root.shares-visible;
                 share-legend-rows: root.share-legend-rows;
                 share-roll: root.share-roll;

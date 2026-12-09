@@ -1,4 +1,5 @@
 mod empty_text;
+mod hidden_limits;
 mod icons;
 mod limit_bars;
 mod mark_edge;

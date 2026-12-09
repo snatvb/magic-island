@@ -118,6 +118,7 @@ export component IslandPanel inherits VerticalLayout {
     out property <length> rows-extra-width: root.rows-share-column ? root.share-width + RowColumns.spacing : 0px;
     in property <string> font-family;
     in property <[LimitGroupView]> limit-groups;
+    in property <bool> limits-reported;
     in property <bool> shares-visible;
     in property <int> share-legend-rows;
     in property <float> share-roll: 1;
@@ -213,7 +214,7 @@ export component IslandPanel inherits VerticalLayout {
         }
         for bar in group.bars : LimitBar { bar: bar; }
     }
-    if root.limit-groups.length == 0 : Text {
+    if !root.limits-reported : Text {
         text: "Limits unavailable";
         color: Theme.secondary;
         font-size: 12px;

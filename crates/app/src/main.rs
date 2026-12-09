@@ -151,6 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
     let switches = bridge::DisplaySwitches::new(speed_switches);
+    *switches.hidden_limits.borrow_mut() = loaded.settings.panel_limits.clone();
 
     let demo_width = options.demo_width;
     let weak = island.as_weak();
@@ -182,7 +183,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
+    let settings_panel = settings_window::SettingsPanel::new(
+        island.as_weak(),
+        placed.clone(),
+        settings.clone(),
+        config::settings_file(&options),
+        data_events.clone(),
+        latest.clone(),
+        settings_window::ShareRingsHandle {
+            switches: switches.clone(),
+            clock: config::clock_from_options(&options),
+            odometers: odometers.clone(),
+        },
+    );
+
     let apply_island = island.as_weak();
+    let apply_settings = Rc::clone(&settings_panel);
     let apply_odometers = odometers.clone();
     let apply_latest = latest.clone();
     let apply_switches = switches.clone();
@@ -205,6 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         apply_odometers.show_expanded(&island, &expanded);
         usage_window::push_limits(&apply_usage, &snapshot.limit_groups, apply_clock());
+        apply_settings.limits_arrived(&snapshot.limit_groups);
     });
 
     let demo_timer = Timer::default();
@@ -288,19 +305,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         island_tray.set_autostart(tray::read_autostart());
         updates.attach_tray(island_tray);
     }
-    let settings_panel = settings_window::SettingsPanel::new(
-        island.as_weak(),
-        placed.clone(),
-        settings.clone(),
-        config::settings_file(&options),
-        data_events.clone(),
-        latest.clone(),
-        settings_window::ShareRingsHandle {
-            switches: switches.clone(),
-            clock: config::clock_from_options(&options),
-            odometers: odometers.clone(),
-        },
-    );
     usage_panel.attach_sender(data_events.clone());
     if real_limits_running {
         usage_panel.attach_wake(wake_sender.clone());
