@@ -1,0 +1,47 @@
+import { Theme, AgentIcon } from "common.slint";
+
+export component NoticeRow inherits Rectangle {
+    in property <string> provider;
+    in property <string> title;
+    in property <string> detail;
+    out property <length> content-width: row.preferred-width;
+    out property <length> title-x: title-text.absolute-position.x;
+    out property <length> detail-width: detail-text.width;
+    out property <length> detail-preferred-width: detail-text.preferred-width;
+    row := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: 14px;
+        padding-right: 14px;
+        VerticalLayout {
+            alignment: center;
+            AgentIcon {
+                provider: root.provider;
+                width: 16px;
+                height: 16px;
+            }
+        }
+        Rectangle {
+            width: 8px;
+        }
+        title-text := Text {
+            text: root.title;
+            color: Theme.label;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            width: 6px;
+        }
+        detail-text := Text {
+            text: root.detail;
+            color: Theme.secondary;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+}

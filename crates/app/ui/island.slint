@@ -23,6 +23,7 @@ import { RowView, LimitGroupView, ShareSlice, LegendEntry } from "island_types.s
 import { IslandPanel } from "island_panel.slint";
 import { SharesRow } from "island_shares.slint";
 import { CollapsedRow } from "island_collapsed.slint";
+import { NoticeRow } from "island_notice.slint";
 
 export component IslandWindow inherits Window {
     no-frame: true;
@@ -89,6 +90,19 @@ export component IslandWindow inherits Window {
     in property <float> speed-presence;
     in property <bool> top-edge;
     in property <length> notch-gap;
+    in property <float> notice-presence;
+    in property <string> notice-provider;
+    in property <string> notice-title;
+    in property <string> notice-detail;
+    out property <length> notice-width: min(max(notice.content-width, collapsed.content-width), root.expanded-width);
+    out property <length> notice-title-x: notice.title-x;
+    out property <length> notice-detail-width: notice.detail-width;
+    out property <length> notice-detail-preferred-width: notice.detail-preferred-width;
+    out property <length> notice-y: notice.y;
+    out property <float> notice-row-opacity: notice.opacity;
+    out property <float> notice-collapsed-opacity: collapsed.opacity;
+    out property <bool> notice-visible: notice.visible;
+    property <bool> notice-on-second-line: root.notch-gap > 0px;
     property <string> shown-speed;
     out property <length> speed-slot-width: collapsed.speed-slot-width;
     out property <float> speed-slot-opacity: collapsed.speed-slot-opacity;
@@ -138,8 +152,10 @@ export component IslandWindow inherits Window {
     out property <length> model-total-size: shares-probe.model-total-size;
     out property <length> agent-total-width: shares-probe.agent-total-width;
     out property <length> agent-total-size: shares-probe.agent-total-size;
-    out property <length> island-width: collapsed.content-width + (root.expanded-width - collapsed.content-width) * root.expansion;
-    out property <length> island-height: root.collapsed-height + (root.expanded-height - root.collapsed-height) * root.expansion;
+    property <length> island-base-width: collapsed.content-width + (root.notice-width - collapsed.content-width) * root.notice-presence;
+    property <length> island-base-height: root.notice-on-second-line ? root.collapsed-height + root.collapsed-height * root.notice-presence : root.collapsed-height;
+    out property <length> island-width: root.island-base-width + (root.expanded-width - root.island-base-width) * root.expansion;
+    out property <length> island-height: root.island-base-height + (root.expanded-height - root.island-base-height) * root.expansion;
     out property <length> island-x: (root.width - root.island-width) * root.h-align;
     out property <length> island-y: (root.height - root.island-height) * root.v-align;
     callback expanded-size-changed();
@@ -208,6 +224,7 @@ export component IslandWindow inherits Window {
         collapsed := CollapsedRow {
             width: parent.width;
             height: parent.height;
+            opacity: 1 - clamp(root.notice-presence, 0, 1);
             loading: root.loading;
             running-presence: root.running-presence;
             providers: root.providers;
@@ -243,6 +260,17 @@ export component IslandWindow inherits Window {
             update-clicked => {
                 root.install-update();
             }
+        }
+        notice := NoticeRow {
+            x: (parent.width - root.notice-width) / 2;
+            y: collapsed.row-y + (root.notice-on-second-line ? root.collapsed-height : 0px);
+            width: root.notice-width;
+            height: root.collapsed-height;
+            provider: root.notice-provider;
+            title: root.notice-title;
+            detail: root.notice-detail;
+            opacity: clamp(root.notice-presence, 0, 1);
+            visible: root.notice-presence > 0;
         }
         Rectangle {
             x: (parent.width - root.expanded-width) * root.h-align;
