@@ -32,6 +32,7 @@ mod island_expansion_tests;
 #[cfg(test)]
 mod island_notice_tests;
 mod island_size;
+mod limit_notices;
 mod limits;
 #[cfg(test)]
 mod link_text;
@@ -152,6 +153,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let driver = Rc::new(HoverDriver::start(&island, initial, placed.clone()));
     let _presence_driver = presence_driver::PresenceDriver::start(&island);
+    let notices = limit_notices::LimitNotices::start(limit_notices::NoticeHost::live(
+        &island,
+        driver.clone(),
+        user_hidden.clone(),
+        placed.clone(),
+    ));
+    if options.demo_notice {
+        notices.start_demo();
+    }
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
     let switches = bridge::DisplaySwitches::new(speed_switches);
@@ -209,6 +219,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let apply_clock = config::clock_from_options(&options);
     let apply_pending = pending_apply.clone();
     let apply_usage = usage_handle.clone();
+    let apply_alerts = settings.clone();
     island.on_snapshot_arrived(move || {
         if !apply_pending.swap(false, Ordering::Relaxed) {
             return;
@@ -226,6 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         apply_odometers.show_expanded(&island, &expanded);
         usage_window::push_limits(&apply_usage, &snapshot.limit_groups, apply_clock());
         apply_settings.limits_arrived(&snapshot.limit_groups);
+        let alerts = &apply_alerts.borrow().limit_alerts;
+        notices.snapshot_arrived(&snapshot.limit_groups, alerts, apply_clock());
     });
 
     let demo_timer = Timer::default();

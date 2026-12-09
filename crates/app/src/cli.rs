@@ -14,6 +14,7 @@ pub struct Options {
     pub fake_limits: Option<PathBuf>,
     pub expanded: bool,
     pub demo_width: bool,
+    pub demo_notice: bool,
     pub no_tray: bool,
     pub opencode_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
@@ -57,6 +58,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--no-limits" => options.no_limits = true,
             "--expanded" => options.expanded = true,
             "--demo-width" => options.demo_width = true,
+            "--demo-notice" => options.demo_notice = true,
             "--no-tray" => options.no_tray = true,
             "--opencode-db" => {
                 let path = arguments.next().ok_or("--opencode-db needs a path")?;
@@ -259,6 +261,7 @@ mod tests {
                 fake_limits: None,
                 expanded: false,
                 demo_width: false,
+                demo_notice: false,
                 no_tray: false,
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
                 codex_home: None,
@@ -339,6 +342,13 @@ mod tests {
                 "--demo-width",
                 Options {
                     demo_width: true,
+                    ..Options::default()
+                },
+            ),
+            (
+                "--demo-notice",
+                Options {
+                    demo_notice: true,
                     ..Options::default()
                 },
             ),
