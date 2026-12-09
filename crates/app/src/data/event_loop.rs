@@ -91,12 +91,35 @@ fn remember_usage(latest: &mut Option<UsagePeriod>, event: &DataEvent) {
     }
 }
 
-fn drain_backfill(rx: &Receiver<BackfillMessage>) -> Vec<BackfillMessage> {
-    let mut messages = Vec::new();
-    while let Ok(message) = rx.try_recv() {
-        messages.push(message);
+struct BackfillLanding {
+    received: bool,
+    finished: bool,
+    days_added: bool,
+}
+
+impl BackfillLanding {
+    fn changes_usage(&self) -> bool {
+        self.days_added || self.finished
     }
-    messages
+}
+
+fn land_backfill<Tz>(source: &mut DataSource<Tz>, rx: &Receiver<BackfillMessage>) -> BackfillLanding
+where
+    Tz: TimeZone + Send + 'static,
+    Tz::Offset: Send,
+{
+    let messages: Vec<BackfillMessage> = rx.try_iter().collect();
+    let received = !messages.is_empty();
+    let finished = messages.iter().any(BackfillMessage::is_done);
+    let days_added = source.receive_backfill_messages(messages);
+    if finished {
+        source.start_ledger_backfill();
+    }
+    BackfillLanding {
+        received,
+        finished,
+        days_added,
+    }
 }
 
 fn deliver_usage(
@@ -297,22 +320,16 @@ pub fn run_loop<Tz>(
                 } else {
                     false
                 };
-                let backfilled = drain_backfill(&backfill_rx);
-                let had_backfill = !backfilled.is_empty();
-                let backfill_done = backfilled.iter().any(BackfillMessage::is_done);
-                let days_added = source.receive_backfill_messages(backfilled);
-                if backfill_done {
-                    source.start_ledger_backfill();
-                }
-                let died = !had_backfill && source.note_backfill_stopped();
-                if read || had_backfill || died || speed_shown {
+                let landing = land_backfill(&mut source, &backfill_rx);
+                let died = !landing.received && source.note_backfill_stopped();
+                if read || landing.received || died || speed_shown {
                     let snapshot = source.snapshot();
                     if snapshot != last {
                         on_snapshot(snapshot.clone());
                         last = snapshot;
                     }
                 }
-                if days_added || backfill_done || maintained {
+                if landing.changes_usage() || maintained {
                     redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
                 }
                 continue;
@@ -356,12 +373,7 @@ pub fn run_loop<Tz>(
             source.set_price_overrides(overrides);
             source.start_ledger_backfill();
         }
-        let backfilled = drain_backfill(&backfill_rx);
-        let backfill_done = backfilled.iter().any(BackfillMessage::is_done);
-        let days_added = source.receive_backfill_messages(backfilled);
-        if backfill_done {
-            source.start_ledger_backfill();
-        }
+        let landing = land_backfill(&mut source, &backfill_rx);
         let known = source.session_keys();
         let (count, polled) = read_batch(&mut source, &changes);
         if polled {
@@ -384,7 +396,7 @@ pub fn run_loop<Tz>(
         if let Some(period) = usage_request {
             let report = source.usage_report(period);
             deliver_usage(report, &mut pending_usage, &mut on_usage);
-        } else if days_added || backfill_done || maintained {
+        } else if landing.changes_usage() || maintained {
             redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
         }
         let snapshot = source.snapshot();

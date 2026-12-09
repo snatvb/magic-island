@@ -154,12 +154,20 @@ fn fixture(name: &str, copy: Copy, seed: u64) -> TempRoot {
     root
 }
 
-type Unit = (SystemTime, PathBuf, Vec<PathBuf>);
+struct Unit {
+    newest: SystemTime,
+    first: PathBuf,
+    paths: Vec<PathBuf>,
+}
 
 fn unit(group: StreamPaths, modified_by_path: &HashMap<PathBuf, SystemTime>) -> Unit {
     let newest = group.paths.iter().map(|path| modified_by_path[path]).max();
     let first = group.paths.iter().min().cloned();
-    (newest.unwrap(), first.unwrap(), group.paths)
+    Unit {
+        newest: newest.unwrap(),
+        first: first.unwrap(),
+        paths: group.paths,
+    }
 }
 
 fn newest_first_paths(root: &Path) -> Vec<PathBuf> {
@@ -173,8 +181,8 @@ fn newest_first_paths(root: &Path) -> Vec<PathBuf> {
         .into_iter()
         .map(|group| unit(group, &modified_by_path))
         .collect();
-    units.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    units.into_iter().flat_map(|unit| unit.2).collect()
+    units.sort_by(|a, b| b.newest.cmp(&a.newest).then_with(|| a.first.cmp(&b.first)));
+    units.into_iter().flat_map(|unit| unit.paths).collect()
 }
 
 fn oracle(root: &Path, prices: &PriceTable) -> Vec<(NaiveDate, LedgerDay)> {
