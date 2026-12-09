@@ -109,7 +109,7 @@ fn restarts_after(previous: Option<LastRun>, busy: Option<DateTime<Utc>>) -> boo
     })
 }
 
-fn row_is_busy(busy: Option<DateTime<Utc>>, idle: Option<DateTime<Utc>>) -> bool {
+pub(crate) fn row_is_busy(busy: Option<DateTime<Utc>>, idle: Option<DateTime<Utc>>) -> bool {
     busy.is_some_and(|busy| idle.is_none_or(|idle| idle < busy))
 }
 

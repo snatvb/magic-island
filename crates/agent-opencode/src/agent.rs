@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 
@@ -9,16 +10,23 @@ use magic_island_core::agent::{
 };
 use magic_island_core::session::{Provider, Session};
 
-use crate::{ChangeStamp, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp};
+use crate::liveness::ProcessProbe;
+use crate::{ChangeStamp, Liveness, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct OpenCodeSpec {
     db: PathBuf,
+    probe: Option<ProcessProbe>,
 }
 
 impl OpenCodeSpec {
     pub fn new(db: PathBuf) -> OpenCodeSpec {
-        OpenCodeSpec { db }
+        OpenCodeSpec { db, probe: None }
+    }
+
+    pub fn with_process_probe(mut self, probe: ProcessProbe) -> OpenCodeSpec {
+        self.probe = Some(probe);
+        self
     }
 }
 
@@ -28,7 +36,9 @@ impl AgentSpec for OpenCodeSpec {
     }
 
     fn open(&self) -> Box<dyn Agent> {
-        Box::new(OpenCodeAgent::new(self.db.clone()))
+        Box::new(
+            OpenCodeAgent::new(self.db.clone()).with_liveness(Liveness::new(self.probe.clone())),
+        )
     }
 
     fn history(&self, request: HistoryRequest) -> Result<History, AgentError> {
@@ -84,6 +94,7 @@ pub struct OpenCodeAgent {
     stamp: Option<ChangeStamp>,
     warned: bool,
     warning: Option<String>,
+    liveness: Liveness,
     #[cfg(test)]
     reads: usize,
 }
@@ -103,9 +114,15 @@ impl OpenCodeAgent {
             stamp: None,
             warned: false,
             warning: None,
+            liveness: Liveness::default(),
             #[cfg(test)]
             reads: 0,
         }
+    }
+
+    pub fn with_liveness(mut self, liveness: Liveness) -> OpenCodeAgent {
+        self.liveness = liveness;
+        self
     }
 
     fn read(&mut self, window: ReadWindow, mode: ReadMode) {
@@ -144,8 +161,10 @@ impl OpenCodeAgent {
         self.warned = false;
         if mode == ReadMode::Window {
             self.store.clear();
+            self.liveness.reset();
         }
         for row in rows.sessions {
+            self.liveness.track(&row);
             self.store.apply_session(row);
         }
         for answer in rows
@@ -155,6 +174,7 @@ impl OpenCodeAgent {
         {
             self.store.apply_answer(answer);
         }
+        self.liveness.settle(&mut self.store, Instant::now());
     }
 
     fn warn_once(&mut self, error: &str) {
@@ -221,7 +241,7 @@ impl Agent for OpenCodeAgent {
 
     fn unchanged(&self) -> bool {
         let current = change_stamp(&self.db);
-        current.is_some() && self.stamp == current
+        current.is_some() && self.stamp == current && !self.liveness.pending()
     }
 
     fn take_warning(&mut self) -> Option<String> {

@@ -7,9 +7,9 @@ use magic_island_core::settings::Settings;
 use super::{codex_home, environment, logs_root, opencode_db};
 use crate::cli::Options;
 use crate::limits::LimitsSource;
-use crate::platform::HOME_VAR;
+use crate::platform::{HOME_VAR, running_process};
 use magic_island_agent_codex::CodexSpec;
-use magic_island_agent_opencode::OpenCodeSpec;
+use magic_island_agent_opencode::{OpenCodeSpec, is_opencode_executable};
 
 pub(super) fn agent_specs(
     options: &Options,
@@ -25,7 +25,9 @@ pub(super) fn agent_specs(
         options.logs_dir.as_deref(),
         environment,
     ) {
-        specs.push(Arc::new(OpenCodeSpec::new(db)));
+        specs.push(Arc::new(OpenCodeSpec::new(db).with_process_probe(Arc::new(
+            || running_process(is_opencode_executable),
+        ))));
     }
     if let Some(home) = codex_home(
         options.codex_home.as_deref(),
