@@ -212,3 +212,6 @@ where
 {
     spawn_data_thread_with(source, LoopTimings::default(), on_snapshot, on_usage)
 }
+
+#[cfg(test)]
+mod tests;

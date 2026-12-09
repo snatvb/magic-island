@@ -1,5 +1,6 @@
 mod agents;
 mod limits;
+mod loop_files;
 mod reports;
 use super::*;
 use crate::dump::render_snapshot;
@@ -1183,42 +1184,6 @@ fn a_sender_dropped_during_a_batch_still_delivers_that_batch() {
 }
 
 #[test]
-fn the_data_thread_reports_a_line_appended_to_a_watched_file() {
-    let root = TempRoot::new("thread-append");
-    root.write("p/s1.jsonl", &prompt("2026-11-25T10:00:00.000Z"), None);
-    let (events, snapshots) = spawned_source(&root, "2026-11-25T10:05:00Z");
-
-    let initial = next_snapshot(&snapshots, Duration::from_secs(5));
-    assert!(within(initial.today_usd, 0.0), "{:?}", initial.today_usd);
-
-    append_line(
-        &root.path.join("p/s1.jsonl"),
-        &opus_line("2026-11-25T10:04:00.000Z", "msg_w", "end_turn"),
-    );
-    let updated = next_snapshot(&snapshots, Duration::from_secs(2));
-    assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
-    drop(events);
-}
-
-#[test]
-fn the_data_thread_reports_a_file_written_into_a_new_folder() {
-    let root = TempRoot::new("thread-new-folder");
-    let (events, snapshots) = spawned_source(&root, "2026-11-25T10:05:00Z");
-    let initial = next_snapshot(&snapshots, Duration::from_secs(5));
-    assert!(within(initial.today_usd, 0.0));
-
-    let content = format!(
-        "{}\n{}",
-        prompt("2026-11-25T10:03:00.000Z"),
-        opus_line("2026-11-25T10:04:00.000Z", "msg_n", "end_turn")
-    );
-    root.write("newproj/s2.jsonl", &content, None);
-    let updated = next_snapshot(&snapshots, Duration::from_secs(2));
-    assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
-    drop(events);
-}
-
-#[test]
 fn the_data_thread_serves_an_idle_snapshot_without_a_root() {
     let root = TempRoot::missing("thread-no-root");
     let (events, snapshots) = spawned_source(&root, "2026-11-25T10:05:00Z");
@@ -1665,35 +1630,6 @@ fn maintenance_count(maintenance: &Arc<AtomicUsize>) -> usize {
     maintenance.load(Ordering::SeqCst)
 }
 
-fn spawned_source_with(
-    root: &TempRoot,
-    instant: &str,
-    timings: LoopTimings,
-) -> (Sender<DataEvent>, Receiver<IslandSnapshot>) {
-    let (_, clock) = movable_clock(utc(instant));
-    let (snapshots, snapshots_rx) = mpsc::channel();
-    let events = spawn_data_thread_with(
-        root.source(clock),
-        timings,
-        move |snapshot| {
-            let _ = snapshots.send(snapshot);
-        },
-        |_| {},
-    )
-    .expect("the data thread starts");
-    (events, snapshots_rx)
-}
-
-fn recreate_folder(path: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while fs::create_dir_all(path).is_err() {
-        if Instant::now() >= deadline {
-            panic!("the logs folder stays not recreatable");
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn maintenance_waits_for_the_idle_rebuild() {
     let root = TempRoot::new("maintenance-early");
@@ -1783,60 +1719,6 @@ fn maintenance_holds_back_while_events_keep_coming() {
     assert_eq!(maintenance_count(&maintenance), 0);
     drop(events);
     handle.join().expect("the loop thread ends");
-}
-
-#[test]
-fn the_data_thread_watches_a_logs_folder_created_after_start() {
-    let root = TempRoot::missing("watch-appear");
-    let (events, snapshots) =
-        spawned_source_with(&root, "2026-11-25T10:05:00Z", loop_timings(50, 200));
-    let initial = next_snapshot(&snapshots, Duration::from_secs(2));
-    assert!(within(initial.today_usd, 0.0), "{:?}", initial.today_usd);
-
-    let content = format!(
-        "{}\n{}",
-        prompt("2026-11-25T10:03:00.000Z"),
-        opus_line("2026-11-25T10:04:00.000Z", "msg_w1", "end_turn")
-    );
-    root.write("p/s1.jsonl", &content, None);
-    let scanned = next_snapshot(&snapshots, Duration::from_secs(3));
-    assert!(within(scanned.today_usd, 4.0), "{:?}", scanned.today_usd);
-
-    append_line(
-        &root.path.join("p/s1.jsonl"),
-        &opus_line("2026-11-25T10:05:00.000Z", "msg_w2", "end_turn"),
-    );
-    let appended = next_snapshot(&snapshots, Duration::from_secs(2));
-    assert!(within(appended.today_usd, 8.0), "{:?}", appended.today_usd);
-    drop(events);
-}
-
-#[test]
-fn the_data_thread_rewatches_a_logs_folder_created_after_deletion() {
-    let root = TempRoot::new("watch-recreate");
-    let first = format!(
-        "{}\n{}",
-        prompt("2026-11-25T10:00:00.000Z"),
-        opus_line("2026-11-25T10:01:00.000Z", "msg_d1", "end_turn")
-    );
-    root.write("p/s1.jsonl", &first, None);
-    let (events, snapshots) =
-        spawned_source_with(&root, "2026-11-25T10:05:00Z", loop_timings(50, 200));
-    let initial = next_snapshot(&snapshots, Duration::from_secs(2));
-    assert!(within(initial.today_usd, 4.0), "{:?}", initial.today_usd);
-
-    fs::remove_dir_all(&root.path).expect("the root is deletable");
-    recreate_folder(&root.path);
-
-    let second = format!(
-        "{}\n{}",
-        prompt("2026-11-25T10:02:00.000Z"),
-        opus_line("2026-11-25T10:03:00.000Z", "msg_d2", "end_turn")
-    );
-    root.write("p/s2.jsonl", &second, None);
-    let updated = next_snapshot(&snapshots, Duration::from_secs(3));
-    assert!(within(updated.today_usd, 8.0), "{:?}", updated.today_usd);
-    drop(events);
 }
 
 fn qwen_session(root: &TempRoot, name: &str) {
