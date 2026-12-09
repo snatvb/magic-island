@@ -6,8 +6,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::island::LimitBar;
 use magic_island_core::limit_alerts::LimitAlert;
 use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::motion::Side;
-use magic_island_core::notice::{NoticeGate, NoticeTick};
+use magic_island_core::motion::{SETTLE, Side};
+use magic_island_core::notice::{NOTICE_HOLD, NoticeGate, NoticeTick};
 use magic_island_core::session::Provider;
 
 use super::*;
@@ -185,4 +185,50 @@ fn hiding_the_island_drops_the_notice_and_the_queue_at_once() {
     assert_eq!(stage.island.get_notice_presence(), 0.0);
     assert!(!stage.notices.timer.running());
     assert!(stage.queue_is_empty());
+}
+
+fn presences_after_hold(hold_step: Duration) -> Vec<f32> {
+    let stage = stage();
+    stage.notices.demo(at());
+    let hold_over = stage.start + SETTLE + NOTICE_HOLD;
+    let end = hold_over + Duration::from_secs(1);
+    let mut presences = Vec::new();
+    while virtual_now() < end {
+        let step = if virtual_now() < hold_over {
+            hold_step
+        } else {
+            FRAME_EVERY
+        };
+        set_virtual_time(virtual_now() + step);
+        slint::platform::update_timers_and_animations();
+        if virtual_now() >= hold_over {
+            presences.push(stage.island.get_notice_presence());
+        }
+    }
+    presences
+}
+
+fn largest_drop(presences: &[f32]) -> f32 {
+    presences
+        .windows(2)
+        .map(|pair| pair[0] - pair[1])
+        .fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn a_late_hold_tick_closes_without_a_jump() {
+    let on_time = largest_drop(&presences_after_hold(FRAME_EVERY));
+    for jitter_ms in [9u64, 11, 13, 17] {
+        let presences = presences_after_hold(Duration::from_millis(jitter_ms));
+        let first_closing = presences.iter().copied().find(|presence| *presence < 1.0);
+        assert!(
+            first_closing.is_some_and(|presence| presence >= 0.9),
+            "jitter {jitter_ms} ms: first closing {first_closing:?}"
+        );
+        let drop = largest_drop(&presences);
+        assert!(
+            drop <= on_time + 0.02,
+            "jitter {jitter_ms} ms: drop {drop} vs on time {on_time}"
+        );
+    }
 }

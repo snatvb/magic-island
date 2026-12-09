@@ -113,7 +113,7 @@ impl<T: PartialEq> NoticeMotion<T> {
         if let Phase::Holding { hold_end } = self.phase
             && now >= hold_end
         {
-            self.begin_closing(hold_end);
+            self.begin_closing(now);
             self.spring.advance(now);
         }
         if let Phase::Closing = self.phase

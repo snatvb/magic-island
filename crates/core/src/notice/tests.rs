@@ -182,14 +182,52 @@ fn busy_while_opening_closes_from_the_current_presence() {
 }
 
 #[test]
-fn a_late_frame_lands_where_the_schedule_says() {
+fn a_late_frame_starts_closing_from_full_size() {
     let t0 = Instant::now();
     let mut motion = opened(t0, &["A"]);
     let late = Duration::from_millis(100);
     let presence = motion
         .advance(t0 + SETTLE + NOTICE_HOLD + late, NoticeGate::Free)
         .presence;
-    assert!((presence - (1.0 - spring_progress(late, Side::Collapsed))).abs() < 1e-6);
+    assert_eq!(presence, 1.0);
+}
+
+fn presences_after_hold_tick(late: Duration) -> Vec<f32> {
+    let t0 = Instant::now();
+    let mut motion = opened(t0, &["A"]);
+    let hold_end = t0 + SETTLE + NOTICE_HOLD;
+    motion.advance(hold_end - MS, NoticeGate::Free);
+    let mut presences = Vec::new();
+    let mut now = hold_end + late;
+    loop {
+        let frame = motion.advance(now, NoticeGate::Free);
+        presences.push(frame.presence);
+        if frame.tick == NoticeTick::Idle {
+            return presences;
+        }
+        now += MS * 8;
+    }
+}
+
+fn largest_drop(presences: &[f32]) -> f32 {
+    presences
+        .windows(2)
+        .map(|pair| pair[0] - pair[1])
+        .fold(f32::MIN, f32::max)
+}
+
+#[test]
+fn a_late_hold_tick_closes_without_a_jump() {
+    let on_time = largest_drop(&presences_after_hold_tick(Duration::ZERO));
+    for late in [50u64, 100, 150, 199] {
+        let presences = presences_after_hold_tick(Duration::from_millis(late));
+        assert!(presences[0] >= 0.9, "late {late} ms: {}", presences[0]);
+        let drop = largest_drop(&presences);
+        assert!(
+            drop <= on_time + 0.02,
+            "late {late} ms: drop {drop} vs {on_time}"
+        );
+    }
 }
 
 #[test]
