@@ -19,6 +19,8 @@ use crate::settings_window::SettingsPanel;
 use crate::update::UpdateHub;
 use crate::usage_window::{UsagePanel, new_usage_window};
 
+mod input_log;
+
 pub struct AppWindowSlot {
     window: Rc<RefCell<Option<AppWindow>>>,
     usage: Rc<UsagePanel>,
@@ -70,6 +72,7 @@ impl AppWindowSlot {
         let Some(window) = shown.as_ref() else {
             return;
         };
+        log_line!("app window: opened on {page:?}");
         window.set_page(page);
         note_page(&self.backfill_urgency, Some(page));
         (self.policy)(ActivationPolicy::for_window(true));
@@ -107,6 +110,7 @@ impl AppWindowSlot {
         self.updates.attach_about(&window);
         self.wire_page_chosen(&window);
         self.wire_close(&window);
+        input_log::watch(&window);
         Some(window)
     }
 
@@ -116,6 +120,7 @@ impl AppWindowSlot {
         let settings = Rc::clone(&self.settings);
         let urgency = self.backfill_urgency.clone();
         window.on_page_chosen(move |page| {
+            log_line!("app window: page chosen {page:?}");
             let Some(window) = weak.upgrade() else {
                 return;
             };
