@@ -107,7 +107,6 @@ const BLUE: &str = "#0A84FF";
 const BLUE_SHADE: &str = "#075AAD";
 const PIXEL_TOLERANCE: u8 = 8;
 const CARD: &str = "#1C1C1E";
-const CARD_CORNER: usize = 12;
 
 fn near(pixel: &slint::Rgb8Pixel, hex: &str) -> bool {
     let want = rgb(hex);
@@ -225,12 +224,11 @@ fn the_calm_preview_drops_green_and_orange_but_keeps_red() {
     assert_eq!(palette.get_mark(), color("#FFFFFF"));
     assert_eq!(palette.get_track(), color("#2C2C2E"));
 
-    let page = render_appearance(&rig);
-    let buffer = preview_card(&page);
-    assert_eq!(count_near(buffer, ON_PACE), 0, "green survived in calm");
-    assert_eq!(count_near(buffer, OVER_PACE), 0, "orange survived in calm");
+    let buffer = render_appearance(&rig);
+    assert_eq!(count_near(&buffer, ON_PACE), 0, "green survived in calm");
+    assert_eq!(count_near(&buffer, OVER_PACE), 0, "orange survived in calm");
     assert!(
-        count_near(buffer, ALMOST_OUT) >= 20,
+        count_near(&buffer, ALMOST_OUT) >= 20,
         "almost-out red is missing from calm"
     );
 }
@@ -267,28 +265,6 @@ fn preview_bar_widths(buffer: &[slint::Rgb8Pixel], y: usize) -> Vec<usize> {
         .map(<[slint::Rgb8Pixel]>::len)
         .filter(|&width| width > 50)
         .collect()
-}
-
-fn preview_card(buffer: &[slint::Rgb8Pixel]) -> &[slint::Rgb8Pixel] {
-    let width = PAGE_WIDTH as usize;
-    let bar_row = (0..PAGE_HEIGHT as usize)
-        .find(|&y| preview_bar_widths(buffer, y).len() == 4)
-        .expect("a row crossing the four preview bars");
-    let row = &buffer[bar_row * width..(bar_row + 1) * width];
-    let card_x = row
-        .iter()
-        .position(|pixel| near(pixel, CARD))
-        .expect("the preview card")
-        + CARD_CORNER;
-    let inside = |y: usize| near(&buffer[y * width + card_x], CARD);
-    let top = (0..bar_row)
-        .rev()
-        .find(|&y| !inside(y))
-        .map_or(0, |y| y + 1);
-    let bottom = (bar_row..PAGE_HEIGHT as usize)
-        .find(|&y| !inside(y))
-        .unwrap_or(PAGE_HEIGHT as usize);
-    &buffer[top * width..bottom * width]
 }
 
 #[test]
