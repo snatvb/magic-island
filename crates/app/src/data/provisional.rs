@@ -2,8 +2,8 @@ use std::borrow::Cow;
 
 use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 
-use magic_island_core::island::{LEDGER_MONTH_DAYS, Memory};
-use magic_island_core::ledger::{Ledger, day_bounds};
+use magic_island_core::island::{LEDGER_MONTH_DAYS, Memory, needs_backfill};
+use magic_island_core::ledger::Ledger;
 
 use super::*;
 
@@ -46,7 +46,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             .missing(first, today, &self.tz)
             .into_iter()
             .filter(|date| provisional.contains_day(*date, &self.tz))
-            .filter(|date| !memory.whole || day_bounds(*date, &self.tz).0 < memory.since)
+            .filter(|date| !memory.whole || needs_backfill(*date, memory.since, &self.tz))
             .collect()
     }
 

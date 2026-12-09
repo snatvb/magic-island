@@ -251,6 +251,10 @@ pub struct LedgerSyncPlan {
     pub backfill_dates: Vec<NaiveDate>,
 }
 
+pub fn needs_backfill<Tz: TimeZone>(date: NaiveDate, memory_since: DateTime<Utc>, tz: &Tz) -> bool {
+    day_bounds(date, tz).0 < memory_since
+}
+
 pub fn ledger_sync_plan<Tz: TimeZone>(
     now: DateTime<Utc>,
     tz: &Tz,
@@ -266,12 +270,12 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
     let mut backfill_dates = Vec::new();
     let mut first_open = None;
     for date in ledger.missing(window_start, today, tz) {
-        let (start, end) = day_bounds(date, tz);
+        let (_, end) = day_bounds(date, tz);
         if end.timestamp() + LEDGER_GRACE_SECONDS > now.timestamp() {
             if first_open.is_none() {
                 first_open = Some(date);
             }
-        } else if start < memory_since {
+        } else if needs_backfill(date, memory_since, tz) {
             backfill_dates.push(date);
         } else if !memory_whole || running_turns.iter().any(|started| *started < end) {
             if first_open.is_none() {

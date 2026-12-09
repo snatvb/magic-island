@@ -6,6 +6,7 @@ mod backfill_cover;
 mod backfill_lifecycle;
 mod failed_reads;
 mod ledger_file;
+mod ledger_progress;
 mod logs_folder;
 mod logs_lock;
 mod opencode;

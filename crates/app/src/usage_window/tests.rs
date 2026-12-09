@@ -57,7 +57,7 @@ fn report() -> UsageReport {
             },
         ],
         complete: false,
-        recounting: false,
+        ledger: magic_island_core::ledger::LedgerProgress::default(),
         usd: 5610.51,
         processed_tokens: 330_012_345,
         providers: vec![
@@ -373,10 +373,9 @@ fn the_lower_bound_note_appears_only_for_day_periods() {
 
 #[test]
 fn recounting_old_days_replaces_the_lower_bound_note_with_a_spinner() {
-    let recounting = shown(UsageReport {
-        recounting: true,
-        ..report()
-    });
+    let mut lagging = report();
+    lagging.ledger.recounting = true;
+    let recounting = shown(lagging);
     assert_eq!(
         state(&recounting).get_note().to_string(),
         "Recounting older days…"
@@ -411,11 +410,9 @@ fn the_redelivered_month_and_a_later_refresh_both_reach_the_window() {
         seen.try_recv(),
         Ok(DataEvent::UsageRequested(UsagePeriod::Days30))
     );
-    let recounting = UsageReport {
-        period: UsagePeriod::Days30,
-        recounting: true,
-        ..report()
-    };
+    let mut recounting = report();
+    recounting.period = UsagePeriod::Days30;
+    recounting.ledger.recounting = true;
     deliver(&handle, recounting);
     assert_eq!(
         state(&window).get_note().to_string(),

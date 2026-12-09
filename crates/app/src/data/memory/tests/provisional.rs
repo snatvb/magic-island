@@ -111,13 +111,13 @@ fn an_outdated_ledger_shows_its_days_until_the_rebuild_lands() {
     assert!(within(report.usd, 12.0), "{}", report.usd);
     assert!(point_usd(&report, "2026-11-22").is_some_and(|usd| within(usd, 8.0)));
     assert!(!report.complete, "old days are only a guess");
-    assert!(report.recounting);
+    assert!(report.ledger.recounting);
     assert!(
-        !source.usage_report(UsagePeriod::Days7).recounting,
+        !source.usage_report(UsagePeriod::Days7).ledger.recounting,
         "the seven days come from memory, not from the outdated ledger"
     );
     let hours = source.usage_report(UsagePeriod::Hours24);
-    assert!(!hours.recounting);
+    assert!(!hours.ledger.recounting);
     assert!(hours.complete);
 
     source.run_ledger_backfill_sync();
@@ -127,7 +127,7 @@ fn an_outdated_ledger_shows_its_days_until_the_rebuild_lands() {
     assert!(month.is_some_and(|usd| within(usd, 4.0)), "{month:?}");
     let report = source.usage_report(UsagePeriod::Days30);
     assert!(report.complete);
-    assert!(!report.recounting);
+    assert!(!report.ledger.recounting);
     assert!(within(report.usd, 4.0), "{}", report.usd);
     assert!(point_usd(&report, "2026-11-22").is_some_and(|usd| within(usd, 4.0)));
     assert!(point_usd(&report, "2026-11-20").is_some_and(|usd| within(usd, 0.0)));
@@ -189,8 +189,8 @@ fn old_days_outside_the_period_do_not_mark_it_recounting() {
     );
     let source = started_source(&root, &ledger_path);
     assert!(source.provisional_days() > 0);
-    assert!(source.usage_report(UsagePeriod::Days30).recounting);
-    assert!(!source.usage_report(UsagePeriod::Days7).recounting);
+    assert!(source.usage_report(UsagePeriod::Days30).ledger.recounting);
+    assert!(!source.usage_report(UsagePeriod::Days7).ledger.recounting);
 }
 
 fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, ModelPrice> {
@@ -239,7 +239,7 @@ fn a_changed_user_tier_recounts_the_stored_days_without_a_restart() {
     source.set_price_overrides(opus_price(Some((100_000, 3.0))));
     let report = source.usage_report(UsagePeriod::Days30);
     assert!(
-        report.recounting,
+        report.ledger.recounting,
         "the old days are a guess until recounted"
     );
     assert!(!report.complete);
@@ -247,7 +247,7 @@ fn a_changed_user_tier_recounts_the_stored_days_without_a_restart() {
     source.run_ledger_backfill_sync();
     let report = source.usage_report(UsagePeriod::Days30);
     assert!(within(report.usd, 3.0), "{}", report.usd);
-    assert!(!report.recounting);
+    assert!(!report.ledger.recounting);
     assert!(report.complete);
     let month = source.snapshot().month_usd;
     assert!(month.is_some_and(|usd| within(usd, 3.0)), "{month:?}");
@@ -297,7 +297,7 @@ fn a_restart_before_the_rebuild_completes_still_shows_the_old_days() {
     assert!(restarted.provisional_days() > 0);
     let report = restarted.usage_report(UsagePeriod::Days30);
     assert!(within(report.usd, 12.0), "{}", report.usd);
-    assert!(report.recounting);
+    assert!(report.ledger.recounting);
     let month = restarted.snapshot().month_usd;
     assert!(month.is_some_and(|usd| within(usd, 12.0)), "{month:?}");
 }
@@ -365,7 +365,7 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
     let near = root.path.join("p/near.jsonl");
     set_mode(&near, 0o000);
     source.read_changed(Provider::Claude, vec![near.clone()]);
-    assert!(source.usage_report(UsagePeriod::Days30).recounting);
+    assert!(source.usage_report(UsagePeriod::Days30).ledger.recounting);
 
     let (events, receiver) = std::sync::mpsc::channel();
     let (reports, reports_rx) = std::sync::mpsc::channel();
@@ -390,7 +390,10 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
     let first = reports_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the first report arrives");
-    assert!(first.recounting, "this week's days are still old guesses");
+    assert!(
+        first.ledger.recounting,
+        "this week's days are still old guesses"
+    );
 
     set_mode(&near, 0o644);
     assert!(
@@ -400,7 +403,7 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
     let settled = reports_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the settled recount reaches the open window");
-    assert!(!settled.recounting);
+    assert!(!settled.ledger.recounting);
     drop(events);
     handle.join().expect("the loop thread ends");
 }

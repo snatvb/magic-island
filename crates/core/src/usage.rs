@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDateTime, TimeDelta, TimeZone, Utc};
 
 use crate::island::{Memory, add_days, day_rows};
-use crate::ledger::{Ledger, LedgerRow, day_bounds, row_cost, summarize_day};
-use crate::period::{Period, hour_start, local_hour_floor};
+use crate::ledger::{Ledger, LedgerProgress, LedgerRow, day_bounds, row_cost, summarize_day};
+use crate::period::{Period, PeriodWindow, hour_start, local_hour_floor};
 use crate::pricing::{PriceLookup, PriceSource, PriceTable, TokenUsage};
 use crate::session::{Provider, Session};
 
@@ -73,12 +73,23 @@ pub struct TimeShare {
     pub processed_tokens: u64,
 }
 
+impl UsagePeriod {
+    pub fn window<Tz: TimeZone>(self, now: DateTime<Utc>, tz: &Tz) -> PeriodWindow {
+        let period = match self {
+            UsagePeriod::Hours24 => Period::Hours24,
+            UsagePeriod::Days7 => Period::Days7,
+            UsagePeriod::Days30 => Period::Days30,
+        };
+        period.window(now, tz)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageReport {
     pub period: UsagePeriod,
     pub points: Vec<UsagePoint>,
     pub complete: bool,
-    pub recounting: bool,
+    pub ledger: LedgerProgress,
     pub usd: f64,
     pub processed_tokens: u64,
     pub providers: Vec<ProviderShare>,
@@ -279,7 +290,7 @@ fn build_report<Tz: TimeZone>(
         period,
         points,
         complete,
-        recounting: false,
+        ledger: LedgerProgress::default(),
         usd: totals.usd,
         processed_tokens: totals.processed_tokens,
         providers,

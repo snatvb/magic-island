@@ -12,9 +12,9 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use magic_island_core::agent::{Agent, AgentError, AgentSpec};
 use magic_island_core::island::Memory;
-use magic_island_core::ledger::Ledger;
 #[cfg(test)]
 use magic_island_core::ledger::LedgerDay;
+use magic_island_core::ledger::{Ledger, LedgerFacts, ledger_progress};
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::{ModelPrice, PriceTable};
 use magic_island_core::session::{Provider, Session};
@@ -227,12 +227,19 @@ impl<Tz: TimeZone> DataSource<Tz> {
             now,
             &self.tz,
         );
-        report.recounting = period != UsagePeriod::Hours24
-            && report.points.first().is_some_and(|first| {
-                let first = first.start_local.date();
-                dates.iter().any(|date| *date >= first)
-            });
-        report.complete &= !report.recounting;
+        if let Some(stored) = self.ledger.as_ref() {
+            report.ledger = ledger_progress(
+                LedgerFacts {
+                    ledger: stored,
+                    provisional: &dates,
+                    memory_since: memory.since,
+                    loading: self.backfill_running,
+                },
+                period.window(now, &self.tz),
+                &self.tz,
+            );
+        }
+        report.complete &= !report.ledger.recounting;
         report
     }
 }
