@@ -1,5 +1,6 @@
 use super::{
-    Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitColors, ROW_SPEED_DEFAULT, SpeedWindow,
+    Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitAlerts, LimitColors, ROW_SPEED_DEFAULT,
+    SpeedWindow,
 };
 use crate::color::Rgb;
 use serde::{Deserialize, Deserializer};
@@ -97,4 +98,11 @@ where
     D: Deserializer<'de>,
 {
     read_value(deserializer, HiddenLimits::read)
+}
+
+pub(super) fn lenient_limit_alerts<'de, D>(deserializer: D) -> Result<LimitAlerts, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, LimitAlerts::read)
 }

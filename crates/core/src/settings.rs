@@ -6,6 +6,7 @@ use crate::pricing::ModelPrice;
 
 mod choice;
 mod lenient;
+mod limit_alerts;
 mod migrate;
 mod panel_limits;
 mod rings;
@@ -13,6 +14,7 @@ mod stored;
 
 pub use choice::*;
 use lenient::*;
+pub use limit_alerts::*;
 use migrate::migrate;
 pub use panel_limits::*;
 pub use rings::*;
@@ -207,6 +209,12 @@ pub struct Settings {
         deserialize_with = "lenient_hidden_limits"
     )]
     pub panel_limits: HiddenLimits,
+    #[serde(
+        default,
+        skip_serializing_if = "LimitAlerts::is_default",
+        deserialize_with = "lenient_limit_alerts"
+    )]
+    pub limit_alerts: LimitAlerts,
 }
 
 fn deserialize_session_filters<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

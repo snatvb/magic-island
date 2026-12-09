@@ -57,6 +57,7 @@ fn literal_defaults() -> Settings {
         limit_colors: None,
         overrun_color: None,
         panel_limits: HiddenLimits::default(),
+        ..Default::default()
     }
 }
 

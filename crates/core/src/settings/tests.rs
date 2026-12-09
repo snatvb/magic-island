@@ -81,6 +81,7 @@ fn sample() -> Settings {
         limit_colors: None,
         overrun_color: None,
         panel_limits: HiddenLimits::default(),
+        ..Default::default()
     }
 }
 
@@ -300,6 +301,7 @@ fn rich_settings_round_trip() {
         limit_colors: None,
         overrun_color: Some(crate::color::Rgb::from_hex("#0A84FF").unwrap()),
         panel_limits: HiddenLimits::default(),
+        ..Default::default()
     };
     let text = settings.to_toml();
     assert_eq!(Settings::from_toml(&text).unwrap(), settings);
