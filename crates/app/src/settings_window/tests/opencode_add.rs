@@ -21,6 +21,7 @@ fn opencode_answer(model: &str, id: &str, reported: f64) -> OpenCodeAnswer {
             ..TokenUsage::default()
         },
         reported_cost: reported,
+        aborted: false,
     }
 }
 

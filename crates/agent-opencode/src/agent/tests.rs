@@ -448,3 +448,24 @@ fn a_session_that_starts_again_after_its_process_died_runs_again() {
     );
     drop(connection);
 }
+
+#[test]
+fn an_aborted_step_ends_the_busy_session_while_other_opencode_processes_live() {
+    let root = TempDir::new("opencode-liveness-aborted");
+    let db = root.db("aborted");
+    let connection = fixtures::create_fixture_db(&db, false);
+    let busy = ms("2026-11-25T10:00:00Z");
+    let aborted = ms("2026-11-25T10:01:00Z");
+    fixtures::insert_session(&connection, "s1", busy, None, busy);
+    let data = format!(
+        r#"{{"time":{{"created":{busy},"completed":{aborted}}},"model":{{"id":"m"}},"error":{{"type":"aborted"}}}}"#
+    );
+    insert_answer(&connection, "a1", "s1", "assistant", busy, aborted, &data);
+    let (mut agent, asks) = live_agent(&db, &answer(Some(true)));
+    agent
+        .read_window(window_at("2026-11-25T10:02:00Z"))
+        .expect("the scan succeeds");
+    assert_eq!(running_at(&agent, "s1", "2026-11-25T10:03:00Z"), None);
+    assert_eq!(asks.load(Ordering::SeqCst), 0);
+    drop(connection);
+}

@@ -81,6 +81,7 @@ fn answer(
         model: model.to_string(),
         usage,
         reported_cost: reported,
+        aborted: false,
     }
 }
 

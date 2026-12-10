@@ -223,3 +223,25 @@ fn a_busy_child_row_keeps_the_parent_running_through_a_twenty_minute_quiet_gap()
         "the child row is busy with no idle, yet a quiet gap stops the parent"
     );
 }
+
+#[test]
+fn an_aborted_answer_ends_the_busy_run_until_a_newer_busy() {
+    let mut store = OpenCodeStore::default();
+    let busy_row = row("s1", None, None, None, Some(at(10, 0)), None);
+    store.apply_session(busy_row.clone());
+    store.apply_answer(OpenCodeAnswer {
+        completed: Some(at(10, 2)),
+        aborted: true,
+        ..answer("s1", "a1", "gateway/m", usage(0, 10), 0.0)
+    });
+    let after_abort = session(&store, "s1").running_since(at(10, 5));
+    store.apply_session(busy_row);
+    let after_same_row = session(&store, "s1").running_since(at(10, 5));
+    store.apply_session(row("s1", None, None, None, Some(at(10, 10)), None));
+    let after_newer_busy = session(&store, "s1").running_since(at(10, 15));
+    assert_eq!(
+        (after_abort, after_same_row, after_newer_busy),
+        (None, None, Some(at(10, 10)))
+    );
+    assert_eq!(session(&store, "s1").last_activity(), Some(at(10, 10)));
+}

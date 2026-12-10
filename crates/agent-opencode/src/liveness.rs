@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::store::{OpenCodeSessionRow, OpenCodeStore, row_is_busy};
+use crate::store::{OpenCodeSessionRow, OpenCodeStore};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -34,11 +34,7 @@ impl Liveness {
     }
 
     pub fn track(&mut self, row: &OpenCodeSessionRow) {
-        if row_is_busy(row.busy, row.idle) {
-            self.busy_rows.insert(row.id.clone(), row.clone());
-        } else {
-            self.busy_rows.remove(&row.id);
-        }
+        self.busy_rows.insert(row.id.clone(), row.clone());
     }
 
     pub fn reset(&mut self) {
@@ -50,6 +46,7 @@ impl Liveness {
     }
 
     pub fn settle(&mut self, store: &mut OpenCodeStore, now: Instant) {
+        self.busy_rows.retain(|id, _| store.is_busy(id));
         if !self.pending() || self.running(now) != Some(false) {
             return;
         }

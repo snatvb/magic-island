@@ -18,6 +18,7 @@ pub struct OpenCodeAnswer {
     pub model: String,
     pub usage: TokenUsage,
     pub reported_cost: f64,
+    pub aborted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +65,10 @@ fn model_name(model: &Value) -> Option<String> {
     }
 }
 
+fn is_aborted(answer: &Value) -> bool {
+    answer.pointer("/error/type").and_then(Value::as_str) == Some("aborted")
+}
+
 pub fn parse_session_model(data: &str) -> Option<String> {
     serde_json::from_str::<Value>(data)
         .ok()
@@ -96,6 +101,7 @@ pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<Op
         model: name,
         usage,
         reported_cost,
+        aborted: is_aborted(&parsed),
     })
 }
 
@@ -111,6 +117,21 @@ fn restarts_after(previous: Option<LastRun>, busy: Option<DateTime<Utc>>) -> boo
 
 pub(crate) fn row_is_busy(busy: Option<DateTime<Utc>>, idle: Option<DateTime<Utc>>) -> bool {
     busy.is_some_and(|busy| idle.is_none_or(|idle| idle < busy))
+}
+
+fn abort_ends(run: LastRun, aborted: DateTime<Utc>) -> bool {
+    let (busy, idle) = run;
+    row_is_busy(busy, idle) && busy.is_some_and(|busy| busy <= aborted)
+}
+
+fn ended_by_abort(lane: Lane, aborted: DateTime<Utc>) -> Vec<SessionEvent> {
+    vec![
+        SessionEvent::Turn {
+            lane: lane.clone(),
+            event: TurnEvent::Close(aborted),
+        },
+        SessionEvent::Hold { lane, held: false },
+    ]
 }
 
 fn non_empty(text: Option<&str>) -> Option<&str> {
@@ -202,6 +223,7 @@ pub struct OpenCodeStore {
     sessions: BTreeMap<String, Session>,
     parents: HashMap<String, String>,
     known: HashMap<String, LastRun>,
+    aborted: HashMap<String, DateTime<Utc>>,
 }
 
 impl OpenCodeStore {
@@ -209,9 +231,17 @@ impl OpenCodeStore {
         self.sessions.clear();
         self.parents.clear();
         self.known.clear();
+        self.aborted.clear();
+    }
+
+    pub(crate) fn is_busy(&self, id: &str) -> bool {
+        self.known
+            .get(id)
+            .is_some_and(|(busy, idle)| row_is_busy(*busy, *idle))
     }
 
     pub fn apply_session(&mut self, row: OpenCodeSessionRow) {
+        let row = self.with_abort(row);
         let parent = row
             .parent_id
             .as_deref()
@@ -238,12 +268,44 @@ impl OpenCodeStore {
         }
     }
 
+    fn with_abort(&self, row: OpenCodeSessionRow) -> OpenCodeSessionRow {
+        match self.aborted.get(&row.id) {
+            Some(&aborted) if abort_ends((row.busy, row.idle), aborted) => OpenCodeSessionRow {
+                idle: Some(aborted),
+                ..row
+            },
+            _ => row,
+        }
+    }
+
     pub fn apply_answer(&mut self, answer: OpenCodeAnswer) {
         let id = answer.session_id.clone();
         let parent = self.resolve_parent(&id);
         let child = (parent != id).then_some(id.as_str());
-        self.entry(&parent)
-            .apply_events(answer_events(&answer, child));
+        let mut events = answer_events(&answer, child);
+        if let Some(aborted) = answer.completed.filter(|_| answer.aborted) {
+            let lane = child.map_or(Lane::Main, |child| Lane::Child(child.to_string()));
+            events.extend(self.end_aborted_run(&id, aborted, lane));
+        }
+        self.entry(&parent).apply_events(events);
+    }
+
+    fn end_aborted_run(
+        &mut self,
+        id: &str,
+        aborted: DateTime<Utc>,
+        lane: Lane,
+    ) -> Vec<SessionEvent> {
+        let latest = self.aborted.entry(id.to_string()).or_insert(aborted);
+        *latest = (*latest).max(aborted);
+        let Some(run) = self.known.get_mut(id) else {
+            return Vec::new();
+        };
+        if !abort_ends(*run, aborted) {
+            return Vec::new();
+        }
+        run.1 = Some(aborted);
+        ended_by_abort(lane, aborted)
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
@@ -269,8 +331,10 @@ impl OpenCodeStore {
             .retain(|_, parent| self.sessions.contains_key(parent));
         self.known
             .retain(|id, _| self.sessions.contains_key(id) || self.parents.contains_key(id));
+        self.aborted.retain(|id, _| self.known.contains_key(id));
         self.parents.shrink_to_fit();
         self.known.shrink_to_fit();
+        self.aborted.shrink_to_fit();
         stale.len()
     }
 

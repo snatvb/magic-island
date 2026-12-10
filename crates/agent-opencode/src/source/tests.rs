@@ -115,6 +115,7 @@ fn answer(
             cache_write_1h: 0,
         },
         reported_cost: 0.0,
+        aborted: false,
     }
 }
 

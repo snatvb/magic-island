@@ -114,3 +114,20 @@ fn parse_session_model_reads_the_opencode_model_json() {
         assert_eq!(parse_session_model(broken), None, "{broken}");
     }
 }
+
+#[test]
+fn only_an_aborted_error_marks_the_answer_aborted() {
+    let cases = [
+        (
+            r#""error":{"type":"aborted","message":"Step interrupted"}"#,
+            true,
+        ),
+        (r#""error":{"type":"provider.invalid-output"}"#, false),
+        (r#""finish":"stop""#, false),
+    ];
+    for (tail, expected) in cases {
+        let json = format!(r#"{{"time":{{"created":1764670000000}},"model":{{"id":"m"}},{tail}}}"#);
+        let parsed = parse_answer("s1", "m1", &json).expect("valid answer");
+        assert_eq!(parsed.aborted, expected, "{json}");
+    }
+}
