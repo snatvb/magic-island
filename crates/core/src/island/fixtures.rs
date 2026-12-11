@@ -9,7 +9,7 @@ use crate::session::{AnswerRecord, Lane, SubagentMeta};
 use chrono::FixedOffset;
 
 mod ledgered;
-pub(crate) use ledgered::{ledgered_in, month_snapshot};
+pub(crate) use ledgered::{ledgered_in, ledgered_reads, month_snapshot};
 mod monthly;
 pub(crate) use monthly::month_sessions;
 

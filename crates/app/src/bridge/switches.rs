@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use magic_island_core::island::IslandSnapshot;
 use magic_island_core::settings::{
     HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, OUTER_RING,
-    ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, ShareWindow, SpeedWindow, TIME_MARK,
+    ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
 };
 use slint::SharedString;
 
@@ -157,9 +157,6 @@ impl DisplaySwitches {
     }
 
     pub fn note_row_hover(&self, id: &str, hovered: bool) -> bool {
-        if self.speed.choices().get(&SHARE_WINDOW) == ShareWindow::Off {
-            return false;
-        }
         let mut shown = self.hovered_row.borrow_mut();
         let next = match (hovered, shown.as_deref()) {
             (true, _) => Some(id.to_string()),

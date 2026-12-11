@@ -8,7 +8,7 @@ use crate::model_name::short_model;
 use crate::period::PeriodWindow;
 use crate::pricing::PriceTable;
 use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
-use crate::settings::SpeedWindow;
+use crate::settings::{CacheReads, SpeedWindow};
 
 use super::SessionRow;
 use super::limit_share::{LimitShare, LimitShares, plain_cost};
@@ -30,6 +30,7 @@ pub(super) enum RowCost<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct RowSpend {
     pub(super) usd: f64,
+    pub(super) tokens: u64,
     pub(super) share: LimitShare,
 }
 
@@ -37,6 +38,7 @@ impl RowSpend {
     fn plus(self, other: RowSpend) -> RowSpend {
         RowSpend {
             usd: self.usd + other.usd,
+            tokens: self.tokens + other.tokens,
             share: self.share.plus(other.share),
         }
     }
@@ -53,21 +55,29 @@ impl RowCost<'_> {
 
 fn window_spend(session: &Session, window: PeriodWindow, context: RowContext<'_>) -> RowSpend {
     let prices = context.prices;
+    let cache_reads = context.cache_reads;
     let Some(weigher) = context.limit_shares.weigher() else {
         return RowSpend {
             usd: session.cost_between(prices, window.start, window.end),
+            tokens: session
+                .answers_between(window.start, window.end)
+                .map(|answer| cache_reads.tokens(answer.usage))
+                .sum(),
             share: LimitShare::default(),
         };
     };
     let mut usd = 0.0;
     let mut weighted_usd = 0.0;
+    let mut tokens = 0;
     for answer in session.answers_between(window.start, window.end) {
         let plain = plain_cost(prices, &answer);
         usd += plain;
         weighted_usd += weigher.weigh(&answer, || plain);
+        tokens += cache_reads.tokens(answer.usage);
     }
     RowSpend {
         usd,
+        tokens,
         share: context
             .limit_shares
             .of_spend(session.provider(), weighted_usd),
@@ -81,6 +91,7 @@ pub(super) struct RowContext<'a> {
     pub(super) speed: SpeedWindow,
     pub(super) cost: RowCost<'a>,
     pub(super) limit_shares: &'a LimitShares<'a>,
+    pub(super) cache_reads: CacheReads,
 }
 
 pub(super) struct Candidate {
@@ -153,6 +164,7 @@ pub(super) fn thread_candidate(
                 .model()
                 .map_or_else(String::new, |model| short_model(prices, model)),
             cost_usd: spend.usd,
+            tokens: spend.tokens,
             tokens_per_second: running_since.and(thread_speed.tokens_per_second()),
             running_since,
             last_activity: members
@@ -215,6 +227,7 @@ fn subagent_row(
             .model
             .map_or_else(String::new, |model| short_model(context.prices, model)),
         cost_usd: member.subagent_cost(subagent.agent, context.prices),
+        tokens: 0,
         tokens_per_second: member
             .subagent_answer_speed(
                 subagent.agent,
@@ -242,6 +255,7 @@ fn sub_session_row(
             .model
             .map_or_else(String::new, |model| short_model(prices, model)),
         cost_usd: member.sub_session_cost(sub_session.agent),
+        tokens: 0,
         tokens_per_second: None,
         running_since: Some(sub_session.running_since),
         last_activity: sub_session.last_activity,
@@ -259,6 +273,7 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
             .model()
             .map_or_else(String::new, |model| short_model(context.prices, model)),
         cost_usd: member.cost_total(context.prices),
+        tokens: 0,
         tokens_per_second: running_speed(member, context.now, context.speed),
         running_since: member.running_since(context.now),
         last_activity: member.last_activity(),
@@ -275,6 +290,7 @@ pub(super) fn cold_candidate(session: &LedgerSession, spend: RowSpend) -> Candid
             name: session.name.clone(),
             model: session.model.clone().unwrap_or_default(),
             cost_usd: spend.usd,
+            tokens: spend.tokens,
             tokens_per_second: None,
             running_since: None,
             last_activity: session.last_activity,

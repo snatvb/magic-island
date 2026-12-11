@@ -12,6 +12,17 @@ pub(crate) fn ledgered_in(
     now: &str,
     period: Period,
 ) -> IslandSnapshot {
+    ledgered_reads(sessions, ledger, memory, now, period, CacheReads::default())
+}
+
+pub(crate) fn ledgered_reads(
+    sessions: &[Session],
+    ledger: Option<&Ledger>,
+    memory: Memory,
+    now: &str,
+    period: Period,
+    cache_reads: CacheReads,
+) -> IslandSnapshot {
     build_snapshot(
         sessions,
         SnapshotInput {
@@ -24,7 +35,7 @@ pub(crate) fn ledgered_in(
             period,
             ledger,
             memory,
-            cache_reads: CacheReads::default(),
+            cache_reads,
         },
     )
 }

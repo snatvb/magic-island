@@ -6,7 +6,7 @@ use slint::{ModelRc, SharedString};
 
 use crate::RowView;
 
-use super::expanded::speed_amount;
+use super::expanded::{speed_amount, token_amount};
 
 #[cfg(test)]
 mod tests;
@@ -22,9 +22,12 @@ pub struct RowOptions<'a> {
 }
 
 impl RowOptions<'_> {
+    fn hovered(&self, row: &SessionRow, sub: bool) -> bool {
+        !sub && self.hovered_row == Some(row.id.as_str())
+    }
+
     fn share_window_of(&self, row: &SessionRow, sub: bool) -> ShareWindow {
-        let hovered = !sub && self.hovered_row == Some(row.id.as_str());
-        if hovered {
+        if self.hovered(row, sub) {
             self.share_window.other()
         } else {
             self.share_window
@@ -55,11 +58,16 @@ pub fn row_view(
     let timer = row
         .running_since
         .map_or_else(String::new, |since| format_turn(now - since));
+    let cost = if options.hovered(row, sub) {
+        token_amount(row.tokens)
+    } else {
+        format_usd(row.cost_usd)
+    };
     RowView {
         id: row.id.as_str().into(),
         name: row.name.as_str().into(),
         model: row.model.as_str().into(),
-        cost: format_usd(row.cost_usd).as_str().into(),
+        cost: cost.as_str().into(),
         speed: if options.show_speed {
             row.tokens_per_second
                 .map_or_else(String::new, speed_amount)

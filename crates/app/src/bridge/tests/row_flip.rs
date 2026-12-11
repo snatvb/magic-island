@@ -1,5 +1,6 @@
 use super::*;
 use magic_island_core::island::LimitShare;
+use magic_island_core::money::format_usd;
 use magic_island_core::settings::{SHARE_WINDOW, ShareWindow};
 
 const NOW: &str = "2026-11-25T06:20:00Z";
@@ -43,7 +44,7 @@ fn shown_shares(view: &ExpandedView) -> Vec<String> {
 }
 
 #[test]
-fn only_the_hovered_row_shows_the_other_window_and_off_ignores_the_hover() {
+fn only_the_hovered_row_shows_the_other_window_and_off_keeps_shares_empty() {
     let snapshot = two_row_snapshot();
     let week = switches_with(ShareWindow::Week);
     assert_eq!(
@@ -67,7 +68,7 @@ fn only_the_hovered_row_shows_the_other_window_and_off_ignores_the_hover() {
         ["9.2%", "3.0%"]
     );
     let off = switches_with(ShareWindow::Off);
-    assert!(!off.note_row_hover("a", true));
+    assert!(off.note_row_hover("a", true));
     assert_eq!(shown_shares(&off.expanded(&snapshot, utc(NOW))), ["", ""]);
 }
 
@@ -188,4 +189,64 @@ fn a_press_on_a_row_still_drags_the_island() {
         1,
         "the release on the row never reached the drag"
     );
+}
+
+fn costly_row(id: &str, week: f64, five_hour: f64, cost_usd: f64, tokens: u64) -> SessionRow {
+    SessionRow {
+        cost_usd,
+        tokens,
+        limit_share: LimitShare {
+            week: Some(week),
+            five_hour: Some(five_hour),
+        },
+        ..SessionRow::new(Provider::Claude, id)
+    }
+}
+
+fn snapshot_with_rows(rows: Vec<SessionRow>) -> IslandSnapshot {
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
+    snapshot.rows = rows;
+    snapshot
+}
+
+fn shown_costs(view: &ExpandedView) -> Vec<String> {
+    view.rows.iter().map(|row| row.cost.to_string()).collect()
+}
+
+fn two_costly_rows() -> IslandSnapshot {
+    snapshot_with_rows(vec![
+        costly_row("a", 9.24, 41.0, 2.5, 1_234_567),
+        costly_row("b", 3.0, 77.0, 1.5, 4_500),
+    ])
+}
+
+#[test]
+fn an_off_share_hover_swaps_the_cost_and_leaves_both_shares_empty() {
+    let snapshot = two_costly_rows();
+    let off = switches_with(ShareWindow::Off);
+    assert_eq!(
+        shown_costs(&off.expanded(&snapshot, utc(NOW))),
+        [format_usd(2.5), format_usd(1.5)]
+    );
+    assert!(off.note_row_hover("a", true));
+    let shown = off.expanded(&snapshot, utc(NOW));
+    assert_eq!(shown_costs(&shown), ["1.2M", format_usd(1.5).as_str()]);
+    assert_eq!(shown_shares(&shown), ["", ""]);
+    assert!(!off.note_row_hover("a", true));
+    assert!(!off.note_row_hover("b", false));
+    assert!(off.note_row_hover("a", false));
+    assert_eq!(
+        shown_costs(&off.expanded(&snapshot, utc(NOW))),
+        [format_usd(2.5), format_usd(1.5)]
+    );
+}
+
+#[test]
+fn a_hovered_row_shows_tokens_while_its_share_flips() {
+    let snapshot = two_costly_rows();
+    let week = switches_with(ShareWindow::Week);
+    assert!(week.note_row_hover("b", true));
+    let shown = week.expanded(&snapshot, utc(NOW));
+    assert_eq!(shown_shares(&shown), ["9.2%", "77%"]);
+    assert_eq!(shown_costs(&shown), [format_usd(2.5).as_str(), "4.5k"]);
 }

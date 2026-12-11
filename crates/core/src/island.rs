@@ -49,6 +49,7 @@ pub struct SessionRow {
     pub name: String,
     pub model: String,
     pub cost_usd: f64,
+    pub tokens: u64,
     pub tokens_per_second: Option<f64>,
     pub running_since: Option<DateTime<Utc>>,
     pub last_activity: Option<DateTime<Utc>>,
@@ -64,6 +65,7 @@ impl SessionRow {
             name: id.to_string(),
             model: String::new(),
             cost_usd: 0.0,
+            tokens: 0,
             tokens_per_second: None,
             running_since: None,
             last_activity: None,
@@ -228,6 +230,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         speed: windows.row,
         cost: row_cost,
         limit_shares: &limit_shares,
+        cache_reads,
     };
     let mut combined: Option<f64> = None;
     for (root, thread) in visible.iter().zip(&members) {

@@ -41,6 +41,12 @@ thread_local! {
 
 pub(super) type MonthKey = (Provider, String);
 
+#[derive(Clone, Copy, Default)]
+struct SessionSpend {
+    usd: f64,
+    tokens: u64,
+}
+
 pub(super) struct DayRule<'a, Tz: TimeZone> {
     pub(super) sessions: &'a [&'a Session],
     pub(super) ledger: Option<&'a Ledger>,
@@ -74,7 +80,7 @@ impl<'a, Tz: TimeZone> DayRule<'a, Tz> {
 
 pub(super) struct MonthScan {
     complete: bool,
-    costs: BTreeMap<MonthKey, f64>,
+    spends: BTreeMap<MonthKey, SessionSpend>,
     weighted_costs: BTreeMap<MonthKey, f64>,
     ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
     models: Vec<Share>,
@@ -84,7 +90,7 @@ pub(super) struct MonthScan {
 #[derive(Default)]
 struct Tally {
     cache_reads: CacheReads,
-    costs: BTreeMap<MonthKey, f64>,
+    spends: BTreeMap<MonthKey, SessionSpend>,
     weighted_costs: BTreeMap<MonthKey, f64>,
     ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
     models: BTreeMap<String, (f64, u64)>,
@@ -124,10 +130,12 @@ impl Tally {
     fn add_row(&mut self, row: &LedgerRow, prices: &PriceTable) {
         let usd = row_cost(prices, row);
         let tokens = self.cache_reads.tokens(&row.tokens);
-        *self
-            .costs
+        let spend = self
+            .spends
             .entry((row.provider, row.session.clone()))
-            .or_default() += usd;
+            .or_default();
+        spend.usd += usd;
+        spend.tokens += tokens;
         add_share(
             &mut self.models,
             short_model(prices, &row.model),
@@ -177,7 +185,7 @@ impl MonthScan {
         };
         MonthScan {
             complete,
-            costs: tally.costs,
+            spends: tally.spends,
             weighted_costs: tally.weighted_costs,
             ledger_sessions: tally.ledger_sessions,
             models,
@@ -186,7 +194,8 @@ impl MonthScan {
     }
 
     pub(super) fn total_usd(&self) -> Option<f64> {
-        self.complete.then(|| self.costs.values().sum::<f64>())
+        self.complete
+            .then(|| self.spends.values().map(|spend| spend.usd).sum())
     }
 
     pub(super) fn spend_of(&self, session: &Session, shares: &LimitShares<'_>) -> RowSpend {
@@ -195,8 +204,10 @@ impl MonthScan {
 
     fn spend_of_key(&self, key: &MonthKey, shares: &LimitShares<'_>) -> RowSpend {
         let weighted_usd = self.weighted_costs.get(key).copied().unwrap_or(0.0);
+        let spend = self.spends.get(key).copied().unwrap_or_default();
         RowSpend {
-            usd: self.costs.get(key).copied().unwrap_or(0.0),
+            usd: spend.usd,
+            tokens: spend.tokens,
             share: shares.of_spend(key.0, weighted_usd),
         }
     }
