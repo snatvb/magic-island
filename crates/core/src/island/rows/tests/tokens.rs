@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::island::fixtures::{
     OPUS, assistant, dollars, finished, full_ledger, ledgered_reads, link, linked, month_snapshot,
-    prices, push, push_subagent, token_sum, tokens, tz, utc, within,
+    prices, push, push_subagent, running, token_sum, tokens, tz, utc, within,
 };
 use crate::island::rows::*;
 use crate::island::*;
@@ -431,4 +431,22 @@ fn month_rows_keep_their_tokens_per_provider_when_ids_repeat() {
         .expect("the OpenCode dup");
     assert_eq!(claude.tokens, PROCESSED);
     assert_eq!(opencode.tokens, 700);
+}
+
+#[test]
+fn a_running_thread_member_child_row_shows_no_tokens() {
+    let parent = finished("parent", OPUS, utc("2026-11-30T10:00:00Z"), 2);
+    let worker = running("worker", OPUS, utc("2026-11-30T11:59:00Z"), 1);
+    let links = [link(
+        (Provider::Claude, "worker"),
+        (Provider::Claude, "parent"),
+    )];
+    let snapshot = linked(&[parent, worker], &links, "2026-11-30T12:00:00Z");
+    assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+    let children = &snapshot.rows[0].children;
+    assert!(!children.is_empty(), "{children:?}");
+    assert!(
+        children.iter().all(|child| child.tokens == 0),
+        "{children:?}"
+    );
 }
