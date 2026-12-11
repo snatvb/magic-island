@@ -1,6 +1,7 @@
 use super::*;
 use magic_island_core::period::memory_floor;
 use magic_island_core::pricing::PriceTable;
+#[cfg(unix)]
 use std::fs;
 
 const OPUS: &str = "claude-opus-5-5";
