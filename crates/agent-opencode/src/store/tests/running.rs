@@ -34,7 +34,7 @@ fn session_busy_without_idle_is_running() {
     store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
     let session = session(&store, "s1");
     assert_eq!(session.provider(), Provider::OpenCode);
-    assert_eq!(session.turn().running_since(at(10, 5)), Some(at(10, 0)));
+    assert_eq!(session.turn().running_since(at(10, 4)), Some(at(10, 0)));
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn newer_busy_reopens_the_turn_at_its_own_time() {
     ));
     store.apply_session(row("s1", None, None, None, Some(at(10, 10)), None));
     let session = session(&store, "s1");
-    assert_eq!(session.turn().running_since(at(10, 15)), Some(at(10, 10)));
+    assert_eq!(session.turn().running_since(at(10, 14)), Some(at(10, 10)));
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn child_busy_row_keeps_the_parent_running() {
     ));
     store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
     let parent = session(&store, "p1");
-    assert_eq!(parent.running_since(at(10, 5)), Some(at(10, 0)));
+    assert_eq!(parent.running_since(at(10, 4)), Some(at(10, 0)));
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn newer_child_busy_restarts_its_run() {
     ));
     store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 10)), None));
     let parent = session(&store, "p1");
-    assert_eq!(parent.running_since(at(10, 15)), Some(at(10, 10)));
+    assert_eq!(parent.running_since(at(10, 14)), Some(at(10, 10)));
 }
 
 #[test]
@@ -170,9 +170,11 @@ fn child_answers_never_open_the_parents_main_turn() {
 }
 
 #[test]
-fn a_busy_opencode_session_stays_running_through_a_quiet_gap_of_more_than_ten_minutes() {
+fn a_busy_opencode_session_with_a_running_tool_stays_running_through_a_quiet_gap_of_more_than_ten_minutes()
+ {
     let mut store = OpenCodeStore::default();
     store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+    store.apply_activity(tool_runs("s1"));
     store.apply_answer(answer("s1", "a1", "gateway/m", usage(0, 10), 0.1));
     let session = session(&store, "s1");
     assert_eq!(
@@ -186,6 +188,7 @@ fn a_busy_opencode_session_stays_running_through_a_quiet_gap_of_more_than_ten_mi
 fn a_row_and_a_late_answer_in_one_read_leave_the_busy_session_running() {
     let mut store = OpenCodeStore::default();
     store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+    store.apply_activity(tool_runs("s1"));
     store.apply_answer(answer("s1", "a1", "gateway/m", usage(0, 10), 0.1));
     store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
     store.apply_answer(answer("s1", "a2", "gateway/m", usage(0, 10), 0.1));
@@ -204,7 +207,8 @@ fn a_row_and_a_late_answer_in_one_read_leave_the_busy_session_running() {
 }
 
 #[test]
-fn a_busy_child_row_keeps_the_parent_running_through_a_twenty_minute_quiet_gap() {
+fn a_busy_child_row_with_a_running_tool_keeps_the_parent_running_through_a_twenty_minute_quiet_gap()
+{
     let mut store = OpenCodeStore::default();
     store.apply_session(row(
         "p1",
@@ -215,6 +219,7 @@ fn a_busy_child_row_keeps_the_parent_running_through_a_twenty_minute_quiet_gap()
         Some(at(10, 0)),
     ));
     store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 1)), None));
+    store.apply_activity(tool_runs("c1"));
     store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 1)), None));
     let parent = session(&store, "p1");
     assert_eq!(
@@ -238,10 +243,34 @@ fn an_aborted_answer_ends_the_busy_run_until_a_newer_busy() {
     store.apply_session(busy_row);
     let after_same_row = session(&store, "s1").running_since(at(10, 5));
     store.apply_session(row("s1", None, None, None, Some(at(10, 10)), None));
-    let after_newer_busy = session(&store, "s1").running_since(at(10, 15));
+    let after_newer_busy = session(&store, "s1").running_since(at(10, 14));
     assert_eq!(
         (after_abort, after_same_row, after_newer_busy),
         (None, None, Some(at(10, 10)))
     );
     assert_eq!(session(&store, "s1").last_activity(), Some(at(10, 10)));
+}
+
+#[test]
+fn a_busy_run_quiet_past_its_limit_stops_unless_a_tool_runs_and_wakes_on_new_parts() {
+    let quiet = at(10, 0) + crate::QUIET_LIMIT;
+    let cases = [
+        (false, None, None),
+        (false, Some(quiet), Some(at(10, 0))),
+        (true, None, Some(at(10, 0))),
+    ];
+    for (tool_running, new_part, expected) in cases {
+        let mut store = OpenCodeStore::default();
+        store.apply_session(row("s1", None, None, None, Some(at(10, 0)), None));
+        store.apply_activity(OpenCodeActivity {
+            session_id: "s1".to_string(),
+            last_part: new_part,
+            tool_running,
+        });
+        assert_eq!(
+            session(&store, "s1").running_since(quiet + chrono::TimeDelta::seconds(1)),
+            expected,
+            "tool running {tool_running}, new part {new_part:?}"
+        );
+    }
 }

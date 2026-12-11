@@ -51,7 +51,7 @@ fn forget_inactive_keeps_a_parent_with_a_running_child() {
         Some("p1"),
         None,
         None,
-        Some(stamp("2026-11-22T23:55:00.000Z")),
+        Some(stamp("2026-11-22T23:58:00.000Z")),
         None,
     ));
     assert_eq!(

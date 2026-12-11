@@ -2007,7 +2007,7 @@ fn an_opencode_session_going_idle_shows_in_the_snapshot_without_an_event() {
         "2026-11-25T10:00:00Z",
         "2026-11-25T10:00:30Z",
     );
-    let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+    let mut source = opencode_source(&root, &db, "2026-11-25T10:04:00Z");
     source.cold_scan().expect("the scan succeeds");
     let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
 

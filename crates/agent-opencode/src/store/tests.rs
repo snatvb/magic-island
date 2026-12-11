@@ -85,6 +85,14 @@ fn answer(
     }
 }
 
+fn tool_runs(id: &str) -> OpenCodeActivity {
+    OpenCodeActivity {
+        session_id: id.to_string(),
+        last_part: None,
+        tool_running: true,
+    }
+}
+
 fn usage(input: u64, output: u64) -> TokenUsage {
     TokenUsage {
         input,

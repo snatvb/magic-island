@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::Value;
 
 use magic_island_core::pricing::{Speed, TokenUsage};
@@ -8,6 +8,8 @@ use magic_island_core::session::{
     AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals,
 };
 use magic_island_core::turn::TurnEvent;
+
+use crate::{BusyRun, OpenCodeActivity, quiet_limit};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenCodeAnswer {
@@ -130,7 +132,10 @@ fn ended_by_abort(lane: Lane, aborted: DateTime<Utc>) -> Vec<SessionEvent> {
             lane: lane.clone(),
             event: TurnEvent::Close(aborted),
         },
-        SessionEvent::Hold { lane, held: false },
+        SessionEvent::Hold {
+            lane,
+            quiet_limit: None,
+        },
     ]
 }
 
@@ -188,7 +193,16 @@ fn busy_event(lane: &Lane, busy: DateTime<Utc>, restarts: bool) -> SessionEvent 
     }
 }
 
-fn row_events(row: &OpenCodeSessionRow, lane: Lane, restarts: bool) -> Vec<SessionEvent> {
+fn child_lane(child: Option<&str>) -> Lane {
+    child.map_or(Lane::Main, |child| Lane::Child(child.to_string()))
+}
+
+fn row_events(
+    row: &OpenCodeSessionRow,
+    lane: Lane,
+    restarts: bool,
+    quiet_limit: Option<TimeDelta>,
+) -> Vec<SessionEvent> {
     let mut events = vec![SessionEvent::Totals {
         lane: lane.clone(),
         totals: row.totals.clone(),
@@ -211,10 +225,7 @@ fn row_events(row: &OpenCodeSessionRow, lane: Lane, restarts: bool) -> Vec<Sessi
             });
         }
     }
-    events.push(SessionEvent::Hold {
-        lane,
-        held: row_is_busy(row.busy, row.idle),
-    });
+    events.push(SessionEvent::Hold { lane, quiet_limit });
     events
 }
 
@@ -224,6 +235,7 @@ pub struct OpenCodeStore {
     parents: HashMap<String, String>,
     known: HashMap<String, LastRun>,
     aborted: HashMap<String, DateTime<Utc>>,
+    tools_running: HashSet<String>,
 }
 
 impl OpenCodeStore {
@@ -232,6 +244,25 @@ impl OpenCodeStore {
         self.parents.clear();
         self.known.clear();
         self.aborted.clear();
+        self.tools_running.clear();
+    }
+
+    pub fn busy_runs(&self) -> Vec<BusyRun> {
+        let mut runs = Vec::new();
+        for (id, (busy, idle)) in &self.known {
+            let Some(since) = busy.filter(|_| row_is_busy(*busy, *idle)) else {
+                continue;
+            };
+            runs.push(BusyRun {
+                id: id.clone(),
+                since,
+            });
+        }
+        runs
+    }
+
+    fn quiet_limit(&self, id: &str) -> TimeDelta {
+        quiet_limit(self.tools_running.contains(id))
     }
 
     pub(crate) fn is_busy(&self, id: &str) -> bool {
@@ -249,6 +280,7 @@ impl OpenCodeStore {
             .map(|parent| self.resolve_parent(parent));
         let previous = self.known.insert(row.id.clone(), (row.busy, row.idle));
         let restarts = restarts_after(previous, row.busy);
+        let held_for = row_is_busy(row.busy, row.idle).then(|| self.quiet_limit(&row.id));
         let (target, lane) = match parent {
             Some(parent) => {
                 self.adopt_child(&row.id, &parent);
@@ -257,7 +289,7 @@ impl OpenCodeStore {
             None => (row.id.clone(), Lane::Main),
         };
         self.entry(&target)
-            .apply_events(row_events(&row, lane, restarts));
+            .apply_events(row_events(&row, lane, restarts, held_for));
     }
 
     fn adopt_child(&mut self, child_id: &str, parent: &str) {
@@ -284,8 +316,7 @@ impl OpenCodeStore {
         let child = (parent != id).then_some(id.as_str());
         let mut events = answer_events(&answer, child);
         if let Some(aborted) = answer.completed.filter(|_| answer.aborted) {
-            let lane = child.map_or(Lane::Main, |child| Lane::Child(child.to_string()));
-            events.extend(self.end_aborted_run(&id, aborted, lane));
+            events.extend(self.end_aborted_run(&id, aborted, child_lane(child)));
         }
         self.entry(&parent).apply_events(events);
     }
@@ -306,6 +337,32 @@ impl OpenCodeStore {
         }
         run.1 = Some(aborted);
         ended_by_abort(lane, aborted)
+    }
+
+    pub fn apply_activity(&mut self, activity: OpenCodeActivity) {
+        let id = activity.session_id;
+        if activity.tool_running {
+            self.tools_running.insert(id.clone());
+        } else {
+            self.tools_running.remove(&id);
+        }
+        let parent = self.resolve_parent(&id);
+        let child = (parent != id).then_some(id.as_str());
+        let lane = child_lane(child);
+        let mut events = Vec::new();
+        if let Some(last_part) = activity.last_part {
+            events.push(touch(Lane::Main, last_part));
+            if child.is_some() {
+                events.push(touch(lane.clone(), last_part));
+            }
+        }
+        if self.is_busy(&id) {
+            events.push(SessionEvent::Hold {
+                lane,
+                quiet_limit: Some(self.quiet_limit(&id)),
+            });
+        }
+        self.entry(&parent).apply_events(events);
     }
 
     pub fn sessions(&self) -> impl Iterator<Item = &Session> {
@@ -332,6 +389,7 @@ impl OpenCodeStore {
         self.known
             .retain(|id, _| self.sessions.contains_key(id) || self.parents.contains_key(id));
         self.aborted.retain(|id, _| self.known.contains_key(id));
+        self.tools_running.retain(|id| self.known.contains_key(id));
         self.parents.shrink_to_fit();
         self.known.shrink_to_fit();
         self.aborted.shrink_to_fit();

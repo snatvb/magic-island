@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 
 use super::answers::key_hash;
 use super::message::StoredMessage;
@@ -57,7 +57,7 @@ pub enum SessionEvent {
     },
     Hold {
         lane: Lane,
-        held: bool,
+        quiet_limit: Option<TimeDelta>,
     },
     Answer(AnswerRecord),
     ResetLane(Lane),
@@ -97,7 +97,7 @@ impl Session {
             SessionEvent::RestartTurn { lane, at } => {
                 self.side_turns.insert(lane, restarted_turn(at));
             }
-            SessionEvent::Hold { lane, held } => self.lane_turn(&lane).hold(held),
+            SessionEvent::Hold { lane, quiet_limit } => self.lane_turn(&lane).hold(quiet_limit),
             SessionEvent::Answer(answer) => self.store_answer(answer),
             SessionEvent::ResetLane(lane) => self.reset_lane(lane),
         }

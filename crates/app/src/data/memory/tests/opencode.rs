@@ -316,6 +316,18 @@ fn late_opencode_month(name: &str, completed: &str) -> (f64, f64, f64) {
             0,
         ),
     );
+    magic_island_agent_opencode::fixtures::insert_part(
+        &connection,
+        &magic_island_agent_opencode::fixtures::FixturePart {
+            message_id: "m1",
+            session_id: "s1",
+            ordinal: 0,
+            kind: "tool",
+            created: ms(created),
+            updated: ms(created),
+            data: r#"{"type":"tool","state":{"status":"running"}}"#,
+        },
+    );
     let evening = utc("2026-11-30T23:55:00Z");
     let (seconds, clock) = movable_clock(evening);
     let mut source = root

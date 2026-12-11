@@ -11,7 +11,9 @@ use magic_island_core::agent::{
 use magic_island_core::session::{Provider, Session};
 
 use crate::liveness::ProcessProbe;
-use crate::{ChangeStamp, Liveness, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp};
+use crate::{
+    ChangeStamp, Liveness, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp, read_activity,
+};
 
 #[derive(Clone)]
 pub struct OpenCodeSpec {
@@ -174,7 +176,23 @@ impl OpenCodeAgent {
         {
             self.store.apply_answer(answer);
         }
+        self.apply_activity();
         self.liveness.settle(&mut self.store, Instant::now());
+    }
+
+    fn apply_activity(&mut self) {
+        let runs = self.store.busy_runs();
+        if runs.is_empty() {
+            return;
+        }
+        match read_activity(&self.db, &runs) {
+            Ok(activity) => {
+                for session in activity {
+                    self.store.apply_activity(session);
+                }
+            }
+            Err(error) => self.warn_once(&error.to_string()),
+        }
     }
 
     fn warn_once(&mut self, error: &str) {

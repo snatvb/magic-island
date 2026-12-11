@@ -30,6 +30,17 @@ pub fn create_fixture_db(path: &Path, with_account: bool) -> Connection {
                      time_updated integer,
                      data text
                  );
+                 create table session_part (
+                     message_id text not null,
+                     session_id text not null,
+                     ordinal integer not null,
+                     type text not null,
+                     call_id text,
+                     time_created integer not null,
+                     time_updated integer not null,
+                     data text not null,
+                     primary key (message_id, ordinal)
+                 );
                  create index session_message_time_created_idx on session_message (time_created);
                  create index session_message_session_time_created_id_idx on session_message (session_id, time_created, id);",
             )
@@ -126,4 +137,31 @@ pub fn answer_data(
             r#"{{"time":{{"created":{created}}},"model":{{"id":"{model}","providerID":"claude"}},"tokens":{{"input":{input},"output":{output}}}}}"#
         ),
     }
+}
+
+pub struct FixturePart<'a> {
+    pub message_id: &'a str,
+    pub session_id: &'a str,
+    pub ordinal: i64,
+    pub kind: &'a str,
+    pub created: i64,
+    pub updated: i64,
+    pub data: &'a str,
+}
+
+pub fn insert_part(db: &Connection, part: &FixturePart<'_>) {
+    db.execute(
+        "insert into session_part (message_id, session_id, ordinal, type, time_created, time_updated, data)
+             values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            part.message_id,
+            part.session_id,
+            part.ordinal,
+            part.kind,
+            part.created,
+            part.updated,
+            part.data
+        ],
+    )
+    .expect("the part row inserts");
 }

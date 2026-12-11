@@ -38,7 +38,7 @@ fn answer_before_its_session_row_is_kept_and_the_row_fills_the_rest() {
     let session = session(&store, "s1");
     assert_eq!(session.name(), "Fix the build");
     assert_eq!(session.message_count(), 1);
-    assert_eq!(session.turn().running_since(at(10, 5)), Some(at(10, 0)));
+    assert_eq!(session.turn().running_since(at(10, 4)), Some(at(10, 0)));
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn child_first_seen_top_level_keeps_its_run_when_moved_into_parent() {
     store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
     assert_eq!(store.sessions().count(), 1);
     let parent = session(&store, "p1");
-    assert_eq!(parent.running_since(at(10, 5)), Some(at(10, 0)));
+    assert_eq!(parent.running_since(at(10, 4)), Some(at(10, 0)));
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn a_child_moved_into_its_parent_keeps_its_title_and_late_activity() {
     });
     store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
     let parent = session(&store, "p1");
-    let children = parent.running_sub_sessions(at(11, 10));
+    let children = parent.running_sub_sessions(at(11, 9));
     assert_eq!(children.len(), 1);
     assert_eq!(children[0].agent, "c1");
     assert_eq!(children[0].name, "explore");

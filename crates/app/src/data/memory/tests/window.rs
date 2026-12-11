@@ -153,9 +153,9 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     magic_island_agent_opencode::fixtures::insert_session(
         &connection,
         "live",
-        ms("2026-11-30T11:55:00Z"),
-        None,
         ms("2026-11-30T11:56:00Z"),
+        None,
+        ms("2026-11-30T11:57:00Z"),
     );
     drop(connection);
     let (seconds, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
@@ -177,7 +177,7 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     assert_eq!(after.rows.len(), 1, "{:?}", after.rows);
     assert_eq!(
         after.rows[0].running_since,
-        Some(utc("2026-11-30T11:55:00Z")),
+        Some(utc("2026-11-30T11:56:00Z")),
         "the running session must survive the sweep"
     );
 }

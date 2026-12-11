@@ -131,8 +131,8 @@ fn restart_event_replaces_the_open_turn() {
 
 #[test]
 fn hold_event_keeps_the_turn_running() {
-    let cases = [(true, Some(at(0))), (false, None)];
-    for (held, running) in cases {
+    let cases = [(Some(TimeDelta::minutes(60)), Some(at(0))), (None, None)];
+    for (quiet_limit, running) in cases {
         let mut session = fresh();
         session.apply_events([
             SessionEvent::Turn {
@@ -141,7 +141,7 @@ fn hold_event_keeps_the_turn_running() {
             },
             SessionEvent::Hold {
                 lane: Lane::Main,
-                held,
+                quiet_limit,
             },
         ]);
         assert_eq!(session.running_since(at(30)), running);
