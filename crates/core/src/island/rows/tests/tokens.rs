@@ -10,7 +10,9 @@ use crate::ledger::{LedgerDay, LedgerRow, LedgerSession};
 use crate::period::Period;
 use crate::pricing::{Speed, TokenUsage};
 use crate::session::script::{Reply, Script, Step};
+use crate::session::{Lane, SessionEvent};
 use crate::settings::{CacheReads, ShareWindow};
+use crate::turn::TurnEvent;
 
 const WORK: u64 = 10_500;
 const PROCESSED: u64 = 1_010_500;
@@ -449,4 +451,41 @@ fn a_running_thread_member_child_row_shows_no_tokens() {
         children.iter().all(|child| child.tokens == 0),
         "{children:?}"
     );
+}
+
+#[test]
+fn a_busy_opencode_sub_session_child_row_shows_no_tokens() {
+    let now = utc("2026-12-02T12:00:00Z");
+    let mut session = Session::new(Provider::OpenCode, "ses_main".to_string());
+    let mut script = Script::default();
+    push(
+        &mut session,
+        &mut script,
+        [
+            Step::Prompt {
+                at: now - TimeDelta::minutes(2),
+            },
+            answer(
+                now - TimeDelta::seconds(10),
+                "msg_1",
+                tokens(500, 0, 1_000_000, 5_000, 5_000),
+            ),
+        ],
+    );
+    session.apply_event(SessionEvent::Turn {
+        lane: Lane::Child("ses_c1".to_string()),
+        event: TurnEvent::Open(now - TimeDelta::seconds(40)),
+    });
+    let snapshot = snapshot_reads(
+        &[session],
+        "2026-12-02T12:00:00Z",
+        Period::Today,
+        CacheReads::Counted,
+        ShareWindow::Off,
+    );
+    assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
+    let children = &snapshot.rows[0].children;
+    assert_eq!(children.len(), 1, "{children:?}");
+    assert_eq!(children[0].id, "ses_main/ses_c1");
+    assert_eq!(children[0].tokens, 0);
 }
