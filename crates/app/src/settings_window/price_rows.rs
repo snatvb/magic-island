@@ -15,33 +15,44 @@ const SYNTHETIC: &str = "<synthetic>";
 const NO_PRICE: &str = "—";
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    BuiltIn,
+    Custom { origin: Option<String> },
+    Linked { target: String },
+}
+
+impl Source {
+    pub fn origin(&self) -> Option<&str> {
+        match self {
+            Source::BuiltIn => None,
+            Source::Custom { origin } => origin.as_deref(),
+            Source::Linked { target } => Some(target),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct PriceRow {
     pub model: String,
+    pub source: Source,
     pub builtin: String,
     pub unpriced: bool,
     pub priced_by_agent: bool,
-    pub custom: bool,
     pub added: bool,
     pub removable: bool,
     pub fields: [String; FIELDS],
     pub long_context: bool,
     pub tier_threshold: String,
     pub tier_fields: [String; FIELDS],
-    pub based_on: Option<String>,
-    pub linked: bool,
-    pub link_broken: bool,
-    pub target_line: String,
     pub based_options: Vec<String>,
 }
 
-struct RowContext<'a> {
-    table: &'a PriceTable,
-    resolving: &'a PriceTable,
-    overrides: &'a BTreeMap<String, PriceOverride>,
-    unpriced: &'a BTreeSet<String>,
-    reported: &'a BTreeSet<String>,
-    models_seen: &'a BTreeSet<String>,
-    snapshot_arrived: bool,
+pub(super) struct RowContext<'a> {
+    pub table: &'a PriceTable,
+    pub resolving: &'a PriceTable,
+    pub reported: &'a BTreeSet<String>,
+    pub models_seen: &'a BTreeSet<String>,
+    pub snapshot_arrived: bool,
 }
 
 #[cfg(test)]
@@ -49,17 +60,15 @@ pub fn price_rows(
     models_seen: &BTreeSet<String>,
     overrides: &BTreeMap<String, PriceOverride>,
     table: &PriceTable,
-    unpriced: &BTreeSet<String>,
     reported: &BTreeSet<String>,
 ) -> Vec<PriceRow> {
-    price_rows_with_snapshot(models_seen, overrides, table, unpriced, reported, true)
+    price_rows_with_snapshot(models_seen, overrides, table, reported, true)
 }
 
 pub fn price_rows_with_snapshot(
     models_seen: &BTreeSet<String>,
     overrides: &BTreeMap<String, PriceOverride>,
     table: &PriceTable,
-    unpriced: &BTreeSet<String>,
     reported: &BTreeSet<String>,
     snapshot_arrived: bool,
 ) -> Vec<PriceRow> {
@@ -68,8 +77,6 @@ pub fn price_rows_with_snapshot(
     let context = RowContext {
         table,
         resolving: &resolving,
-        overrides,
-        unpriced,
         reported,
         models_seen,
         snapshot_arrived,
@@ -81,94 +88,29 @@ pub fn price_rows_with_snapshot(
         .collect();
     let mut rows: Vec<PriceRow> = models
         .into_iter()
-        .map(|model| build_row(model, &context))
+        .map(|model| build_row(model, overrides.get(model), &context))
         .collect();
     rows.sort_by_key(|row| !row.unpriced);
     refresh_based_options(&mut rows, table, &resolving);
     rows
 }
 
-fn build_row(model: &str, context: &RowContext<'_>) -> PriceRow {
-    let removable = context.snapshot_arrived && !context.models_seen.contains(model);
-    match context.overrides.get(model) {
-        Some(PriceOverride::Linked { model: target }) => {
-            let target_lookup = context.resolving.lookup(target, &TokenUsage::default());
-            let base = context.resolving.base_price(target);
-            let (long_context, tier_threshold, tier_fields) = linked_tier(base.as_ref());
-            PriceRow {
-                model: model.to_string(),
-                builtin: linked_text(target, &target_lookup, base.as_ref()),
-                unpriced: false,
-                priced_by_agent: false,
-                custom: true,
-                added: false,
-                removable,
-                fields: base
-                    .as_ref()
-                    .map(price_texts)
-                    .unwrap_or_else(|| ["0"; FIELDS].map(str::to_string)),
-                long_context,
-                tier_threshold,
-                tier_fields,
-                based_on: Some(target.clone()),
-                linked: true,
-                link_broken: matches!(target_lookup, PriceLookup::Unknown),
-                target_line: target_line(&target_lookup, base.as_ref()),
-                based_options: Vec::new(),
-            }
-        }
-        Some(PriceOverride::Custom { price, based_on }) => {
-            let builtin_tier = context.table.builtin_tier(model);
-            let (long_context, tier_threshold, tier_fields) =
-                match price.long_context.as_deref().or(builtin_tier.as_ref()) {
-                    Some(tier) => {
-                        let (threshold, fields) = tier_texts(tier);
-                        (price.long_context.is_some(), threshold, fields)
-                    }
-                    None => {
-                        let (threshold, fields) = untiered_texts();
-                        (builtin_tier.is_some(), threshold, fields)
-                    }
-                };
-            let (link_broken, target_line) = match based_on.as_deref() {
-                Some(target) => {
-                    let lookup = context.resolving.lookup(target, &TokenUsage::default());
-                    let base = context.resolving.base_price(target);
-                    (
-                        matches!(lookup, PriceLookup::Unknown),
-                        target_line(&lookup, base.as_ref()),
-                    )
-                }
-                None => (false, String::new()),
-            };
-            PriceRow {
-                model: model.to_string(),
-                builtin: own_price_text(price),
-                unpriced: false,
-                priced_by_agent: false,
-                custom: true,
-                added: false,
-                removable,
-                fields: price_texts(price),
-                long_context,
-                tier_threshold,
-                tier_fields,
-                based_on: based_on.clone(),
-                linked: false,
-                link_broken,
-                target_line,
-                based_options: Vec::new(),
-            }
-        }
-        None => plain_row(model, context, removable),
-    }
+struct Parts {
+    builtin: String,
+    fields: [String; FIELDS],
+    long_context: bool,
+    tier_threshold: String,
+    tier_fields: [String; FIELDS],
 }
 
-fn plain_row(model: &str, context: &RowContext<'_>, removable: bool) -> PriceRow {
+fn built_in_parts(model: &str, priced_by_agent: bool, context: &RowContext<'_>) -> Parts {
     let lookup = context.table.builtin_lookup(model);
-    let priced_by_agent =
-        matches!(lookup, PriceLookup::Unknown) && context.reported.contains(model);
-    let builtin_fields = match &lookup {
+    let builtin = if priced_by_agent {
+        PRICED_BY_AGENT.to_string()
+    } else {
+        builtin_text(context.table, model, &lookup)
+    };
+    let fields = match &lookup {
         PriceLookup::Priced { price, .. } => price_texts(price),
         _ => ["0"; FIELDS].map(str::to_string),
     };
@@ -177,34 +119,51 @@ fn plain_row(model: &str, context: &RowContext<'_>, removable: bool) -> PriceRow
         .as_ref()
         .map(tier_texts)
         .unwrap_or_else(untiered_texts);
-    PriceRow {
-        model: model.to_string(),
-        builtin: if priced_by_agent {
-            PRICED_BY_AGENT.to_string()
-        } else {
-            builtin_text(context.table, model, &lookup)
-        },
-        unpriced: matches!(lookup, PriceLookup::Unknown)
-            && !priced_by_agent
-            && context.unpriced.contains(model),
-        priced_by_agent,
-        custom: false,
-        added: false,
-        removable,
-        fields: builtin_fields,
+    Parts {
+        builtin,
+        fields,
         long_context: builtin_tier.is_some(),
         tier_threshold,
         tier_fields,
-        based_on: None,
-        linked: false,
-        link_broken: false,
-        target_line: String::new(),
-        based_options: Vec::new(),
     }
 }
 
-fn linked_tier(base: Option<&ModelPrice>) -> (bool, String, [String; FIELDS]) {
-    match base.and_then(|price| price.long_context.as_deref()) {
+fn custom_parts(model: &str, price: &ModelPrice, context: &RowContext<'_>) -> Parts {
+    let builtin = own_price_text(price);
+    let fields = price_texts(price);
+    let builtin_tier = context.table.builtin_tier(model);
+    let (long_context, tier_threshold, tier_fields) =
+        match price.long_context.as_deref().or(builtin_tier.as_ref()) {
+            Some(tier) => {
+                let (threshold, fields) = tier_texts(tier);
+                (price.long_context.is_some(), threshold, fields)
+            }
+            None => {
+                let (threshold, fields) = untiered_texts();
+                (builtin_tier.is_some(), threshold, fields)
+            }
+        };
+    Parts {
+        builtin,
+        fields,
+        long_context,
+        tier_threshold,
+        tier_fields,
+    }
+}
+
+fn linked_parts(target: &str, context: &RowContext<'_>) -> Parts {
+    let lookup = context.resolving.lookup(target, &TokenUsage::default());
+    let base = context.resolving.base_price(target);
+    let builtin = linked_text(target, &lookup, base.as_ref());
+    let fields = base
+        .as_ref()
+        .map(price_texts)
+        .unwrap_or_else(|| ["0"; FIELDS].map(str::to_string));
+    let (long_context, tier_threshold, tier_fields) = match base
+        .as_ref()
+        .and_then(|price| price.long_context.as_deref())
+    {
         Some(tier) => {
             let (threshold, fields) = tier_texts(tier);
             (true, threshold, fields)
@@ -213,48 +172,87 @@ fn linked_tier(base: Option<&ModelPrice>) -> (bool, String, [String; FIELDS]) {
             let (threshold, fields) = untiered_texts();
             (false, threshold, fields)
         }
+    };
+    Parts {
+        builtin,
+        fields,
+        long_context,
+        tier_threshold,
+        tier_fields,
     }
 }
 
-pub(super) fn apply_link(row: &mut PriceRow, target: &str, resolving: &PriceTable) {
-    let target_lookup = resolving.lookup(target, &TokenUsage::default());
-    let base = resolving.base_price(target);
-    row.builtin = linked_text(target, &target_lookup, base.as_ref());
-    row.fields = base
-        .as_ref()
-        .map(price_texts)
-        .unwrap_or_else(|| ["0"; FIELDS].map(str::to_string));
-    let (long_context, tier_threshold, tier_fields) = linked_tier(base.as_ref());
-    row.long_context = long_context;
-    row.tier_threshold = tier_threshold;
-    row.tier_fields = tier_fields;
-    row.based_on = Some(target.to_string());
-    row.linked = true;
-    row.custom = true;
-    row.link_broken = matches!(target_lookup, PriceLookup::Unknown);
-    row.target_line = target_line(&target_lookup, base.as_ref());
-    row.unpriced = false;
-    row.priced_by_agent = false;
+fn has_no_price(model: &str, entry: Option<&PriceOverride>, context: &RowContext<'_>) -> bool {
+    let no_price_yet = match entry {
+        None => true,
+        Some(PriceOverride::Custom { .. }) => false,
+        Some(PriceOverride::Linked { model: target }) => matches!(
+            context.resolving.lookup(target, &TokenUsage::default()),
+            PriceLookup::Unknown
+        ),
+    };
+    no_price_yet
+        && matches!(context.table.builtin_lookup(model), PriceLookup::Unknown)
+        && !context.reported.contains(model)
 }
 
-pub(super) fn apply_builtin(row: &mut PriceRow, table: &PriceTable) {
-    let lookup = table.builtin_lookup(&row.model);
-    row.fields = match &lookup {
-        PriceLookup::Priced { price, .. } => price_texts(price),
-        _ => ["0"; FIELDS].map(str::to_string),
+pub(super) fn build_row(
+    model: &str,
+    entry: Option<&PriceOverride>,
+    context: &RowContext<'_>,
+) -> PriceRow {
+    let removable = context.snapshot_arrived && !context.models_seen.contains(model);
+    let priced_by_agent = entry.is_none()
+        && matches!(context.table.builtin_lookup(model), PriceLookup::Unknown)
+        && context.reported.contains(model);
+    let unpriced = has_no_price(model, entry, context);
+    let (source, parts) = match entry {
+        None => (
+            Source::BuiltIn,
+            built_in_parts(model, priced_by_agent, context),
+        ),
+        Some(PriceOverride::Custom { price, based_on }) => (
+            Source::Custom {
+                origin: based_on.clone(),
+            },
+            custom_parts(model, price, context),
+        ),
+        Some(PriceOverride::Linked { model: target }) => (
+            Source::Linked {
+                target: target.clone(),
+            },
+            linked_parts(target, context),
+        ),
     };
-    let builtin_tier = table.builtin_tier(&row.model);
-    let (tier_threshold, tier_fields) = builtin_tier
-        .as_ref()
-        .map(tier_texts)
-        .unwrap_or_else(untiered_texts);
-    row.long_context = builtin_tier.is_some();
-    row.tier_threshold = tier_threshold;
-    row.tier_fields = tier_fields;
-    row.based_on = None;
-    row.linked = false;
-    row.link_broken = false;
-    row.target_line = String::new();
+    PriceRow {
+        model: model.to_string(),
+        source,
+        builtin: parts.builtin,
+        unpriced,
+        priced_by_agent,
+        added: false,
+        removable,
+        fields: parts.fields,
+        long_context: parts.long_context,
+        tier_threshold: parts.tier_threshold,
+        tier_fields: parts.tier_fields,
+        based_options: Vec::new(),
+    }
+}
+
+pub(super) fn apply_link(row: &mut PriceRow, target: &str, context: &RowContext<'_>) {
+    let entry = PriceOverride::Linked {
+        model: target.to_string(),
+    };
+    let mut fresh = build_row(&row.model, Some(&entry), context);
+    fresh.added = row.added;
+    *row = fresh;
+}
+
+pub(super) fn apply_builtin(row: &mut PriceRow, context: &RowContext<'_>) {
+    let mut fresh = build_row(&row.model, None, context);
+    fresh.added = row.added;
+    *row = fresh;
 }
 
 pub(super) fn new_model_row(
@@ -269,39 +267,25 @@ pub(super) fn new_model_row(
     if existing.iter().any(|row| row.model == model) {
         return Err(format!("{model} is already in the list"));
     }
-    let lookup = table.builtin_lookup(model);
-    let fields = match &lookup {
-        PriceLookup::Priced { price, .. } => price_texts(price),
-        _ => ["0"; FIELDS].map(str::to_string),
+    let empty = BTreeSet::new();
+    let context = RowContext {
+        table,
+        resolving: table,
+        reported: &empty,
+        models_seen: &empty,
+        snapshot_arrived: false,
     };
-    let (tier_threshold, tier_fields) = table
-        .builtin_tier(model)
-        .map(|tier| tier_texts(&tier))
-        .unwrap_or_else(untiered_texts);
-    Ok(PriceRow {
-        model: model.to_string(),
-        builtin: builtin_text(table, model, &lookup),
-        unpriced: matches!(lookup, PriceLookup::Unknown),
-        priced_by_agent: false,
-        custom: true,
-        added: true,
-        removable: true,
-        fields,
-        long_context: false,
-        tier_threshold,
-        tier_fields,
-        based_on: None,
-        linked: false,
-        link_broken: false,
-        target_line: String::new(),
-        based_options: vec!["None".to_string()],
-    })
+    let mut row = build_row(model, None, &context);
+    row.source = Source::Custom { origin: None };
+    row.added = true;
+    row.removable = true;
+    Ok(row)
 }
 
 pub fn refresh_based_options(rows: &mut [PriceRow], table: &PriceTable, resolving: &PriceTable) {
     let offered = offered_models(rows, table, resolving);
     for row in rows.iter_mut() {
-        row.based_options = options_for(&row.model, row.based_on.as_deref(), &offered);
+        row.based_options = options_for(&row.model, row.source.origin(), &offered);
     }
 }
 
@@ -325,15 +309,13 @@ fn offered_models(
     offered
 }
 
-fn options_for(own: &str, based_on: Option<&str>, offered: &BTreeSet<String>) -> Vec<String> {
-    let mut options = vec!["None".to_string()];
-    options.extend(
-        offered
-            .iter()
-            .filter(|model| model.as_str() != own)
-            .cloned(),
-    );
-    if let Some(target) = based_on {
+fn options_for(own: &str, target: Option<&str>, offered: &BTreeSet<String>) -> Vec<String> {
+    let mut options: Vec<String> = offered
+        .iter()
+        .filter(|model| model.as_str() != own)
+        .cloned()
+        .collect();
+    if let Some(target) = target {
         let target = target.to_string();
         if !options.contains(&target) {
             options.push(target);
@@ -351,8 +333,27 @@ fn texts(values: &[String]) -> ModelRc<SharedString> {
     )))
 }
 
-fn target_options(row: &PriceRow) -> Vec<String> {
-    row.based_options.iter().skip(1).cloned().collect()
+fn link_broken(source: &Source, resolving: &PriceTable) -> bool {
+    match source {
+        Source::Linked { target } => {
+            matches!(
+                resolving.lookup(target, &TokenUsage::default()),
+                PriceLookup::Unknown
+            )
+        }
+        _ => false,
+    }
+}
+
+fn target_text(source: &Source, resolving: &PriceTable) -> String {
+    match source {
+        Source::Linked { target } => {
+            let lookup = resolving.lookup(target, &TokenUsage::default());
+            let base = resolving.base_price(target);
+            target_line(&lookup, base.as_ref())
+        }
+        _ => String::new(),
+    }
 }
 
 fn builtin_view_text(row: &PriceRow, table: &PriceTable) -> String {
@@ -362,46 +363,40 @@ fn builtin_view_text(row: &PriceRow, table: &PriceTable) -> String {
     builtin_text(table, &row.model, &table.builtin_lookup(&row.model))
 }
 
-fn price_column(row: &PriceRow, index: usize) -> String {
-    if row.unpriced || row.priced_by_agent || row.link_broken {
+fn price_column(row: &PriceRow, broken: bool, index: usize) -> String {
+    if row.unpriced || row.priced_by_agent || broken {
         return NO_PRICE.to_string();
     }
     row.fields[index].clone()
 }
 
-fn tag_and_tone(row: &PriceRow, table: &PriceTable) -> (String, TagTone) {
-    if row.linked {
-        let target = row.based_on.as_deref().unwrap_or_default();
-        let text = format!("= {target}");
-        let tone = if row.link_broken {
-            TagTone::Warn
-        } else {
-            TagTone::Link
-        };
-        return (text, tone);
+fn tag_and_tone(row: &PriceRow, broken: bool, table: &PriceTable) -> (String, TagTone) {
+    match &row.source {
+        Source::Linked { target } => {
+            let tone = if broken { TagTone::Warn } else { TagTone::Link };
+            (format!("= {target}"), tone)
+        }
+        Source::Custom { .. } => ("custom".to_string(), TagTone::Own),
+        Source::BuiltIn => {
+            if row.priced_by_agent {
+                return ("agent".to_string(), TagTone::Plain);
+            }
+            if row.unpriced {
+                return ("no price".to_string(), TagTone::Warn);
+            }
+            if matches!(table.builtin_lookup(&row.model), PriceLookup::Free) {
+                return ("free".to_string(), TagTone::Plain);
+            }
+            ("built-in".to_string(), TagTone::Plain)
+        }
     }
-    if row.custom {
-        return ("custom".to_string(), TagTone::Own);
-    }
-    if row.priced_by_agent {
-        return ("agent".to_string(), TagTone::Plain);
-    }
-    if row.unpriced {
-        return ("no price".to_string(), TagTone::Warn);
-    }
-    if matches!(table.builtin_lookup(&row.model), PriceLookup::Free) {
-        return ("free".to_string(), TagTone::Plain);
-    }
-    ("built-in".to_string(), TagTone::Plain)
 }
 
-fn source_of(row: &PriceRow) -> ViewSource {
-    if row.linked {
-        ViewSource::SameAs
-    } else if row.custom {
-        ViewSource::Custom
-    } else {
-        ViewSource::BuiltIn
+fn view_source(source: &Source) -> ViewSource {
+    match source {
+        Source::BuiltIn => ViewSource::BuiltIn,
+        Source::Custom { .. } => ViewSource::Custom,
+        Source::Linked { .. } => ViewSource::SameAs,
     }
 }
 
@@ -410,28 +405,35 @@ pub(super) fn row_view(
     error: &str,
     open: bool,
     table: &PriceTable,
+    resolving: &PriceTable,
 ) -> PriceRowView {
-    let options = target_options(row);
+    let options = row.based_options.clone();
     let selected = row
-        .based_on
-        .as_deref()
+        .source
+        .origin()
         .and_then(|target| options.iter().position(|option| option == target))
         .unwrap_or(0);
-    let (tag, tag_tone) = tag_and_tone(row, table);
-    let origin_text = row.based_on.as_deref().map(origin_text).unwrap_or_default();
+    let broken = link_broken(&row.source, resolving);
+    let (tag, tag_tone) = tag_and_tone(row, broken, table);
+    let origin_text = match &row.source {
+        Source::Custom {
+            origin: Some(target),
+        } => origin_text(target),
+        _ => String::new(),
+    };
     PriceRowView {
         model: row.model.as_str().into(),
         open,
-        source: source_of(row),
-        input_price: price_column(row, 0).into(),
-        output_price: price_column(row, 1).into(),
+        source: view_source(&row.source),
+        input_price: price_column(row, broken, 0).into(),
+        output_price: price_column(row, broken, 1).into(),
         tag: tag.into(),
         tag_tone,
         builtin_text: builtin_view_text(row, table).into(),
         target_options: texts(&options),
         target_selected: selected as i32,
-        target_text: row.target_line.as_str().into(),
-        origin: row.based_on.is_some(),
+        target_text: target_text(&row.source, resolving).into(),
+        origin: matches!(row.source, Source::Custom { origin: Some(_) }),
         origin_text: origin_text.into(),
         fields: texts(&row.fields),
         long_context: row.long_context,

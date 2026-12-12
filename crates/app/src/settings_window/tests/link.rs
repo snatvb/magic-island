@@ -8,8 +8,12 @@ fn a_linked_row_shows_its_targets_price_and_a_link_tag() {
     panel.rebuild();
     let index = row_of(&panel, "m");
     let row = panel.rows.borrow()[index].clone();
-    assert!(row.linked);
-    assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(
+        row.source,
+        Source::Linked {
+            target: "claude-opus-5-5".to_string()
+        }
+    );
     assert_eq!(row.fields, ["4", "20", "0.2", "5", "8"]);
     assert_eq!(
         row.builtin,
@@ -46,7 +50,12 @@ fn a_linked_row_to_a_free_model_says_free() {
     let index = row_of(&panel, "m");
     let row = panel.rows.borrow()[index].clone();
     assert_eq!(row.builtin, "Same as <synthetic>: Free");
-    assert!(row.linked);
+    assert_eq!(
+        row.source,
+        Source::Linked {
+            target: "<synthetic>".to_string()
+        }
+    );
 }
 
 #[test]
@@ -61,7 +70,12 @@ fn a_linked_row_to_a_model_with_no_price_says_so() {
         row.builtin,
         "Same as gone-model: no price found, counted as $0"
     );
-    assert!(row.linked);
+    assert_eq!(
+        row.source,
+        Source::Linked {
+            target: "gone-model".to_string()
+        }
+    );
     let view = panel.views.row_data(index).unwrap();
     assert_eq!(view.tag.to_string(), "= gone-model");
     assert_eq!(view.tag_tone, TagTone::Warn);
@@ -78,8 +92,12 @@ fn editing_a_linked_row_breaks_the_link_into_a_copy() {
     panel.pending.stop();
     panel.autosave();
     let row = panel.rows.borrow()[index].clone();
-    assert!(!row.linked);
-    assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(
+        row.source,
+        Source::Custom {
+            origin: Some("claude-opus-5-5".to_string())
+        }
+    );
     assert_eq!(row.fields[0], "5");
     let view = panel.views.row_data(index).unwrap();
     assert_eq!(view.tag.to_string(), "custom");
@@ -106,7 +124,12 @@ fn relink_makes_a_broken_copy_linked_again_and_drops_the_edits() {
     panel.autosave();
     panel.relink(index as i32);
     let row = panel.rows.borrow()[index].clone();
-    assert!(row.linked);
+    assert_eq!(
+        row.source,
+        Source::Linked {
+            target: "claude-opus-5-5".to_string()
+        }
+    );
     assert_eq!(row.fields[0], "4");
     assert_eq!(
         prices_on_disk(&path)["m"],
@@ -132,10 +155,14 @@ fn picking_a_model_on_an_added_row_saves_same_as_immediately() {
         .iter()
         .position(|option| option == "claude-opus-5-5")
         .expect("opus is offered");
-    panel.target_chosen(index as i32, (choice - 1) as i32);
+    panel.target_chosen(index as i32, choice as i32);
     let row = panel.rows.borrow()[index].clone();
-    assert!(row.linked);
-    assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(
+        row.source,
+        Source::Linked {
+            target: "claude-opus-5-5".to_string()
+        }
+    );
     assert_eq!(row.fields[0], "4");
     assert_eq!(
         prices_on_disk(&path)["gateway/team-model"],
@@ -154,10 +181,14 @@ fn segmenting_custom_on_a_linked_row_keeps_the_numbers_and_the_origin() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
-    panel.choose_source(index as i32, 1);
+    panel.choose_source(index as i32, PriceSource::Custom);
     let row = panel.rows.borrow()[index].clone();
-    assert!(!row.linked);
-    assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(
+        row.source,
+        Source::Custom {
+            origin: Some("claude-opus-5-5".to_string())
+        }
+    );
     assert_eq!(row.fields[0], "4");
     let view = panel.views.row_data(index).unwrap();
     assert_eq!(view.tag.to_string(), "custom");
@@ -178,12 +209,11 @@ fn switching_my_price_off_and_on_while_linked_starts_fresh_without_a_link() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
-    panel.choose_source(index as i32, 0);
+    panel.choose_source(index as i32, PriceSource::BuiltIn);
     assert!(!prices_on_disk(&path).contains_key("m"));
-    panel.choose_source(index as i32, 1);
+    panel.choose_source(index as i32, PriceSource::Custom);
     let row = panel.rows.borrow()[index].clone();
-    assert!(!row.linked);
-    assert_eq!(row.based_on, None);
+    assert_eq!(row.source, Source::Custom { origin: None });
     assert_eq!(row.fields, ["0"; FIELDS]);
     let view = panel.views.row_data(index).unwrap();
     assert_eq!(view.tag.to_string(), "custom");
@@ -257,5 +287,42 @@ fn changing_a_linked_models_price_refreshes_the_linked_row() {
     assert_eq!(
         panel.rows.borrow()[m].builtin,
         "Same as x: $9 input · $2 output"
+    );
+}
+
+fn view_options(panel: &SettingsPanel, model: &str) -> Vec<String> {
+    panel
+        .views
+        .row_data(row_of(panel, model))
+        .unwrap()
+        .target_options
+        .iter()
+        .map(|text| text.to_string())
+        .collect()
+}
+
+#[test]
+fn dropdown_view_matches_the_picked_target_after_a_removal() {
+    let scratch = Scratch::new("stale-options");
+    let path = scratch.file(
+        "[prices.\"aaa-local\"]\ninput = 1.0\n\n[prices.\"zzz\"]\nsame_as = \"claude-opus-5-5\"\n",
+    );
+    let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
+    panel.rebuild();
+    assert_eq!(view_options(&panel, "zzz")[0], "aaa-local");
+    let aaa = row_of(&panel, "aaa-local");
+    panel.remove_model(aaa as i32);
+    let shown = view_options(&panel, "zzz");
+    let pick = shown
+        .iter()
+        .position(|option| option == "claude-haiku-5-5")
+        .expect("haiku is offered");
+    let zzz = row_of(&panel, "zzz");
+    panel.target_chosen(zzz as i32, pick as i32);
+    assert_eq!(
+        prices_on_disk(&path)["zzz"],
+        PriceOverride::Linked {
+            model: "claude-haiku-5-5".to_string()
+        }
     );
 }

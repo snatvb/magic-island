@@ -2610,7 +2610,6 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
         &snapshot.models_seen,
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &snapshot.unpriced_models,
         &snapshot.reported_models,
     );
     let label = |model: &str| {
@@ -2674,7 +2673,6 @@ fn a_model_priced_only_in_the_session_totals_is_labelled_priced_by_the_agent() {
         &snapshot.models_seen,
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &snapshot.unpriced_models,
         &snapshot.reported_models,
     );
     let agent = "Priced by the agent that ran it";

@@ -21,7 +21,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("m", 0, "5");
-                case.expect_disk("m", &custb(5.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.expect_disk("m", &custb(price(5.0, 20.0, 0.2, 5.0, 8.0), OPUS));
                 case.expect_tag("m", "custom");
                 case.expect_tone("m", TagTone::Own);
                 case.expect_relink("m", true);
@@ -35,7 +35,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("m", 4, "10");
-                case.expect_disk("m", &custb(4.0, 20.0, 0.2, 5.0, 10.0, OPUS));
+                case.expect_disk("m", &custb(price(4.0, 20.0, 0.2, 5.0, 10.0), OPUS));
             },
         },
         Cell {
@@ -44,7 +44,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("m", 0, "abc");
-                case.expect_disk("m", &custb(4.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.expect_disk("m", &custb(price(4.0, 20.0, 0.2, 5.0, 8.0), OPUS));
                 case.expect_tag("m", "custom");
                 case.expect_tone("m", TagTone::Own);
                 case.expect_relink("m", true);
@@ -62,7 +62,7 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.edit("m", 4, "10");
                 case.edit("m", 0, "abc");
-                case.expect_disk("m", &custb(4.0, 20.0, 0.2, 5.0, 10.0, OPUS));
+                case.expect_disk("m", &custb(price(4.0, 20.0, 0.2, 5.0, 10.0), OPUS));
                 case.expect_error(
                     "m",
                     "Input: not a number; the last valid price stays in use",
@@ -86,7 +86,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.panel.tier_toggle(case.index("m") as i32, false);
-                case.expect_disk("m", &custb(0.1, 0.5, 0.01, 0.125, 0.2, HAIKU));
+                case.expect_disk("m", &custb(price(0.1, 0.5, 0.01, 0.125, 0.2), HAIKU));
             },
         },
         Cell {
@@ -112,7 +112,7 @@ pub(super) fn cells() -> Vec<Cell> {
             file: LINKED_OPUS,
             models: &["m"],
             run: |case| {
-                case.source("m", 0);
+                case.source("m", PriceSource::BuiltIn);
                 case.expect_disk_gone("m");
                 case.expect_source("m", PriceSource::BuiltIn);
             },
@@ -122,8 +122,8 @@ pub(super) fn cells() -> Vec<Cell> {
             file: LINKED_OPUS,
             models: &["m"],
             run: |case| {
-                case.source("m", 0);
-                case.source("m", 1);
+                case.source("m", PriceSource::BuiltIn);
+                case.source("m", PriceSource::Custom);
                 case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_tag("m", "custom");
@@ -135,8 +135,8 @@ pub(super) fn cells() -> Vec<Cell> {
             file: COPY_OPUS,
             models: &["m"],
             run: |case| {
-                case.source("m", 0);
-                case.source("m", 1);
+                case.source("m", PriceSource::BuiltIn);
+                case.source("m", PriceSource::Custom);
                 case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_tag("m", "custom");
@@ -148,8 +148,8 @@ pub(super) fn cells() -> Vec<Cell> {
             file: LINKED_OPUS,
             models: &["m"],
             run: |case| {
-                case.source("m", 1);
-                case.expect_disk("m", &custb(4.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.source("m", PriceSource::Custom);
+                case.expect_disk("m", &custb(price(4.0, 20.0, 0.2, 5.0, 8.0), OPUS));
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_relink("m", true);
             },
@@ -223,8 +223,8 @@ pub(super) fn cells() -> Vec<Cell> {
             file: COPY_OPUS,
             models: &["m"],
             run: |case| {
-                case.source("m", 1);
-                case.expect_disk("m", &custb(5.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.source("m", PriceSource::Custom);
+                case.expect_disk("m", &custb(price(5.0, 20.0, 0.2, 5.0, 8.0), OPUS));
                 case.expect_tag("m", "custom");
                 case.expect_relink("m", true);
             },
@@ -235,7 +235,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("m", 0, "abc");
-                case.expect_disk("m", &custb(5.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.expect_disk("m", &custb(price(5.0, 20.0, 0.2, 5.0, 8.0), OPUS));
                 case.expect_error(
                     "m",
                     "Input: not a number; the last valid price stays in use",
@@ -271,7 +271,7 @@ pub(super) fn cells() -> Vec<Cell> {
             file: "session_filters = []\n",
             models: &["claude-opus-5-5"],
             run: |case| {
-                case.source("claude-opus-5-5", 1);
+                case.source("claude-opus-5-5", PriceSource::Custom);
                 case.expect_disk("claude-opus-5-5", &cust(4.0, 20.0, 0.2, 5.0, 8.0));
                 case.expect_source("claude-opus-5-5", PriceSource::Custom);
                 case.expect_tag("claude-opus-5-5", "custom");
@@ -282,7 +282,7 @@ pub(super) fn cells() -> Vec<Cell> {
             file: "session_filters = []\n",
             models: &["claude-opus-5-5"],
             run: |case| {
-                case.source("claude-opus-5-5", 1);
+                case.source("claude-opus-5-5", PriceSource::Custom);
                 case.pick("claude-opus-5-5", "claude-haiku-5-5");
                 case.expect_disk("claude-opus-5-5", &lnk("claude-haiku-5-5"));
             },
@@ -365,7 +365,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("m", 0, "2");
-                case.expect_disk("m", &custb(2.0, 0.0, 0.0, 0.0, 0.0, "gone"));
+                case.expect_disk("m", &custb(price(2.0, 0.0, 0.0, 0.0, 0.0), "gone"));
                 case.expect(
                     "gone appended",
                     Some("gone".to_string()),

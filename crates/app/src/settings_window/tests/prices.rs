@@ -7,7 +7,7 @@ fn an_exact_model_shows_its_built_in_price_and_starts_from_it() {
     assert_eq!(rows[0].model, "claude-opus-5");
     assert_eq!(rows[0].builtin, "Built-in: $5 input · $25 output");
     assert!(!rows[0].unpriced);
-    assert!(!rows[0].custom);
+    assert_eq!(rows[0].source, Source::BuiltIn);
     assert_eq!(rows[0].fields, ["5", "25", "0.5", "6.25", "10"]);
 }
 
@@ -27,12 +27,11 @@ fn an_unknown_model_is_marked_and_starts_from_zero() {
         &seen(&["qwen3.8-flash-next"]),
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &seen(&["qwen3.8-flash-next"]),
         &BTreeSet::new(),
     );
     assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
     assert!(rows[0].unpriced);
-    assert!(!rows[0].custom);
+    assert_eq!(rows[0].source, Source::BuiltIn);
     assert_eq!(rows[0].fields, ["0"; FIELDS]);
 }
 
@@ -42,7 +41,6 @@ fn a_model_the_agent_prices_itself_says_so_and_stays_with_the_priced_rows() {
         &seen(&["claude-opus-5-5", "gateway/qwen3.8-flash-next"]),
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &BTreeSet::new(),
         &seen(&["gateway/qwen3.8-flash-next"]),
     );
     let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
@@ -58,7 +56,6 @@ fn a_model_no_agent_priced_goes_first_and_says_it_counts_as_zero() {
         &seen(&["claude-opus-5-5", "gateway/qwen3.8-flash-next"]),
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &seen(&["gateway/qwen3.8-flash-next"]),
         &BTreeSet::new(),
     );
     assert_eq!(rows[0].model, "gateway/qwen3.8-flash-next");
@@ -77,7 +74,6 @@ fn a_model_no_log_has_run_shows_the_price_it_was_added_with() {
         &overrides,
         &PriceTable::embedded(),
         &BTreeSet::new(),
-        &BTreeSet::new(),
     );
     assert_eq!(rows[0].builtin, "My price: $0 input · $0 output");
     assert!(!rows[0].unpriced);
@@ -87,7 +83,7 @@ fn a_model_no_log_has_run_shows_the_price_it_was_added_with() {
 fn a_model_added_by_hand_starts_switched_on_at_zero() {
     let row = new_model_row("  openrouter/qwen3.8  ", &[], &PriceTable::embedded()).unwrap();
     assert_eq!(row.model, "openrouter/qwen3.8");
-    assert!(row.custom);
+    assert_eq!(row.source, Source::Custom { origin: None });
     assert!(row.unpriced);
     assert_eq!(row.fields, ["0"; FIELDS]);
     assert_eq!(row.builtin, "Not in the built-in table, counted as $0");
@@ -97,7 +93,7 @@ fn a_model_added_by_hand_starts_switched_on_at_zero() {
 fn a_model_added_by_hand_that_the_table_knows_starts_at_its_price() {
     let row = new_model_row("claude-opus-5-5", &[], &PriceTable::embedded()).unwrap();
     let known = rows_for(&["claude-opus-5-5"]);
-    assert!(row.custom);
+    assert_eq!(row.source, Source::Custom { origin: None });
     assert!(!row.unpriced);
     assert_ne!(row.fields, ["0"; FIELDS]);
     assert_eq!(row.fields, known[0].fields);
@@ -134,11 +130,10 @@ fn a_model_with_my_price_shows_it_switched_on() {
         &overrides,
         &PriceTable::embedded(),
         &BTreeSet::new(),
-        &BTreeSet::new(),
     );
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].model, "my-model");
-    assert!(rows[0].custom);
+    assert_eq!(rows[0].source, Source::Custom { origin: None });
     assert_eq!(rows[0].fields, ["1", "2", "0.1", "1.25", "2"]);
 }
 
@@ -152,7 +147,6 @@ fn a_model_with_my_price_shows_it_in_the_subtitle_and_leaves_the_unpriced_group(
         &seen(&["my-hand-model", "a-unknown"]),
         &overrides,
         &PriceTable::embedded(),
-        &seen(&["a-unknown"]),
         &BTreeSet::new(),
     );
     let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
@@ -174,7 +168,6 @@ fn a_known_model_with_my_price_shows_the_own_price_too() {
         &overrides,
         &PriceTable::embedded(),
         &BTreeSet::new(),
-        &BTreeSet::new(),
     );
     assert_eq!(rows[0].model, "claude-opus-5-5");
     assert_eq!(rows[0].builtin, "My price: $0.4 input · $0.8 output");
@@ -193,7 +186,6 @@ fn unknown_models_come_first_then_the_rest_by_name() {
         ]),
         &overrides,
         &PriceTable::embedded(),
-        &seen(&["a-unknown", "b-unknown"]),
         &BTreeSet::new(),
     );
     let models: Vec<&str> = rows.iter().map(|row| row.model.as_str()).collect();
@@ -328,6 +320,6 @@ fn a_toggle_disarms_the_pending_autosave_timer() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
     panel.rebuild();
     panel.edit(0, 0, "6".to_string());
-    panel.choose_source(0, 0);
+    panel.choose_source(0, PriceSource::BuiltIn);
     assert!(!panel.pending.running());
 }

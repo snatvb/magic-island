@@ -7,19 +7,21 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use magic_island_core::island::IslandSnapshot;
-use magic_island_core::pricing::{PriceLookup, PriceOverride, PriceTable, TokenUsage};
+use magic_island_core::pricing::{PriceOverride, PriceTable};
 use magic_island_core::settings::{LimitSwitchRow, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::data::{Clock, DataEvent};
 use crate::placement::Placed;
-use crate::{AppWindow, ChoiceView, IslandWindow, LimitSwitchRowView, PriceRowView, SettingsState};
+use crate::{
+    AppWindow, ChoiceView, IslandWindow, LimitSwitchRowView, PriceRowView, PriceSource,
+    SettingsState,
+};
 use crate::{bridge, config};
 #[cfg(test)]
 use magic_island_core::pricing::Tier;
 #[cfg(test)]
-use price_format::price_texts;
-use price_format::{PRICED_BY_AGENT, builtin_text, own_price_text, target_line};
+use price_format::{PRICED_BY_AGENT, own_price_text, price_texts};
 pub use price_rows::*;
 
 mod choices;
@@ -47,6 +49,12 @@ pub struct ShareRingsHandle {
     pub odometers: Rc<bridge::IslandOdometers>,
 }
 
+struct RowSources {
+    resolving: PriceTable,
+    reported: BTreeSet<String>,
+    models_seen: BTreeSet<String>,
+}
+
 pub struct SettingsPanel {
     island: Weak<IslandWindow>,
     placed: Rc<Cell<Option<Placed>>>,
@@ -55,6 +63,7 @@ pub struct SettingsPanel {
     data_events: Sender<DataEvent>,
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
     window: RefCell<Option<Weak<AppWindow>>>,
+    table: PriceTable,
     rows: RefCell<Vec<PriceRow>>,
     errors: RefCell<Vec<String>>,
     open: RefCell<Option<String>>,
@@ -89,6 +98,7 @@ impl SettingsPanel {
             data_events,
             latest,
             window: RefCell::new(None),
+            table: PriceTable::embedded(),
             rows: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             open: RefCell::new(None),
@@ -168,6 +178,26 @@ impl SettingsPanel {
         self.window.borrow().as_ref().and_then(Weak::upgrade)
     }
 
+    fn row_sources(&self) -> RowSources {
+        let mut resolving = self.table.clone();
+        resolving.set_overrides(self.built_from.borrow().clone());
+        RowSources {
+            resolving,
+            reported: self.latest_models(|snapshot| &snapshot.reported_models),
+            models_seen: self.latest_models(|snapshot| &snapshot.models_seen),
+        }
+    }
+
+    fn row_context<'a>(&'a self, sources: &'a RowSources) -> RowContext<'a> {
+        RowContext {
+            table: &self.table,
+            resolving: &sources.resolving,
+            reported: &sources.reported,
+            models_seen: &sources.models_seen,
+            snapshot_arrived: self.snapshot_arrived(),
+        }
+    }
+
     fn set_status(&self, text: &str, ok: bool) {
         *self.status.borrow_mut() = (text.to_string(), ok);
         if let Some(window) = self.shown() {
@@ -197,12 +227,10 @@ impl SettingsPanel {
         let rows = price_rows_with_snapshot(
             &self.latest_models(|snapshot| &snapshot.models_seen),
             &prices,
-            &PriceTable::embedded(),
-            &self.latest_models(|snapshot| &snapshot.unpriced_models),
+            &self.table,
             &self.latest_models(|snapshot| &snapshot.reported_models),
             self.snapshot_arrived(),
         );
-        let views: Vec<PriceRowView> = rows.iter().map(|row| self.view_of(row, "")).collect();
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
         let still_present = self
             .open
@@ -215,12 +243,19 @@ impl SettingsPanel {
         *self.rows.borrow_mut() = rows;
         *self.built_from.borrow_mut() = prices;
         self.removed.borrow_mut().clear();
+        let views: Vec<PriceRowView> = self
+            .rows
+            .borrow()
+            .iter()
+            .map(|row| self.view_of(row, ""))
+            .collect();
         self.views.set_vec(views);
     }
 
     fn view_of(&self, row: &PriceRow, error: &str) -> PriceRowView {
         let open = self.open.borrow().as_deref() == Some(row.model.as_str());
-        row_view(row, error, open, &PriceTable::embedded())
+        let sources = self.row_sources();
+        row_view(row, error, open, &self.table, &sources.resolving)
     }
 
     fn refresh_open(&self) {
@@ -283,7 +318,7 @@ impl SettingsPanel {
                 *value = text;
             }
             target.added = false;
-            target.linked = false;
+            break_link_into_copy(target);
         }
         self.arm_autosave();
     }
@@ -302,7 +337,7 @@ impl SettingsPanel {
                 }
             }
             target.added = false;
-            target.linked = false;
+            break_link_into_copy(target);
         }
         self.arm_autosave();
     }
@@ -314,7 +349,7 @@ impl SettingsPanel {
         if let Some(target) = self.rows.borrow_mut().get_mut(index) {
             target.long_context = on;
             target.added = false;
-            target.linked = false;
+            break_link_into_copy(target);
         }
         self.refresh_row(index);
         self.pending.stop();
@@ -333,9 +368,8 @@ impl SettingsPanel {
         if self.removed.borrow().contains(text.trim()) {
             self.flush_pending();
         }
-        let table = PriceTable::embedded();
         let existing = self.rows.borrow().clone();
-        let row = match new_model_row(text, &existing, &table) {
+        let row = match new_model_row(text, &existing, &self.table) {
             Ok(row) => row,
             Err(message) => {
                 self.set_status(&message, false);
@@ -387,7 +421,7 @@ impl SettingsPanel {
     fn autosave(&self) {
         let rows = self.rows.borrow().clone();
         let built_from = self.built_from.borrow().clone();
-        let mut resolving = PriceTable::embedded();
+        let mut resolving = self.table.clone();
         resolving.set_overrides(built_from.clone());
         let mut collected = collect_changes(&rows, &built_from, &resolving);
         for model in self.removed.borrow().iter() {
@@ -436,6 +470,13 @@ impl SettingsPanel {
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
         }
+    }
+}
+
+fn break_link_into_copy(row: &mut PriceRow) {
+    if matches!(row.source, Source::Linked { .. }) {
+        let origin = row.source.origin().map(str::to_string);
+        row.source = Source::Custom { origin };
     }
 }
 

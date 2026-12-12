@@ -159,7 +159,7 @@ fn a_toggle_saves_immediately() {
     let path = scratch.file("session_filters = []\n");
     let (panel, events) = started_island(&path, Some(path.clone()), &["claude-sonnet-5-5"]);
     panel.rebuild();
-    panel.choose_source(0, 1);
+    panel.choose_source(0, PriceSource::Custom);
     let on_disk = prices_on_disk(&path);
     assert!(on_disk.contains_key("claude-sonnet-5-5"));
     assert!(
@@ -206,7 +206,10 @@ fn a_model_added_by_hand_is_saved_when_a_price_is_typed_and_stays_after_the_wind
         .find(|row| row.model == "openrouter/x")
         .expect("the model added by hand is gone when the window reopens")
         .clone();
-    assert!(added.custom, "My price is off after the window reopened");
+    assert!(
+        matches!(added.source, Source::Custom { .. }),
+        "My price is off after the window reopened"
+    );
 }
 
 #[test]
@@ -283,4 +286,31 @@ fn adding_a_model_that_is_already_listed_writes_nothing_and_says_so() {
         1
     );
     assert_eq!(events.try_iter().count(), 0);
+}
+
+#[test]
+fn an_autosave_of_one_row_leaves_other_rows_tags_alone() {
+    let scratch = Scratch::new("relabel-flip");
+    let path = scratch.file(OPUS_OWN);
+    let (panel, _events) = started_island(
+        &path,
+        Some(path.clone()),
+        &["claude-opus-5", "gateway/old-unknown"],
+    );
+    panel.rebuild();
+    let before = panel
+        .views
+        .row_data(row_of(&panel, "gateway/old-unknown"))
+        .unwrap();
+    type_into(&panel, "claude-opus-5", 0, "6");
+    let after = panel
+        .views
+        .row_data(row_of(&panel, "gateway/old-unknown"))
+        .unwrap();
+    assert_eq!(
+        (before.tag.to_string(), before.input_price.to_string()),
+        (after.tag.to_string(), after.input_price.to_string()),
+        "an autosave of another row flipped this row's tag or numbers"
+    );
+    assert_eq!(after.tag.to_string(), "no price");
 }

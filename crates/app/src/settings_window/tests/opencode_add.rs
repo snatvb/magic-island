@@ -131,7 +131,7 @@ fn a_model_added_by_hand_that_later_appears_in_opencode_data_is_priced_by_the_ag
         .filter(|row| row.model == "gateway/new-model")
         .collect();
     assert_eq!(matching.len(), 1);
-    assert!(!matching[0].custom);
+    assert_eq!(matching[0].source, Source::BuiltIn);
     assert!(
         within(today, 0.75),
         "an added model of all zeros beat OpenCode's 0.75: {today}"
@@ -200,7 +200,7 @@ fn switching_off_my_price_of_a_model_opencode_did_not_price_shows_what_a_reopen_
     panel_with(&panel, island_snapshot(&answers, &path));
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    panel.choose_source(index as i32, 0);
+    panel.choose_source(index as i32, PriceSource::BuiltIn);
     let relabelled_row = panel.rows.borrow()[index].clone();
 
     let (reopened, _events) = started_island(&path, Some(path.clone()), &[]);
@@ -230,7 +230,7 @@ fn switching_my_price_on_at_zero_for_an_agent_priced_model_saves_the_zero_price(
     );
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    panel.choose_source(index as i32, 1);
+    panel.choose_source(index as i32, PriceSource::Custom);
     let on_disk = prices_on_disk(&path);
     assert!(
         on_disk.contains_key("gateway/team-model"),
@@ -245,7 +245,10 @@ fn switching_my_price_on_at_zero_for_an_agent_priced_model_saves_the_zero_price(
     assert_eq!(events.try_iter().count(), 1);
     panel.rebuild();
     assert!(
-        panel.rows.borrow()[row_of(&panel, "gateway/team-model")].custom,
+        matches!(
+            panel.rows.borrow()[row_of(&panel, "gateway/team-model")].source,
+            Source::Custom { .. }
+        ),
         "the switch is off after the window reopened"
     );
     let today =
@@ -273,19 +276,19 @@ fn switching_my_price_off_replaces_the_own_price_subtitle() {
         panel.rows.borrow()[index].builtin.starts_with("My price:"),
         "the row must start with the own price"
     );
-    panel.choose_source(index as i32, 0);
+    panel.choose_source(index as i32, PriceSource::BuiltIn);
     let after = panel.rows.borrow()[index].clone();
     assert!(
         !after.builtin.starts_with("My price"),
         "the switch is off and the price is removed from the file, yet the subtitle still reads {:?}",
         after.builtin
     );
-    assert!(!after.custom);
-    panel.choose_source(index as i32, 1);
+    assert_eq!(after.source, Source::BuiltIn);
+    panel.choose_source(index as i32, PriceSource::Custom);
     let back = panel.rows.borrow()[index].clone();
     assert_eq!(
-        back.builtin, "My price: $0.5 input · $1 output",
-        "switching the price back on did not restore the own-price subtitle"
+        back.builtin, "My price: $0 input · $0 output",
+        "switching the price back on did not restart from the built-in values"
     );
 }
 
@@ -315,9 +318,9 @@ fn an_added_row_switched_off_and_on_again_saves_the_zero_price() {
     panel.rebuild();
     panel.add_model("openrouter/x");
     let index = row_of(&panel, "openrouter/x");
-    panel.choose_source(index as i32, 0);
+    panel.choose_source(index as i32, PriceSource::BuiltIn);
     assert!(!prices_on_disk(&path).contains_key("openrouter/x"));
-    panel.choose_source(index as i32, 1);
+    panel.choose_source(index as i32, PriceSource::Custom);
     assert!(
         prices_on_disk(&path).contains_key("openrouter/x"),
         "My price is switched on at $0 and nothing was saved: {}",

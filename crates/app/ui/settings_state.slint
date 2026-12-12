@@ -1,4 +1,4 @@
-import { PriceRowView } from "price_row.slint";
+import { PriceRowView, PriceSource } from "price_row.slint";
 
 export struct ChoiceView {
     key: string,
@@ -67,7 +67,7 @@ export global SettingsState {
     out property <[color]> ring-swatches: [#30d158, #ffd60a, #ff9f0a, #ff453a, #bf5af2, #0a84ff, #66b5ff, #98989f, #ffffff];
     callback field-edited(int, int, string);
     callback row-clicked(int);
-    callback source-chosen(int, int);
+    callback source-chosen(int, PriceSource);
     callback target-chosen(int, int);
     callback customize-clicked(int);
     callback tier-toggled(int, bool);

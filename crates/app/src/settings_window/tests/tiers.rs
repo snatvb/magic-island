@@ -38,7 +38,13 @@ fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
     assert!(haiku.long_context);
     assert_eq!(haiku.tier_threshold, "100000");
     assert_eq!(haiku.tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
-    let view = row_view(haiku, "", false, &PriceTable::embedded());
+    let view = row_view(
+        haiku,
+        "",
+        false,
+        &PriceTable::embedded(),
+        &PriceTable::embedded(),
+    );
     assert_eq!(
         view.source,
         PriceSource::BuiltIn,
@@ -53,7 +59,14 @@ fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
     assert_eq!(opus.tier_threshold, "200000");
     assert_eq!(opus.tier_fields, ["0"; FIELDS]);
     assert_eq!(
-        row_view(opus, "", false, &PriceTable::embedded()).source,
+        row_view(
+            opus,
+            "",
+            false,
+            &PriceTable::embedded(),
+            &PriceTable::embedded()
+        )
+        .source,
         PriceSource::BuiltIn
     );
 }
@@ -76,12 +89,17 @@ fn an_overridden_tier_shows_the_own_values_editable_and_not_the_built_in_ones() 
         &overrides,
         &PriceTable::embedded(),
         &BTreeSet::new(),
-        &BTreeSet::new(),
     );
     assert!(rows[0].long_context);
     assert_eq!(rows[0].tier_threshold, "150000");
     assert_eq!(rows[0].tier_fields, ["0.4", "2.4", "0.04", "0.6", "1.2"]);
-    let view = row_view(&rows[0], "", false, &PriceTable::embedded());
+    let view = row_view(
+        &rows[0],
+        "",
+        false,
+        &PriceTable::embedded(),
+        &PriceTable::embedded(),
+    );
     assert_eq!(view.source, PriceSource::Custom);
 }
 
@@ -96,12 +114,17 @@ fn a_custom_price_without_a_tier_offers_the_switch_off_prefilled_with_the_built_
         &overrides,
         &PriceTable::embedded(),
         &BTreeSet::new(),
-        &BTreeSet::new(),
     );
     assert!(!rows[0].long_context);
     assert_eq!(rows[0].tier_threshold, "100000");
     assert_eq!(rows[0].tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
-    let view = row_view(&rows[0], "", false, &PriceTable::embedded());
+    let view = row_view(
+        &rows[0],
+        "",
+        false,
+        &PriceTable::embedded(),
+        &PriceTable::embedded(),
+    );
     assert_eq!(view.source, PriceSource::Custom);
     assert!(!view.long_context);
 }
@@ -220,7 +243,7 @@ fn switching_long_context_on_saves_the_tier_with_the_default_threshold() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    panel.choose_source(index as i32, 1);
+    panel.choose_source(index as i32, PriceSource::Custom);
     panel.tier_toggle(index as i32, true);
     let saved = prices_on_disk(&path);
     let tier = custom_price(&saved["gateway/team-model"])
@@ -239,7 +262,7 @@ fn editing_the_tier_fields_saves_the_typed_threshold_and_prices() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["gateway/team-model"]);
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    panel.choose_source(index as i32, 1);
+    panel.choose_source(index as i32, PriceSource::Custom);
     panel.tier_toggle(index as i32, true);
     panel.tier_edit(index as i32, 0, "150000".to_string());
     panel.tier_edit(index as i32, 1, "3".to_string());
@@ -308,7 +331,7 @@ fn the_window_tier_callbacks_reach_the_panel_and_the_view() {
     panel.attach(&window);
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    state(&window).invoke_source_chosen(index as i32, 1);
+    state(&window).invoke_source_chosen(index as i32, PriceSource::Custom);
     state(&window).invoke_tier_toggled(index as i32, true);
     state(&window).invoke_tier_field_edited(index as i32, 0, "150000".into());
     panel.flush_pending();

@@ -7,7 +7,7 @@ use magic_island_core::pricing::{
 
 use super::FIELDS;
 use super::price_format::{price_texts, price_values};
-use super::price_rows::PriceRow;
+use super::price_rows::{PriceRow, Source};
 
 const FIELD_NAMES: [&str; FIELDS] = [
     "Input",
@@ -33,29 +33,6 @@ fn field_message(field: usize, error: PriceInputError) -> String {
     }
 }
 
-pub(super) fn merged_price(
-    fields: &[String; FIELDS],
-    base: Option<&ModelPrice>,
-) -> Result<ModelPrice, String> {
-    let base_texts = base.map(price_texts);
-    let base_values = base.map(price_values);
-    let mut values = [0.0; FIELDS];
-    for (field, text) in fields.iter().enumerate() {
-        values[field] = match (&base_texts, &base_values) {
-            (Some(texts), Some(kept)) if *text == texts[field] => kept[field],
-            _ => parse_price_input(text).map_err(|error| field_message(field, error))?,
-        };
-    }
-    Ok(ModelPrice {
-        input: values[0],
-        output: values[1],
-        cache_read: values[2],
-        cache_write_5m: values[3],
-        cache_write_1h: values[4],
-        long_context: None,
-    })
-}
-
 fn threshold_message(error: PriceInputError) -> String {
     match error {
         PriceInputError::Negative | PriceInputError::NotANumber => {
@@ -65,19 +42,80 @@ fn threshold_message(error: PriceInputError) -> String {
     }
 }
 
+fn to_model_price(values: [f64; FIELDS]) -> ModelPrice {
+    ModelPrice {
+        input: values[0],
+        output: values[1],
+        cache_read: values[2],
+        cache_write_5m: values[3],
+        cache_write_1h: values[4],
+        long_context: None,
+    }
+}
+
+fn merge_fields(
+    fields: &[String; FIELDS],
+    base: Option<&ModelPrice>,
+    mut bad: impl FnMut(usize, PriceInputError) -> f64,
+) -> [f64; FIELDS] {
+    let base_texts = base.map(price_texts);
+    let base_values = base.map(price_values);
+    let mut values = [0.0; FIELDS];
+    for (field, text) in fields.iter().enumerate() {
+        let same_as_base = base_texts
+            .as_ref()
+            .is_some_and(|texts| texts[field] == *text);
+        values[field] = if same_as_base {
+            base_values.map(|kept| kept[field]).unwrap_or(0.0)
+        } else {
+            parse_price_input(text).unwrap_or_else(|error| bad(field, error))
+        };
+    }
+    values
+}
+
+pub(super) fn merged_price(
+    fields: &[String; FIELDS],
+    base: Option<&ModelPrice>,
+) -> Result<ModelPrice, String> {
+    let mut first_error = None;
+    let values = merge_fields(fields, base, |field, error| {
+        if first_error.is_none() {
+            first_error = Some(field_message(field, error));
+        }
+        0.0
+    });
+    match first_error {
+        Some(message) => Err(message),
+        None => Ok(to_model_price(values)),
+    }
+}
+
+fn merged_or_base(fields: &[String; FIELDS], base: Option<&ModelPrice>) -> ModelPrice {
+    let base_values = base.map(price_values);
+    let values = merge_fields(fields, base, |field, _| {
+        base_values.map(|kept| kept[field]).unwrap_or(0.0)
+    });
+    to_model_price(values)
+}
+
+fn merge_threshold(threshold: &str, base: Option<&Tier>) -> Result<u64, PriceInputError> {
+    match base {
+        Some(tier) if threshold == tier.above_prompt_tokens.to_string() => {
+            Ok(tier.above_prompt_tokens)
+        }
+        _ => parse_threshold(threshold),
+    }
+}
+
 fn merged_tier(row: &PriceRow, base: Option<&Tier>) -> Result<Option<Box<Tier>>, String> {
     if !row.long_context {
         return Ok(None);
     }
-    let above_prompt_tokens = match base {
-        Some(tier) if row.tier_threshold == tier.above_prompt_tokens.to_string() => {
-            tier.above_prompt_tokens
-        }
-        _ => parse_threshold(&row.tier_threshold).map_err(threshold_message)?,
-    };
+    let above = merge_threshold(&row.tier_threshold, base).map_err(threshold_message)?;
     let price = merged_price(&row.tier_fields, base.map(|tier| &tier.price))?;
     Ok(Some(Box::new(Tier {
-        above_prompt_tokens,
+        above_prompt_tokens: above,
         price,
     })))
 }
@@ -96,13 +134,13 @@ pub fn collect_changes(
     let mut changes = BTreeMap::new();
     let mut errors = Vec::new();
     for row in rows {
-        let error = match (row.custom, base.get(&row.model)) {
-            (false, Some(_)) => {
+        let error = match (&row.source, base.get(&row.model)) {
+            (Source::BuiltIn, Some(_)) => {
                 changes.insert(row.model.clone(), None);
                 String::new()
             }
-            (false, None) => String::new(),
-            (true, base_override) => collect_custom(row, base_override, resolving, &mut changes),
+            (Source::BuiltIn, None) => String::new(),
+            (_, base_override) => collect_custom(row, base_override, resolving, &mut changes),
         };
         errors.push(error);
     }
@@ -115,56 +153,58 @@ fn collect_custom(
     resolving: &PriceTable,
     changes: &mut BTreeMap<String, Option<PriceOverride>>,
 ) -> String {
-    if row.linked {
-        if let Some(target) = row.based_on.as_deref() {
+    match &row.source {
+        Source::Linked { target } => {
             let intended = PriceOverride::Linked {
-                model: target.to_string(),
+                model: target.clone(),
             };
             if base_override != Some(&intended) {
                 changes.insert(row.model.clone(), Some(intended));
             }
-        }
-        return String::new();
-    }
-    let merge_base = match base_override {
-        Some(PriceOverride::Custom { price, .. }) => Some(price.clone()),
-        _ => row
-            .based_on
-            .as_deref()
-            .and_then(|target| resolving.base_price(target)),
-    };
-    match row_price(row, merge_base.as_ref()) {
-        Ok(parsed) => {
-            let all_zero = price_values(&parsed).iter().all(|value| *value == 0.0);
-            let intended = PriceOverride::Custom {
-                price: parsed,
-                based_on: row.based_on.clone(),
-            };
-            if row.added && all_zero && !row.long_context {
-                if base_override.is_some() {
-                    changes.insert(row.model.clone(), None);
-                }
-            } else if base_override != Some(&intended) {
-                changes.insert(row.model.clone(), Some(intended));
-            }
             String::new()
         }
-        Err(message) => {
-            if let Some(target) = broken_link_target(row, base_override) {
-                let price = match merge_base.as_ref() {
-                    Some(base) => broken_copy_price(row, base),
-                    None => merged_or_base(&row.fields, None),
-                };
-                changes.insert(
-                    row.model.clone(),
-                    Some(PriceOverride::Custom {
-                        price,
-                        based_on: Some(target.to_string()),
-                    }),
-                );
+        Source::Custom { origin } => {
+            let merge_base = match base_override {
+                Some(PriceOverride::Custom { price, .. }) => Some(price.clone()),
+                _ => origin
+                    .as_deref()
+                    .and_then(|target| resolving.base_price(target)),
+            };
+            match row_price(row, merge_base.as_ref()) {
+                Ok(parsed) => {
+                    let all_zero = price_values(&parsed).iter().all(|value| *value == 0.0);
+                    let intended = PriceOverride::Custom {
+                        price: parsed,
+                        based_on: origin.clone(),
+                    };
+                    if row.added && all_zero && !row.long_context {
+                        if base_override.is_some() {
+                            changes.insert(row.model.clone(), None);
+                        }
+                    } else if base_override != Some(&intended) {
+                        changes.insert(row.model.clone(), Some(intended));
+                    }
+                    String::new()
+                }
+                Err(message) => {
+                    if let Some(target) = broken_link_target(row, base_override) {
+                        let price = match merge_base.as_ref() {
+                            Some(base) => broken_copy_price(row, base),
+                            None => merged_or_base(&row.fields, None),
+                        };
+                        changes.insert(
+                            row.model.clone(),
+                            Some(PriceOverride::Custom {
+                                price,
+                                based_on: Some(target.to_string()),
+                            }),
+                        );
+                    }
+                    format!("{message}; the last valid price stays in use")
+                }
             }
-            format!("{message}; the last valid price stays in use")
         }
+        Source::BuiltIn => String::new(),
     }
 }
 
@@ -172,34 +212,10 @@ fn broken_link_target<'a>(
     row: &PriceRow,
     base_override: Option<&'a PriceOverride>,
 ) -> Option<&'a str> {
+    let origin = row.source.origin();
     match base_override {
-        Some(PriceOverride::Linked { model })
-            if row.based_on.as_deref() == Some(model.as_str()) =>
-        {
-            Some(model)
-        }
+        Some(PriceOverride::Linked { model }) if origin == Some(model.as_str()) => Some(model),
         _ => None,
-    }
-}
-
-fn merged_or_base(fields: &[String; FIELDS], base: Option<&ModelPrice>) -> ModelPrice {
-    let base_texts = base.map(price_texts);
-    let base_values = base.map(price_values);
-    let mut values = [0.0; FIELDS];
-    for (field, text) in fields.iter().enumerate() {
-        values[field] = match (&base_texts, &base_values) {
-            (Some(texts), Some(kept)) if *text == texts[field] => kept[field],
-            _ => parse_price_input(text)
-                .unwrap_or_else(|_| base_values.as_ref().map_or(0.0, |kept| kept[field])),
-        };
-    }
-    ModelPrice {
-        input: values[0],
-        output: values[1],
-        cache_read: values[2],
-        cache_write_5m: values[3],
-        cache_write_1h: values[4],
-        long_context: None,
     }
 }
 
@@ -207,13 +223,11 @@ fn broken_copy_price(row: &PriceRow, base: &ModelPrice) -> ModelPrice {
     let mut price = merged_or_base(&row.fields, Some(base));
     if row.long_context {
         let base_tier = base.long_context.as_deref();
-        let above = match base_tier {
-            Some(tier) if row.tier_threshold == tier.above_prompt_tokens.to_string() => {
-                tier.above_prompt_tokens
-            }
-            Some(tier) => parse_threshold(&row.tier_threshold).unwrap_or(tier.above_prompt_tokens),
-            None => parse_threshold(&row.tier_threshold).unwrap_or(DEFAULT_TIER_THRESHOLD),
-        };
+        let above = merge_threshold(&row.tier_threshold, base_tier).unwrap_or_else(|_| {
+            base_tier
+                .map(|tier| tier.above_prompt_tokens)
+                .unwrap_or(DEFAULT_TIER_THRESHOLD)
+        });
         price.long_context = Some(Box::new(Tier {
             above_prompt_tokens: above,
             price: merged_or_base(&row.tier_fields, base_tier.map(|tier| &tier.price)),

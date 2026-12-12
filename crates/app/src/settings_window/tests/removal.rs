@@ -14,7 +14,6 @@ fn only_a_model_the_logs_never_saw_can_be_removed() {
         &overrides,
         &PriceTable::embedded(),
         &BTreeSet::new(),
-        &BTreeSet::new(),
     );
     let removable = |model: &str| {
         rows.iter()

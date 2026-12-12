@@ -150,7 +150,7 @@ fn a_price_added_by_hand_after_the_window_switched_it_off_survives_the_next_auto
     );
     panel.rebuild();
     let opus = row_of(&panel, "claude-opus-5");
-    panel.rows.borrow_mut()[opus].custom = false;
+    panel.rows.borrow_mut()[opus].source = Source::BuiltIn;
     panel.autosave();
     assert!(!prices_on_disk(&path).contains_key("claude-opus-5"));
     let text = std::fs::read_to_string(&path).unwrap();

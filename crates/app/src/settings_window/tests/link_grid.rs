@@ -11,16 +11,9 @@ pub(super) fn cust(input: f64, output: f64, cr: f64, w5: f64, w1: f64) -> PriceO
     }
 }
 
-pub(super) fn custb(
-    input: f64,
-    output: f64,
-    cr: f64,
-    w5: f64,
-    w1: f64,
-    based: &str,
-) -> PriceOverride {
+pub(super) fn custb(price: ModelPrice, based: &str) -> PriceOverride {
     PriceOverride::Custom {
-        price: price(input, output, cr, w5, w1),
+        price,
         based_on: Some(based.to_string()),
     }
 }
@@ -91,12 +84,11 @@ impl Case {
             .iter()
             .position(|candidate| candidate == option)
             .unwrap_or_else(|| panic!("{model} dropdown has no {option}"));
-        self.panel.target_chosen(index as i32, (choice - 1) as i32);
+        self.panel.target_chosen(index as i32, choice as i32);
     }
 
-    pub(super) fn source(&self, model: &str, segment: u8) {
-        self.panel
-            .choose_source(self.index(model) as i32, segment as i32);
+    pub(super) fn source(&self, model: &str, source: PriceSource) {
+        self.panel.choose_source(self.index(model) as i32, source);
     }
 
     pub(super) fn expect<T: PartialEq + Debug>(&mut self, what: &str, expected: T, actual: T) {

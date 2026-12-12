@@ -72,7 +72,7 @@ export component PriceRow inherits VerticalLayout {
     in property <PriceRowView> view;
     in property <int> index;
     callback row-clicked();
-    callback source-chosen(int);
+    callback source-chosen(PriceSource);
     callback target-chosen(int);
     callback customize-clicked();
     callback relink-clicked();
@@ -155,7 +155,13 @@ export component PriceRow inherits VerticalLayout {
             options: ["Built-in", "Custom", "Same as"];
             selected: root.segment;
             chosen(seg) => {
-                root.source-chosen(seg);
+                root.source-chosen(
+                    seg == 0
+                        ? PriceSource.built-in
+                        : seg == 1
+                            ? PriceSource.custom
+                            : PriceSource.same-as
+                );
             }
         }
 

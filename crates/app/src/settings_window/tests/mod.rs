@@ -80,20 +80,20 @@ fn custom_price(override_: &PriceOverride) -> &ModelPrice {
 fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
     PriceRow {
         model: model.to_string(),
+        source: if custom {
+            Source::Custom { origin: None }
+        } else {
+            Source::BuiltIn
+        },
         builtin: String::new(),
         unpriced: false,
         priced_by_agent: false,
-        custom,
         added: false,
         removable: false,
         fields: fields.map(str::to_string),
         long_context: false,
         tier_threshold: DEFAULT_TIER_THRESHOLD.to_string(),
         tier_fields: ["0"; FIELDS].map(str::to_string),
-        based_on: None,
-        linked: false,
-        link_broken: false,
-        target_line: String::new(),
         based_options: Vec::new(),
     }
 }
@@ -103,7 +103,6 @@ fn rows_for(models: &[&str]) -> Vec<PriceRow> {
         &seen(models),
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &BTreeSet::new(),
         &BTreeSet::new(),
     )
 }
@@ -214,7 +213,7 @@ fn type_into(panel: &SettingsPanel, model: &str, field: usize, text: &str) {
 
 fn switch_on(panel: &SettingsPanel, model: &str) {
     let index = row_of(panel, model);
-    panel.rows.borrow_mut()[index].custom = true;
+    panel.rows.borrow_mut()[index].source = Source::Custom { origin: None };
     panel.autosave();
 }
 
