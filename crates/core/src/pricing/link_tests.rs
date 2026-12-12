@@ -352,3 +352,24 @@ fn a_linked_model_shares_a_custom_target_tier() {
     table.set_overrides(overrides);
     assert_eq!(table.tiers().get("a"), Some(&50_000));
 }
+
+#[test]
+fn a_built_in_model_with_a_broken_link_is_unpriced_on_every_path() {
+    let mut cycle = linked("claude-haiku-5-5", "claude-opus-5-5");
+    cycle.extend(linked("claude-opus-5-5", "claude-haiku-5-5"));
+    let cases = [
+        (linked("claude-haiku-5-5", "gone-model"), "claude-haiku-5-5"),
+        (cycle, "claude-opus-5-5"),
+    ];
+    let tokens = usage(1_000_000, 0, 0, 0, 0);
+    for (overrides, model) in cases {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(overrides);
+        assert_eq!(table.cost_usd(model, &tokens, Speed::Fast), None, "{model}");
+        for speed in [Speed::Standard, Speed::Fast] {
+            let row = table.cost_of_row(model, &tokens, &tokens, speed, false, 0.0);
+            assert_eq!(row, 0.0, "{model} {speed:?}");
+        }
+        assert_eq!(table.tiers().get(model), None, "{model}");
+    }
+}

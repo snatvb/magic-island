@@ -314,8 +314,8 @@ impl PriceTable {
                 .unwrap_or_default();
         }
         reported_usd
-            + self
-                .cost_of_tokens(model_id, unreported, speed, long_context)
+            + resolution
+                .cost(unreported, speed, long_context)
                 .unwrap_or_default()
     }
 
@@ -332,8 +332,13 @@ impl PriceTable {
             })
             .collect();
         for key in self.overrides.keys() {
-            if let Some(threshold) = self.override_tier(key) {
-                tiers.insert(key.clone(), threshold);
+            match self.override_tier(key) {
+                Some(threshold) => {
+                    tiers.insert(key.clone(), threshold);
+                }
+                None => {
+                    tiers.remove(key);
+                }
             }
         }
         tiers
