@@ -16,13 +16,11 @@ pub use save::*;
 
 use std::path::Path;
 
-use chrono::Utc;
 use magic_island_ledger::Ledger;
 use magic_island_pricing::PriceTable;
 use magic_island_settings::Settings;
 
 use crate::cli::Options;
-use magic_island_protocol::Clock;
 
 #[derive(Debug)]
 pub struct LoadedSettings {
@@ -55,13 +53,6 @@ pub fn load_settings(path: Option<&Path>) -> LoadedSettings {
 
 pub fn settings_from_options(options: &Options) -> LoadedSettings {
     load_settings(settings_file(options).as_deref())
-}
-
-pub fn clock_from_options(options: &Options) -> Clock {
-    match options.now {
-        Some(at) => Box::new(move || at),
-        None => Box::new(Utc::now),
-    }
 }
 
 pub fn load_ledger(path: &Path, prices: &PriceTable, filters: &[String]) -> Ledger {
@@ -121,6 +112,8 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::fs;
+
+    use chrono::Utc;
 
     use magic_island_settings::{
         Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
@@ -840,37 +833,6 @@ mod tests {
         let file = dir.path.join("settings.toml");
         write_atomically(&file, "start_hidden = true\n").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "start_hidden = true\n");
-    }
-
-    #[test]
-    fn a_fixed_now_makes_the_clock_repeat_that_instant() {
-        let at = chrono::DateTime::parse_from_rfc3339("2026-11-25T06:20:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
-        let options = Options {
-            now: Some(at),
-            ..Options::default()
-        };
-        let clock = clock_from_options(&options);
-        assert_eq!(clock(), at);
-        assert_eq!(clock(), at);
-    }
-
-    #[test]
-    fn a_live_clock_never_goes_backwards_and_tracks_the_world() {
-        let clock = clock_from_options(&Options::default());
-        let first = clock();
-        let second = clock();
-        assert!(second >= first, "{second:?} before {first:?}");
-        let now = Utc::now();
-        assert!(
-            (now - first).num_seconds().abs() < 5,
-            "{first:?} vs {now:?}"
-        );
-        assert!(
-            (now - second).num_seconds().abs() < 5,
-            "{second:?} vs {now:?}"
-        );
     }
 
     #[test]

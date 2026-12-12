@@ -1,17 +1,17 @@
 mod agents;
+#[cfg(test)]
+mod tests;
 
 pub use agents::limit_sources;
 
-use chrono::Local;
+use chrono::{Local, Utc};
 use magic_island_domain::period::memory_floor;
 use magic_island_ledger::Ledger;
 use magic_island_pricing::PriceTable;
-use magic_island_protocol::SpeedWindowSwitches;
+use magic_island_protocol::{Clock, SpeedWindowSwitches};
 use magic_island_settings::Settings;
 use magic_island_store::cli::Options;
-use magic_island_store::{
-    clock_from_options, environment, ledger_file, load_ledger, load_provisional_ledger, t3_db,
-};
+use magic_island_store::{environment, ledger_file, load_ledger, load_provisional_ledger, t3_db};
 
 use crate::{DataSource, LedgerConfig};
 
@@ -64,4 +64,11 @@ pub fn source_from_options(
         source = source.with_t3(db);
     }
     Ok(source)
+}
+
+pub fn clock_from_options(options: &Options) -> Clock {
+    match options.now {
+        Some(at) => Box::new(move || at),
+        None => Box::new(Utc::now),
+    }
 }

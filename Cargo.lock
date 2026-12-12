@@ -2635,7 +2635,6 @@ dependencies = [
  "magic-island-log",
  "magic-island-platform",
  "magic-island-pricing",
- "magic-island-protocol",
  "magic-island-settings",
  "magic-island-shared",
 ]

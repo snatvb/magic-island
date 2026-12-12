@@ -151,7 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         latest.clone(),
         settings_window::ShareRingsHandle {
             switches: switches.clone(),
-            clock: magic_island_store::clock_from_options(&options),
+            clock: magic_island_engine::sources::clock_from_options(&options),
             odometers: odometers.clone(),
         },
     );
@@ -161,7 +161,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let apply_odometers = odometers.clone();
     let apply_latest = latest.clone();
     let apply_switches = switches.clone();
-    let apply_clock = magic_island_store::clock_from_options(&options);
+    let apply_clock = magic_island_engine::sources::clock_from_options(&options);
     let apply_pending = pending_apply.clone();
     let apply_usage = usage_handle.clone();
     let apply_alerts = settings.clone();
@@ -199,7 +199,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    let clock = magic_island_store::clock_from_options(&options);
+    let clock = magic_island_engine::sources::clock_from_options(&options);
     let tick_island = island.as_weak();
     let tick_latest = latest.clone();
     let tick_driver = driver.clone();
@@ -303,7 +303,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         latest: latest.clone(),
         switches: switches.clone(),
         odometers: odometers.clone(),
-        clock: magic_island_store::clock_from_options(&options),
+        clock: magic_island_engine::sources::clock_from_options(&options),
     });
     let row_flip = Rc::clone(&flip);
     island.on_shares_hover(move |hovered| flip.hovered(hovered));
