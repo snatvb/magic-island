@@ -15,6 +15,7 @@ magic-island-agent-opencode = { path = "crates/agent-opencode" }
 magic-island-domain = { path = "crates/domain" }
 magic-island-island = { path = "crates/island" }
 magic-island-ledger = { path = "crates/ledger" }
+magic-island-limit-fetch = { path = "crates/limit-fetch" }
 magic-island-log = { path = "crates/log" }
 magic-island-mac = { path = "crates/mac" }
 magic-island-motion = { path = "crates/motion" }

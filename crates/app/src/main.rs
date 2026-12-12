@@ -30,7 +30,6 @@ mod island_expansion_tests;
 mod island_notice_tests;
 mod island_size;
 mod limit_notices;
-mod limits;
 #[cfg(test)]
 mod link_text;
 mod main_menu;
@@ -282,7 +281,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !options.no_limits {
         let sources = crate::sources::limit_sources(&options, &loaded.settings);
         match &options.fake_limits {
-            Some(path) => match limits::read_first_fake_limits(path, &sources) {
+            Some(path) => match magic_island_limit_fetch::read_first_fake_limits(path, &sources) {
                 Ok((provider, windows)) => {
                     let _ = data_events.send(DataEvent::Limits { provider, windows });
                 }
@@ -290,15 +289,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             None => {
                 let refreshing_island = island.as_weak();
-                let _limits_thread = limits::spawn_limits_thread(
+                let _limits_thread = magic_island_limit_fetch::spawn_limits_thread(
                     sources,
-                    limits::LimitsSchedule {
-                        every: limits::REFRESH_EVERY,
-                        timings: limits::FetchTimings::default(),
+                    magic_island_limit_fetch::LimitsSchedule {
+                        every: magic_island_limit_fetch::REFRESH_EVERY,
+                        timings: magic_island_limit_fetch::FetchTimings::default(),
                     },
                     data_events.clone(),
                     wake_receiver,
-                    move |state: limits::FetchState| {
+                    move |state: magic_island_limit_fetch::FetchState| {
                         let island = refreshing_island.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(island) = island.upgrade() {
@@ -432,21 +431,24 @@ fn dump_snapshot(
 
 fn apply_dump_limits(
     options: &magic_island_store::cli::Options,
-    sources: &[limits::LimitsSource],
+    sources: &[magic_island_limit_fetch::LimitsSource],
     source: &mut DataSource<Local>,
 ) {
     if options.no_limits {
         return;
     }
     if let Some(path) = &options.fake_limits {
-        match limits::read_first_fake_limits(path, sources) {
+        match magic_island_limit_fetch::read_first_fake_limits(path, sources) {
             Ok((provider, windows)) => source.set_limits(provider, windows),
             Err(error) => log_line!("limits: {error}"),
         }
         return;
     }
     for limit_source in sources {
-        match limits::fetch_source(limit_source, limits::FetchTimings::default()) {
+        match magic_island_limit_fetch::fetch_source(
+            limit_source,
+            magic_island_limit_fetch::FetchTimings::default(),
+        ) {
             Ok(windows) => source.set_limits(limit_source.provider, windows),
             Err(error) => log_line!("limits: {error}"),
         }

@@ -1,3 +1,6 @@
+#[macro_use]
+extern crate magic_island_log;
+
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
@@ -9,10 +12,10 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 
-use crate::platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
 use magic_island_domain::agent::{LimitsProbe, ProbeCommand};
 use magic_island_domain::limits::{LimitWindow, LimitsCache, LimitsError};
 use magic_island_domain::session::Provider;
+use magic_island_platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
 
 use magic_island_protocol::DataEvent;
 

@@ -8,6 +8,7 @@ license.workspace = true
 magic-island-domain.workspace = true
 magic-island-island.workspace = true
 magic-island-ledger.workspace = true
+magic-island-limit-fetch.workspace = true
 magic-island-log.workspace = true
 magic-island-motion.workspace = true
 magic-island-platform.workspace = true

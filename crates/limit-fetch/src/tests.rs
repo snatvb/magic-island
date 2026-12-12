@@ -8,7 +8,7 @@ mod fake_cli;
 mod fetch;
 mod threads;
 
-const ANSWER: &str = include_str!("../../../agent-claude/tests/fixtures/get_usage.json");
+const ANSWER: &str = include_str!("../../agent-claude/tests/fixtures/get_usage.json");
 
 fn fixture_windows() -> Vec<LimitWindow> {
     parse_claude_usage(ANSWER).expect("the fixture parses")

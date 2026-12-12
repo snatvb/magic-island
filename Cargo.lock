@@ -2417,6 +2417,7 @@ dependencies = [
  "magic-island-domain",
  "magic-island-island",
  "magic-island-ledger",
+ "magic-island-limit-fetch",
  "magic-island-log",
  "magic-island-motion",
  "magic-island-platform",
@@ -2504,6 +2505,18 @@ dependencies = [
  "magic-island-pricing",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "magic-island-limit-fetch"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-agent-claude",
+ "magic-island-domain",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-protocol",
 ]
 
 [[package]]

@@ -4,9 +4,9 @@ use magic_island_agent_claude::ClaudeSpec;
 use magic_island_domain::agent::AgentSpec;
 use magic_island_settings::Settings;
 
-use crate::limits::LimitsSource;
 use magic_island_agent_codex::CodexSpec;
 use magic_island_agent_opencode::{OpenCodeSpec, is_opencode_executable};
+use magic_island_limit_fetch::LimitsSource;
 use magic_island_platform::{HOME_VAR, running_process};
 use magic_island_store::cli::Options;
 use magic_island_store::{codex_home, environment, logs_root, opencode_db};

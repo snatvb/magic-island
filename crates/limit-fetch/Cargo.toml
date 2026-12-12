@@ -1,0 +1,13 @@
+[package]
+name = "magic-island-limit-fetch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+magic-island-agent-claude.workspace = true
+magic-island-domain.workspace = true
+magic-island-log.workspace = true
+magic-island-platform.workspace = true
+magic-island-protocol.workspace = true
