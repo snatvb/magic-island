@@ -3,6 +3,7 @@ use crate::backfill::{
     BackfillMessage, BackfillOutcome, land_backfill_days, receive_thread_backfill,
 };
 use chrono::TimeDelta;
+use magic_island_agent_claude::ClaudeSpec;
 use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, ChangeKind, History, HistoryRequest, ReadReport, ReadWindow,
@@ -15,9 +16,9 @@ use magic_island_ledger::LedgerDay;
 use magic_island_pricing::PriceTable;
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 
 #[test]
 fn a_dead_backfill_does_not_keep_the_loop_polling() {
@@ -244,17 +245,20 @@ fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
     );
     let now = utc("2026-12-02T12:00:00Z");
     let (_, clock) = movable_clock(now);
-    let mut source = root.source(clock).with_ledger(LedgerConfig {
-        path: None,
-        ledger: preseeded_ledger(
-            now,
-            &[
-                day_of("2026-11-25T00:00:00Z"),
-                day_of("2026-11-27T00:00:00Z"),
-            ],
-        ),
-        memory_since: memory_floor(now, &Utc),
-    });
+    let (history, release) = GatedHistory::new(&root.path);
+    let mut source = DataSource::new(PriceTable::embedded(), clock, Utc)
+        .with_agent(Arc::new(history))
+        .with_ledger(LedgerConfig {
+            path: None,
+            ledger: preseeded_ledger(
+                now,
+                &[
+                    day_of("2026-11-25T00:00:00Z"),
+                    day_of("2026-11-27T00:00:00Z"),
+                ],
+            ),
+            memory_since: memory_floor(now, &Utc),
+        });
     source.cold_scan().expect("the scan succeeds");
     let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
     events
@@ -276,6 +280,7 @@ fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
     assert_eq!(second.period, UsagePeriod::Days30);
     assert!(!second.complete);
 
+    drop(release);
     let third = reports_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("the stored day brings a second monthly report");
@@ -386,6 +391,43 @@ fn a_day_counted_before_a_recount_is_ignored_and_its_end_does_not_hold_the_next_
         source.backfill_running,
         "the backfill waited for the retry after a recount"
     );
+}
+
+const GATE_LIMIT: Duration = Duration::from_secs(10);
+
+struct GatedHistory {
+    inner: ClaudeSpec,
+    gate: Mutex<mpsc::Receiver<()>>,
+}
+
+impl GatedHistory {
+    fn new(root: &Path) -> (GatedHistory, mpsc::Sender<()>) {
+        let (release, gate) = mpsc::channel();
+        let history = GatedHistory {
+            inner: ClaudeSpec::new(root.to_path_buf(), Vec::new()),
+            gate: Mutex::new(gate),
+        };
+        (history, release)
+    }
+}
+
+impl AgentSpec for GatedHistory {
+    fn provider(&self) -> Provider {
+        self.inner.provider()
+    }
+
+    fn history(&self, request: HistoryRequest) -> Result<History, AgentError> {
+        let _ = self
+            .gate
+            .lock()
+            .expect("the gate lock")
+            .recv_timeout(GATE_LIMIT);
+        self.inner.history(request)
+    }
+
+    fn open(&self) -> Box<dyn Agent> {
+        self.inner.open()
+    }
 }
 
 #[derive(Clone)]

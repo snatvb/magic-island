@@ -1,4 +1,7 @@
-use crate::{AppPage, AppWindow, LimitChipView, LimitSwitchRowView, PillProbe, SettingsState};
+use crate::test_platform::BUNDLED_FAMILY;
+use crate::{
+    AppFont, AppPage, AppWindow, LimitChipView, LimitSwitchRowView, PillProbe, SettingsState,
+};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, ModelRc, Rgb8Pixel, VecModel};
 use std::cell::{Cell, RefCell};
@@ -90,19 +93,20 @@ fn limit_chips_keep_their_measured_geometry() {
     let _window = limit_card(&[chip("a", "5h", true), chip("b", "Opus 7d", false)]);
     let pixels = crate::test_platform::render_last_window_to_buffer(PAGE.0 as u32, PAGE.1 as u32);
     let on = flood(&pixels, first_chip_pixel(&pixels, GREEN, 280..=440), GREEN);
-    assert_eq!(measured_chip(&pixels, &on), (38, 28, 12));
+    assert_eq!(measured_chip(&pixels, &on), (36, 28, 12));
     let off = flood(
         &pixels,
         first_chip_pixel(&pixels, FILL, on.top..=on.bottom),
         FILL,
     );
-    assert_eq!(off.right - off.left + 1, 68);
+    assert_eq!(off.right - off.left + 1, 67);
     assert_eq!(off.bottom - off.top + 1, 28);
 }
 
 fn limit_card(chips: &[LimitChipView]) -> AppWindow {
     crate::test_platform::install();
     let window = AppWindow::new().expect("settings window on the software platform");
+    window.global::<AppFont>().set_family(BUNDLED_FAMILY.into());
     window.set_page(AppPage::Appearance);
     let row = LimitSwitchRowView {
         provider: "claude".into(),
