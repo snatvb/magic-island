@@ -161,6 +161,15 @@ fn synthetic_is_free() {
         table.cost_usd("<synthetic>", &TokenUsage::default(), Speed::Standard),
         Some(0.0)
     );
+    assert_eq!(
+        table.cost_of_tokens(
+            "<synthetic>",
+            &usage(1_000, 1_000, 0, 0, 0),
+            Speed::Fast,
+            true
+        ),
+        Some(0.0)
+    );
 }
 
 #[test]

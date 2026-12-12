@@ -159,20 +159,9 @@ fn expected_row_cost(
     long_context: bool,
     reported: f64,
 ) -> f64 {
-    match table.resolve(x) {
-        Resolved::Free => 0.0,
-        Resolved::Miss => reported,
-        Resolved::Override { price } => price.tier_price(long_context).subtotal(tokens),
-        Resolved::Linked {
-            target: Linked::Custom { price },
-        } => price.tier_price(long_context).subtotal(tokens),
-        Resolved::Linked {
-            target: Linked::Builtin { entry },
-        } => cost_of_entry(entry, tokens, speed, long_context),
-        Resolved::Linked {
-            target: Linked::Free,
-        } => 0.0,
-        Resolved::Table { entry, .. } => cost_of_entry(entry, tokens, speed, long_context),
+    match table.lookup(x, tokens) {
+        PriceLookup::Unknown => reported,
+        _ => table.cost_of_row(x, tokens, tokens, speed, long_context, 0.0),
     }
 }
 
@@ -183,9 +172,8 @@ fn expected_report_cost(
     speed: Speed,
     reported: Option<f64>,
 ) -> Option<f64> {
-    match table.resolve(x) {
-        Resolved::Free => Some(0.0),
-        Resolved::Miss => match reported {
+    match table.lookup(x, u) {
+        PriceLookup::Unknown => match reported {
             Some(value) if value > 0.0 => Some(value),
             _ => None,
         },

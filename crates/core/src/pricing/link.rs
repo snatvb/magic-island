@@ -1,7 +1,7 @@
 use serde::de::Error as _;
 use serde::{Deserialize, Serialize, ser::SerializeMap};
 
-use super::{Linked, ModelPrice, PriceTable, Resolved};
+use super::{ModelPrice, PriceTable, Resolved, Speed, TokenUsage, cost_of_entry};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PriceOverride {
@@ -89,56 +89,74 @@ impl<'de> Deserialize<'de> for PriceOverride {
     }
 }
 
+pub(super) struct Resolution<'a> {
+    pub(super) resolved: Resolved<'a>,
+    pub(super) linked: bool,
+}
+
+impl Resolution<'_> {
+    fn unlinked(resolved: Resolved<'_>) -> Resolution<'_> {
+        Resolution {
+            resolved,
+            linked: false,
+        }
+    }
+
+    pub(super) fn chosen_by_user(&self) -> bool {
+        self.linked || matches!(self.resolved, Resolved::Override { .. })
+    }
+
+    pub(super) fn cost(&self, usage: &TokenUsage, speed: Speed, long_context: bool) -> Option<f64> {
+        match self.resolved {
+            Resolved::Override { price } => Some(price.tier_price(long_context).subtotal(usage)),
+            Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
+            Resolved::Free => Some(0.0),
+            Resolved::Miss => None,
+        }
+    }
+
+    fn base(&self) -> Option<&ModelPrice> {
+        match self.resolved {
+            Resolved::Override { price } => Some(price),
+            Resolved::Table { entry, .. } => Some(&entry.base),
+            Resolved::Free | Resolved::Miss => None,
+        }
+    }
+}
+
 impl PriceTable {
     pub fn builtin_models(&self) -> Vec<String> {
         self.models.keys().cloned().collect()
     }
 
     pub fn base_price(&self, model_id: &str) -> Option<ModelPrice> {
-        match self.resolve(model_id) {
-            Resolved::Override { price } => Some(price.clone()),
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => Some(price.clone()),
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => Some(entry.base.clone()),
-            Resolved::Linked {
-                target: Linked::Free,
-            } => None,
-            Resolved::Table { entry, .. } => Some(entry.base.clone()),
-            Resolved::Free | Resolved::Miss => None,
-        }
+        self.resolve(model_id).base().cloned()
     }
 
-    pub(super) fn resolve<'a>(&'a self, model_id: &'a str) -> Resolved<'a> {
+    pub(super) fn resolve<'a>(&'a self, model_id: &'a str) -> Resolution<'a> {
         let mut chain = vec![model_id];
         self.resolve_target(model_id, &mut chain)
     }
 
-    fn resolve_target<'a>(&'a self, model_id: &'a str, chain: &mut Vec<&'a str>) -> Resolved<'a> {
+    fn resolve_target<'a>(&'a self, model_id: &'a str, chain: &mut Vec<&'a str>) -> Resolution<'a> {
         match self.user_entry(model_id) {
-            Some(PriceOverride::Custom { price, .. }) => Resolved::Override { price },
+            Some(PriceOverride::Custom { price, .. }) => {
+                Resolution::unlinked(Resolved::Override { price })
+            }
             Some(PriceOverride::Linked { model }) => {
                 if chain.contains(&model.as_str()) {
-                    return Resolved::Miss;
+                    return Resolution::unlinked(Resolved::Miss);
                 }
                 chain.push(model);
-                match self.resolve_target(model, chain) {
-                    Resolved::Override { price } => Resolved::Linked {
-                        target: Linked::Custom { price },
+                match self.resolve_target(model, chain).resolved {
+                    Resolved::Miss => Resolution::unlinked(Resolved::Miss),
+                    resolved => Resolution {
+                        resolved,
+                        linked: true,
                     },
-                    Resolved::Table { entry, .. } => Resolved::Linked {
-                        target: Linked::Builtin { entry },
-                    },
-                    Resolved::Free => Resolved::Linked {
-                        target: Linked::Free,
-                    },
-                    linked @ Resolved::Linked { .. } => linked,
-                    Resolved::Miss => Resolved::Miss,
                 }
             }
-            None => self.resolve_table(model_id),
+            None => Resolution::unlinked(self.resolve_table(model_id)),
         }
     }
 
@@ -161,25 +179,11 @@ impl PriceTable {
     }
 
     pub(super) fn override_tier(&self, model_id: &str) -> Option<u64> {
-        match self.resolve(model_id) {
-            Resolved::Override { price } => price
-                .long_context
-                .as_ref()
-                .map(|tier| tier.above_prompt_tokens),
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => price
-                .long_context
-                .as_ref()
-                .map(|tier| tier.above_prompt_tokens),
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => entry
-                .base
-                .long_context
-                .as_ref()
-                .map(|tier| tier.above_prompt_tokens),
-            _ => None,
-        }
+        let resolution = self.resolve(model_id);
+        resolution
+            .base()?
+            .long_context
+            .as_ref()
+            .map(|tier| tier.above_prompt_tokens)
     }
 }

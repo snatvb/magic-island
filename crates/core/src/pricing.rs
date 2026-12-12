@@ -225,21 +225,12 @@ enum Resolved<'a> {
     Override {
         price: &'a ModelPrice,
     },
-    Linked {
-        target: Linked<'a>,
-    },
     Free,
     Table {
         entry: &'a Entry,
         source: PriceSource,
     },
     Miss,
-}
-
-enum Linked<'a> {
-    Custom { price: &'a ModelPrice },
-    Builtin { entry: &'a Entry },
-    Free,
 }
 
 impl PriceTable {
@@ -269,54 +260,28 @@ impl PriceTable {
     }
 
     pub fn lookup(&self, model_id: &str, usage: &TokenUsage) -> PriceLookup {
-        match self.resolve(model_id) {
+        let resolution = self.resolve(model_id);
+        match resolution.resolved {
             Resolved::Override { price } => PriceLookup::Priced {
                 price: price.price_for(usage),
                 source: PriceSource::Override,
             },
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => PriceLookup::Priced {
-                price: price.price_for(usage),
-                source: PriceSource::Override,
-            },
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => PriceLookup::Priced {
-                price: entry.base.price_for(usage),
-                source: PriceSource::Override,
-            },
-            Resolved::Linked {
-                target: Linked::Free,
-            } => PriceLookup::Free,
             Resolved::Free => PriceLookup::Free,
             Resolved::Table { entry, source } => PriceLookup::Priced {
                 price: entry.base.price_for(usage),
-                source,
+                source: if resolution.linked {
+                    PriceSource::Override
+                } else {
+                    source
+                },
             },
             Resolved::Miss => PriceLookup::Unknown,
         }
     }
 
     pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
-        match self.resolve(model_id) {
-            Resolved::Override { price } => Some(price.price_for(usage).subtotal(usage)),
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => Some(price.price_for(usage).subtotal(usage)),
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => Some(cost_of_entry(
-                entry,
-                usage,
-                speed,
-                self.long_context(model_id, usage),
-            )),
-            Resolved::Linked {
-                target: Linked::Free,
-            } => Some(0.0),
-            _ => self.cost_of_tokens(model_id, usage, speed, self.long_context(model_id, usage)),
-        }
+        self.resolve(model_id)
+            .cost(usage, speed, self.long_context(model_id, usage))
     }
 
     pub fn cost_of_tokens(
@@ -342,24 +307,16 @@ impl PriceTable {
         long_context: bool,
         reported_usd: f64,
     ) -> f64 {
-        match self.resolve(model_id) {
-            Resolved::Override { price } => price.tier_price(long_context).subtotal(tokens),
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => price.tier_price(long_context).subtotal(tokens),
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => cost_of_entry(entry, tokens, speed, long_context),
-            Resolved::Linked {
-                target: Linked::Free,
-            } => 0.0,
-            _ => {
-                reported_usd
-                    + self
-                        .cost_of_tokens(model_id, unreported, speed, long_context)
-                        .unwrap_or_default()
-            }
+        let resolution = self.resolve(model_id);
+        if resolution.chosen_by_user() {
+            return resolution
+                .cost(tokens, speed, long_context)
+                .unwrap_or_default();
         }
+        reported_usd
+            + self
+                .cost_of_tokens(model_id, unreported, speed, long_context)
+                .unwrap_or_default()
     }
 
     pub fn tiers(&self) -> BTreeMap<String, u64> {
@@ -383,20 +340,10 @@ impl PriceTable {
     }
 
     pub fn long_context(&self, model_id: &str, usage: &TokenUsage) -> bool {
-        match self.resolve(model_id) {
+        match self.resolve(model_id).resolved {
             Resolved::Override { price } => price.tier_applies(usage),
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => price.tier_applies(usage),
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => entry.base.tier_applies(usage),
-            Resolved::Linked {
-                target: Linked::Free,
-            } => false,
-            Resolved::Free => false,
             Resolved::Table { entry, .. } => entry.base.tier_applies(usage),
-            Resolved::Miss => false,
+            Resolved::Free | Resolved::Miss => false,
         }
     }
 
@@ -414,26 +361,13 @@ impl PriceTable {
         speed: Speed,
         reported: Option<f64>,
     ) -> Option<f64> {
-        match self.resolve(model_id) {
-            Resolved::Override { price } => Some(price.price_for(usage).subtotal(usage)),
-            Resolved::Linked {
-                target: Linked::Custom { price },
-            } => Some(price.price_for(usage).subtotal(usage)),
-            Resolved::Linked {
-                target: Linked::Builtin { entry },
-            } => Some(cost_of_entry(
-                entry,
-                usage,
-                speed,
-                self.long_context(model_id, usage),
-            )),
-            Resolved::Linked {
-                target: Linked::Free,
-            } => Some(0.0),
-            _ => match reported {
-                Some(reported) if reported > 0.0 => Some(reported),
-                _ => self.cost_usd(model_id, usage, speed),
-            },
+        let resolution = self.resolve(model_id);
+        if resolution.chosen_by_user() {
+            return resolution.cost(usage, speed, self.long_context(model_id, usage));
+        }
+        match reported {
+            Some(reported) if reported > 0.0 => Some(reported),
+            _ => self.cost_usd(model_id, usage, speed),
         }
     }
 
