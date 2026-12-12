@@ -138,6 +138,12 @@ fn install_error(install: &InstallState) -> String {
     }
 }
 
+impl Default for UpdateHub {
+    fn default() -> UpdateHub {
+        UpdateHub::new()
+    }
+}
+
 impl UpdateHub {
     pub fn new() -> UpdateHub {
         UpdateHub {

@@ -1,60 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-slint::include_modules!();
-
 #[macro_use]
 extern crate magic_island_log;
 
-mod about;
-mod agent_colour;
-mod app_window;
-mod bridge;
-#[cfg(test)]
-mod color_picker;
-mod display_watch;
-mod drag;
-mod drag_hint;
-#[cfg(test)]
-mod drag_hint_tests;
-#[cfg(test)]
-mod dropdown;
-mod dump;
-#[cfg(test)]
-mod expanded_frame_tests;
-mod font;
-mod hover_driver;
-#[cfg(test)]
-mod island_expansion_tests;
-#[cfg(test)]
-mod island_notice_tests;
-mod island_size;
-mod limit_notices;
-#[cfg(test)]
-mod link_text;
-mod main_menu;
-mod marketing;
-#[cfg(test)]
-mod notch_ears_tests;
-mod odometer;
-mod offscreen;
-#[cfg(test)]
-mod pill_centre_tests;
-#[cfg(test)]
-mod pill_tests;
-mod placement;
-mod platform;
-mod position;
-mod presence_driver;
-#[cfg(test)]
-mod press_feedback;
-mod ring_palette;
-mod settings_window;
-#[cfg(test)]
-mod test_platform;
-mod tray;
-mod update;
-mod usage_window;
-
+use magic_island_ui::app_window::NORMAL_WINDOW;
+use magic_island_ui::*;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -75,8 +25,6 @@ use slint::{ComponentHandle, Timer, TimerMode};
 
 const TURN_TICK_EVERY: Duration = Duration::from_secs(1);
 const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
-
-pub(crate) static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     magic_island_log::install_panic_hook();

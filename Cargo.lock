@@ -2411,8 +2411,6 @@ name = "magic-island"
 version = "0.10.2"
 dependencies = [
  "chrono",
- "magic-island-agent-claude",
- "magic-island-agent-opencode",
  "magic-island-domain",
  "magic-island-engine",
  "magic-island-island",
@@ -2420,17 +2418,12 @@ dependencies = [
  "magic-island-limit-fetch",
  "magic-island-log",
  "magic-island-motion",
- "magic-island-platform",
  "magic-island-pricing",
  "magic-island-protocol",
- "magic-island-settings",
- "magic-island-shared",
  "magic-island-store",
- "magic-island-update",
- "png",
+ "magic-island-ui",
  "rusqlite",
  "slint",
- "slint-build",
  "winresource",
 ]
 
@@ -2637,6 +2630,31 @@ name = "magic-island-testkit"
 version = "0.10.2"
 dependencies = [
  "chrono",
+]
+
+[[package]]
+name = "magic-island-ui"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-agent-claude",
+ "magic-island-agent-opencode",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-log",
+ "magic-island-motion",
+ "magic-island-platform",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-shared",
+ "magic-island-store",
+ "magic-island-update",
+ "png",
+ "rusqlite",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
