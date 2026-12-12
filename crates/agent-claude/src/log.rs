@@ -5,8 +5,8 @@ use chrono::{DateTime, Utc};
 use super::record::{AssistantMessage, ClaudeLine, ClaudeRecord, TaskChanges};
 use crate::store::response_key;
 use background::BackgroundTasks;
-use magic_island_core::session::{AnswerRecord, Lane, SessionEvent};
-use magic_island_core::turn::TurnEvent;
+use magic_island_domain::session::{AnswerRecord, Lane, SessionEvent};
+use magic_island_domain::turn::TurnEvent;
 
 const DEDUP_WINDOW: usize = 16;
 pub(crate) const SYNTHETIC_MODEL: &str = "<synthetic>";

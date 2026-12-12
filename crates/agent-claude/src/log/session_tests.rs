@@ -1,7 +1,7 @@
 use super::*;
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
-use magic_island_core::session::{Provider, Session};
+use magic_island_domain::session::{Provider, Session};
+use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 use std::collections::BTreeSet;
 
 const ID: &str = "abcdef0123456789";

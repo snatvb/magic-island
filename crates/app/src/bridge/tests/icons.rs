@@ -1,4 +1,4 @@
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
 use std::path::Path;
 
 const COMMON_SLINT: &str = include_str!("../../../ui/common.slint");

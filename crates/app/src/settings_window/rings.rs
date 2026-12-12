@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
-use magic_island_core::color::Rgb;
-use magic_island_core::settings::{
+use magic_island_settings::{
     Choice, DEFAULT_LIMIT_COLORS, DEFAULT_OVERRUN_COLOR, LimitColors, RingStyle, Settings, labels,
 };
+use magic_island_shared::color::Rgb;
 use slint::{Color, SharedString};
 
 use super::choices::options_model;

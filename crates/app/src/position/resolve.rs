@@ -1,7 +1,7 @@
-use magic_island_core::screen::{
+use magic_island_settings::{Placement, Position};
+use magic_island_shared::screen::{
     HorizontalAnchor, ScreenRect, Spot, VerticalAnchor, snap_spot, spot_from_point,
 };
-use magic_island_core::settings::{Placement, Position};
 
 use super::anchor_alignment;
 use crate::platform::Monitor;
@@ -117,7 +117,7 @@ fn primary_monitor(monitors: &[Monitor]) -> Option<&Monitor> {
 mod tests {
     use super::*;
     use crate::position::fixtures::*;
-    use magic_island_core::settings::Anchor;
+    use magic_island_settings::Anchor;
 
     #[test]
     fn an_unnamed_monitor_resolves_on_the_primary_with_the_placement() {

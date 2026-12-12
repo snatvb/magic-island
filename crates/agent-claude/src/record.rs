@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use magic_island_core::pricing::{Speed, TokenUsage};
+use magic_island_pricing::{Speed, TokenUsage};
 
 mod background;
 pub use background::TaskChanges;

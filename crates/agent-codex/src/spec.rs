@@ -4,10 +4,10 @@ use std::time::SystemTime;
 
 use crate::agent::{CodexAgent, sessions_dir};
 use crate::limits::CodexLimits;
-use magic_island_core::agent::{
+use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, History, HistoryRequest, LimitsProbe,
 };
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
 
 mod walk;
 

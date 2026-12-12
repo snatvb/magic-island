@@ -2,10 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use magic_island_core::cursor::{CursorFacts, ShownCursor, island_cursor};
-use magic_island_core::hover::{CollapsedRect, HoverMotion, pointer_inside};
-use magic_island_core::motion::Side;
-use magic_island_core::screen::ScreenRect;
+use magic_island_motion::Side;
+use magic_island_motion::hover::{CollapsedRect, HoverMotion, pointer_inside};
+use magic_island_shared::cursor::{CursorFacts, ShownCursor, island_cursor};
+use magic_island_shared::screen::ScreenRect;
 
 use crate::platform::{
     cursor_position, drag_modifier_pressed, set_click_through, set_island_cursor, window_origin,

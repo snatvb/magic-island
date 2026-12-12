@@ -1,6 +1,6 @@
 use super::*;
-use magic_island_core::island::SessionRow;
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
+use magic_island_island::SessionRow;
 
 fn running_snapshot(tokens_per_second: Option<f64>) -> IslandSnapshot {
     let mut snapshot = snapshot_with(&[]);

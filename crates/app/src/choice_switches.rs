@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use magic_island_core::settings::{CHOICES, Choice, Settings, Stored, choice_slot};
+use magic_island_settings::{CHOICES, Choice, Settings, Stored, choice_slot};
 
 #[derive(Debug)]
 pub struct ChoiceSwitches {

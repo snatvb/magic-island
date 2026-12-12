@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use magic_island_core::usage::UsagePeriod;
+use magic_island_island::usage::UsagePeriod;
 
 use crate::data::DataEvent;
 use crate::data::DataSource;

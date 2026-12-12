@@ -1,7 +1,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use magic_island_core::usage::UsageReport;
+use magic_island_island::usage::UsageReport;
 
 pub(super) fn next_complete_report(rx: &Receiver<UsageReport>, wait: Duration) -> UsageReport {
     let deadline = Instant::now() + wait;

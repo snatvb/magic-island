@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use chrono::{DateTime, Utc};
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::settings::{
+use magic_island_island::IslandSnapshot;
+use magic_island_settings::{
     HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, OUTER_RING,
     ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
 };

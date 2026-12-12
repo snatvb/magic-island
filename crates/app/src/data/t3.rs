@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
 
-use magic_island_core::island::SessionLink;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
+use magic_island_island::SessionLink;
 
 use super::*;
 use crate::t3_source::read_links;

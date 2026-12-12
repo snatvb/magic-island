@@ -1,6 +1,6 @@
 use super::*;
-use magic_island_core::island::LimitGroup;
-use magic_island_core::settings::HiddenLimits;
+use magic_island_island::LimitGroup;
+use magic_island_settings::HiddenLimits;
 
 const RESETS: &str = "2026-11-30T00:00:00Z";
 

@@ -3,7 +3,7 @@ use std::fs;
 use std::io::Write;
 
 use chrono::TimeZone;
-use magic_island_core::pricing::PriceTable;
+use magic_island_pricing::PriceTable;
 
 pub(crate) const PARENT: &str = "01a23283-ce7f-7ac0-8c41-2b6ae605893c";
 pub(crate) const CHILD: &str = "0b5e1c2d-3f4a-7b6c-8d9e-0f1a2b3c4d5e";

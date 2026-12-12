@@ -6,9 +6,15 @@ license.workspace = true
 
 [dependencies]
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
-magic-island-core.workspace = true
+magic-island-domain.workspace = true
+magic-island-pricing.workspace = true
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 serde_json = "=1.0.154"
+
+[dev-dependencies]
+magic-island-island.workspace = true
+magic-island-ledger.workspace = true
+magic-island-settings.workspace = true
 
 [features]
 fixtures = []

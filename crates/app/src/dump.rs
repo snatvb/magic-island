@@ -3,9 +3,9 @@ use std::fmt::Write as _;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use magic_island_core::island::{Collapsed, IslandSnapshot, SessionRow, Share};
-use magic_island_core::money::format_usd;
-use magic_island_core::settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
+use magic_island_island::{Collapsed, IslandSnapshot, SessionRow, Share};
+use magic_island_pricing::money::format_usd;
+use magic_island_settings::{Choice, LimitRingMode, OuterRing, SpeedWindow};
 
 use crate::bridge;
 
@@ -157,10 +157,10 @@ fn join_token_shares(shares: &[Share]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::island::{LimitBar, LimitGroup, LimitRing, LimitRings, SessionRow};
-    use magic_island_core::limits::{LimitKind, PaceVerdict};
-    use magic_island_core::session::Provider;
-    use magic_island_core::settings::{LimitRingMode, OuterRing, SpeedWindow};
+    use magic_island_domain::limits::{LimitKind, PaceVerdict};
+    use magic_island_domain::session::Provider;
+    use magic_island_island::{LimitBar, LimitGroup, LimitRing, LimitRings, SessionRow};
+    use magic_island_settings::{LimitRingMode, OuterRing, SpeedWindow};
     use std::collections::BTreeSet;
 
     fn dump(snapshot: &IslandSnapshot) -> String {
@@ -210,7 +210,7 @@ mod tests {
     fn base(rows: Vec<SessionRow>) -> IslandSnapshot {
         IslandSnapshot {
             collapsed: Collapsed::Idle { usd: Some(0.0) },
-            period: magic_island_core::period::Period::default(),
+            period: magic_island_domain::period::Period::default(),
             live_tokens_per_second: None,
             combined: None,
             rows,

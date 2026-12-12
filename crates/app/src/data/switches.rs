@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use magic_island_core::settings::{
+use magic_island_settings::{
     ISLAND_SPEED_WINDOW, ROW_SPEED_WINDOW, Settings, SpeedWindow, SpeedWindows,
 };
 

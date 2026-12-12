@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use magic_island_agent_claude::SessionLog;
 use magic_island_agent_claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord, TaskChanges};
-use magic_island_core::island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
-use magic_island_core::ledger::Memory;
-use magic_island_core::limits::{LimitKind, LimitWindow};
-use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
-use magic_island_core::session::{Lane, Provider, Session};
-use magic_island_core::settings::{PERIOD, RING_CACHE_READS, Settings, SpeedWindow};
-use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
+use magic_island_domain::limits::{LimitKind, LimitWindow};
+use magic_island_domain::session::{Lane, Provider, Session};
+use magic_island_island::usage::{UsagePeriod, UsageReport, usage_report};
+use magic_island_island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
+use magic_island_ledger::Memory;
+use magic_island_pricing::{PriceTable, Speed, TokenUsage};
+use magic_island_settings::{PERIOD, RING_CACHE_READS, Settings, SpeedWindow};
 
 use crate::data::SpeedWindowSwitches;
 
@@ -354,7 +354,7 @@ pub fn usage_page(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::island::{Collapsed, MAX_ROWS};
+    use magic_island_island::{Collapsed, MAX_ROWS};
 
     fn idle_total(snapshot: &IslandSnapshot) -> f64 {
         match snapshot.collapsed {

@@ -2,7 +2,7 @@ use crate::data::backfill::receive_thread_backfill;
 use crate::data::tests::*;
 use crate::data::*;
 use magic_island_agent_claude::ClaudeSpec;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
 #[cfg(windows)]
 use std::fs;
 use std::sync::mpsc;
@@ -78,7 +78,7 @@ fn a_logs_dir_run_keeps_a_memory_ledger() {
         now: Some(utc("2026-12-02T12:00:00Z")),
         ..crate::cli::Options::default()
     };
-    let settings = magic_island_core::settings::Settings::default();
+    let settings = magic_island_settings::Settings::default();
     let mut source =
         crate::config::source_from_options(&options, &settings).expect("a source from options");
     source.cold_scan().expect("scan");

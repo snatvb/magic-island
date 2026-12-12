@@ -1,6 +1,6 @@
 use super::*;
-use magic_island_core::period::memory_floor;
-use magic_island_core::pricing::PriceTable;
+use magic_island_domain::period::memory_floor;
+use magic_island_pricing::PriceTable;
 #[cfg(unix)]
 use std::fs;
 

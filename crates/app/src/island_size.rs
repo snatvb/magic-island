@@ -1,5 +1,5 @@
-use magic_island_core::screen::IslandSize;
-use magic_island_core::settings::Settings;
+use magic_island_settings::Settings;
+use magic_island_shared::screen::IslandSize;
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
 use slint::winit_030::WinitWindowAccessor;

@@ -5,8 +5,8 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 
 use crate::store::response_key;
-use magic_island_core::agent::{HistoryCover, HistoryRequest};
-use magic_island_core::pricing::PriceTable;
+use magic_island_domain::agent::{HistoryCover, HistoryRequest};
+use magic_island_pricing::PriceTable;
 use std::collections::HashSet;
 
 const ASSISTANT: &str = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:00.000Z","requestId":"req_1","message":{"id":"msg_1","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":20}}}"#;

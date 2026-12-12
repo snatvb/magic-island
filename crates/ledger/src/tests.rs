@@ -1,0 +1,611 @@
+use super::*;
+use chrono::{FixedOffset, NaiveDateTime};
+use magic_island_domain::session::AnswerRecord;
+use magic_island_domain::session::Lane;
+use magic_island_domain::session::script::reported_events;
+use magic_island_domain::session::script::{Reply, Script, Step};
+use magic_island_pricing::{ModelPrice, Tier};
+use std::collections::BTreeSet;
+
+const OPUS: &str = "claude-opus-5-5";
+const SONNET: &str = "claude-sonnet-5-5";
+const HAIKU: &str = "claude-haiku-5-5";
+const QWEN: &str = "gateway/qwen3.8-flash-next";
+
+mod json;
+
+use json::json_ledger;
+
+mod day_bounds;
+mod sessions;
+
+fn utc(instant: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(instant)
+        .expect("valid timestamp")
+        .with_timezone(&Utc)
+}
+
+fn naive(year: i32, month: u32, day: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(year, month, day).expect("valid date")
+}
+
+fn offset(hours: i32) -> FixedOffset {
+    FixedOffset::east_opt(hours * 3600).expect("valid offset")
+}
+
+fn tz(hours: i32) -> FixedOffset {
+    offset(hours)
+}
+
+fn usage(input: u64, output: u64) -> TokenUsage {
+    TokenUsage {
+        input,
+        output,
+        cache_read: 0,
+        cache_write_5m: 0,
+        cache_write_1h: 0,
+    }
+}
+
+fn claude(
+    session: &mut Session,
+    script: &mut Script,
+    at: DateTime<Utc>,
+    message_id: &str,
+    model: &str,
+    speed: Speed,
+    tokens: TokenUsage,
+) {
+    session.apply_events(script.events(
+        &Lane::Main,
+        Step::Reply(Reply {
+            at,
+            key: message_id.to_string(),
+            model: model.to_string(),
+            closes: false,
+            usage: tokens,
+            speed,
+        }),
+    ));
+}
+
+fn opencode(
+    session: &mut Session,
+    at: DateTime<Utc>,
+    message_id: &str,
+    model: &str,
+    tokens: TokenUsage,
+    reported: f64,
+) {
+    session.apply_events(reported_events(
+        AnswerRecord {
+            lane: Lane::Main,
+            key: message_id.to_string(),
+            at,
+            model: model.to_string(),
+            speed: Speed::Standard,
+            usage: tokens,
+            reported_cost: Some(reported).filter(|cost| *cost > 0.0),
+            started: Some(at),
+            completed: None,
+        },
+        None,
+    ));
+}
+
+fn sessions() -> Vec<Session> {
+    let mut claude_session = Session::new(Provider::Claude, "s1".to_string());
+    let mut claude_session_script = Script::default();
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-11-30T00:00:00Z"),
+        "msg_6",
+        OPUS,
+        Speed::Standard,
+        usage(500_000, 0),
+    );
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-11-30T10:00:00Z"),
+        "msg_1",
+        OPUS,
+        Speed::Standard,
+        usage(1_000_000, 10_000),
+    );
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-11-30T11:00:00Z"),
+        "msg_2",
+        OPUS,
+        Speed::Fast,
+        usage(0, 100_000),
+    );
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-11-30T12:00:00Z"),
+        "msg_3",
+        HAIKU,
+        Speed::Standard,
+        usage(120_000, 1_000),
+    );
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-12-01T09:00:00Z"),
+        "msg_4",
+        HAIKU,
+        Speed::Standard,
+        usage(50_000, 2_000),
+    );
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-12-01T10:00:00Z"),
+        "msg_5",
+        SONNET,
+        Speed::Standard,
+        usage(0, 5),
+    );
+    claude(
+        &mut claude_session,
+        &mut claude_session_script,
+        utc("2026-12-01T10:00:01Z"),
+        "msg_5",
+        SONNET,
+        Speed::Standard,
+        usage(0, 9),
+    );
+    let mut opencode_session = Session::new(Provider::OpenCode, "oc1".to_string());
+    opencode(
+        &mut opencode_session,
+        utc("2026-11-30T13:00:00Z"),
+        "omsg_1",
+        QWEN,
+        usage(1_000, 500),
+        0.0123,
+    );
+    opencode(
+        &mut opencode_session,
+        utc("2026-11-30T13:30:00Z"),
+        "omsg_2",
+        QWEN,
+        usage(2_000, 700),
+        0.0,
+    );
+    opencode(
+        &mut opencode_session,
+        utc("2026-12-01T09:30:00Z"),
+        "omsg_3",
+        SONNET,
+        usage(3_000, 400),
+        0.02,
+    );
+    opencode(
+        &mut opencode_session,
+        utc("2026-12-01T00:00:00Z"),
+        "omsg_4",
+        QWEN,
+        usage(100, 100),
+        0.05,
+    );
+    vec![claude_session, opencode_session]
+}
+
+fn ledger_for(prices: &PriceTable, sessions: &[Session]) -> Ledger {
+    let mut ledger = Ledger::new(prices.tiers(), Vec::new());
+    for date in [naive(2026, 11, 30), naive(2026, 12, 1)] {
+        let (start, end) = day_bounds(date, &tz(0));
+        let day = summarize_day(sessions.iter(), prices, start, end);
+        ledger.insert(date, day);
+    }
+    ledger
+}
+
+fn within(cost: f64, expected: f64) -> bool {
+    (cost - expected).abs() < 1e-9
+}
+
+fn days_of(prices: &PriceTable, sessions: &[Session], expected_first: f64, expected_second: f64) {
+    for (date, expected) in [
+        (naive(2026, 11, 30), expected_first),
+        (naive(2026, 12, 1), expected_second),
+    ] {
+        let (start, end) = day_bounds(date, &tz(0));
+        let sessions_cost: f64 = sessions
+            .iter()
+            .map(|session| session.cost_between(prices, start, end))
+            .sum();
+        assert!(
+            within(sessions_cost, expected),
+            "day {date}: sessions {sessions_cost} vs {expected}"
+        );
+        let day = summarize_day(sessions.iter(), prices, start, end);
+        let mut ledger = Ledger::new(prices.tiers(), Vec::new());
+        ledger.insert(date, day);
+        let cost = ledger.cost(prices, date, next_day(date));
+        assert!(
+            within(cost, sessions_cost),
+            "day {date}: ledger {cost} vs sessions {sessions_cost}"
+        );
+    }
+}
+
+#[test]
+fn ledger_cost_matches_the_session_costs_day_by_day() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    days_of(&prices, &sessions, 10.274_8, 0.076_09);
+}
+
+#[test]
+fn ledger_cost_with_an_own_price_matches_the_session_costs() {
+    let mut prices = PriceTable::embedded();
+    prices.set_overrides(BTreeMap::from([(
+        QWEN.to_string(),
+        ModelPrice {
+            input: 1.0,
+            output: 2.0,
+            ..ModelPrice::default()
+        },
+    )]));
+    days_of(&prices, &sessions(), 10.267_9, 0.026_39);
+}
+
+#[test]
+fn model_and_provider_sums_add_up_to_the_ledger_cost() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    let ledger = ledger_for(&prices, &sessions);
+    let (from, to) = (naive(2026, 11, 30), naive(2026, 12, 2));
+    let total = ledger.cost(&prices, from, to);
+    let by_model = ledger.costs_by_model(&prices, from, to);
+    let by_provider = ledger.costs_by_provider(&prices, from, to);
+    let model_sum: f64 = by_model.iter().map(|(_, usd)| usd).sum();
+    let provider_sum: f64 = by_provider.iter().map(|(_, usd)| usd).sum();
+    assert!(within(model_sum, total), "{model_sum} vs {total}");
+    assert!(within(provider_sum, total), "{provider_sum} vs {total}");
+    assert!(total > 0.0);
+    let models: Vec<&str> = by_model.iter().map(|(model, _)| model.as_str()).collect();
+    assert_eq!(models, vec![HAIKU, OPUS, SONNET, QWEN]);
+    let providers: Vec<Provider> = by_provider.iter().map(|(provider, _)| *provider).collect();
+    assert_eq!(providers, vec![Provider::Claude, Provider::OpenCode]);
+}
+
+#[test]
+fn summarize_day_groups_answers_into_rows() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    let (start, end) = day_bounds(naive(2026, 11, 30), &tz(0));
+    let day = summarize_day(sessions.iter(), &prices, start, end);
+    assert_eq!(day.start, start);
+    assert_eq!(day.end, end);
+    let keys: Vec<(Provider, &str, Speed, bool)> = day
+        .rows
+        .iter()
+        .map(|row| {
+            (
+                row.provider,
+                row.model.as_str(),
+                row.speed,
+                row.long_context,
+            )
+        })
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            (Provider::Claude, HAIKU, Speed::Standard, true),
+            (Provider::Claude, OPUS, Speed::Standard, false),
+            (Provider::Claude, OPUS, Speed::Fast, false),
+            (Provider::OpenCode, QWEN, Speed::Standard, false),
+        ]
+    );
+    assert_eq!(day.rows[0].tokens, usage(120_000, 1_000));
+    assert_eq!(day.rows[0].unreported, usage(120_000, 1_000));
+    assert_eq!(day.rows[3].tokens, usage(3_000, 1_200));
+    assert_eq!(day.rows[3].unreported, usage(2_000, 700));
+    assert!(within(day.rows[3].reported_usd, 0.0123));
+}
+
+#[test]
+fn missing_is_empty_when_every_day_is_present_with_matching_bounds() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    let ledger = ledger_for(&prices, &sessions);
+    assert!(
+        ledger
+            .missing(naive(2026, 11, 30), naive(2026, 12, 2), &tz(0))
+            .is_empty()
+    );
+}
+
+#[test]
+fn missing_lists_absent_days_and_days_with_other_bounds() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    let mut ledger = ledger_for(&prices, &sessions);
+    ledger.days.remove(&naive(2026, 12, 1));
+    assert_eq!(
+        ledger.missing(naive(2026, 11, 30), naive(2026, 12, 2), &tz(0)),
+        vec![naive(2026, 12, 1)]
+    );
+    assert_eq!(
+        ledger.missing(naive(2026, 11, 30), naive(2026, 12, 2), &tz(3)),
+        vec![naive(2026, 11, 30), naive(2026, 12, 1)]
+    );
+    let empty = Ledger::new(prices.tiers(), Vec::new());
+    assert_eq!(
+        empty.missing(naive(2026, 11, 28), naive(2026, 12, 1), &tz(0)),
+        vec![
+            naive(2026, 11, 28),
+            naive(2026, 11, 29),
+            naive(2026, 11, 30)
+        ]
+    );
+}
+
+#[test]
+fn contains_day_and_stored_day_follow_the_zone_bounds_after_a_zone_move() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    let ledger = ledger_for(&prices, &sessions);
+    let date = naive(2026, 11, 30);
+    assert!(ledger.contains_day(date, &tz(0)));
+    assert!(ledger.stored_day(date, &tz(0)).is_some());
+    assert!(!ledger.contains_day(date, &tz(3)));
+    assert!(ledger.stored_day(date, &tz(3)).is_none());
+}
+
+#[test]
+fn fits_requires_the_same_version_tiers_and_filters() {
+    let prices = PriceTable::embedded();
+    let tiers = prices.tiers();
+    let filters = vec!["proj-a".to_string()];
+    let mut ledger = Ledger::new(tiers.clone(), filters.clone());
+    assert!(ledger.fits(&tiers, &filters));
+    assert!(!ledger.fits(&BTreeMap::new(), &filters));
+    assert!(!ledger.fits(&BTreeMap::from([(HAIKU.to_string(), 200_000)]), &filters));
+    assert!(!ledger.fits(&tiers, &Vec::new()));
+    assert!(!ledger.fits(&tiers, &["proj-b".to_string()]));
+    ledger.version += 1;
+    assert!(!ledger.fits(&tiers, &filters));
+}
+
+#[test]
+fn a_user_tier_joins_the_tier_map_and_stops_an_older_ledger_from_fitting() {
+    let mut prices = PriceTable::embedded();
+    let base = ModelPrice {
+        input: 1.0,
+        output: 2.0,
+        ..ModelPrice::default()
+    };
+    prices.set_overrides(BTreeMap::from([(QWEN.to_string(), base.clone())]));
+    let ledger = Ledger::new(prices.tiers(), Vec::new());
+    assert!(ledger.fits(&prices.tiers(), &Vec::new()));
+    let tiered = ModelPrice {
+        long_context: Some(Box::new(Tier {
+            above_prompt_tokens: 200_000,
+            price: base,
+        })),
+        ..ModelPrice::default()
+    };
+    prices.set_overrides(BTreeMap::from([(QWEN.to_string(), tiered)]));
+    assert_eq!(prices.tiers().get(QWEN), Some(&200_000));
+    assert!(
+        !ledger.fits(&prices.tiers(), &Vec::new()),
+        "a day summarised before the tier exists must be rebuilt"
+    );
+}
+
+#[test]
+fn prune_before_drops_the_older_days() {
+    let mut ledger = json_ledger();
+    ledger.insert(
+        naive(2026, 11, 29),
+        LedgerDay::empty(utc("2026-11-29T00:00:00Z"), utc("2026-11-30T00:00:00Z")),
+    );
+    ledger.prune_before(naive(2026, 11, 30));
+    assert!(
+        ledger
+            .missing(naive(2026, 11, 30), naive(2026, 12, 2), &tz(0))
+            .is_empty()
+    );
+    assert!(!ledger.days.contains_key(&naive(2026, 11, 29)));
+    ledger.prune_before(naive(2026, 12, 1));
+    assert_eq!(
+        ledger.days.keys().copied().collect::<Vec<NaiveDate>>(),
+        vec![naive(2026, 12, 1)]
+    );
+}
+
+#[test]
+fn tiers_lists_the_built_in_long_context_thresholds() {
+    let prices = PriceTable::embedded();
+    assert_eq!(
+        prices.tiers(),
+        BTreeMap::from([
+            (HAIKU.to_string(), 100_000),
+            ("gpt-6.1-sol".to_string(), 272_000),
+            ("gpt-6.2-sol".to_string(), 272_000),
+        ])
+    );
+    assert!(prices.long_context(HAIKU, &usage(120_000, 0)));
+    assert!(!prices.long_context(HAIKU, &usage(100_000, 0)));
+    assert!(!prices.long_context(OPUS, &usage(10_000_000, 0)));
+}
+
+fn absent_day() -> LedgerDay {
+    let (start, end) = day_bounds(naive(2026, 12, 2), &tz(0));
+    LedgerDay {
+        absent: BTreeSet::from([Provider::Claude]),
+        ..LedgerDay::empty(start, end)
+    }
+}
+
+#[test]
+fn drop_claude_absent_leaves_real_days_and_reports_whether_anything_left() {
+    let mut ledger = json_ledger();
+    assert!(!ledger.drop_absent(Provider::Claude));
+    ledger.insert(naive(2026, 12, 2), absent_day());
+    assert!(
+        ledger
+            .missing(naive(2026, 12, 2), naive(2026, 12, 3), &tz(0))
+            .is_empty()
+    );
+    assert!(ledger.drop_absent(Provider::Claude));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
+    assert!(ledger.stored_day(naive(2026, 12, 1), &tz(0)).is_some());
+}
+
+#[test]
+fn drop_absent_removes_only_days_absent_for_that_provider() {
+    let mut ledger = json_ledger();
+    ledger.insert(naive(2026, 12, 2), absent_day());
+    assert!(!ledger.drop_absent(Provider::OpenCode));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_some());
+    let (start, end) = day_bounds(naive(2026, 12, 3), &tz(0));
+    ledger.insert(
+        naive(2026, 12, 3),
+        LedgerDay {
+            absent: BTreeSet::from([Provider::Claude, Provider::OpenCode]),
+            ..LedgerDay::empty(start, end)
+        },
+    );
+    assert!(ledger.drop_absent(Provider::Claude));
+    assert!(ledger.stored_day(naive(2026, 12, 2), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 12, 3), &tz(0)).is_none());
+    assert!(ledger.stored_day(naive(2026, 11, 30), &tz(0)).is_some());
+}
+
+#[test]
+fn day_totals_added_in_two_calls_equal_summarize_day_over_both_sessions() {
+    let prices = PriceTable::embedded();
+    let sessions = sessions();
+    let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-02T00:00:00Z"));
+    let mut totals = DayTotals::new(start, end);
+    totals.add(sessions[..1].iter(), &prices);
+    totals.add(sessions[1..].iter(), &prices);
+    assert_eq!(
+        totals.finish(),
+        summarize_day(sessions.iter(), &prices, start, end)
+    );
+}
+
+#[test]
+fn answers_split_into_rows_by_speed_and_long_context() {
+    let cases = [
+        (
+            "same speed and context",
+            Speed::Standard,
+            Speed::Standard,
+            50_000,
+            50_000,
+            1,
+        ),
+        (
+            "speed differs",
+            Speed::Standard,
+            Speed::Fast,
+            50_000,
+            50_000,
+            2,
+        ),
+        (
+            "long context differs",
+            Speed::Standard,
+            Speed::Standard,
+            50_000,
+            120_000,
+            2,
+        ),
+    ];
+    let prices = PriceTable::embedded();
+    let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
+    for (name, first_speed, second_speed, first_input, second_input, expected_rows) in cases {
+        let mut session = Session::new(Provider::Claude, "s1".to_string());
+        let mut session_script = Script::default();
+        claude(
+            &mut session,
+            &mut session_script,
+            utc("2026-11-30T10:00:00Z"),
+            "msg_a",
+            HAIKU,
+            first_speed,
+            usage(first_input, 0),
+        );
+        claude(
+            &mut session,
+            &mut session_script,
+            utc("2026-11-30T11:00:00Z"),
+            "msg_b",
+            HAIKU,
+            second_speed,
+            usage(second_input, 0),
+        );
+        let mut totals = DayTotals::new(start, end);
+        totals.add(std::iter::once(&session), &prices);
+        let day = totals.finish();
+        assert_eq!(day.rows.len(), expected_rows, "{name}");
+        let input: u64 = day.rows.iter().map(|row| row.tokens.input).sum();
+        assert_eq!(input, first_input + second_input, "{name}");
+    }
+}
+
+#[test]
+fn an_answer_at_the_day_start_counts_and_one_at_the_day_end_does_not() {
+    let prices = PriceTable::embedded();
+    let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
+    let mut session = Session::new(Provider::Claude, "s1".to_string());
+    let mut session_script = Script::default();
+    claude(
+        &mut session,
+        &mut session_script,
+        start,
+        "msg_start",
+        HAIKU,
+        Speed::Standard,
+        usage(7, 0),
+    );
+    claude(
+        &mut session,
+        &mut session_script,
+        end,
+        "msg_end",
+        HAIKU,
+        Speed::Standard,
+        usage(1_000, 0),
+    );
+    let mut totals = DayTotals::new(start, end);
+    totals.add(std::iter::once(&session), &prices);
+    let day = totals.finish();
+    assert_eq!(day.rows.len(), 1);
+    assert_eq!(day.rows[0].tokens, usage(7, 0));
+}
+
+#[test]
+fn a_day_without_answers_has_no_rows() {
+    let prices = PriceTable::embedded();
+    let (start, end) = (utc("2026-11-30T00:00:00Z"), utc("2026-12-01T00:00:00Z"));
+    let mut later = Session::new(Provider::Claude, "s1".to_string());
+    let mut later_script = Script::default();
+    claude(
+        &mut later,
+        &mut later_script,
+        utc("2026-12-02T00:00:00Z"),
+        "msg_late",
+        HAIKU,
+        Speed::Standard,
+        usage(1, 0),
+    );
+    let cases: [Vec<Session>; 2] = [Vec::new(), vec![later]];
+    for case in cases {
+        let mut totals = DayTotals::new(start, end);
+        totals.add(case.iter(), &prices);
+        assert!(totals.finish().rows.is_empty());
+    }
+}

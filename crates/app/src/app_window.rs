@@ -4,7 +4,7 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use magic_island_core::activation::ActivationPolicy;
+use magic_island_shared::activation::ActivationPolicy;
 use slint::platform::WindowEvent;
 use slint::{CloseRequestResponse, ComponentHandle, Timer};
 

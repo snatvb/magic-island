@@ -11,17 +11,17 @@ use super::*;
 use crate::presence_driver::{presence_frame, presence_target};
 use crate::{OdometerGlyph, data::SpeedWindowSwitches};
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::color::Rgb;
-use magic_island_core::island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
-use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::session::Provider;
-use magic_island_core::settings::{
+use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_domain::session::Provider;
+use magic_island_island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
+use magic_island_motion::spring::SpringValue;
+use magic_island_settings::{
     DEFAULT_LIMIT_COLORS, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING,
     LimitColors, LimitRingMode, OUTER_RING, OuterRing, ROW_SPEED_WINDOW, RingStyle, SHARE_PERIOD,
     SHARE_RINGS, Settings, SharePeriod, ShareRings, SpeedWindow, TIME_MARK, TimeMark,
     limit_palette,
 };
-use magic_island_core::spring::SpringValue;
+use magic_island_shared::color::Rgb;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
@@ -2706,10 +2706,8 @@ fn the_bar_label_has_a_dark_outline_against_the_fill() {
 
 #[test]
 fn the_island_week_bar_paints_a_custom_over_pace_colour_in_its_deep_shade() {
-    use magic_island_core::color::Rgb;
-    use magic_island_core::settings::{
-        DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, limit_palette,
-    };
+    use magic_island_settings::{DEFAULT_LIMIT_COLORS, LimitColors, RingStyle, limit_palette};
+    use magic_island_shared::color::Rgb;
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let custom = LimitColors {

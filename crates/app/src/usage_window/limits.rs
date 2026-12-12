@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
-use magic_island_core::island::{LimitBar, LimitGroup};
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
+use magic_island_island::{LimitBar, LimitGroup};
 use slint::SharedString;
 
 use super::limit_name::limit_name;
@@ -89,7 +89,7 @@ fn limit_row(bar: &LimitBar, now: DateTime<Utc>) -> UsageLimit {
 #[cfg(test)]
 mod tests {
     use chrono::TimeDelta;
-    use magic_island_core::limits::{LimitKind, PaceVerdict};
+    use magic_island_domain::limits::{LimitKind, PaceVerdict};
 
     use super::*;
 

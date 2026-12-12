@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use magic_island_core::pricing::{Speed, TokenUsage};
+use magic_island_pricing::{Speed, TokenUsage};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CodexMeta {

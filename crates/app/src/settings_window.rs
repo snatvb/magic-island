@@ -6,10 +6,10 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::island::LimitSwitchRow;
-use magic_island_core::pricing::{ModelPrice, PriceLookup, PriceTable};
-use magic_island_core::settings::Settings;
+use magic_island_island::IslandSnapshot;
+use magic_island_island::LimitSwitchRow;
+use magic_island_pricing::{ModelPrice, PriceLookup, PriceTable};
+use magic_island_settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::data::{Clock, DataEvent};
@@ -17,7 +17,7 @@ use crate::placement::Placed;
 use crate::{AppWindow, ChoiceView, IslandWindow, LimitSwitchRowView, PriceRowView, SettingsState};
 use crate::{bridge, config};
 #[cfg(test)]
-use magic_island_core::pricing::Tier;
+use magic_island_pricing::Tier;
 #[cfg(test)]
 use price_format::price_texts;
 use price_format::{PRICED_BY_AGENT, builtin_text, own_price_text};

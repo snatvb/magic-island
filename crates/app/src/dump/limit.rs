@@ -1,9 +1,9 @@
 use std::fmt::Write as _;
 
 use chrono::SecondsFormat;
-use magic_island_core::island::{IslandSnapshot, LimitBar, LimitGroup, LimitRing};
-use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::settings::{LimitRingMode, OuterRing};
+use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, LimitRing};
+use magic_island_settings::{LimitRingMode, OuterRing};
 
 fn kind_name(kind: &LimitKind) -> String {
     match kind {
@@ -105,7 +105,7 @@ fn render_single(text: &mut String, side: Option<&LimitRing>) {
 mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
-    use magic_island_core::session::Provider;
+    use magic_island_domain::session::Provider;
 
     fn bar(kind: LimitKind, remaining: f64, time_left: f64, verdict: PaceVerdict) -> LimitBar {
         LimitBar {

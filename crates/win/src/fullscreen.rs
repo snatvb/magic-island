@@ -4,7 +4,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_CAPTION,
 };
 
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 
 const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 

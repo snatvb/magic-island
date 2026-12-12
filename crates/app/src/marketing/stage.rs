@@ -3,9 +3,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::motion::{LogicalSize, frame_size};
-use magic_island_core::spring::SpringValue;
+use magic_island_island::IslandSnapshot;
+use magic_island_motion::spring::SpringValue;
+use magic_island_motion::{LogicalSize, frame_size};
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};
@@ -127,7 +127,7 @@ fn even_physical(value: f32) -> u32 {
 mod tests {
     use super::*;
     use crate::marketing::invented::{VIDEO_START, at, prices, snapshot};
-    use magic_island_core::island::Collapsed;
+    use magic_island_island::Collapsed;
 
     const EARLIER_STAGE_CLOCK: Duration = Duration::from_secs(40);
     const SETTLED: Duration = Duration::from_secs(5);

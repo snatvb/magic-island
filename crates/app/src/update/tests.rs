@@ -1,4 +1,4 @@
-use magic_island_core::update::{Asset, Release, UpdateStatus, Version};
+use magic_island_update::{Asset, Release, UpdateStatus, Version};
 
 use super::install::{SIGNATURE_FAILED, Step};
 use super::*;

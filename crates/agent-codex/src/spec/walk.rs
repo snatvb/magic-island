@@ -10,8 +10,8 @@ use chrono::{DateTime, Utc};
 use crate::agent::{archived_dir, rollout_paths, sessions_dir};
 use crate::names::{ThreadNames, index_path};
 use crate::store::{CodexStore, RolloutIds, rollout_ids};
-use magic_island_core::agent::{AgentError, HistoryWalk};
-use magic_island_core::session::{Lane, Session, SessionEvent};
+use magic_island_domain::agent::{AgentError, HistoryWalk};
+use magic_island_domain::session::{Lane, Session, SessionEvent};
 
 pub struct CodexWalk {
     store: CodexStore,

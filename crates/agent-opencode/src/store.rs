@@ -3,11 +3,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::Value;
 
-use magic_island_core::pricing::{Speed, TokenUsage};
-use magic_island_core::session::{
+use magic_island_domain::session::{
     AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals,
 };
-use magic_island_core::turn::TurnEvent;
+use magic_island_domain::turn::TurnEvent;
+use magic_island_pricing::{Speed, TokenUsage};
 
 use crate::{BusyRun, OpenCodeActivity, quiet_limit};
 

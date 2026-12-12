@@ -1,5 +1,5 @@
 use super::*;
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
 
 #[test]
 fn reset_position_writes_the_default_position_to_the_file() {

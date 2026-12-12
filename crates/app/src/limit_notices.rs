@@ -3,13 +3,13 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::island::{LimitBar, LimitGroup};
-use magic_island_core::limit_alerts::{AlertWatch, LimitAlert};
-use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::motion::Side;
-use magic_island_core::notice::{NoticeFrame, NoticeGate, NoticeMotion, NoticeTick};
-use magic_island_core::session::Provider;
-use magic_island_core::settings::LimitAlerts;
+use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_domain::session::Provider;
+use magic_island_island::limit_alerts::{AlertWatch, LimitAlert};
+use magic_island_island::{LimitBar, LimitGroup};
+use magic_island_motion::Side;
+use magic_island_motion::notice::{NoticeFrame, NoticeGate, NoticeMotion, NoticeTick};
+use magic_island_settings::LimitAlerts;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;

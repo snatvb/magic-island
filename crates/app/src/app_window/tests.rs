@@ -6,7 +6,7 @@ use crate::settings_window::ShareRingsHandle;
 use crate::usage_window::usage_handle;
 use crate::{IslandWindow, SettingsState};
 use chrono::Utc;
-use magic_island_core::settings::Settings;
+use magic_island_settings::Settings;
 use slint::Model;
 use slint::platform::{WindowAdapter, WindowEvent};
 use std::cell::{Cell, RefCell};

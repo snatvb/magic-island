@@ -1,7 +1,7 @@
 use super::*;
 use crate::data::backfill::collect_backfill_days;
 use crate::data::tests::claude_specs;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
 use std::fs;
 use std::sync::atomic::Ordering;
 
@@ -212,7 +212,7 @@ const VERSION_2_LEDGER: &str = r#"{"version":2,"tiers":{},"filters":[],"days":{"
 fn a_ledger_saved_by_version_2_is_rebuilt_from_its_first_day() {
     let root = TempRoot::new("ledger-version-2");
     root.write("old-days.json", VERSION_2_LEDGER, None);
-    let prices = magic_island_core::pricing::PriceTable::embedded();
+    let prices = magic_island_pricing::PriceTable::embedded();
     let path = ledger_file(&root, "old");
     let ledger = crate::config::load_ledger(&path, &prices, &[]);
     assert_eq!(

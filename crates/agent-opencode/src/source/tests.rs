@@ -6,8 +6,8 @@ use crate::fixtures::{
 };
 use crate::{OpenCodeAnswer, OpenCodeSessionRow};
 use chrono::{DateTime, Utc};
-use magic_island_core::pricing::TokenUsage;
-use magic_island_core::session::SessionTotals;
+use magic_island_domain::session::SessionTotals;
+use magic_island_pricing::TokenUsage;
 use rusqlite::{Connection, params};
 use std::fs;
 use std::path::{Path, PathBuf};

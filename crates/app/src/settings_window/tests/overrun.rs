@@ -1,7 +1,7 @@
 use super::rings::{ALMOST_OUT, Rig, color, rgb, rig, saved};
 use super::*;
 use crate::LimitInk;
-use magic_island_core::settings::{DEFAULT_LIMIT_COLORS, RingStyle};
+use magic_island_settings::{DEFAULT_LIMIT_COLORS, RingStyle};
 
 const OVERRUN_SLOT: i32 = 4;
 const CUSTOM_STYLE: i32 = 2;

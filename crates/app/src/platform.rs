@@ -55,14 +55,14 @@ pub fn with_event_loop(selector: slint::BackendSelector) -> slint::BackendSelect
 }
 
 #[cfg(windows)]
-pub fn set_activation_policy(_policy: magic_island_core::activation::ActivationPolicy) {}
+pub fn set_activation_policy(_policy: magic_island_shared::activation::ActivationPolicy) {}
 
 #[cfg(windows)]
 pub struct MainMenu;
 
 #[cfg(windows)]
 pub fn install_main_menu(
-    _on_command: Box<dyn Fn(magic_island_core::menu::MenuCommand)>,
+    _on_command: Box<dyn Fn(magic_island_shared::menu::MenuCommand)>,
 ) -> Option<MainMenu> {
     None
 }

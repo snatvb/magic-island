@@ -1,4 +1,4 @@
-use magic_island_core::limits::LimitKind;
+use magic_island_domain::limits::LimitKind;
 
 use crate::bridge::capitalised;
 

@@ -1,7 +1,7 @@
 use super::*;
-use magic_island_core::island::LimitShare;
-use magic_island_core::money::format_usd;
-use magic_island_core::settings::{SHARE_WINDOW, ShareWindow};
+use magic_island_island::LimitShare;
+use magic_island_pricing::money::format_usd;
+use magic_island_settings::{SHARE_WINDOW, ShareWindow};
 
 const NOW: &str = "2026-11-25T06:20:00Z";
 const SECOND_ROW_CENTRE_Y: f32 = 83.0;

@@ -1,5 +1,5 @@
 use super::FIELDS;
-use magic_island_core::pricing::{
+use magic_island_pricing::{
     DEFAULT_TIER_THRESHOLD, ModelPrice, PriceLookup, PriceSource, PriceTable, Tier, format_price,
 };
 

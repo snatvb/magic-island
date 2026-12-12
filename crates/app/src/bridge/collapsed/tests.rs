@@ -1,8 +1,8 @@
 use super::*;
 use crate::bridge::RingTone;
 use crate::bridge::UNKNOWN_TOTAL;
-use magic_island_core::limits::LimitKind;
-use magic_island_core::period::Period;
+use magic_island_domain::limits::LimitKind;
+use magic_island_domain::period::Period;
 use std::collections::BTreeSet;
 
 fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {

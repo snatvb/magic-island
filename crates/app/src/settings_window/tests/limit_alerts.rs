@@ -1,8 +1,8 @@
 use super::*;
 use crate::AlertRowView;
-use magic_island_core::island::{LimitBar, LimitGroup};
-use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::session::Provider;
+use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_domain::session::Provider;
+use magic_island_island::{LimitBar, LimitGroup};
 use slint::platform::Key;
 
 const PAGE: (usize, usize) = (880, 1100);

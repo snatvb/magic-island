@@ -5,7 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-magic-island-core.workspace = true
+magic-island-domain.workspace = true
+magic-island-island.workspace = true
+magic-island-ledger.workspace = true
+magic-island-motion.workspace = true
+magic-island-pricing.workspace = true
+magic-island-settings.workspace = true
+magic-island-shared.workspace = true
+magic-island-update.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 notify = { version = "=9.0.0", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }

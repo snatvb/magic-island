@@ -1,6 +1,6 @@
 use super::*;
 use crate::BarView;
-use magic_island_core::island::LimitGroup;
+use magic_island_island::LimitGroup;
 
 pub(super) fn claude_groups(bars: Vec<LimitBar>) -> Vec<LimitGroup> {
     if bars.is_empty() {

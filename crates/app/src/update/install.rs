@@ -1,4 +1,4 @@
-use magic_island_core::update::{Release, fetch_bytes, pick_package, verify_release_package};
+use magic_island_update::{Release, fetch_bytes, pick_package, verify_release_package};
 
 use crate::platform;
 

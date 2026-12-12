@@ -1,7 +1,7 @@
 use crate::data::tests::*;
 use crate::data::*;
 use magic_island_agent_claude::ClaudeSpec;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
 use std::sync::atomic::Ordering;
 
 fn zone_east(name: &str, memory_since: DateTime<Utc>) {

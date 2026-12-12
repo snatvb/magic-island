@@ -3,7 +3,7 @@ use super::*;
 #[cfg(windows)]
 use chrono::TimeDelta;
 #[cfg(windows)]
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
 #[cfg(windows)]
 use notify::event::RemoveKind;
 #[cfg(windows)]

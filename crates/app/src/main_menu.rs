@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use magic_island_core::menu::MenuCommand;
+use magic_island_shared::menu::MenuCommand;
 
 use crate::app_window::AppWindowSlot;
 use crate::platform::{self, MainMenu};

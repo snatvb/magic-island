@@ -1,5 +1,5 @@
 use super::*;
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
 
 #[test]
 fn a_limit_share_reads_as_a_percent_with_one_decimal_below_ten() {

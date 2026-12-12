@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use magic_island_core::pricing::{
+use magic_island_pricing::{
     ModelPrice, PriceInputError, PriceLookup, PriceTable, Tier, parse_price_input, parse_threshold,
 };
 use slint::{ModelRc, SharedString, VecModel};

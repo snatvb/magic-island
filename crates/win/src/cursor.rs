@@ -1,4 +1,4 @@
-use magic_island_core::cursor::IslandCursor;
+use magic_island_shared::cursor::IslandCursor;
 use windows::Win32::UI::WindowsAndMessaging::{
     IDC_ARROW, IDC_HAND, IDC_SIZEALL, LoadCursorW, SetCursor,
 };

@@ -8,10 +8,10 @@ use crate::Theme;
 use crate::app_window::Page;
 use crate::bridge;
 use chrono::{DateTime, Utc};
-use magic_island_core::island::{Collapsed, IslandSnapshot, LimitBar, LimitGroup, LimitRings};
-use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::settings::{SharePeriod, ShareRings};
-use magic_island_core::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
+use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_island::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
+use magic_island_island::{Collapsed, IslandSnapshot, LimitBar, LimitGroup, LimitRings};
+use magic_island_settings::{SharePeriod, ShareRings};
 use slint::platform::WindowEvent;
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::cell::Cell;
@@ -58,7 +58,7 @@ fn report() -> UsageReport {
             },
         ],
         complete: false,
-        ledger: magic_island_core::ledger::LedgerProgress::default(),
+        ledger: magic_island_ledger::LedgerProgress::default(),
         usd: 5610.51,
         processed_tokens: 330_012_345,
         providers: vec![
@@ -719,7 +719,7 @@ fn the_window_and_the_island_round_half_cents_alike() {
     for dollars in [1000.005, 2.675, 5610.205, 0.005, -0.005, 999.995, 1.005] {
         assert_eq!(
             usd(dollars).replace(',', ""),
-            magic_island_core::money::format_usd(dollars),
+            magic_island_pricing::money::format_usd(dollars),
             "{dollars}"
         );
     }
@@ -2001,7 +2001,7 @@ fn the_card_never_covers_the_hover_line_and_stays_in_the_content() {
 
 fn plain_snapshot() -> IslandSnapshot {
     IslandSnapshot {
-        period: magic_island_core::period::Period::default(),
+        period: magic_island_domain::period::Period::default(),
         collapsed: Collapsed::Idle { usd: Some(0.0) },
         live_tokens_per_second: None,
         combined: None,

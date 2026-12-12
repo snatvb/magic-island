@@ -1,4 +1,4 @@
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_foundation::{NSArray, NSPoint, NSRect};

@@ -1,9 +1,9 @@
 use super::*;
 use crate::UsageLimit;
-use magic_island_core::color::Rgb;
-use magic_island_core::settings::{
+use magic_island_settings::{
     DEFAULT_LIMIT_COLORS, LimitColors, LimitPalette, RingStyle, limit_palette,
 };
+use magic_island_shared::color::Rgb;
 
 pub(super) fn limit_groups() -> Vec<LimitGroup> {
     vec![LimitGroup {

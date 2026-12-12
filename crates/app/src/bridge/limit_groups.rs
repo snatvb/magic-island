@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
-use magic_island_core::island::{IslandSnapshot, LimitBar, LimitGroup};
-use magic_island_core::limits::LimitKind;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::HiddenLimits;
+use magic_island_domain::limits::LimitKind;
+use magic_island_domain::session::Provider;
+use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup};
+use magic_island_settings::HiddenLimits;
 
 use crate::{BarView, LimitGroupView};
 

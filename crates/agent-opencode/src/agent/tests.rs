@@ -2,11 +2,11 @@ use super::{OpenCodeAgent, OpenCodeSpec};
 use crate::fixtures;
 use crate::fixtures::{answer_data, create_fixture_db, insert_answer, insert_session};
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::agent::{
+use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, ChangeKind, HistoryRequest, ReadWindow,
 };
-use magic_island_core::ledger::LEDGER_GRACE_SECONDS;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
+use magic_island_ledger::LEDGER_GRACE_SECONDS;
 use rusqlite::params;
 use std::fs;
 use std::path::{Path, PathBuf};

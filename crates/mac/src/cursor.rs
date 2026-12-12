@@ -1,6 +1,6 @@
 use std::sync::Once;
 
-use magic_island_core::cursor::IslandCursor;
+use magic_island_shared::cursor::IslandCursor;
 use objc2::rc::Retained;
 use objc2_app_kit::NSCursor;
 use objc2_core_foundation::{CFBoolean, CFString, CFType};

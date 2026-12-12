@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use magic_island_core::settings::Settings;
+use magic_island_settings::Settings;
 use slint::ComponentHandle;
 
 use crate::IslandWindow;

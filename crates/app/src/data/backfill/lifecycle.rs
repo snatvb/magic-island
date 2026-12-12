@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use chrono::{NaiveDate, TimeZone};
 
-use magic_island_core::agent::Agent;
-use magic_island_core::ledger::ledger_sync_plan;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::agent::Agent;
+use magic_island_domain::period::memory_floor;
+use magic_island_ledger::ledger_sync_plan;
 
 use super::{
     BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, BackfillUrgency, HistorySource,

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn the_outer_ring_choice_swaps_the_island_at_once() {
-    use magic_island_core::limits::LimitKind;
+    use magic_island_domain::limits::LimitKind;
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new("k10-outer-redraw");
@@ -79,8 +79,8 @@ fn the_speed_control_starts_at_the_saved_choice() {
 
 #[test]
 fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
-    use magic_island_core::island::SessionRow;
-    use magic_island_core::session::Provider;
+    use magic_island_domain::session::Provider;
+    use magic_island_island::SessionRow;
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new("k10-speed-redraw");
@@ -151,12 +151,12 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
     let path = scratch.file("session_filters = []\n");
     let mut snapshot = snapshot_with(&[]);
     snapshot.week_usd = 5.0;
-    snapshot.week_models = vec![magic_island_core::island::Share {
+    snapshot.week_models = vec![magic_island_island::Share {
         label: "opus".to_string(),
         usd: 5.0,
         tokens: 0,
     }];
-    snapshot.week_agents = vec![magic_island_core::island::Share {
+    snapshot.week_agents = vec![magic_island_island::Share {
         label: "Claude".to_string(),
         usd: 5.0,
         tokens: 0,
@@ -200,12 +200,12 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
         let mut held = latest.lock().expect("the latest snapshot");
         let month = held.as_mut().expect("a snapshot to fill the month of");
         month.month_usd = Some(7.0);
-        month.month_models = vec![magic_island_core::island::Share {
+        month.month_models = vec![magic_island_island::Share {
             label: "opus".to_string(),
             usd: 7.0,
             tokens: 0,
         }];
-        month.month_agents = vec![magic_island_core::island::Share {
+        month.month_agents = vec![magic_island_island::Share {
             label: "Claude".to_string(),
             usd: 7.0,
             tokens: 0,

@@ -13,20 +13,20 @@ use magic_island_agent_claude::store::SessionStore;
 use magic_island_agent_opencode::OpenCodeReader;
 use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_agent_opencode::OpenCodeStore;
-use magic_island_core::agent::AgentError;
-use magic_island_core::agent::AgentSpec;
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::island::{Collapsed, LimitRings};
-use magic_island_core::limits::LimitKind;
-use magic_island_core::period::Period;
-use magic_island_core::period::day_bounds;
-use magic_island_core::period::memory_floor;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::Choice;
-use magic_island_core::settings::{
+use magic_island_domain::agent::AgentError;
+use magic_island_domain::agent::AgentSpec;
+use magic_island_domain::limits::LimitKind;
+use magic_island_domain::period::Period;
+use magic_island_domain::period::day_bounds;
+use magic_island_domain::period::memory_floor;
+use magic_island_domain::session::Provider;
+use magic_island_island::IslandSnapshot;
+use magic_island_island::{Collapsed, LimitRings};
+use magic_island_settings::Choice;
+use magic_island_settings::{
     ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, PERIOD, SpeedWindow,
 };
-use magic_island_core::settings::{LimitRingMode, OuterRing};
+use magic_island_settings::{LimitRingMode, OuterRing};
 use reports::next_complete_report;
 use std::fs;
 use std::path::{Path, PathBuf};

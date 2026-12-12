@@ -1,9 +1,9 @@
 use super::*;
-use magic_island_core::agent::{
+use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, ChangeKind, History, HistoryRequest, HistoryWalk, ReadReport,
     ReadWindow, WatchSpec,
 };
-use magic_island_core::session::Session;
+use magic_island_domain::session::Session;
 use std::sync::Mutex;
 use std::thread;
 

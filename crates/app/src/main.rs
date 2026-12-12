@@ -73,8 +73,8 @@ use app_window::{AppWindowSlot, Page};
 use chrono::Local;
 use data::{DataEvent, DataSource};
 use hover_driver::HoverDriver;
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::motion::Side;
+use magic_island_island::IslandSnapshot;
+use magic_island_motion::Side;
 use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Timer, TimerMode};
 

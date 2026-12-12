@@ -3,8 +3,8 @@ use std::path::Path;
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::params;
 
-use magic_island_core::island::SessionLink;
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
+use magic_island_island::SessionLink;
 
 use magic_island_agent_opencode::open_read_only;
 

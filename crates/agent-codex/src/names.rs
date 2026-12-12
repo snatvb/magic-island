@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use magic_island_core::tail::{LineTail, TailStatus};
+use magic_island_tail::{LineTail, TailStatus};
 
 const INDEX_FILE: &str = "session_index.jsonl";
 

@@ -6,7 +6,7 @@ use crate::platform::{
     Monitor, foreground_window_facts, is_fullscreen, monitor_bounds_at, monitors, set_window_shown,
     window_shown,
 };
-use magic_island_core::settings::Settings;
+use magic_island_settings::Settings;
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::IslandWindow;
@@ -81,7 +81,7 @@ pub fn watch_display(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::screen::ScreenRect;
+    use magic_island_shared::screen::ScreenRect;
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> ScreenRect {
         ScreenRect {

@@ -3,10 +3,10 @@ use crate::data::tests::utc;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use magic_island_core::agent::{
+use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, History, HistoryRequest, HistoryWalk,
 };
-use magic_island_core::session::Session;
+use magic_island_domain::session::Session;
 
 type Log = Arc<Mutex<Vec<String>>>;
 

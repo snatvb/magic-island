@@ -9,17 +9,17 @@ fn a_limit_ring_choice_redraws_the_island_at_once() {
     let mut snapshot = snapshot_with(&[]);
     snapshot.rings = LimitRings {
         five_hour: Some(LimitRing {
-            kind: magic_island_core::limits::LimitKind::FiveHour,
+            kind: magic_island_domain::limits::LimitKind::FiveHour,
             used_percent: 60.0,
             time_left_percent: 100.0,
         }),
         week: Some(LimitRing {
-            kind: magic_island_core::limits::LimitKind::SevenDay,
+            kind: magic_island_domain::limits::LimitKind::SevenDay,
             used_percent: 20.0,
             time_left_percent: 100.0,
         }),
         fuller: Some(LimitRing {
-            kind: magic_island_core::limits::LimitKind::FiveHour,
+            kind: magic_island_domain::limits::LimitKind::FiveHour,
             used_percent: 60.0,
             time_left_percent: 100.0,
         }),
@@ -74,13 +74,13 @@ fn a_time_mark_choice_redraws_the_island_at_once() {
     let mut snapshot = snapshot_with(&[]);
     snapshot.rings = LimitRings {
         five_hour: Some(LimitRing {
-            kind: magic_island_core::limits::LimitKind::FiveHour,
+            kind: magic_island_domain::limits::LimitKind::FiveHour,
             used_percent: 60.0,
             time_left_percent: 25.0,
         }),
         week: None,
         fuller: Some(LimitRing {
-            kind: magic_island_core::limits::LimitKind::FiveHour,
+            kind: magic_island_domain::limits::LimitKind::FiveHour,
             used_percent: 60.0,
             time_left_percent: 25.0,
         }),
@@ -157,7 +157,7 @@ fn the_time_mark_control_starts_at_the_saved_choice_and_saves_each_click() {
 
 #[test]
 fn an_island_speed_choice_redraws_the_open_island_at_once() {
-    use magic_island_core::session::Provider;
+    use magic_island_domain::session::Provider;
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new("speed-mode-island-redraw");
@@ -206,7 +206,7 @@ fn an_island_speed_choice_redraws_the_open_island_at_once() {
 
 #[test]
 fn a_settings_click_keeps_the_held_island_speed() {
-    use magic_island_core::session::Provider;
+    use magic_island_domain::session::Provider;
     crate::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new("held-speed-click");

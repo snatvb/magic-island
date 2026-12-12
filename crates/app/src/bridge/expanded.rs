@@ -1,8 +1,8 @@
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::island::{IslandSnapshot, Share};
-use magic_island_core::money::format_usd;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::{HiddenLimits, SharePeriod, ShareRings};
+use magic_island_domain::session::Provider;
+use magic_island_island::{IslandSnapshot, Share};
+use magic_island_pricing::money::format_usd;
+use magic_island_settings::{HiddenLimits, SharePeriod, ShareRings};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
 

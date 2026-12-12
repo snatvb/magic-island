@@ -1,6 +1,6 @@
 use super::*;
 
-use magic_island_core::settings::{LIMITS_FROM, LimitsFrom};
+use magic_island_settings::{LIMITS_FROM, LimitsFrom};
 
 type Row = (&'static [(Provider, Option<f64>)], Option<f64>);
 

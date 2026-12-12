@@ -1,7 +1,7 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use magic_island_core::island::IslandSnapshot;
+use magic_island_island::IslandSnapshot;
 use slint::Weak;
 
 use crate::IslandWindow;

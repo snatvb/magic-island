@@ -4,9 +4,9 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDateTime;
-use magic_island_core::money::round_to_cents;
-use magic_island_core::session::Provider;
-use magic_island_core::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
+use magic_island_domain::session::Provider;
+use magic_island_island::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageReport};
+use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::data::DataEvent;

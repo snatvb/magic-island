@@ -1,4 +1,4 @@
-use magic_island_core::activation::ActivationPolicy;
+use magic_island_shared::activation::ActivationPolicy;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 

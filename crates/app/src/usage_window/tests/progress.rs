@@ -1,7 +1,7 @@
 use super::*;
 use crate::usage_window::progress::{pending_bands, status_text};
 use chrono::{NaiveDate, TimeDelta};
-use magic_island_core::ledger::LedgerProgress;
+use magic_island_ledger::LedgerProgress;
 
 type BandCase = (usize, Vec<i64>, Vec<(f64, f64)>);
 

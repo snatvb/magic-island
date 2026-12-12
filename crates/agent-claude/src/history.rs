@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 
 use crate::scan::{StreamPaths, cold_scan_files, group_by_stream};
 use crate::store::SessionStore;
-use magic_island_core::agent::{AgentError, HistoryCover, HistoryWalk};
-use magic_island_core::session::Session;
+use magic_island_domain::agent::{AgentError, HistoryCover, HistoryWalk};
+use magic_island_domain::session::Session;
 
 struct Unit {
     session_id: String,

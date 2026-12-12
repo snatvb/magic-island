@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::iter::once;
 use std::time::Duration;
 
-use magic_island_core::update::{HttpReply, require_https};
+use magic_island_update::{HttpReply, require_https};
 use windows::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ADDREQ_FLAG_REPLACE,
     WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,

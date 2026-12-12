@@ -1,7 +1,7 @@
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::island::SessionRow;
-use magic_island_core::money::format_usd;
-use magic_island_core::settings::ShareWindow;
+use magic_island_island::SessionRow;
+use magic_island_pricing::money::format_usd;
+use magic_island_settings::ShareWindow;
 use slint::{ModelRc, SharedString};
 
 use crate::RowView;

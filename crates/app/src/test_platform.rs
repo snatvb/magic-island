@@ -6,7 +6,7 @@ use slint::ComponentHandle;
 use slint::fontique_012::fontique;
 use slint::platform::software_renderer::RepaintBufferType;
 
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 
 use crate::platform::Monitor;
 use crate::{AppFont, IslandWindow};

@@ -1,5 +1,5 @@
-use magic_island_core::color::Rgb;
-use magic_island_core::settings::{DEFAULT_OVERRUN_COLOR, LimitPalette, Settings, limit_palette};
+use magic_island_settings::{DEFAULT_OVERRUN_COLOR, LimitPalette, Settings, limit_palette};
+use magic_island_shared::color::Rgb;
 use slint::{Color, ComponentHandle};
 
 use crate::{AppWindow, IslandWindow, LimitInk, RingPalette};

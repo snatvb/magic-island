@@ -1,7 +1,7 @@
 use std::io;
 use std::rc::Rc;
 
-use magic_island_core::settings::{Placement, Position};
+use magic_island_settings::{Placement, Position};
 use slint::{ComponentHandle, SharedString};
 
 use super::{SettingsPanel, state};

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use magic_island_agent_claude::ClaudeSpec;
-use magic_island_core::agent::AgentSpec;
-use magic_island_core::settings::Settings;
+use magic_island_domain::agent::AgentSpec;
+use magic_island_settings::Settings;
 
 use super::{codex_home, environment, logs_root, opencode_db};
 use crate::cli::Options;

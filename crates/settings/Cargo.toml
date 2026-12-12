@@ -1,0 +1,13 @@
+[package]
+name = "magic-island-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+magic-island-domain.workspace = true
+magic-island-pricing.workspace = true
+magic-island-shared.workspace = true
+magic-island-update.workspace = true
+serde = { version = "=1.0.229", features = ["derive"] }
+toml = "=1.2.3"

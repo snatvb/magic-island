@@ -1,5 +1,5 @@
-use magic_island_core::screen::{HorizontalAnchor, ScreenRect, Spot, VerticalAnchor};
-use magic_island_core::settings::{Anchor, Placement, Position};
+use magic_island_settings::{Anchor, Placement, Position};
+use magic_island_shared::screen::{HorizontalAnchor, ScreenRect, Spot, VerticalAnchor};
 
 use super::Resolved;
 use crate::platform::Monitor;

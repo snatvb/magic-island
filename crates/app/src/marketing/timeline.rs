@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::motion::{Side, spring_progress};
+use magic_island_motion::{Side, spring_progress};
 
 use super::invented::at;
 
@@ -44,7 +44,7 @@ pub fn expansion_at(elapsed: Duration) -> f32 {
 mod tests {
     use super::*;
     use crate::marketing::invented::{VIDEO_AGENTS, prices, snapshot};
-    use magic_island_core::island::Collapsed;
+    use magic_island_island::Collapsed;
 
     fn running_count(elapsed: Duration) -> usize {
         let moment = moment_at(elapsed);

@@ -2,9 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use magic_island_core::hover::CollapsedRect;
-use magic_island_core::screen::Spot;
-use magic_island_core::settings::Settings;
+use magic_island_motion::hover::CollapsedRect;
+use magic_island_settings::Settings;
+use magic_island_shared::screen::Spot;
 
 use crate::platform::{
     cursor_position, drag_modifier_pressed, monitor_at, move_window, window_origin,
@@ -138,7 +138,7 @@ pub fn wire_drag(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::screen::{HorizontalAnchor, VerticalAnchor};
+    use magic_island_shared::screen::{HorizontalAnchor, VerticalAnchor};
 
     use HorizontalAnchor::{Center, Left};
     use VerticalAnchor::Top;

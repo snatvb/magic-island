@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 
 use super::*;
 use crate::record::CodexMeta;
-use magic_island_core::pricing::TokenUsage;
-use magic_island_core::session::{Provider, Session};
+use magic_island_domain::session::{Provider, Session};
+use magic_island_pricing::TokenUsage;
 
 enum Step {
     Record(Lane, CodexRecord),

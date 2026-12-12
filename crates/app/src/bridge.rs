@@ -2,10 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::money::format_usd;
-use magic_island_core::motion::Side;
-use magic_island_core::period::Period;
+use magic_island_domain::period::Period;
+use magic_island_island::IslandSnapshot;
+use magic_island_motion::Side;
+use magic_island_pricing::money::format_usd;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::odometer::OdometerModel;

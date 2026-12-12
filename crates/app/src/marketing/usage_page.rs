@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use chrono::{DateTime, Utc};
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::usage::UsageReport;
+use magic_island_island::IslandSnapshot;
+use magic_island_island::usage::UsageReport;
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor};

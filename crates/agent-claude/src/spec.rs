@@ -6,10 +6,10 @@ use std::time::SystemTime;
 use crate::ClaudeAgent;
 use crate::history::ClaudeWalk;
 use crate::limits::ClaudeLimits;
-use magic_island_core::agent::{
+use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, History, HistoryRequest, LimitsProbe,
 };
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClaudeSpec {

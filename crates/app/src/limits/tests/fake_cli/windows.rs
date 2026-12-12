@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{Step, TempDir};
-use magic_island_core::agent::ProbeCommand;
+use magic_island_domain::agent::ProbeCommand;
 
 pub fn command(dir: &TempDir, name: &str, steps: &[Step]) -> ProbeCommand {
     let script = dir.path.join(format!("{name}.ps1"));

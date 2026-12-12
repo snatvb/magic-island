@@ -6,7 +6,7 @@ use super::*;
 use crate::data::tests::{TempRoot, assistant, claude_specs};
 use magic_island_agent_claude::scan::{StreamPaths, cold_scan_files, group_by_stream};
 use magic_island_agent_claude::store::SessionStore;
-use magic_island_core::ledger::{LedgerRow, summarize_day};
+use magic_island_ledger::{LedgerRow, summarize_day};
 
 const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 const DAYS: u64 = 10;

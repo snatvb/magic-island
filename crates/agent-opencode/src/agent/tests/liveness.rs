@@ -2,7 +2,7 @@ use super::{TempDir, fixtures, insert_answer, ms, utc, window_at};
 use crate::agent::OpenCodeAgent;
 use crate::{Liveness, ProcessProbe};
 use chrono::{DateTime, Utc};
-use magic_island_core::agent::Agent;
+use magic_island_domain::agent::Agent;
 use rusqlite::params;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -3,16 +3,16 @@ use crate::app_window::Page;
 use crate::data::SpeedWindowSwitches;
 use chrono::{DateTime, Utc};
 use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
-use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
-use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
-use magic_island_core::pricing::TokenUsage;
-use magic_island_core::screen::IslandSize;
-use magic_island_core::settings::{
+use magic_island_island::{Collapsed, LimitRing, LimitRings, build_snapshot};
+use magic_island_pricing::DEFAULT_TIER_THRESHOLD;
+use magic_island_pricing::TokenUsage;
+use magic_island_settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LIMITS_FROM,
     LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, Placement, Position,
     ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SharePeriod, ShareRings, SpeedWindow,
     SpeedWindows, TIME_MARK, TimeMark,
 };
+use magic_island_shared::screen::IslandSize;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::path::Path;
@@ -119,7 +119,7 @@ impl Drop for Scratch {
 
 fn snapshot_with(models: &[&str]) -> IslandSnapshot {
     IslandSnapshot {
-        period: magic_island_core::period::Period::default(),
+        period: magic_island_domain::period::Period::default(),
         collapsed: Collapsed::Idle { usd: Some(0.0) },
         live_tokens_per_second: None,
         combined: None,

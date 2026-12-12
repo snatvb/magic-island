@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use magic_island_core::agent::ProbeCommand;
+use magic_island_domain::agent::ProbeCommand;
 
 #[cfg(unix)]
 mod posix;

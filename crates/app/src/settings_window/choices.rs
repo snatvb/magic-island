@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
-use magic_island_core::screen::IslandSize;
-use magic_island_core::settings::{
+use magic_island_settings::{
     AnyChoice, CHOICES, Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, LimitRingMode, OUTER_RING,
     RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, ShareRings,
 };
+use magic_island_shared::screen::IslandSize;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{SettingsPanel, state};

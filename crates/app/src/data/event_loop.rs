@@ -5,14 +5,12 @@ use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
 
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::limits::LimitWindow;
-use magic_island_core::pricing::ModelPrice;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::{
-    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow,
-};
-use magic_island_core::usage::{UsagePeriod, UsageReport};
+use magic_island_domain::limits::LimitWindow;
+use magic_island_domain::session::Provider;
+use magic_island_island::IslandSnapshot;
+use magic_island_island::usage::{UsagePeriod, UsageReport};
+use magic_island_pricing::ModelPrice;
+use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow};
 
 use super::*;
 

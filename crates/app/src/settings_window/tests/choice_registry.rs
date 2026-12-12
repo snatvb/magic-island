@@ -1,5 +1,5 @@
 use super::*;
-use magic_island_core::settings::{CHOICES, Refresh};
+use magic_island_settings::{CHOICES, Refresh};
 
 fn attached_panel(scratch: &Scratch, text: &str) -> (Rc<SettingsPanel>, PathBuf, AppWindow) {
     crate::test_platform::install();

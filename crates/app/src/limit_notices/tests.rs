@@ -3,12 +3,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, TimeDelta, Utc};
-use magic_island_core::island::LimitBar;
-use magic_island_core::limit_alerts::LimitAlert;
-use magic_island_core::limits::{LimitKind, PaceVerdict};
-use magic_island_core::motion::{SETTLE, Side};
-use magic_island_core::notice::{NOTICE_HOLD, NoticeGate, NoticeTick};
-use magic_island_core::session::Provider;
+use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_domain::session::Provider;
+use magic_island_island::LimitBar;
+use magic_island_island::limit_alerts::LimitAlert;
+use magic_island_motion::notice::{NOTICE_HOLD, NoticeGate, NoticeTick};
+use magic_island_motion::{SETTLE, Side};
 
 use super::*;
 use crate::offscreen::{now as virtual_now, set_virtual_time};

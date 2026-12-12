@@ -3,7 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use magic_island_core::island::IslandSnapshot;
+use magic_island_island::IslandSnapshot;
 
 use super::backdrop::{
     SCENE_HEIGHT, SCENE_WIDTH, USAGE_SCENE_HEIGHT, USAGE_SCENE_WIDTH, backdrop, centred_left,
@@ -50,7 +50,7 @@ fn render_usage(
     dir: &Path,
     running: &IslandSnapshot,
     now: DateTime<Utc>,
-    prices: &magic_island_core::pricing::PriceTable,
+    prices: &magic_island_pricing::PriceTable,
     clock: Duration,
 ) -> Result<(), Box<dyn Error>> {
     let stage = Stage::new(USAGE_SCALE);

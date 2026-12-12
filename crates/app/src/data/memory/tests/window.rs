@@ -1,9 +1,9 @@
 use crate::data::tests::*;
 use crate::data::*;
 use magic_island_agent_opencode::OpenCodeSpec;
-use magic_island_core::period::Period;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::PERIOD;
+use magic_island_domain::period::Period;
+use magic_island_domain::session::Provider;
+use magic_island_settings::PERIOD;
 use std::sync::atomic::Ordering;
 
 #[test]

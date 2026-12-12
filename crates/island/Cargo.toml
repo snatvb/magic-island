@@ -1,0 +1,16 @@
+[package]
+name = "magic-island-island"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+magic-island-domain.workspace = true
+magic-island-ledger.workspace = true
+magic-island-pricing.workspace = true
+magic-island-settings.workspace = true
+
+[dev-dependencies]
+magic-island-testkit.workspace = true
+magic-island-domain = { workspace = true, features = ["script"] }

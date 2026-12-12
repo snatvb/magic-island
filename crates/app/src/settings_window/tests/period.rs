@@ -1,6 +1,6 @@
 use super::*;
 use crate::app_window::Page;
-use magic_island_core::period::Period;
+use magic_island_domain::period::Period;
 
 #[test]
 fn the_period_control_starts_at_the_saved_choice() {

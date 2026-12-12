@@ -1,25 +1,25 @@
 use super::*;
 use crate::data::backfill::{collect_backfill_days, land_backfill_days_from};
 use crate::data::tests::claude_specs;
-use magic_island_core::period::day_bounds;
-use magic_island_core::period::memory_floor;
-use magic_island_core::session::Provider;
+use magic_island_domain::period::day_bounds;
+use magic_island_domain::period::memory_floor;
+use magic_island_domain::session::Provider;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 const OLD_MODEL: &str = "claude-opus-5-5";
 
-fn old_rows(input: u64) -> Vec<magic_island_core::ledger::LedgerRow> {
-    let tokens = magic_island_core::pricing::TokenUsage {
+fn old_rows(input: u64) -> Vec<magic_island_ledger::LedgerRow> {
+    let tokens = magic_island_pricing::TokenUsage {
         input,
         ..Default::default()
     };
-    vec![magic_island_core::ledger::LedgerRow {
+    vec![magic_island_ledger::LedgerRow {
         provider: Provider::Claude,
         session: "old-session".to_string(),
         model: OLD_MODEL.to_string(),
-        speed: magic_island_core::pricing::Speed::Standard,
+        speed: magic_island_pricing::Speed::Standard,
         long_context: false,
         tokens,
         unreported: tokens,
@@ -48,7 +48,7 @@ fn outdated_ledger_file_with(root: &TempRoot, mut old: Ledger, days: &[(&str, u6
         );
     }
     let text = old.to_json().replace(
-        &format!("\"version\":{}", magic_island_core::ledger::LEDGER_VERSION),
+        &format!("\"version\":{}", magic_island_ledger::LEDGER_VERSION),
         "\"version\":0",
     );
     let path = ledger_file(root, "outdated");
@@ -199,7 +199,7 @@ fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, ModelPrice> {
         ModelPrice {
             input: 1.0,
             long_context: tier.map(|(above, input)| {
-                Box::new(magic_island_core::pricing::Tier {
+                Box::new(magic_island_pricing::Tier {
                     above_prompt_tokens: above,
                     price: ModelPrice {
                         input,

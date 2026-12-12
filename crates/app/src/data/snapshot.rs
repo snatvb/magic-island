@@ -1,13 +1,11 @@
 use chrono::TimeZone;
 
-use magic_island_core::island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
-use magic_island_core::ledger::Memory;
-use magic_island_core::limits::most_spent;
-use magic_island_core::period::memory_floor;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::{
-    LIMITS_FROM, LimitsFrom, PERIOD, RING_CACHE_READS, SHARE_WINDOW,
-};
+use magic_island_domain::limits::most_spent;
+use magic_island_domain::period::memory_floor;
+use magic_island_domain::session::Provider;
+use magic_island_island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
+use magic_island_ledger::Memory;
+use magic_island_settings::{LIMITS_FROM, LimitsFrom, PERIOD, RING_CACHE_READS, SHARE_WINDOW};
 
 use super::DataSource;
 

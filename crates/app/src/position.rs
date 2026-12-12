@@ -1,8 +1,8 @@
-use magic_island_core::hover::CollapsedRect;
-use magic_island_core::screen::{
+use magic_island_motion::hover::CollapsedRect;
+use magic_island_settings::{Anchor, Placement, Position};
+use magic_island_shared::screen::{
     HorizontalAnchor, ScreenRect, Spot, VerticalAnchor, free_spot, nearest_snap,
 };
-use magic_island_core::settings::{Anchor, Placement, Position};
 
 use crate::platform::Monitor;
 
@@ -119,8 +119,8 @@ pub fn dropped(
 mod tests {
     use super::fixtures::*;
     use super::*;
-    use magic_island_core::motion::{LogicalSize, frame_size};
-    use magic_island_core::screen::{PhysicalSize, anchored_rect};
+    use magic_island_motion::{LogicalSize, frame_size};
+    use magic_island_shared::screen::{PhysicalSize, anchored_rect};
 
     const THRESHOLD: i32 = 32;
 

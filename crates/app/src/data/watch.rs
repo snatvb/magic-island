@@ -6,10 +6,10 @@ use std::time::SystemTime;
 use chrono::TimeZone;
 use notify::Watcher;
 
-use magic_island_core::agent::{ChangeFilter, ChangeKind, WatchSpec};
-use magic_island_core::island::IslandSnapshot;
-use magic_island_core::session::Provider;
-use magic_island_core::usage::UsageReport;
+use magic_island_domain::agent::{ChangeFilter, ChangeKind, WatchSpec};
+use magic_island_domain::session::Provider;
+use magic_island_island::IslandSnapshot;
+use magic_island_island::usage::UsageReport;
 
 use super::*;
 

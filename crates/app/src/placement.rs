@@ -1,11 +1,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use magic_island_core::motion::{LogicalSize, frame_size};
-use magic_island_core::screen::{
+use magic_island_motion::{LogicalSize, frame_size};
+use magic_island_settings::{Position, Settings};
+use magic_island_shared::screen::{
     HorizontalAnchor, PhysicalSize, ScreenRect, Spot, VerticalAnchor, anchored_rect, snap_spot,
 };
-use magic_island_core::settings::{Position, Settings};
 use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 

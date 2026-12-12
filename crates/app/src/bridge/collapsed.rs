@@ -1,7 +1,7 @@
-use magic_island_core::island::{Collapsed, IslandSnapshot, LimitRing, LimitRings};
-use magic_island_core::money::format_usd;
-use magic_island_core::session::Provider;
-use magic_island_core::settings::{IslandSpeedMode, LimitRingMode, OuterRing, TimeMark};
+use magic_island_domain::session::Provider;
+use magic_island_island::{Collapsed, IslandSnapshot, LimitRing, LimitRings};
+use magic_island_pricing::money::format_usd;
+use magic_island_settings::{IslandSpeedMode, LimitRingMode, OuterRing, TimeMark};
 
 use super::{RingView, ring_marked, ring_view, speed_amount, usd_text};
 

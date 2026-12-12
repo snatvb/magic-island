@@ -2,9 +2,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use magic_island_core::island::LimitGroup;
-use magic_island_core::limits::LimitKind;
-use magic_island_core::settings::{
+use magic_island_domain::limits::LimitKind;
+use magic_island_island::LimitGroup;
+use magic_island_settings::{
     AlertWindow, DEFAULT_THRESHOLDS, LimitAlerts, MAX_THRESHOLDS, ThresholdRejected,
     parse_threshold,
 };

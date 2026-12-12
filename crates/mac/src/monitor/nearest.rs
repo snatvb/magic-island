@@ -1,4 +1,4 @@
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 
 pub fn nearest_index(frames: &[ScreenRect], x: i32, y: i32) -> Option<usize> {
     frames

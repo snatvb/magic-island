@@ -3,7 +3,7 @@ use crate::data::tests::*;
 use crate::data::watch::Watches;
 use crate::data::*;
 use chrono::TimeDelta;
-use magic_island_core::period::memory_floor;
+use magic_island_domain::period::memory_floor;
 #[cfg(windows)]
 use std::path::Path;
 use std::sync::atomic::Ordering;

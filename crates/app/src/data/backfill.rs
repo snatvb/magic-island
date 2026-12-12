@@ -5,11 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
-use magic_island_core::agent::{AgentError, AgentSpec, HistoryCover, HistoryRequest, HistoryWalk};
-use magic_island_core::ledger::{DayTotals, LedgerDay};
-use magic_island_core::period::day_bounds;
-use magic_island_core::pricing::PriceTable;
-use magic_island_core::session::{Provider, Session};
+use magic_island_domain::agent::{
+    AgentError, AgentSpec, HistoryCover, HistoryRequest, HistoryWalk,
+};
+use magic_island_domain::period::day_bounds;
+use magic_island_domain::session::{Provider, Session};
+use magic_island_ledger::{DayTotals, LedgerDay};
+use magic_island_pricing::PriceTable;
 
 mod lifecycle;
 mod urgency;
@@ -350,7 +352,7 @@ pub(super) fn receive_thread_backfill<Tz: TimeZone>(
 mod tests {
     use super::*;
     use crate::data::tests::{TempRoot, assistant, claude_specs};
-    use magic_island_core::session::Provider;
+    use magic_island_domain::session::Provider;
 
     const OPUS: &str = "claude-opus-5-5";
     const DAY_START: &str = "2026-11-30T10:00:00.000Z";

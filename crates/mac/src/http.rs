@@ -2,7 +2,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use block2::RcBlock;
-use magic_island_core::update::{HttpReply, require_https};
+use magic_island_update::{HttpReply, require_https};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSString, NSURL, NSURLResponse,
     NSURLSession,

@@ -1,4 +1,4 @@
-use magic_island_core::island::LimitRing;
+use magic_island_island::LimitRing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingTone {
@@ -83,7 +83,7 @@ pub(crate) fn tone_index(tone: RingTone) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magic_island_core::limits::LimitKind;
+    use magic_island_domain::limits::LimitKind;
 
     fn limit_ring(used_percent: f64, time_left_percent: f64) -> LimitRing {
         LimitRing {

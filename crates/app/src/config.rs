@@ -14,10 +14,10 @@ pub use {agents::limit_sources, carry_over::carry_over_old_data};
 use std::path::Path;
 
 use chrono::{Local, Utc};
-use magic_island_core::ledger::Ledger;
-use magic_island_core::period::memory_floor;
-use magic_island_core::pricing::PriceTable;
-use magic_island_core::settings::Settings;
+use magic_island_domain::period::memory_floor;
+use magic_island_ledger::Ledger;
+use magic_island_pricing::PriceTable;
+use magic_island_settings::Settings;
 
 use crate::cli::Options;
 use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
@@ -71,7 +71,7 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let clock = clock_from_options(options);
     let memory_since = memory_floor(
-        clock() - chrono::TimeDelta::seconds(magic_island_core::ledger::LEDGER_GRACE_SECONDS),
+        clock() - chrono::TimeDelta::seconds(magic_island_ledger::LEDGER_GRACE_SECONDS),
         &Local,
     );
     let mut source = specs
@@ -171,7 +171,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
 
-    use magic_island_core::settings::{
+    use magic_island_settings::{
         Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LimitRingMode,
         OUTER_RING, OuterRing, Position, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SharePeriod,
         ShareRings, SpeedWindow, Stored,
@@ -246,9 +246,9 @@ mod tests {
         assert_eq!(loaded.warning, None);
         assert_eq!(
             loaded.settings.position,
-            magic_island_core::settings::Position {
+            magic_island_settings::Position {
                 monitor: Some("\\\\.\\DISPLAY2".to_string()),
-                placement: magic_island_core::settings::Placement::Free { x: 40, y: 20 },
+                placement: magic_island_settings::Placement::Free { x: 40, y: 20 },
             }
         );
     }
@@ -290,7 +290,7 @@ mod tests {
     fn moved_position() -> Position {
         Position {
             monitor: Some("\\\\.\\DISPLAY2".to_string()),
-            placement: magic_island_core::settings::Placement::Free { x: 40, y: 20 },
+            placement: magic_island_settings::Placement::Free { x: 40, y: 20 },
         }
     }
 
@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(settings.position, moved_position());
         assert_eq!(
             settings.prices["my-model"],
-            magic_island_core::pricing::ModelPrice {
+            magic_island_pricing::ModelPrice {
                 input: 1.0,
                 output: 2.0,
                 cache_read: 0.1,
@@ -749,8 +749,8 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
     }
 
-    fn qwen_price() -> magic_island_core::pricing::ModelPrice {
-        magic_island_core::pricing::ModelPrice {
+    fn qwen_price() -> magic_island_pricing::ModelPrice {
+        magic_island_pricing::ModelPrice {
             input: 0.5,
             output: 2.0,
             cache_read: 0.05,
@@ -760,11 +760,11 @@ mod tests {
         }
     }
 
-    fn qwen_changes() -> BTreeMap<String, Option<magic_island_core::pricing::ModelPrice>> {
+    fn qwen_changes() -> BTreeMap<String, Option<magic_island_pricing::ModelPrice>> {
         BTreeMap::from([("qwen3.8-flash-next".to_string(), Some(qwen_price()))])
     }
 
-    fn qwen_prices() -> BTreeMap<String, magic_island_core::pricing::ModelPrice> {
+    fn qwen_prices() -> BTreeMap<String, magic_island_pricing::ModelPrice> {
         BTreeMap::from([("qwen3.8-flash-next".to_string(), qwen_price())])
     }
 
@@ -1027,7 +1027,7 @@ mod tests {
         let saved = ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone()))
             .to_json()
             .replace(
-                &format!("\"version\":{}", magic_island_core::ledger::LEDGER_VERSION),
+                &format!("\"version\":{}", magic_island_ledger::LEDGER_VERSION),
                 "\"version\":1",
             );
         let old = dir.write("old.json", &saved);
@@ -1045,7 +1045,7 @@ mod tests {
         let saved = ledger_with_one_day(Ledger::new(prices.tiers(), filters.clone()))
             .to_json()
             .replace(
-                &format!("\"version\":{}", magic_island_core::ledger::LEDGER_VERSION),
+                &format!("\"version\":{}", magic_island_ledger::LEDGER_VERSION),
                 "\"version\":0",
             );
         let old = dir.write("old.json", &saved);
@@ -1063,8 +1063,8 @@ mod tests {
     }
 
     fn ledger_with_one_day(mut ledger: Ledger) -> Ledger {
-        use magic_island_core::ledger::LedgerDay;
-        use magic_island_core::period::day_bounds;
+        use magic_island_domain::period::day_bounds;
+        use magic_island_ledger::LedgerDay;
         let today = Utc::now().date_naive();
         let (start, end) = day_bounds(today, &Utc);
         ledger.insert(today, LedgerDay::empty(start, end));

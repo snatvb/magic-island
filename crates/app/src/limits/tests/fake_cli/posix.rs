@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::{Step, TempDir};
-use magic_island_core::agent::ProbeCommand;
+use magic_island_domain::agent::ProbeCommand;
 
 pub fn command(dir: &TempDir, _name: &str, steps: &[Step]) -> ProbeCommand {
     let pid_file = dir.path.join("pid.txt");

@@ -1,4 +1,4 @@
-use magic_island_core::settings::{
+use magic_island_settings::{
     ISLAND_SPEED_WINDOW, ROW_SPEED_WINDOW, SHARE_WINDOW, ShareWindow, SpeedWindow, TIME_MARK,
     TimeMark,
 };

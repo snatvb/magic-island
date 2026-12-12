@@ -1,7 +1,7 @@
 use super::*;
 use crate::LimitInk;
-use magic_island_core::color::Rgb;
-use magic_island_core::settings::{DEFAULT_LIMIT_COLORS, LimitColors};
+use magic_island_settings::{DEFAULT_LIMIT_COLORS, LimitColors};
+use magic_island_shared::color::Rgb;
 use slint::Color;
 
 pub(super) const ON_PACE: &str = "#30D158";

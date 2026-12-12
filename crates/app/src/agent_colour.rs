@@ -1,4 +1,4 @@
-use magic_island_core::session::Provider;
+use magic_island_domain::session::Provider;
 
 pub fn rgb(provider: Provider) -> (u8, u8, u8) {
     match provider {
