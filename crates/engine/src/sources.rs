@@ -13,7 +13,7 @@ use magic_island_store::{
     clock_from_options, environment, ledger_file, load_ledger, load_provisional_ledger, t3_db,
 };
 
-use crate::data::{DataSource, LedgerConfig};
+use crate::{DataSource, LedgerConfig};
 
 pub fn source_from_options(
     options: &Options,

@@ -1,5 +1,5 @@
-use crate::data::tests::*;
-use crate::data::*;
+use crate::tests::*;
+use crate::*;
 use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;

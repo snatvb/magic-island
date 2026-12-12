@@ -1,0 +1,29 @@
+[package]
+name = "magic-island-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+magic-island-agent-claude.workspace = true
+magic-island-agent-codex.workspace = true
+magic-island-agent-opencode.workspace = true
+magic-island-domain.workspace = true
+magic-island-island.workspace = true
+magic-island-ledger.workspace = true
+magic-island-limit-fetch.workspace = true
+magic-island-log.workspace = true
+magic-island-platform.workspace = true
+magic-island-pricing.workspace = true
+magic-island-protocol.workspace = true
+magic-island-settings.workspace = true
+magic-island-store.workspace = true
+notify = { version = "=9.0.0", default-features = false }
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+
+[dev-dependencies]
+magic-island-agent-opencode = { workspace = true, features = ["fixtures"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }

@@ -1,3 +1,9 @@
+#[macro_use]
+extern crate magic_island_log;
+
+pub mod sources;
+pub mod t3_source;
+
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;

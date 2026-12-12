@@ -4,7 +4,7 @@ use std::sync::mpsc::Sender;
 use std::time::UNIX_EPOCH;
 
 use super::*;
-use crate::data::tests::{TempRoot, movable_clock, opus_line, prompt, utc, within};
+use crate::tests::{TempRoot, movable_clock, opus_line, prompt, utc, within};
 
 fn claude_spec(root: &TempRoot) -> WatchSpec {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));

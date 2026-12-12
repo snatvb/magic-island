@@ -1,5 +1,5 @@
-use crate::data::tests::*;
-use crate::data::*;
+use crate::tests::*;
+use crate::*;
 use magic_island_agent_claude::ClaudeSpec;
 use magic_island_domain::period::memory_floor;
 use std::sync::atomic::Ordering;

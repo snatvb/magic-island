@@ -1,6 +1,6 @@
 use super::*;
-use crate::data::backfill::{collect_backfill_days, land_backfill_days_from};
-use crate::data::tests::claude_specs;
+use crate::backfill::{collect_backfill_days, land_backfill_days_from};
+use crate::tests::claude_specs;
 use magic_island_domain::period::day_bounds;
 use magic_island_domain::period::memory_floor;
 use magic_island_domain::session::Provider;

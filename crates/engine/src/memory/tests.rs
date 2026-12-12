@@ -1,5 +1,5 @@
-use crate::data::tests::*;
-use crate::data::*;
+use crate::tests::*;
+use crate::*;
 use std::path::PathBuf;
 
 mod backfill_cover;

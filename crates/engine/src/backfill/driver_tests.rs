@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::tests::utc;
+use crate::tests::utc;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 

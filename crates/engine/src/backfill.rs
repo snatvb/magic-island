@@ -300,7 +300,7 @@ pub(super) fn collect_backfill_days<Tz: TimeZone>(
 
 #[cfg(test)]
 pub(super) fn land_backfill_days<Tz: TimeZone>(
-    source: &mut crate::data::DataSource<Tz>,
+    source: &mut crate::DataSource<Tz>,
     days: Vec<(NaiveDate, LedgerDay)>,
 ) -> bool {
     let generation = source.backfill_generation;
@@ -309,7 +309,7 @@ pub(super) fn land_backfill_days<Tz: TimeZone>(
 
 #[cfg(test)]
 pub(super) fn land_backfill_days_from<Tz: TimeZone>(
-    source: &mut crate::data::DataSource<Tz>,
+    source: &mut crate::DataSource<Tz>,
     generation: u64,
     days: Vec<(NaiveDate, LedgerDay)>,
 ) -> bool {
@@ -330,7 +330,7 @@ pub(super) fn land_backfill_days_from<Tz: TimeZone>(
 
 #[cfg(test)]
 pub(super) fn receive_thread_backfill<Tz: TimeZone>(
-    source: &mut crate::data::DataSource<Tz>,
+    source: &mut crate::DataSource<Tz>,
     rx: &std::sync::mpsc::Receiver<BackfillMessage>,
 ) -> bool {
     let mut added = false;
@@ -349,7 +349,7 @@ pub(super) fn receive_thread_backfill<Tz: TimeZone>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::tests::{TempRoot, assistant, claude_specs};
+    use crate::tests::{TempRoot, assistant, claude_specs};
     use magic_island_domain::session::Provider;
 
     const OPUS: &str = "claude-opus-5-5";

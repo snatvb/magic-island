@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 magic-island-domain.workspace = true
+magic-island-engine.workspace = true
 magic-island-island.workspace = true
 magic-island-ledger.workspace = true
 magic-island-limit-fetch.workspace = true
@@ -19,16 +20,9 @@ magic-island-shared.workspace = true
 magic-island-store.workspace = true
 magic-island-update.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
-notify = { version = "=9.0.0", default-features = false }
-rusqlite = { version = "=0.43.0", features = ["bundled"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
 png = "=0.18.1"
 magic-island-agent-claude.workspace = true
-magic-island-agent-opencode.workspace = true
-magic-island-agent-codex.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-notify = { version = "=9.0.0", default-features = false, features = ["macos_fsevent"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
@@ -36,4 +30,5 @@ winresource = { version = "=0.1.34", default-features = false }
 
 [dev-dependencies]
 magic-island-agent-opencode = { workspace = true, features = ["fixtures"] }
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
 slint = { version = "=1.19.1", default-features = false, features = ["unstable-fontique-012"] }

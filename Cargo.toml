@@ -13,6 +13,7 @@ magic-island-agent-claude = { path = "crates/agent-claude" }
 magic-island-agent-codex = { path = "crates/agent-codex" }
 magic-island-agent-opencode = { path = "crates/agent-opencode" }
 magic-island-domain = { path = "crates/domain" }
+magic-island-engine = { path = "crates/engine" }
 magic-island-island = { path = "crates/island" }
 magic-island-ledger = { path = "crates/ledger" }
 magic-island-limit-fetch = { path = "crates/limit-fetch" }

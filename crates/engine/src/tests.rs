@@ -3,7 +3,6 @@ mod limits;
 mod loop_files;
 mod reports;
 use super::*;
-use crate::dump::render_snapshot;
 use crate::t3_source::read_links;
 use chrono::Days;
 use chrono::TimeDelta;
@@ -26,7 +25,6 @@ use magic_island_settings::Choice;
 use magic_island_settings::{
     ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, PERIOD, SpeedWindow,
 };
-use magic_island_settings::{LimitRingMode, OuterRing};
 use reports::next_complete_report;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -244,15 +242,6 @@ fn a_missing_root_scans_as_no_claude_sessions() {
     let snapshot = source.snapshot();
     assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
     assert!(snapshot.rows.is_empty());
-    assert!(
-        render_snapshot(
-            &snapshot,
-            LimitRingMode::Both,
-            OuterRing::FiveHour,
-            SpeedWindow::M1,
-        )
-        .starts_with("collapsed idle today=$0.00\n")
-    );
 }
 
 use std::thread;
@@ -2607,37 +2596,18 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
         .with_agent(Arc::new(OpenCodeSpec::new(db)));
     source.cold_scan().expect("both sources read");
     let snapshot = source.snapshot();
-    let rows = crate::settings_window::price_rows(
-        &snapshot.models_seen,
-        &BTreeMap::new(),
-        &PriceTable::embedded(),
-        &snapshot.unpriced_models,
-        &snapshot.reported_models,
+    let reported = &snapshot.reported_models;
+    assert!(
+        !reported.contains("gpt-mystery-1"),
+        "Claude Code never prices an answer, yet a model it used last Friday counts as priced by the agent"
     );
-    let label = |model: &str| {
-        rows.iter()
-            .find(|row| row.model == model)
-            .map(|row| row.builtin.clone())
-    };
-    eprintln!(
-        "k5d labels: seen {:?}, unpriced {:?}, reported {:?}",
-        snapshot.models_seen, snapshot.unpriced_models, snapshot.reported_models
+    assert!(
+        !reported.contains("gateway/old-model"),
+        "OpenCode reported no cost for gateway/old-model, yet it counts as priced by the agent"
     );
-    let agent = "Priced by the agent that ran it";
-    assert_ne!(
-        label("gpt-mystery-1"),
-        Some(agent.to_string()),
-        "Claude Code never prices an answer, yet a model it used last Friday reads as priced by the agent"
-    );
-    assert_ne!(
-        label("gateway/old-model"),
-        Some(agent.to_string()),
-        "OpenCode reported no cost for gateway/old-model, yet it reads as priced by the agent"
-    );
-    assert_eq!(
-        label("gateway/new-model"),
-        Some(agent.to_string()),
-        "OpenCode priced gateway/new-model at $0.50 this week, so it must read as priced by the agent"
+    assert!(
+        reported.contains("gateway/new-model"),
+        "OpenCode priced gateway/new-model at $0.50 this week, so it must count as priced by the agent"
     );
 }
 
@@ -2671,21 +2641,13 @@ fn a_model_priced_only_in_the_session_totals_is_labelled_priced_by_the_agent() {
         .with_agent(Arc::new(OpenCodeSpec::new(db)));
     source.cold_scan().expect("the scan reads");
     let snapshot = source.snapshot();
-    let rows = crate::settings_window::price_rows(
-        &snapshot.models_seen,
-        &BTreeMap::new(),
-        &PriceTable::embedded(),
-        &snapshot.unpriced_models,
-        &snapshot.reported_models,
+    assert!(
+        snapshot.models_seen.contains("gateway/mystery-1"),
+        "the totals model reaches the price list"
     );
-    let agent = "Priced by the agent that ran it";
-    let row = rows
-        .iter()
-        .find(|row| row.model == "gateway/mystery-1")
-        .expect("the totals model reaches the price list");
-    assert_eq!(
-        row.builtin, agent,
-        "OpenCode reported $5.00 for the session this model ran, so it must read as priced by the agent"
+    assert!(
+        snapshot.reported_models.contains("gateway/mystery-1"),
+        "OpenCode reported $5.00 for the session this model ran, so it must count as priced by the agent"
     );
     assert!(
         snapshot.unpriced_models.is_empty(),

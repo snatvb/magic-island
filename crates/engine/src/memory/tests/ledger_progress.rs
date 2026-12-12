@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::backfill::{BackfillMessage, BackfillOutcome};
+use crate::backfill::{BackfillMessage, BackfillOutcome};
 use magic_island_domain::period::day_bounds;
 use magic_island_domain::period::memory_floor;
 use magic_island_ledger::LedgerDay;

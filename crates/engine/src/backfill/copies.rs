@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::data::tests::{TempRoot, assistant, claude_specs};
+use crate::tests::{TempRoot, assistant, claude_specs};
 use magic_island_agent_claude::scan::{StreamPaths, cold_scan_files, group_by_stream};
 use magic_island_agent_claude::store::SessionStore;
 use magic_island_ledger::{LedgerRow, summarize_day};

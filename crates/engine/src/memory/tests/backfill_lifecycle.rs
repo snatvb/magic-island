@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::backfill::{
+use crate::backfill::{
     BackfillMessage, BackfillOutcome, land_backfill_days, receive_thread_backfill,
 };
 use chrono::TimeDelta;

@@ -1,6 +1,6 @@
 use super::*;
-use crate::data::backfill::collect_backfill_days;
-use crate::data::tests::claude_specs;
+use crate::backfill::collect_backfill_days;
+use crate::tests::claude_specs;
 use magic_island_domain::period::memory_floor;
 use std::fs;
 use std::sync::atomic::Ordering;

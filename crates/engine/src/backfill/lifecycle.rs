@@ -12,7 +12,7 @@ use super::{
     BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, HistorySource, job_for_dates,
     run_backfill,
 };
-use crate::data::DataSource;
+use crate::DataSource;
 use magic_island_protocol::BackfillUrgency;
 
 impl<Tz: TimeZone> DataSource<Tz> {
@@ -138,7 +138,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.backfill_cancel = Some(Arc::clone(&cancel));
         let urgency = self.backfill_urgency.clone();
         let join = std::thread::spawn(move || {
-            crate::platform::run_in_background_mode();
+            magic_island_platform::run_in_background_mode();
             let mut control = BackfillControl {
                 cancel,
                 urgency,
@@ -203,9 +203,9 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
 fn set_thread_urgent(urgent: bool) {
     if urgent {
-        crate::platform::leave_background_mode();
+        magic_island_platform::leave_background_mode();
     } else {
-        crate::platform::run_in_background_mode();
+        magic_island_platform::run_in_background_mode();
     }
 }
 

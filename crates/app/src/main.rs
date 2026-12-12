@@ -11,7 +11,6 @@ mod app_window;
 mod bridge;
 #[cfg(test)]
 mod color_picker;
-mod data;
 mod display_watch;
 mod drag;
 mod drag_hint;
@@ -50,8 +49,6 @@ mod presence_driver;
 mod press_feedback;
 mod ring_palette;
 mod settings_window;
-mod sources;
-mod t3_source;
 #[cfg(test)]
 mod test_platform;
 mod tray;
@@ -68,8 +65,8 @@ use std::time::Duration;
 
 use app_window::{AppWindowSlot, Page};
 use chrono::Local;
-use data::DataSource;
 use hover_driver::HoverDriver;
+use magic_island_engine::DataSource;
 use magic_island_island::IslandSnapshot;
 use magic_island_motion::Side;
 use magic_island_protocol::DataEvent;
@@ -115,7 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(warning) = &loaded.warning {
         log_line!("{warning}");
     }
-    let source = crate::sources::source_from_options(&options, &loaded.settings)?;
+    let source = magic_island_engine::sources::source_from_options(&options, &loaded.settings)?;
     let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
     font::apply_saved(&island, loaded.settings.font.as_deref());
@@ -175,7 +172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage_panel = usage_window::UsagePanel::new(usage_handle.clone());
     let usage_for_data = usage_handle.clone();
     let backfill_urgency = source.backfill_urgency();
-    let data_events = data::spawn_data_thread(
+    let data_events = magic_island_engine::spawn_data_thread(
         source,
         move |snapshot| {
             if let Ok(mut guard) = latest_for_data.lock() {
@@ -279,7 +276,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (wake_sender, wake_receiver) = mpsc::channel();
     let real_limits_running = !options.no_limits && options.fake_limits.is_none();
     if !options.no_limits {
-        let sources = crate::sources::limit_sources(&options, &loaded.settings);
+        let sources = magic_island_engine::sources::limit_sources(&options, &loaded.settings);
         match &options.fake_limits {
             Some(path) => match magic_island_limit_fetch::read_first_fake_limits(path, &sources) {
                 Ok((provider, windows)) => {
@@ -410,12 +407,12 @@ fn dump_snapshot(
     if let Some(warning) = &loaded.warning {
         log_line!("{warning}");
     }
-    let mut source = crate::sources::source_from_options(options, &loaded.settings)?;
+    let mut source = magic_island_engine::sources::source_from_options(options, &loaded.settings)?;
     let report = source.cold_scan();
-    log_line!("{}", data::cold_scan_message(&report));
+    log_line!("{}", magic_island_engine::cold_scan_message(&report));
     source.run_ledger_backfill_sync();
     source.capture_ledger_days();
-    let limit_sources = crate::sources::limit_sources(options, &loaded.settings);
+    let limit_sources = magic_island_engine::sources::limit_sources(options, &loaded.settings);
     apply_dump_limits(options, &limit_sources, &mut source);
     print!(
         "{}",
