@@ -11,7 +11,7 @@ use magic_island_settings::{
 use slint::SharedString;
 
 use crate::RowView;
-use crate::data::SpeedWindowSwitches;
+use magic_island_protocol::SpeedWindowSwitches;
 
 use super::{
     CollapsedView, ExpandedView, RowOptions, collapsed_view, expanded_view_hiding, flipped_rings,

@@ -2417,13 +2417,14 @@ dependencies = [
  "magic-island-domain",
  "magic-island-island",
  "magic-island-ledger",
- "magic-island-mac",
+ "magic-island-log",
  "magic-island-motion",
+ "magic-island-platform",
  "magic-island-pricing",
+ "magic-island-protocol",
  "magic-island-settings",
  "magic-island-shared",
  "magic-island-update",
- "magic-island-win",
  "notify",
  "png",
  "rusqlite",
@@ -2505,6 +2506,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-island-log"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
 name = "magic-island-mac"
 version = "0.10.2"
 dependencies = [
@@ -2524,11 +2532,30 @@ name = "magic-island-motion"
 version = "0.10.2"
 
 [[package]]
+name = "magic-island-platform"
+version = "0.10.2"
+dependencies = [
+ "magic-island-mac",
+ "magic-island-win",
+]
+
+[[package]]
 name = "magic-island-pricing"
 version = "0.10.2"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "magic-island-protocol"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-pricing",
+ "magic-island-settings",
 ]
 
 [[package]]

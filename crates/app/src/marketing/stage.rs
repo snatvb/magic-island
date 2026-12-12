@@ -13,9 +13,9 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 use super::canvas::Canvas;
 use super::invented;
 use crate::bridge::{DisplaySwitches, IslandOdometers};
-use crate::data::SpeedWindowSwitches;
 use crate::presence_driver::presence_target;
 use crate::{IslandWindow, font, offscreen, ring_palette};
+use magic_island_protocol::SpeedWindowSwitches;
 
 const COLLAPSED_HEIGHT: f32 = 36.0;
 const MEASURE_SIDE: f32 = 1000.0;

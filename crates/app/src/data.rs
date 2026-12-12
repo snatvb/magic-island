@@ -19,23 +19,19 @@ use magic_island_ledger::LedgerDay;
 use magic_island_ledger::Memory;
 use magic_island_ledger::{Ledger, LedgerFacts, ledger_progress};
 use magic_island_pricing::{ModelPrice, PriceTable};
+use magic_island_protocol::{BackfillUrgency, Clock, DataEvent, SpeedWindowSwitches};
 
 mod backfill;
 use backfill::BackfillMessage;
-pub use backfill::BackfillUrgency;
-mod memory;
-mod snapshot;
-mod switches;
-pub use switches::*;
 mod event_loop;
+mod memory;
 mod provisional;
+mod snapshot;
 mod t3;
 mod watch;
 pub use event_loop::*;
 use t3::*;
 pub use watch::*;
-
-pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanReport {
@@ -255,22 +251,6 @@ fn drop_returned(ledger: &mut Ledger, present: &BTreeSet<Provider>) -> bool {
         dropped |= ledger.drop_absent(*provider);
     }
     dropped
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum DataEvent {
-    Changed {
-        provider: Provider,
-        paths: Vec<PathBuf>,
-    },
-    Refresh,
-    Limits {
-        provider: Provider,
-        windows: Vec<LimitWindow>,
-    },
-    Prices(BTreeMap<String, ModelPrice>),
-    ViewChanged,
-    UsageRequested(UsagePeriod),
 }
 
 pub fn cold_scan_message(result: &Result<ScanReport, AgentError>) -> String {

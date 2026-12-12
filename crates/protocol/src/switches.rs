@@ -5,7 +5,7 @@ use magic_island_settings::{
     ISLAND_SPEED_WINDOW, ROW_SPEED_WINDOW, Settings, SpeedWindow, SpeedWindows,
 };
 
-use crate::choice_switches::ChoiceSwitches;
+use crate::ChoiceSwitches;
 
 #[derive(Clone, Debug)]
 pub struct SpeedWindowSwitches {

@@ -2,12 +2,12 @@ use std::time::{Duration, Instant};
 
 use magic_island_island::usage::UsagePeriod;
 
-use crate::data::DataEvent;
 use crate::data::DataSource;
 use crate::data::tests::{
     TempRoot, expect_no_report, far_day, month_backfill_source, spawn_usage_loop,
 };
 use chrono::Utc;
+use magic_island_protocol::DataEvent;
 
 const WAIT: Duration = Duration::from_secs(5);
 const RETRY_AN_HOUR_AWAY: Duration = Duration::from_secs(3600);

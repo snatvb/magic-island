@@ -1,7 +1,4 @@
-#[cfg(target_os = "macos")]
-pub use magic_island_mac::*;
-#[cfg(windows)]
-pub use magic_island_win::*;
+pub use magic_island_platform::*;
 
 use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::winit::window::{Window as WinitWindow, WindowAttributes};

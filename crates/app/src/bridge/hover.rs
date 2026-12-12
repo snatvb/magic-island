@@ -5,7 +5,7 @@ use magic_island_island::IslandSnapshot;
 use slint::Weak;
 
 use crate::IslandWindow;
-use crate::data::Clock;
+use magic_island_protocol::Clock;
 
 use super::{DisplaySwitches, ExpandedView, IslandOdometers};
 

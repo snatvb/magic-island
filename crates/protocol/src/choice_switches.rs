@@ -27,7 +27,6 @@ impl ChoiceSwitches {
             .store(value.index(), Ordering::Relaxed);
     }
 
-    #[cfg(test)]
     pub fn index_of(&self, key: &str) -> u8 {
         self.slot(key).load(Ordering::Relaxed)
     }

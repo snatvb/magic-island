@@ -1,11 +1,13 @@
 use super::*;
 use crate::bridge::{DisplaySwitches, IslandOdometers};
 use crate::config;
-use crate::data::{Clock, DataEvent, SpeedWindowSwitches};
 use crate::settings_window::ShareRingsHandle;
 use crate::usage_window::usage_handle;
 use crate::{IslandWindow, SettingsState};
 use chrono::Utc;
+use magic_island_protocol::Clock;
+use magic_island_protocol::DataEvent;
+use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::Settings;
 use slint::Model;
 use slint::platform::{WindowAdapter, WindowEvent};

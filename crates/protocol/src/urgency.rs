@@ -15,6 +15,3 @@ impl BackfillUrgency {
         self.urgent.load(Ordering::Relaxed)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -20,7 +20,9 @@ use magic_island_pricing::PriceTable;
 use magic_island_settings::Settings;
 
 use crate::cli::Options;
-use crate::data::{Clock, DataSource, LedgerConfig, SpeedWindowSwitches};
+use crate::data::{DataSource, LedgerConfig};
+use magic_island_protocol::Clock;
+use magic_island_protocol::SpeedWindowSwitches;
 
 #[derive(Debug)]
 pub struct LoadedSettings {

@@ -11,7 +11,7 @@ use magic_island_ledger::Memory;
 use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_settings::{PERIOD, RING_CACHE_READS, Settings, SpeedWindow};
 
-use crate::data::SpeedWindowSwitches;
+use magic_island_protocol::SpeedWindowSwitches;
 
 mod history;
 

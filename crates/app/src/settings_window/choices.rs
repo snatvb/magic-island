@@ -9,12 +9,12 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{SettingsPanel, state};
 use crate::config;
-use crate::data::DataEvent;
 use crate::font;
 use crate::island_size;
 use crate::placement::replace_from_settings;
 use crate::platform::{ISLAND_SIZES, font_families};
 use crate::{AppFont, AppWindow, ChoiceView};
+use magic_island_protocol::DataEvent;
 
 pub(super) fn dimmed(key: &str, settings: &Settings) -> bool {
     if key == SHARE_PERIOD.key || key == RING_CACHE_READS.key {

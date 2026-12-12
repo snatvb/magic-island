@@ -3,13 +3,12 @@
 slint::include_modules!();
 
 #[macro_use]
-mod log;
+extern crate magic_island_log;
 
 mod about;
 mod agent_colour;
 mod app_window;
 mod bridge;
-mod choice_switches;
 mod cli;
 #[cfg(test)]
 mod color_picker;
@@ -71,10 +70,11 @@ use std::time::Duration;
 
 use app_window::{AppWindowSlot, Page};
 use chrono::Local;
-use data::{DataEvent, DataSource};
+use data::DataSource;
 use hover_driver::HoverDriver;
 use magic_island_island::IslandSnapshot;
 use magic_island_motion::Side;
+use magic_island_protocol::DataEvent;
 use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Timer, TimerMode};
 
@@ -84,7 +84,7 @@ const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
 pub(crate) static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    log::install_panic_hook();
+    magic_island_log::install_panic_hook();
     let options = cli::parse(std::env::args().skip(1))?;
     start_log(&options);
     log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
@@ -400,7 +400,7 @@ fn log_path(options: &cli::Options) -> Option<PathBuf> {
 
 fn start_log(options: &cli::Options) {
     if let Some(path) = log_path(options) {
-        log::start(&path);
+        magic_island_log::start(&path);
     }
 }
 

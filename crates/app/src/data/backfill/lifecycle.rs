@@ -9,10 +9,11 @@ use magic_island_domain::period::memory_floor;
 use magic_island_ledger::ledger_sync_plan;
 
 use super::{
-    BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, BackfillUrgency, HistorySource,
-    job_for_dates, run_backfill,
+    BackfillControl, BackfillJob, BackfillMessage, BackfillOutcome, HistorySource, job_for_dates,
+    run_backfill,
 };
 use crate::data::DataSource;
+use magic_island_protocol::BackfillUrgency;
 
 impl<Tz: TimeZone> DataSource<Tz> {
     pub fn receive_backfill(&mut self, message: BackfillMessage) -> bool {

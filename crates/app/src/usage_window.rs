@@ -9,11 +9,11 @@ use magic_island_island::usage::{ProviderUsage, UsagePeriod, UsagePoint, UsageRe
 use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::data::DataEvent;
 use crate::{
     AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry,
     UsageState, UsageType,
 };
+use magic_island_protocol::DataEvent;
 
 mod curve;
 use curve::outline;

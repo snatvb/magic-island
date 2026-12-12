@@ -16,9 +16,10 @@ const NON_STRING_PAYLOAD: &str = "non-string panic payload";
 
 static LOG_FILE: OnceLock<Mutex<File>> = OnceLock::new();
 
+#[macro_export]
 macro_rules! log_line {
     ($($arg:tt)*) => {
-        $crate::log::write_line(format_args!($($arg)*))
+        $crate::write_line(format_args!($($arg)*))
     };
 }
 
@@ -175,7 +176,7 @@ mod tests {
         std::panic::set_hook(original);
         let text = fs::read_to_string(&log).unwrap();
         let panic_line = text.lines().find(|line| line.contains("PANIC at")).unwrap();
-        assert!(panic_line.contains("log.rs:"), "{panic_line}");
+        assert!(panic_line.contains(file!()), "{panic_line}");
         assert!(panic_line.ends_with(": boom"), "{panic_line}");
     }
 }

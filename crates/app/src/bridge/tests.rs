@@ -8,13 +8,14 @@ mod share_flip;
 mod time_mark;
 
 use super::*;
+use crate::OdometerGlyph;
 use crate::presence_driver::{presence_frame, presence_target};
-use crate::{OdometerGlyph, data::SpeedWindowSwitches};
 use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_domain::limits::{LimitKind, PaceVerdict};
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, LimitBar, LimitRing, LimitRings, SessionRow, Share};
 use magic_island_motion::spring::SpringValue;
+use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::{
     DEFAULT_LIMIT_COLORS, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING,
     LimitColors, LimitRingMode, OUTER_RING, OuterRing, ROW_SPEED_WINDOW, RingStyle, SHARE_PERIOD,

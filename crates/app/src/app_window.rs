@@ -13,11 +13,11 @@ use crate::AppWindow;
 use crate::NORMAL_WINDOW;
 use crate::Theme;
 use crate::about;
-use crate::data::BackfillUrgency;
 use crate::placement::{paint_title_bar_once_created, show_in_front};
 use crate::settings_window::SettingsPanel;
 use crate::update::UpdateHub;
 use crate::usage_window::{UsagePanel, new_usage_window};
+use magic_island_protocol::BackfillUrgency;
 
 mod input_log;
 

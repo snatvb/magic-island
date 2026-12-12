@@ -14,7 +14,7 @@ use magic_island_domain::agent::{LimitsProbe, ProbeCommand};
 use magic_island_domain::limits::{LimitWindow, LimitsCache, LimitsError};
 use magic_island_domain::session::Provider;
 
-use crate::data::DataEvent;
+use magic_island_protocol::DataEvent;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(300);
 

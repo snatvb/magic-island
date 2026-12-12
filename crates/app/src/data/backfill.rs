@@ -12,11 +12,9 @@ use magic_island_domain::period::day_bounds;
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::{DayTotals, LedgerDay};
 use magic_island_pricing::PriceTable;
+use magic_island_protocol::BackfillUrgency;
 
 mod lifecycle;
-mod urgency;
-
-pub use urgency::BackfillUrgency;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackfillMessage {
@@ -473,3 +471,5 @@ mod tests {
 mod copies;
 #[cfg(test)]
 mod driver_tests;
+#[cfg(test)]
+mod urgency_tests;

@@ -1,11 +1,11 @@
 use super::*;
 use crate::app_window::Page;
-use crate::data::SpeedWindowSwitches;
 use chrono::{DateTime, Utc};
 use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_island::{Collapsed, LimitRing, LimitRings, build_snapshot};
 use magic_island_pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_pricing::TokenUsage;
+use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LIMITS_FROM,
     LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, Placement, Position,
