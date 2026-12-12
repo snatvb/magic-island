@@ -6,6 +6,7 @@ use crate::pricing::Speed;
 use crate::session::script::reported_events;
 use crate::session::script::{Script, Step};
 use crate::session::{AnswerRecord, Lane};
+use chrono::TimeDelta;
 
 struct Rng(u64);
 

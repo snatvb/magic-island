@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use magic_island_core::island::IslandSnapshot;
+use magic_island_core::island::LimitSwitchRow;
 use magic_island_core::pricing::{ModelPrice, PriceLookup, PriceTable};
-use magic_island_core::settings::{LimitSwitchRow, Settings};
+use magic_island_core::settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::data::{Clock, DataEvent};

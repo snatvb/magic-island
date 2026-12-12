@@ -1,5 +1,5 @@
 use crate::island::*;
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Memory};
 use crate::period::Period;
 use crate::settings::SpeedWindows;
 

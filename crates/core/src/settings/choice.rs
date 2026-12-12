@@ -1,5 +1,6 @@
 use crate::period::Period;
-use crate::pricing::TokenUsage;
+use crate::pricing::CacheReads;
+use crate::screen::IslandSize;
 use crate::session::Provider;
 
 mod updates;
@@ -74,13 +75,6 @@ impl Choice for ShareRings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum CacheReads {
-    Skipped,
-    #[default]
-    Counted,
-}
-
 impl Choice for CacheReads {
     const ALL: &'static [Self] = &[CacheReads::Skipped, CacheReads::Counted];
     const LABELS: &'static [&'static str] = &["Off", "On"];
@@ -89,15 +83,6 @@ impl Choice for CacheReads {
         match self {
             CacheReads::Skipped => "skipped",
             CacheReads::Counted => "counted",
-        }
-    }
-}
-
-impl CacheReads {
-    pub fn tokens(self, usage: &TokenUsage) -> u64 {
-        match self {
-            CacheReads::Skipped => usage.work_tokens(),
-            CacheReads::Counted => usage.processed_tokens(),
         }
     }
 }
@@ -380,29 +365,6 @@ impl Default for SpeedWindows {
         SpeedWindows {
             island: ISLAND_SPEED_DEFAULT,
             row: ROW_SPEED_DEFAULT,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IslandSize {
-    MenuBar,
-    P50,
-    P75,
-    P100,
-    P125,
-    P150,
-}
-
-impl IslandSize {
-    pub fn fixed_factor(self) -> Option<f64> {
-        match self {
-            IslandSize::MenuBar => None,
-            IslandSize::P50 => Some(0.5),
-            IslandSize::P75 => Some(0.75),
-            IslandSize::P100 => Some(1.0),
-            IslandSize::P125 => Some(1.25),
-            IslandSize::P150 => Some(1.5),
         }
     }
 }

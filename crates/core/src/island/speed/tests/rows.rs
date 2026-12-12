@@ -5,6 +5,7 @@ use crate::island::fixtures::{
 use crate::island::*;
 use crate::session::script::{Script, Step};
 use crate::settings::SpeedWindow;
+use chrono::TimeDelta;
 
 #[test]
 fn the_row_window_decides_whether_an_answer_three_minutes_ago_still_gives_a_row_a_speed() {

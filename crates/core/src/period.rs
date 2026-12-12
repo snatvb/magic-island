@@ -1,9 +1,8 @@
-use chrono::{DateTime, LocalResult, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
-
-use crate::island::LEDGER_MONTH_DAYS;
-use crate::ledger::day_bounds;
+use chrono::{DateTime, LocalResult, NaiveDate, NaiveDateTime, TimeDelta, TimeZone, Timelike, Utc};
 
 const WINDOW_HOURS: i64 = 24;
+
+pub const LEDGER_MONTH_DAYS: i64 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Period {
@@ -63,6 +62,34 @@ pub(crate) fn hour_start<Tz: TimeZone>(tz: &Tz, local_hour: NaiveDateTime) -> Da
         match tz.from_local_datetime(&(local_hour + shift)) {
             LocalResult::Single(at) | LocalResult::Ambiguous(at, _) => {
                 return at.with_timezone(&Utc);
+            }
+            LocalResult::None => shift += TimeDelta::hours(1),
+        }
+    }
+}
+
+pub fn day_bounds<Tz: TimeZone>(date: NaiveDate, tz: &Tz) -> (DateTime<Utc>, DateTime<Utc>) {
+    (local_midnight(tz, date), local_midnight(tz, next_day(date)))
+}
+
+pub fn add_days(date: NaiveDate, days: i64) -> NaiveDate {
+    date.checked_add_signed(TimeDelta::days(days))
+        .expect("date stays inside the chrono range")
+}
+
+pub fn next_day(date: NaiveDate) -> NaiveDate {
+    add_days(date, 1)
+}
+
+fn local_midnight<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> DateTime<Utc> {
+    let midnight = date
+        .and_hms_opt(0, 0, 0)
+        .expect("midnight always exists as a naive time");
+    let mut shift = TimeDelta::zero();
+    loop {
+        match tz.from_local_datetime(&(midnight + shift)) {
+            LocalResult::Single(local) | LocalResult::Ambiguous(local, _) => {
+                return local.with_timezone(&Utc);
             }
             LocalResult::None => shift += TimeDelta::hours(1),
         }

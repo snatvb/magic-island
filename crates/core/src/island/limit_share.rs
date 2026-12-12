@@ -3,13 +3,13 @@ use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, TimeDelta, Utc};
 
-use crate::ledger::{LedgerRow, row_cost};
+use crate::ledger::{LedgerRow, Memory, row_cost};
 use crate::limits::{LimitKind, LimitWindow};
 use crate::pricing::PriceTable;
 use crate::session::{Answer, Provider, Session};
 use crate::settings::ShareWindow;
 
-use super::{Memory, SnapshotLimits};
+use super::SnapshotLimits;
 
 #[cfg(test)]
 mod tests;

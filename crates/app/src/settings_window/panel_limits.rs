@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
 use magic_island_core::island::LimitGroup;
-use magic_island_core::settings::{LimitSwitchRow, limit_switch_rows};
+use magic_island_core::island::LimitSwitchRow;
+use magic_island_core::island::limit_switch_rows;
 use slint::{Model, ModelRc, VecModel};
 
 use super::{SettingsPanel, state};

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::settings::UpdateChannel;
+use crate::update::UpdateChannel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckPlan {

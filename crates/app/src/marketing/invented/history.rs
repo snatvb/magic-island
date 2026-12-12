@@ -1,6 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use magic_island_agent_claude::record::ClaudeRecord;
-use magic_island_core::ledger::{Ledger, LedgerDay, LedgerRow, day_bounds};
+use magic_island_core::ledger::{Ledger, LedgerDay, LedgerRow};
+use magic_island_core::period::day_bounds;
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_core::session::{Provider, Session};
 

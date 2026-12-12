@@ -3,9 +3,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use magic_island_agent_claude::SessionLog;
 use magic_island_agent_claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord, TaskChanges};
-use magic_island_core::island::{
-    IslandSnapshot, Memory, SnapshotInput, SnapshotLimits, build_snapshot,
-};
+use magic_island_core::island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
+use magic_island_core::ledger::Memory;
 use magic_island_core::limits::{LimitKind, LimitWindow};
 use magic_island_core::pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_core::session::{Lane, Provider, Session};

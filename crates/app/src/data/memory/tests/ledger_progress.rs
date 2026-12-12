@@ -1,7 +1,7 @@
 use super::*;
 use crate::data::backfill::{BackfillMessage, BackfillOutcome};
 use magic_island_core::ledger::LedgerDay;
-use magic_island_core::ledger::day_bounds;
+use magic_island_core::period::day_bounds;
 use magic_island_core::period::memory_floor;
 
 fn land(source: &mut DataSource<Utc>, date: NaiveDate) {

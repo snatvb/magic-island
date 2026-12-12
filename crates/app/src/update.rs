@@ -3,7 +3,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use magic_island_core::settings::{Settings, UpdateChannel};
+use magic_island_core::settings::Settings;
+use magic_island_core::update::UpdateChannel;
 use magic_island_core::update::{
     CheckError, CheckPlan, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_newest,
     judge,

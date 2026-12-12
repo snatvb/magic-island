@@ -6,9 +6,10 @@ use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
 use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_core::pricing::TokenUsage;
+use magic_island_core::screen::IslandSize;
 use magic_island_core::settings::{
-    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
-    LIMITS_FROM, LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, Placement, Position,
+    Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, LIMITS_FROM,
+    LimitRingMode, LimitsFrom, OUTER_RING, OuterRing, PERIOD, Placement, Position,
     ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SharePeriod, ShareRings, SpeedWindow,
     SpeedWindows, TIME_MARK, TimeMark,
 };

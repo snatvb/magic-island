@@ -1,7 +1,7 @@
 use crate::island::fixtures::{full_ledger, month_sessions, tz, utc};
 use crate::island::month::*;
 use crate::island::*;
-use crate::ledger::LedgerDay;
+use crate::ledger::{LedgerDay, ledger_sync_plan};
 use crate::period::memory_floor;
 
 fn naive(year: i32, month: u32, day: u32) -> NaiveDate {

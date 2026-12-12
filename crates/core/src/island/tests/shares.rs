@@ -4,11 +4,12 @@ use crate::island::fixtures::{
 };
 use crate::island::*;
 use crate::period::Period;
+use crate::pricing::CacheReads;
 use crate::pricing::{Speed, TokenUsage};
 use crate::session::script::reported_events;
 use crate::session::script::{Reply, Script, Step};
 use crate::session::{Lane, SessionEvent, SessionTotals};
-use crate::settings::{CacheReads, SpeedWindows};
+use crate::settings::SpeedWindows;
 
 #[test]
 fn model_shares_split_the_seven_day_money_by_model_and_sum_to_the_totals() {

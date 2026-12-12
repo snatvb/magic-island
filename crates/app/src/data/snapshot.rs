@@ -1,8 +1,7 @@
 use chrono::TimeZone;
 
-use magic_island_core::island::{
-    IslandSnapshot, Memory, SnapshotInput, SnapshotLimits, build_snapshot,
-};
+use magic_island_core::island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
+use magic_island_core::ledger::Memory;
 use magic_island_core::limits::most_spent;
 use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;

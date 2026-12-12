@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-use magic_island_core::settings::IslandSize;
+use magic_island_core::screen::IslandSize;
 
 mod autostart;
 mod cursor;

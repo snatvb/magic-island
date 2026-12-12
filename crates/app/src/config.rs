@@ -71,7 +71,7 @@ pub fn source_from_options(
     prices.set_overrides(settings.prices.clone());
     let clock = clock_from_options(options);
     let memory_since = memory_floor(
-        clock() - chrono::TimeDelta::seconds(magic_island_core::island::LEDGER_GRACE_SECONDS),
+        clock() - chrono::TimeDelta::seconds(magic_island_core::ledger::LEDGER_GRACE_SECONDS),
         &Local,
     );
     let mut source = specs
@@ -1063,7 +1063,8 @@ mod tests {
     }
 
     fn ledger_with_one_day(mut ledger: Ledger) -> Ledger {
-        use magic_island_core::ledger::{LedgerDay, day_bounds};
+        use magic_island_core::ledger::LedgerDay;
+        use magic_island_core::period::day_bounds;
         let today = Utc::now().date_naive();
         let (start, end) = day_bounds(today, &Utc);
         ledger.insert(today, LedgerDay::empty(start, end));

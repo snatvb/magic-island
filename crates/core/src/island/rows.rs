@@ -6,9 +6,10 @@ use chrono::{DateTime, Utc};
 use crate::ledger::LedgerSession;
 use crate::model_name::short_model;
 use crate::period::PeriodWindow;
+use crate::pricing::CacheReads;
 use crate::pricing::{PriceTable, TokenUsage};
 use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
-use crate::settings::{CacheReads, SpeedWindow};
+use crate::settings::SpeedWindow;
 
 use super::SessionRow;
 use super::limit_share::{LimitShare, LimitShares, plain_cost};

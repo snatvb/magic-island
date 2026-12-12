@@ -11,9 +11,9 @@ use chrono::NaiveDate;
 use chrono::{DateTime, TimeZone, Utc};
 
 use magic_island_core::agent::{Agent, AgentError, AgentSpec};
-use magic_island_core::island::Memory;
 #[cfg(test)]
 use magic_island_core::ledger::LedgerDay;
+use magic_island_core::ledger::Memory;
 use magic_island_core::ledger::{Ledger, LedgerFacts, ledger_progress};
 use magic_island_core::limits::LimitWindow;
 use magic_island_core::pricing::{ModelPrice, PriceTable};

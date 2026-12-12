@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
 use magic_island_core::agent::{AgentError, AgentSpec, HistoryCover, HistoryRequest, HistoryWalk};
-use magic_island_core::ledger::{DayTotals, LedgerDay, day_bounds};
+use magic_island_core::ledger::{DayTotals, LedgerDay};
+use magic_island_core::period::day_bounds;
 use magic_island_core::pricing::PriceTable;
 use magic_island_core::session::{Provider, Session};
 

@@ -6,6 +6,7 @@ use crate::limits::{LimitKind, LimitWindow};
 use crate::period::Period;
 use crate::session::script::{Script, Step};
 use crate::settings::ShareWindow;
+use chrono::TimeDelta;
 
 const FABLE: &str = "claude-fable-5-2";
 const NOW: &str = "2026-12-02T12:00:00Z";

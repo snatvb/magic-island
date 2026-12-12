@@ -5,7 +5,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_core::agent::{
     Agent, AgentError, AgentSpec, ChangeKind, HistoryRequest, ReadWindow,
 };
-use magic_island_core::island::LEDGER_GRACE_SECONDS;
+use magic_island_core::ledger::LEDGER_GRACE_SECONDS;
 use magic_island_core::period::memory_floor;
 use rusqlite::params;
 use std::fs;

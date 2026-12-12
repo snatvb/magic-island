@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use super::*;
-use crate::settings::UpdateChannel;
+use crate::update::UpdateChannel;
 
 const THREE_HOURS: Duration = Duration::from_secs(3 * 60 * 60);
 

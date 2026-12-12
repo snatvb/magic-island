@@ -4,6 +4,7 @@ use crate::island::fixtures::{
 use crate::island::*;
 use crate::session::script::{Script, Step};
 use crate::settings::SpeedWindow;
+use chrono::TimeDelta;
 
 #[test]
 fn the_island_speed_divides_the_output_inside_its_window_by_its_window() {

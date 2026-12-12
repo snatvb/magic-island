@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 
 use super::Session;
+use crate::pricing::CacheReads;
 use crate::pricing::PriceTable;
-use crate::settings::CacheReads;
 
 impl Session {
     pub fn cost_by_model_between(

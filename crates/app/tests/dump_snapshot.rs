@@ -522,7 +522,8 @@ fn the_dump_backfills_a_missing_day_and_shows_the_month() {
 }
 
 fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::NaiveDate) -> String {
-    use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds};
+    use magic_island_core::ledger::{Ledger, LedgerDay};
+    use magic_island_core::period::day_bounds;
     use magic_island_core::pricing::PriceTable;
 
     let prices = PriceTable::embedded();

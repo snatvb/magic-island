@@ -4,6 +4,7 @@ use crate::island::fixtures::{
 };
 use crate::island::*;
 use crate::period::Period;
+use chrono::TimeDelta;
 
 #[test]
 fn a_chain_folds_into_the_topmost_present_parent() {

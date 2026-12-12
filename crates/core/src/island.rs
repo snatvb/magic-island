@@ -1,18 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Memory};
 use crate::model_name::short_model;
 use crate::period::{Period, PeriodWindow};
+use crate::pricing::CacheReads;
 use crate::pricing::PriceTable;
 use crate::session::{Provider, Session};
-use crate::settings::{CacheReads, SpeedWindows};
+use crate::settings::SpeedWindows;
 
 #[cfg(test)]
 mod fixtures;
 mod limit_bars;
 mod limit_share;
+mod limit_switches;
 mod month;
 mod rows;
 mod speed;
@@ -23,7 +25,8 @@ mod threads;
 pub use limit_bars::*;
 pub use limit_share::LimitShare;
 use limit_share::{LimitShares, ShareInput};
-pub use month::*;
+pub use limit_switches::*;
+pub(crate) use month::day_rows;
 use month::{DayRule, MonthScan};
 pub use rows::*;
 use rows::{Candidate, RowContext, RowCost, ordered_rows, thread_candidate};
@@ -378,9 +381,4 @@ where
         .collect();
     shares.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.label.cmp(&b.label)));
     shares
-}
-
-pub(crate) fn add_days(date: NaiveDate, days: i64) -> NaiveDate {
-    date.checked_add_signed(TimeDelta::days(days))
-        .expect("date stays inside the chrono range")
 }

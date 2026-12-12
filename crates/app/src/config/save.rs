@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use magic_island_core::pricing::ModelPrice;
+use magic_island_core::screen::IslandSize;
 use magic_island_core::settings::{
-    AnyChoice, HiddenLimits, IslandSize, LimitAlerts, Position, Settings, with_choice_index,
+    AnyChoice, HiddenLimits, LimitAlerts, Position, Settings, with_choice_index,
     with_drag_hint_seen, with_font, with_island_size, with_limit_alerts, with_panel_limits,
     with_position, with_price_changes, with_rings, with_show_speed,
 };

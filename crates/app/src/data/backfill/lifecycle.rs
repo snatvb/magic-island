@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use chrono::{NaiveDate, TimeZone};
 
 use magic_island_core::agent::Agent;
-use magic_island_core::island::ledger_sync_plan;
+use magic_island_core::ledger::ledger_sync_plan;
 use magic_island_core::period::memory_floor;
 
 use super::{

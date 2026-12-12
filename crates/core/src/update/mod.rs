@@ -1,3 +1,4 @@
+mod channel;
 mod failure;
 mod install;
 mod release;
@@ -7,6 +8,7 @@ mod status;
 mod verify;
 mod version;
 
+pub use channel::*;
 pub use failure::*;
 pub use install::*;
 pub use release::*;

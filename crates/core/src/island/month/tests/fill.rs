@@ -9,6 +9,7 @@ use crate::island::*;
 use crate::ledger::{LedgerDay, LedgerRow};
 use crate::pricing::{Speed, TokenUsage};
 use crate::session::script::Script;
+use chrono::TimeDelta;
 
 #[test]
 fn fill_month_adds_complete_ledger_days_to_the_week_money() {

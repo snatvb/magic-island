@@ -7,8 +7,9 @@ use crate::island::fixtures::{
     utc, within,
 };
 use crate::island::*;
-use crate::ledger::{Ledger, LedgerDay, LedgerRow, day_bounds};
+use crate::ledger::{Ledger, LedgerDay, LedgerRow};
 use crate::period::Period;
+use crate::period::day_bounds;
 use crate::pricing::Speed;
 use crate::session::{Provider, Session};
 

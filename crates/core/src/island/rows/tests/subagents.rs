@@ -6,6 +6,7 @@ use crate::island::*;
 use crate::session::script::{Script, Step};
 use crate::session::{Lane, SessionEvent, SessionTotals};
 use crate::turn::TurnEvent;
+use chrono::TimeDelta;
 
 #[test]
 fn a_running_subagent_makes_an_idle_session_show_as_running() {

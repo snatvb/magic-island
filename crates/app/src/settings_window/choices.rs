@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
+use magic_island_core::screen::IslandSize;
 use magic_island_core::settings::{
-    AnyChoice, CHOICES, Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, LimitRingMode,
-    OUTER_RING, RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings,
-    ShareRings,
+    AnyChoice, CHOICES, Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, LimitRingMode, OUTER_RING,
+    RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, ShareRings,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 

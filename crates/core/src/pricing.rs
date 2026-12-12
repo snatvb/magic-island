@@ -60,6 +60,22 @@ impl TokenUsage {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CacheReads {
+    Skipped,
+    #[default]
+    Counted,
+}
+
+impl CacheReads {
+    pub fn tokens(self, usage: &TokenUsage) -> u64 {
+        match self {
+            CacheReads::Skipped => usage.work_tokens(),
+            CacheReads::Counted => usage.processed_tokens(),
+        }
+    }
+}
+
 impl ModelPrice {
     fn subtotal(&self, usage: &TokenUsage) -> f64 {
         (self.input * usage.input as f64

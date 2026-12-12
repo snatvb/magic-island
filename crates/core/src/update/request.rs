@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::{CheckError, Release, parse_newest_release, parse_release};
-use crate::settings::UpdateChannel;
+use crate::update::UpdateChannel;
 
 pub const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/snatvb/magic-island/releases/latest";

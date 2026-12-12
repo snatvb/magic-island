@@ -1,15 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, LocalResult, NaiveDate, TimeDelta, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::model_name::short_model;
+use crate::period::{day_bounds, next_day};
 use crate::pricing::{PriceTable, Speed, TokenUsage};
 use crate::session::{Answer, Provider, Session};
 
 mod progress;
+mod sync;
 pub use progress::*;
+pub use sync::*;
 
 pub const LEDGER_VERSION: u32 = 3;
 
@@ -135,10 +138,6 @@ pub struct Ledger {
     days: BTreeMap<NaiveDate, LedgerDay>,
 }
 
-pub fn day_bounds<Tz: TimeZone>(date: NaiveDate, tz: &Tz) -> (DateTime<Utc>, DateTime<Utc>) {
-    (local_midnight(tz, date), local_midnight(tz, next_day(date)))
-}
-
 type RowKey = (Provider, String, String, Speed, bool);
 
 pub struct DayTotals {
@@ -239,26 +238,6 @@ fn sum_tokens(left: TokenUsage, right: TokenUsage) -> TokenUsage {
         cache_read: left.cache_read + right.cache_read,
         cache_write_5m: left.cache_write_5m + right.cache_write_5m,
         cache_write_1h: left.cache_write_1h + right.cache_write_1h,
-    }
-}
-
-fn next_day(date: NaiveDate) -> NaiveDate {
-    date.checked_add_signed(TimeDelta::days(1))
-        .expect("date stays inside the chrono range")
-}
-
-fn local_midnight<Tz: TimeZone>(tz: &Tz, date: NaiveDate) -> DateTime<Utc> {
-    let midnight = date
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight always exists as a naive time");
-    let mut shift = TimeDelta::zero();
-    loop {
-        match tz.from_local_datetime(&(midnight + shift)) {
-            LocalResult::Single(local) | LocalResult::Ambiguous(local, _) => {
-                return local.with_timezone(&Utc);
-            }
-            LocalResult::None => shift += TimeDelta::hours(1),
-        }
     }
 }
 

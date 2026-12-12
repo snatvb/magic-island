@@ -1,7 +1,7 @@
 use super::*;
 use crate::data::backfill::{collect_backfill_days, land_backfill_days_from};
 use crate::data::tests::claude_specs;
-use magic_island_core::ledger::day_bounds;
+use magic_island_core::period::day_bounds;
 use magic_island_core::period::memory_floor;
 use magic_island_core::session::Provider;
 use std::fs;

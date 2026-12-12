@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::Choice;
+use crate::update::UpdateChannel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum UpdateCheck {
@@ -43,13 +44,6 @@ impl UpdateCheck {
             UpdateCheck::Day => Some(Duration::from_secs(24 * 60 * 60)),
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum UpdateChannel {
-    #[default]
-    Stable,
-    Prerelease,
 }
 
 impl Choice for UpdateChannel {
