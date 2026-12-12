@@ -4,10 +4,14 @@ use serde_json::Value;
 
 use magic_island_core::pricing::{Speed, TokenUsage};
 
+mod background;
+pub use background::TaskChanges;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClaudeLine {
     pub cwd: Option<String>,
     pub record: ClaudeRecord,
+    pub tasks: TaskChanges,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +69,10 @@ struct Raw {
     is_compact_summary: bool,
     #[serde(default, rename = "customTitle")]
     custom_title: Option<String>,
+    #[serde(default)]
+    operation: Option<String>,
+    #[serde(default)]
+    content: Option<Value>,
     #[serde(default, rename = "requestId")]
     request_id: Option<String>,
     #[serde(default)]
@@ -120,6 +128,7 @@ pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
         return Ok(ClaudeLine {
             cwd: None,
             record: ClaudeRecord::Ignored { at: None },
+            tasks: TaskChanges::default(),
         });
     }
     let mut raw: Raw = serde_json::from_str(line).map_err(|err| RecordError(err.to_string()))?;
@@ -129,6 +138,7 @@ pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
         .as_deref()
         .and_then(|timestamp| DateTime::parse_from_rfc3339(timestamp).ok())
         .map(|timestamp| timestamp.with_timezone(&Utc));
+    let tasks = task_changes(&raw);
     let record = match raw.kind.as_str() {
         "assistant" => assistant(raw, at),
         "user" => user(raw, at),
@@ -138,7 +148,21 @@ pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
         },
         _ => ClaudeRecord::Ignored { at },
     };
-    Ok(ClaudeLine { cwd, record })
+    Ok(ClaudeLine { cwd, record, tasks })
+}
+
+fn task_changes(raw: &Raw) -> TaskChanges {
+    match raw.kind.as_str() {
+        "user" => background::user_task_changes(
+            raw.message
+                .as_ref()
+                .and_then(|message| message.content.as_ref()),
+        ),
+        "queue-operation" => {
+            background::queued_task_changes(raw.operation.as_deref(), raw.content.as_ref())
+        }
+        _ => TaskChanges::default(),
+    }
 }
 
 fn assistant(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {

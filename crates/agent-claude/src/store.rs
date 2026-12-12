@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use chrono::{DateTime, Utc};
 
 use crate::SessionLog;
-use crate::record::{ClaudeLine, ClaudeRecord, parse_line};
+use crate::record::{ClaudeRecord, parse_line};
 use magic_island_core::session::{Lane, Provider, Session, SubagentMeta};
 use magic_island_core::tail::{LineTail, TailStatus};
 
@@ -289,10 +289,9 @@ impl SessionStore {
             }
             stats.lines += 1;
             match parse_line(line) {
-                Ok(parsed) => {
-                    let ClaudeLine { cwd, record } = parsed;
-                    let record = claim_record(record, owner, owners);
-                    let events = tracked.log.events(&stream, ClaudeLine { cwd, record });
+                Ok(mut parsed) => {
+                    parsed.record = claim_record(parsed.record, owner, owners);
+                    let events = tracked.log.events(&stream, parsed);
                     tracked.session.apply_events(events);
                     applied = true;
                 }

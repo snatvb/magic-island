@@ -21,7 +21,11 @@ fn new_session() -> Session {
 }
 
 fn line(record: ClaudeRecord) -> ClaudeLine {
-    ClaudeLine { cwd: None, record }
+    ClaudeLine {
+        cwd: None,
+        record,
+        tasks: TaskChanges::default(),
+    }
 }
 
 fn apply_main(

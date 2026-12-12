@@ -94,6 +94,7 @@ fn run(steps: Vec<Step>) -> Vec<SessionEvent> {
                 ClaudeLine {
                     cwd: cwd.map(str::to_string),
                     record,
+                    tasks: TaskChanges::default(),
                 },
             )),
             Step::Reset(lane) => events.push(log.reset(&lane)),

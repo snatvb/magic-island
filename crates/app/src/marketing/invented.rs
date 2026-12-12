@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use magic_island_agent_claude::SessionLog;
-use magic_island_agent_claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
+use magic_island_agent_claude::record::{AssistantMessage, ClaudeLine, ClaudeRecord, TaskChanges};
 use magic_island_core::island::{
     IslandSnapshot, Memory, SnapshotInput, SnapshotLimits, build_snapshot,
 };
@@ -205,6 +205,7 @@ fn session_with(
             ClaudeLine {
                 cwd: Some(format!("/work/{project}")),
                 record,
+                tasks: TaskChanges::default(),
             },
         );
         session.apply_events(events);

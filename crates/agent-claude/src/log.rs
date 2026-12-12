@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use chrono::{DateTime, Utc};
 
-use super::record::{AssistantMessage, ClaudeLine, ClaudeRecord};
+use super::record::{AssistantMessage, ClaudeLine, ClaudeRecord, TaskChanges};
 use crate::store::response_key;
+use background::BackgroundTasks;
 use magic_island_core::session::{AnswerRecord, Lane, SessionEvent};
 use magic_island_core::turn::TurnEvent;
 
@@ -22,6 +23,7 @@ pub struct SessionLog {
 struct LaneLog {
     window: VecDeque<WindowEntry>,
     last_record_at: Option<DateTime<Utc>>,
+    background: BackgroundTasks,
 }
 
 #[derive(Debug)]
@@ -39,11 +41,14 @@ impl SessionLog {
         {
             events.push(turn(Lane::Main, TurnEvent::Touch(at)));
         }
+        events.extend(self.task_events(lane, line.tasks, touched));
         match line.record {
             ClaudeRecord::Prompt { at } | ClaudeRecord::ToolResult { at } => {
+                self.lane_mut(lane).background.stop_waiting();
                 events.push(turn(lane.clone(), TurnEvent::Open(at)));
             }
             ClaudeRecord::Interrupt { at } => {
+                self.lane_mut(lane).background.stop_waiting();
                 events.push(turn(lane.clone(), TurnEvent::Close(at)));
             }
             ClaudeRecord::Assistant(message) => self.assistant_events(lane, message, &mut events),
@@ -75,6 +80,29 @@ impl SessionLog {
         SessionEvent::ResetLane(lane.clone())
     }
 
+    fn task_events(
+        &mut self,
+        lane: &Lane,
+        changes: TaskChanges,
+        at: Option<DateTime<Utc>>,
+    ) -> Vec<SessionEvent> {
+        let log = self.lane_mut(lane);
+        let update = log.background.update(changes, at, log.last_record_at);
+        let mut events = Vec::new();
+        if update.wait_over
+            && let Some(at) = at
+        {
+            events.push(turn(lane.clone(), TurnEvent::Close(at)));
+        }
+        if let Some(quiet_limit) = update.hold {
+            events.push(SessionEvent::Hold {
+                lane: lane.clone(),
+                quiet_limit,
+            });
+        }
+        events
+    }
+
     fn cwd_events(&mut self, lane: &Lane, cwd: Option<String>) -> Vec<SessionEvent> {
         if *lane != Lane::Main || self.cwd_known {
             return Vec::new();
@@ -96,7 +124,13 @@ impl SessionLog {
     ) {
         let (record, merged) = self.answer_for(lane, &message);
         events.push(SessionEvent::Answer(record));
-        events.push(turn(lane.clone(), assistant_event(&message, merged)));
+        let turn_event = match assistant_event(&message, merged) {
+            TurnEvent::Close(at) if self.lane_mut(lane).background.end_turn() => {
+                TurnEvent::Touch(at)
+            }
+            event => event,
+        };
+        events.push(turn(lane.clone(), turn_event));
         if message.model != SYNTHETIC_MODEL {
             events.push(SessionEvent::Model {
                 lane: lane.clone(),
@@ -181,6 +215,8 @@ fn record_at(record: &ClaudeRecord) -> Option<DateTime<Utc>> {
         ClaudeRecord::Ignored { at } => *at,
     }
 }
+
+mod background;
 
 #[cfg(test)]
 mod tests;
