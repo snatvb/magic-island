@@ -2666,9 +2666,17 @@ dependencies = [
  "magic-island-settings",
  "magic-island-shared",
  "magic-island-store",
+ "magic-island-ui-kit",
  "magic-island-update",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "magic-island-ui-kit"
+version = "0.10.2"
+dependencies = [
+ "magic-island-domain",
 ]
 
 [[package]]

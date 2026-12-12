@@ -16,6 +16,7 @@ magic-island-protocol.workspace = true
 magic-island-settings.workspace = true
 magic-island-shared.workspace = true
 magic-island-store.workspace = true
+magic-island-ui-kit.workspace = true
 magic-island-update.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }

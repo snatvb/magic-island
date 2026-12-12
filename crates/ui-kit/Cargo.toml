@@ -1,0 +1,11 @@
+[package]
+name = "magic-island-ui-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+links = "magic_island_ui_kit"
+
+[dependencies]
+
+[dev-dependencies]
+magic-island-domain.workspace = true

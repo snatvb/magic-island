@@ -1,7 +1,7 @@
 use magic_island_domain::session::Provider;
 use std::path::Path;
 
-const COMMON_SLINT: &str = include_str!("../../../ui/common.slint");
+const COMMON_SLINT: &str = include_str!("../ui/common.slint");
 
 #[test]
 fn every_provider_has_an_agent_icon_branch_and_file() {

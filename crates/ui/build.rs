@@ -1,9 +1,15 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
-    slint_build::compile("ui/island.slint").expect("island.slint compiles");
+    let kit = PathBuf::from(
+        std::env::var_os("DEP_MAGIC_ISLAND_UI_KIT_SLINT_DIR").expect("ui-kit names its folder"),
+    );
+    let config = slint_build::CompilerConfiguration::new()
+        .with_library_paths(HashMap::from([("kit".to_string(), kit)]));
+    slint_build::compile_with_config("ui/island.slint", config).expect("island.slint compiles");
     emit_commit();
 }
 
