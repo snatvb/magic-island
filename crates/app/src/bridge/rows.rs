@@ -22,12 +22,12 @@ pub struct RowOptions<'a> {
 }
 
 impl RowOptions<'_> {
-    fn hovered(&self, row: &SessionRow, sub: bool) -> bool {
-        !sub && self.hovered_row == Some(row.id.as_str())
+    fn hovered(&self, row: &SessionRow) -> bool {
+        self.hovered_row == Some(row.id.as_str())
     }
 
-    fn share_window_of(&self, row: &SessionRow, sub: bool) -> ShareWindow {
-        if self.hovered(row, sub) {
+    fn share_window_of(&self, row: &SessionRow) -> ShareWindow {
+        if self.hovered(row) {
             self.share_window.other()
         } else {
             self.share_window
@@ -58,7 +58,7 @@ pub fn row_view(
     let timer = row
         .running_since
         .map_or_else(String::new, |since| format_turn(now - since));
-    let cost = if options.hovered(row, sub) {
+    let cost = if options.hovered(row) {
         token_amount(row.tokens)
     } else {
         format_usd(row.cost_usd)
@@ -77,7 +77,7 @@ pub fn row_view(
             SharedString::default()
         },
         timer: timer.as_str().into(),
-        limit_share: limit_share_text(row.limit_share.of(options.share_window_of(row, sub)))
+        limit_share: limit_share_text(row.limit_share.of(options.share_window_of(row)))
             .as_str()
             .into(),
         running: sub || row.running_since.is_some(),

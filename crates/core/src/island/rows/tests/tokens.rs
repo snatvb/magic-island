@@ -271,7 +271,7 @@ fn a_thread_row_sums_its_members_tokens_and_keeps_its_cost() {
 }
 
 #[test]
-fn a_subagent_child_row_shows_no_tokens_and_the_parent_counts_them() {
+fn a_subagent_child_row_shows_its_own_tokens_and_the_parent_counts_them() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
     let mut parent_script = Script::default();
@@ -308,7 +308,43 @@ fn a_subagent_child_row_shows_no_tokens_and_the_parent_counts_them() {
     assert_eq!(snapshot.rows[0].tokens, 5_000_000);
     let children = &snapshot.rows[0].children;
     assert_eq!(children.len(), 1, "{children:?}");
-    assert_eq!(children[0].tokens, 0);
+    assert_eq!(children[0].tokens, 3_000_000);
+}
+
+#[test]
+fn a_subagent_child_row_follows_the_cache_reads_choice() {
+    let now = utc("2026-12-02T12:00:00Z");
+    for (cache_reads, expected) in [
+        (CacheReads::Counted, PROCESSED),
+        (CacheReads::Skipped, WORK),
+    ] {
+        let mut parent = finished("parent", OPUS, utc("2026-12-02T11:50:00Z"), 2);
+        push_subagent(
+            &mut parent,
+            &mut Script::default(),
+            "agent-a1",
+            [
+                Step::Prompt {
+                    at: now - TimeDelta::minutes(2),
+                },
+                answer(
+                    now - TimeDelta::minutes(1),
+                    "msg_sub",
+                    tokens(500, 0, 1_000_000, 5_000, 5_000),
+                ),
+            ],
+        );
+        let snapshot = snapshot_reads(
+            &[parent],
+            "2026-12-02T12:00:00Z",
+            Period::Today,
+            cache_reads,
+            ShareWindow::Off,
+        );
+        let children = &snapshot.rows[0].children;
+        assert_eq!(children.len(), 1, "{children:?}");
+        assert_eq!(children[0].tokens, expected, "{cache_reads:?}");
+    }
 }
 
 #[test]
@@ -436,7 +472,7 @@ fn month_rows_keep_their_tokens_per_provider_when_ids_repeat() {
 }
 
 #[test]
-fn a_running_thread_member_child_row_shows_no_tokens() {
+fn a_running_thread_member_child_row_shows_its_own_tokens() {
     let parent = finished("parent", OPUS, utc("2026-11-30T10:00:00Z"), 2);
     let worker = running("worker", OPUS, utc("2026-11-30T11:59:00Z"), 1);
     let links = [link(
@@ -446,11 +482,11 @@ fn a_running_thread_member_child_row_shows_no_tokens() {
     let snapshot = linked(&[parent, worker], &links, "2026-11-30T12:00:00Z");
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
     let children = &snapshot.rows[0].children;
-    assert!(!children.is_empty(), "{children:?}");
-    assert!(
-        children.iter().all(|child| child.tokens == 0),
-        "{children:?}"
-    );
+    let worker = children
+        .iter()
+        .find(|child| child.id == "worker")
+        .expect("the worker child row");
+    assert_eq!(worker.tokens, 1_000_000);
 }
 
 #[test]

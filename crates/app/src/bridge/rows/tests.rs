@@ -56,9 +56,10 @@ fn a_hovered_row_compacts_tokens_like_the_rings_do() {
 }
 
 #[test]
-fn a_sub_row_keeps_the_price_even_when_its_id_is_the_hovered_one() {
+fn a_hovered_sub_row_shows_tokens_in_place_of_the_price() {
     let row = row_with("child", 2.5, 1_234_567);
-    assert_eq!(shown_cost(&row, true, Some("child")), format_usd(2.5));
+    assert_eq!(shown_cost(&row, true, Some("child")), "1.2M");
+    assert_eq!(shown_cost(&row, true, None), format_usd(2.5));
 }
 
 #[test]

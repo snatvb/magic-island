@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use crate::ledger::LedgerSession;
 use crate::model_name::short_model;
 use crate::period::PeriodWindow;
-use crate::pricing::PriceTable;
+use crate::pricing::{PriceTable, TokenUsage};
 use crate::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use crate::settings::{CacheReads, SpeedWindow};
 
@@ -227,7 +227,7 @@ fn subagent_row(
             .model
             .map_or_else(String::new, |model| short_model(context.prices, model)),
         cost_usd: member.subagent_cost(subagent.agent, context.prices),
-        tokens: 0,
+        tokens: usage_tokens(member.subagent_usages(subagent.agent), context.cache_reads),
         tokens_per_second: member
             .subagent_answer_speed(
                 subagent.agent,
@@ -273,13 +273,17 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
             .model()
             .map_or_else(String::new, |model| short_model(context.prices, model)),
         cost_usd: member.cost_total(context.prices),
-        tokens: 0,
+        tokens: usage_tokens(member.usages(), context.cache_reads),
         tokens_per_second: running_speed(member, context.now, context.speed),
         running_since: member.running_since(context.now),
         last_activity: member.last_activity(),
         limit_share: LimitShare::default(),
         children: Vec::new(),
     }
+}
+
+fn usage_tokens<'a>(usages: impl Iterator<Item = &'a TokenUsage>, cache_reads: CacheReads) -> u64 {
+    usages.map(|usage| cache_reads.tokens(usage)).sum()
 }
 
 pub(super) fn cold_candidate(session: &LedgerSession, spend: RowSpend) -> Candidate {

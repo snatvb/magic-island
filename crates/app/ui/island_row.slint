@@ -147,9 +147,7 @@ export component SessionRow inherits Rectangle {
             root.drag-released();
         }
         hovered(hovered) => {
-            if !root.session.sub {
-                root.hovered(hovered);
-            }
+            root.hovered(hovered);
         }
     }
 }

@@ -300,6 +300,15 @@ impl Session {
             .sum()
     }
 
+    pub fn subagent_usages(&self, agent: &str) -> impl Iterator<Item = &TokenUsage> {
+        self.lane_messages(Lane::Subagent(agent.to_string()))
+            .map(|message| &message.usage)
+    }
+
+    pub fn usages(&self) -> impl Iterator<Item = &TokenUsage> {
+        self.stored_messages().map(|message| &message.usage)
+    }
+
     pub fn overlap_weighted_output_tokens_between(
         &self,
         from: DateTime<Utc>,
