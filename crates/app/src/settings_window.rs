@@ -26,10 +26,13 @@ mod choices;
 mod limit_alerts;
 mod panel_limits;
 mod position;
+mod price_collect;
 mod price_format;
 mod price_link;
 mod price_rows;
 mod rings;
+
+pub use price_collect::*;
 
 fn state(window: &AppWindow) -> SettingsState<'_> {
     window.global::<SettingsState>()

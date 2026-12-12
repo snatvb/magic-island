@@ -30,6 +30,8 @@ mod island_redraw;
 mod island_size;
 mod limit_alerts;
 mod link;
+mod link_grid;
+mod link_grid_cells;
 mod notch;
 mod opencode_add;
 mod overrun;
