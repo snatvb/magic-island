@@ -32,7 +32,11 @@ fn island_snapshot(answers: &[OpenCodeAnswer], file: &Path) -> IslandSnapshot {
         store.apply_answer(answer.clone());
     }
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(config::load_settings(Some(file)).settings.prices);
+    prices.set_overrides(
+        magic_island_store::load_settings(Some(file))
+            .settings
+            .prices,
+    );
     build_snapshot(
         store.sessions(),
         SnapshotInput {

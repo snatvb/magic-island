@@ -184,7 +184,7 @@ fn a_removal_and_add_of_the_same_model_after_the_save_writes_nothing() {
 fn no_own_price_row_shows_a_removal_before_the_first_snapshot() {
     let scratch = Scratch::new("no-snapshot-removal");
     let path = scratch.file(OPUS_OWN);
-    let loaded = config::load_settings(Some(&path));
+    let loaded = magic_island_store::load_settings(Some(&path));
     let (events, _received) = mpsc::channel();
     let panel = SettingsPanel::new(
         slint::Weak::default(),

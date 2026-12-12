@@ -4,12 +4,12 @@ use magic_island_agent_claude::ClaudeSpec;
 use magic_island_domain::agent::AgentSpec;
 use magic_island_settings::Settings;
 
-use super::{codex_home, environment, logs_root, opencode_db};
-use crate::cli::Options;
 use crate::limits::LimitsSource;
-use crate::platform::{HOME_VAR, running_process};
 use magic_island_agent_codex::CodexSpec;
 use magic_island_agent_opencode::{OpenCodeSpec, is_opencode_executable};
+use magic_island_platform::{HOME_VAR, running_process};
+use magic_island_store::cli::Options;
+use magic_island_store::{codex_home, environment, logs_root, opencode_db};
 
 pub(super) fn agent_specs(
     options: &Options,

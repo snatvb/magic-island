@@ -73,14 +73,14 @@ fn a_logs_dir_run_keeps_a_memory_ledger() {
         &dated_session("2026-11-22", "msg_far"),
         Some(epoch("2026-11-22T10:01:00Z")),
     );
-    let options = crate::cli::Options {
+    let options = magic_island_store::cli::Options {
         logs_dir: Some(root.path.clone()),
         now: Some(utc("2026-12-02T12:00:00Z")),
-        ..crate::cli::Options::default()
+        ..magic_island_store::cli::Options::default()
     };
     let settings = magic_island_settings::Settings::default();
     let mut source =
-        crate::config::source_from_options(&options, &settings).expect("a source from options");
+        crate::sources::source_from_options(&options, &settings).expect("a source from options");
     source.cold_scan().expect("scan");
     source.run_ledger_backfill_sync();
     let month = source.snapshot().month_usd;

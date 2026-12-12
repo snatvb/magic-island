@@ -237,7 +237,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let (Some(path), Some(ledger)) = (self.ledger_path.clone(), self.ledger.as_ref()) else {
             return;
         };
-        if let Err(error) = crate::config::write_atomically(&path, &ledger.to_json())
+        if let Err(error) = magic_island_store::write_atomically(&path, &ledger.to_json())
             && !self.ledger_warned
         {
             log_line!("ledger: {error}");

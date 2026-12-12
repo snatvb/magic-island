@@ -59,7 +59,7 @@ fn carry_over(old_dir: &Path, new_dir: &Path, file: &str) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::test_support::{TempDir, env};
+    use crate::test_support::{TempDir, env};
     use std::fs;
 
     #[test]

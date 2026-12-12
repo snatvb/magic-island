@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
+pub fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     refuse_read_only(path)?;
     let temporary = temporary_sibling(path);
     if let Some(parent) = path.parent() {
@@ -45,7 +45,7 @@ mod tests {
     use std::io;
 
     use super::*;
-    use crate::config::test_support::TempDir;
+    use crate::test_support::TempDir;
 
     #[test]
     fn a_read_only_target_is_refused_and_keeps_its_text() {

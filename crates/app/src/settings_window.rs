@@ -12,9 +12,9 @@ use magic_island_pricing::{ModelPrice, PriceLookup, PriceTable};
 use magic_island_settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
+use crate::bridge;
 use crate::placement::Placed;
 use crate::{AppWindow, ChoiceView, IslandWindow, LimitSwitchRowView, PriceRowView, SettingsState};
-use crate::{bridge, config};
 #[cfg(test)]
 use magic_island_pricing::Tier;
 use magic_island_protocol::Clock;
@@ -194,7 +194,7 @@ impl SettingsPanel {
         let Some(path) = self.settings_file.as_deref() else {
             return;
         };
-        let loaded = config::load_settings(Some(path));
+        let loaded = magic_island_store::load_settings(Some(path));
         match loaded.warning {
             Some(_) => self.set_status(
                 "settings.toml has an error, prices are not saved until it is fixed",
@@ -370,7 +370,7 @@ impl SettingsPanel {
             self.set_status("Not saved: no settings file location", false);
             return;
         };
-        match config::save_prices(path, &collected.changes) {
+        match magic_island_store::save_prices(path, &collected.changes) {
             Ok(prices) => {
                 self.removed.borrow_mut().clear();
                 self.settings.borrow_mut().prices = prices.clone();

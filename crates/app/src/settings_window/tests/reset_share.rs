@@ -9,7 +9,7 @@ fn reset_position_writes_the_default_position_to_the_file() {
         monitor: None,
         placement: Placement::Free { x: 5, y: 6 },
     };
-    config::save_position(&path, &dragged).unwrap();
+    magic_island_store::save_position(&path, &dragged).unwrap();
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
     panel.rebuild();
     panel.reset_position();

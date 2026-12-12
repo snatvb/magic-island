@@ -6,7 +6,6 @@ use slint::{ComponentHandle, SharedString};
 
 use super::{SettingsPanel, state};
 use crate::AppWindow;
-use crate::config;
 use crate::placement::replace_from_settings;
 use crate::platform::{DRAG_KEYS, HAS_MENU_BAR};
 
@@ -71,7 +70,7 @@ impl SettingsPanel {
         self.refresh_menu_bar_switch();
         self.settings_file
             .as_deref()
-            .map(|path| config::save_position(path, position))
+            .map(|path| magic_island_store::save_position(path, position))
     }
 }
 

@@ -7,7 +7,6 @@ use slint::{Model, ModelRc, VecModel};
 
 use super::{SettingsPanel, state};
 use crate::bridge::limit_label;
-use crate::config;
 use crate::{AppWindow, LimitChipView, LimitSwitchRowView};
 
 fn switch_row_view(row: &LimitSwitchRow) -> LimitSwitchRowView {
@@ -101,7 +100,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_panel_limits(path, &hidden));
+            .map(|path| magic_island_store::save_panel_limits(path, &hidden));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),

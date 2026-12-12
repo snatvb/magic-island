@@ -12,7 +12,6 @@ use slint::{Model, ModelRc, VecModel};
 
 use super::{SettingsPanel, state};
 use crate::bridge::limit_label;
-use crate::config;
 use crate::{AlertRowView, AppWindow};
 
 const NOT_A_PERCENT: &str = "Enter a whole number from 1 to 99";
@@ -168,7 +167,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_limit_alerts(path, &alerts));
+            .map(|path| magic_island_store::save_limit_alerts(path, &alerts));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),

@@ -90,7 +90,7 @@ fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
         monitor: Some("\\\\.\\DISPLAY2".to_string()),
         placement: Placement::Free { x: 5, y: 6 },
     };
-    config::save_position(&path, &moved).unwrap();
+    magic_island_store::save_position(&path, &moved).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("session_filters = [\"-mine-\"]\n{text}")).unwrap();
     switch_on(&panel, "claude-sonnet-5-5");
@@ -107,7 +107,7 @@ fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
 fn a_file_fixed_by_hand_after_a_broken_start_takes_prices_again() {
     let scratch = Scratch::new("fixed-later");
     let path = scratch.file("session_filters = 5\n");
-    let loaded = config::load_settings(Some(&path));
+    let loaded = magic_island_store::load_settings(Some(&path));
     std::fs::write(&path, OPUS_OWN).unwrap();
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
     *panel.settings.borrow_mut() = loaded.settings;
@@ -198,7 +198,7 @@ fn a_model_added_by_hand_is_saved_when_a_price_is_typed_and_stays_after_the_wind
 fn the_list_puts_the_snapshot_unpriced_model_first_and_calls_the_rest_agent_priced() {
     let scratch = Scratch::new("snapshot-unpriced");
     let path = scratch.file("session_filters = []\n");
-    let loaded = config::load_settings(Some(&path));
+    let loaded = magic_island_store::load_settings(Some(&path));
     let (events, _received) = mpsc::channel();
     let mut snapshot = snapshot_with(&[
         "claude-opus-5-5",

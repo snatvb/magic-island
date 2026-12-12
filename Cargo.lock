@@ -2424,6 +2424,7 @@ dependencies = [
  "magic-island-protocol",
  "magic-island-settings",
  "magic-island-shared",
+ "magic-island-store",
  "magic-island-update",
  "notify",
  "png",
@@ -2576,6 +2577,21 @@ version = "0.10.2"
 dependencies = [
  "serde",
  "toml",
+]
+
+[[package]]
+name = "magic-island-store"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-ledger",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-shared",
 ]
 
 [[package]]

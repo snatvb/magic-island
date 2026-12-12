@@ -67,7 +67,7 @@ fn provisional_source(name: &str) -> (TempRoot, PathBuf, DataSource<Utc>) {
     );
     let ledger_path = outdated_ledger_file(&root, utc(PROVISIONAL_NOW));
     let prices = PriceTable::embedded();
-    assert!(crate::config::load_ledger(&ledger_path, &prices, &[]).is_empty());
+    assert!(magic_island_store::load_ledger(&ledger_path, &prices, &[]).is_empty());
     let source = started_source(&root, &ledger_path);
     (root, ledger_path, source)
 }
@@ -78,10 +78,12 @@ fn started_source(root: &TempRoot, ledger_path: &Path) -> DataSource<Utc> {
     let prices = PriceTable::embedded();
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: Some(ledger_path.to_path_buf()),
-        ledger: crate::config::load_ledger(ledger_path, &prices, &[]),
+        ledger: magic_island_store::load_ledger(ledger_path, &prices, &[]),
         memory_since: memory_floor(now, &Utc),
     });
-    if let Some(provisional) = crate::config::load_provisional_ledger(ledger_path, &prices, &[]) {
+    if let Some(provisional) =
+        magic_island_store::load_provisional_ledger(ledger_path, &prices, &[])
+    {
         source = source.with_provisional_ledger(provisional);
     }
     source.cold_scan().expect("the scan succeeds");

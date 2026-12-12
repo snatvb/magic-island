@@ -153,7 +153,7 @@ fn started_island(
     settings_file: Option<PathBuf>,
     models: &[&str],
 ) -> (Rc<SettingsPanel>, mpsc::Receiver<DataEvent>) {
-    let loaded = config::load_settings(Some(path));
+    let loaded = magic_island_store::load_settings(Some(path));
     let (events, received) = mpsc::channel();
     let panel = SettingsPanel::new(
         slint::Weak::default(),

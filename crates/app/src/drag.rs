@@ -12,10 +12,10 @@ use crate::platform::{
 use slint::ComponentHandle;
 
 use crate::IslandWindow;
-use crate::config::save_position;
 use crate::drag_hint;
 use crate::placement::{Placed, SNAP_MARGIN, place_at};
 use crate::position::{dragged_origin, dropped, island_screen_rect};
+use magic_island_store::save_position;
 
 const SNAP_THRESHOLD: f64 = 32.0;
 

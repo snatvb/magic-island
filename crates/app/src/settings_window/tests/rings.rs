@@ -22,7 +22,7 @@ pub(super) fn rig(name: &str, file_text: &str) -> Rig {
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new(name);
     let path = scratch.file(file_text);
-    let loaded = config::load_settings(Some(&path));
+    let loaded = magic_island_store::load_settings(Some(&path));
     let (events, _received) = mpsc::channel();
     let panel = SettingsPanel::new(
         island.as_weak(),

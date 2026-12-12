@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::test_support::{env, path};
+use crate::test_support::{env, path};
 
 #[test]
 fn logs_root_prefers_the_flag() {

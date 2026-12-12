@@ -28,7 +28,7 @@ fn speed_panel(
     path: &Path,
     snapshot: IslandSnapshot,
 ) -> (Rc<SettingsPanel>, bridge::DisplaySwitches) {
-    let settings = config::load_settings(Some(path)).settings;
+    let settings = magic_island_store::load_settings(Some(path)).settings;
     let switches = bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&settings));
     let (events, _received) = mpsc::channel();
     let panel = SettingsPanel::new(

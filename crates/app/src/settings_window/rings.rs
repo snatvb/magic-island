@@ -8,7 +8,6 @@ use slint::{Color, SharedString};
 
 use super::choices::options_model;
 use super::{SettingsPanel, state};
-use crate::config;
 use crate::ring_palette;
 use crate::{AppWindow, SettingsState};
 
@@ -154,7 +153,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_rings(path, &settings));
+            .map(|path| magic_island_store::save_rings(path, &settings));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),

@@ -9,10 +9,8 @@ mod about;
 mod agent_colour;
 mod app_window;
 mod bridge;
-mod cli;
 #[cfg(test)]
 mod color_picker;
-mod config;
 mod data;
 mod display_watch;
 mod drag;
@@ -53,6 +51,7 @@ mod presence_driver;
 mod press_feedback;
 mod ring_palette;
 mod settings_window;
+mod sources;
 mod t3_source;
 #[cfg(test)]
 mod test_platform;
@@ -85,7 +84,7 @@ pub(crate) static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     magic_island_log::install_panic_hook();
-    let options = cli::parse(std::env::args().skip(1))?;
+    let options = magic_island_store::cli::parse(std::env::args().skip(1))?;
     start_log(&options);
     log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
     if options.dump_snapshot {
@@ -95,8 +94,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return marketing::render(dir);
     }
     select_backend()?;
-    let _instance = match platform::instance::claim_instance(&config::instance_name(
-        config::settings_file(&options).as_deref(),
+    let _instance = match platform::instance::claim_instance(&magic_island_store::instance_name(
+        magic_island_store::settings_file(&options).as_deref(),
     )) {
         Ok(Some(guard)) => Some(guard),
         Ok(None) => {
@@ -109,15 +108,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    config::carry_over_old_data(&options);
+    magic_island_store::carry_over_old_data(&options);
     if options.settings.is_none() {
         tray::carry_over_old_autostart();
     }
-    let loaded = config::settings_from_options(&options);
+    let loaded = magic_island_store::settings_from_options(&options);
     if let Some(warning) = &loaded.warning {
         log_line!("{warning}");
     }
-    let source = config::source_from_options(&options, &loaded.settings)?;
+    let source = crate::sources::source_from_options(&options, &loaded.settings)?;
     let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
     font::apply_saved(&island, loaded.settings.font.as_deref());
@@ -126,7 +125,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;
 
-    let save_to = config::save_target(config::settings_file(&options), &loaded);
+    let save_to =
+        magic_island_store::save_target(magic_island_store::settings_file(&options), &loaded);
     let settings = Rc::new(RefCell::new(loaded.settings.clone()));
     drag_hint::wire(&island, settings.clone(), save_to.clone());
     drag::wire_drag(&island, placed.clone(), settings.clone(), save_to.clone());
@@ -202,12 +202,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         island.as_weak(),
         placed.clone(),
         settings.clone(),
-        config::settings_file(&options),
+        magic_island_store::settings_file(&options),
         data_events.clone(),
         latest.clone(),
         settings_window::ShareRingsHandle {
             switches: switches.clone(),
-            clock: config::clock_from_options(&options),
+            clock: magic_island_store::clock_from_options(&options),
             odometers: odometers.clone(),
         },
     );
@@ -217,7 +217,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let apply_odometers = odometers.clone();
     let apply_latest = latest.clone();
     let apply_switches = switches.clone();
-    let apply_clock = config::clock_from_options(&options);
+    let apply_clock = magic_island_store::clock_from_options(&options);
     let apply_pending = pending_apply.clone();
     let apply_usage = usage_handle.clone();
     let apply_alerts = settings.clone();
@@ -255,7 +255,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    let clock = config::clock_from_options(&options);
+    let clock = magic_island_store::clock_from_options(&options);
     let tick_island = island.as_weak();
     let tick_latest = latest.clone();
     let tick_driver = driver.clone();
@@ -280,7 +280,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (wake_sender, wake_receiver) = mpsc::channel();
     let real_limits_running = !options.no_limits && options.fake_limits.is_none();
     if !options.no_limits {
-        let sources = config::limit_sources(&options, &loaded.settings);
+        let sources = crate::sources::limit_sources(&options, &loaded.settings);
         match &options.fake_limits {
             Some(path) => match limits::read_first_fake_limits(path, &sources) {
                 Ok((provider, windows)) => {
@@ -359,7 +359,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         latest: latest.clone(),
         switches: switches.clone(),
         odometers: odometers.clone(),
-        clock: config::clock_from_options(&options),
+        clock: magic_island_store::clock_from_options(&options),
     });
     let row_flip = Rc::clone(&flip);
     island.on_shares_hover(move |hovered| flip.hovered(hovered));
@@ -391,30 +391,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn log_path(options: &cli::Options) -> Option<PathBuf> {
+fn log_path(options: &magic_island_store::cli::Options) -> Option<PathBuf> {
     options
         .log_file
         .clone()
-        .or_else(|| config::log_file(|name| std::env::var_os(name)))
+        .or_else(|| magic_island_store::log_file(|name| std::env::var_os(name)))
 }
 
-fn start_log(options: &cli::Options) {
+fn start_log(options: &magic_island_store::cli::Options) {
     if let Some(path) = log_path(options) {
         magic_island_log::start(&path);
     }
 }
 
-fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error>> {
-    let loaded = config::settings_from_options(options);
+fn dump_snapshot(
+    options: &magic_island_store::cli::Options,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let loaded = magic_island_store::settings_from_options(options);
     if let Some(warning) = &loaded.warning {
         log_line!("{warning}");
     }
-    let mut source = config::source_from_options(options, &loaded.settings)?;
+    let mut source = crate::sources::source_from_options(options, &loaded.settings)?;
     let report = source.cold_scan();
     log_line!("{}", data::cold_scan_message(&report));
     source.run_ledger_backfill_sync();
     source.capture_ledger_days();
-    let limit_sources = config::limit_sources(options, &loaded.settings);
+    let limit_sources = crate::sources::limit_sources(options, &loaded.settings);
     apply_dump_limits(options, &limit_sources, &mut source);
     print!(
         "{}",
@@ -429,7 +431,7 @@ fn dump_snapshot(options: &cli::Options) -> Result<(), Box<dyn std::error::Error
 }
 
 fn apply_dump_limits(
-    options: &cli::Options,
+    options: &magic_island_store::cli::Options,
     sources: &[limits::LimitsSource],
     source: &mut DataSource<Local>,
 ) {

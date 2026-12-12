@@ -1,6 +1,5 @@
 use super::*;
 use crate::bridge::{DisplaySwitches, IslandOdometers};
-use crate::config;
 use crate::settings_window::ShareRingsHandle;
 use crate::usage_window::usage_handle;
 use crate::{IslandWindow, SettingsState};
@@ -52,7 +51,9 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
     let settings_panel = crate::settings_window::SettingsPanel::new(
         slint::Weak::default(),
         Rc::new(Cell::new(None)),
-        Rc::new(RefCell::new(config::load_settings(Some(path)).settings)),
+        Rc::new(RefCell::new(
+            magic_island_store::load_settings(Some(path)).settings,
+        )),
         Some(path.to_path_buf()),
         events,
         Arc::new(Mutex::new(None)),

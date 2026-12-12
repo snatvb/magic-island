@@ -6,8 +6,8 @@ use magic_island_settings::Settings;
 use slint::ComponentHandle;
 
 use crate::IslandWindow;
-use crate::config::save_drag_hint_seen;
 use crate::platform::DRAG_KEYS;
+use magic_island_store::save_drag_hint_seen;
 
 pub fn wire(island: &IslandWindow, settings: Rc<RefCell<Settings>>, save_to: Option<PathBuf>) {
     island.set_drag_keys(DRAG_KEYS.into());

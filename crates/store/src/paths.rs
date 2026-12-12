@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::cli::Options;
-use crate::platform::HOME_VAR;
+use magic_island_platform::HOME_VAR;
 
 pub(super) const DATA_FOLDER: &str = "magic-island";
 pub(super) const SETTINGS_FILE: &str = "settings.toml";
@@ -123,7 +123,7 @@ pub fn ledger_file(options: &Options) -> Option<PathBuf> {
     )
 }
 
-pub(super) fn environment(name: &str) -> Option<OsString> {
+pub fn environment(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
@@ -166,7 +166,7 @@ pub(super) mod data_dirs {
     use std::path::PathBuf;
 
     use super::{DATA_FOLDER, LOG_FILE, non_empty};
-    use crate::platform::HOME_VAR;
+    use magic_island_platform::HOME_VAR;
 
     pub const HAS_LEGACY_FOLDER: bool = false;
 

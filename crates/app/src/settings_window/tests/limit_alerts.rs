@@ -49,7 +49,7 @@ fn rig(name: &str, file_text: Option<&str>, groups: Vec<LimitGroup>) -> Rig {
         Some(text) => scratch.file(text),
         None => scratch.dir.join("settings.toml"),
     };
-    let loaded = config::load_settings(Some(&path));
+    let loaded = magic_island_store::load_settings(Some(&path));
     let switches = bridge::DisplaySwitches::new(SpeedWindowSwitches::default());
     *switches.hidden_limits.borrow_mut() = loaded.settings.panel_limits.clone();
     let latest = Arc::new(Mutex::new(Some(snapshot_of(groups))));

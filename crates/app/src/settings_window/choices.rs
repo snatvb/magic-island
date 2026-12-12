@@ -8,7 +8,6 @@ use magic_island_shared::screen::IslandSize;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{SettingsPanel, state};
-use crate::config;
 use crate::font;
 use crate::island_size;
 use crate::placement::replace_from_settings;
@@ -117,7 +116,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_choices(path, changes));
+            .map(|path| magic_island_store::save_choices(path, changes));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -202,7 +201,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_font(path, family));
+            .map(|path| magic_island_store::save_font(path, family));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -234,7 +233,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_island_size(path, size));
+            .map(|path| magic_island_store::save_island_size(path, size));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
@@ -274,7 +273,7 @@ impl SettingsPanel {
         let saved = self
             .settings_file
             .as_deref()
-            .map(|path| config::save_show_speed(path, settings.show_speed));
+            .map(|path| magic_island_store::save_show_speed(path, settings.show_speed));
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),

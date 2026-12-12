@@ -112,10 +112,10 @@ fn a_held_ledger_file_fails_once_and_the_next_save_lands() {
         .share_mode(0x1)
         .open(&path)
         .expect("held without delete sharing");
-    let held = crate::config::write_atomically(&path, "new");
+    let held = magic_island_store::write_atomically(&path, "new");
     let temp_left = root.path.join("days.json.tmp").exists();
     drop(reader);
-    let later = crate::config::write_atomically(&path, "newer");
+    let later = magic_island_store::write_atomically(&path, "newer");
     let text = fs::read_to_string(&path).expect("file");
     assert!(held.is_err());
     assert!(!temp_left);
