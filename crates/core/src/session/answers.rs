@@ -30,6 +30,12 @@ impl AnswerLane {
         }
     }
 
+    pub(super) fn get(&self, key_hash: u64) -> Option<&StoredMessage> {
+        self.positions
+            .get(&key_hash)
+            .map(|index| &self.messages[*index as usize])
+    }
+
     pub(super) fn in_order(&self) -> Vec<(u64, StoredMessage)> {
         let mut slots: Vec<(u32, u64)> = self
             .positions

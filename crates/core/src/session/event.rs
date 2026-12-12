@@ -60,6 +60,10 @@ pub enum SessionEvent {
         quiet_limit: Option<TimeDelta>,
     },
     Answer(AnswerRecord),
+    SubSessionAnswer {
+        child: String,
+        key: String,
+    },
     ResetLane(Lane),
 }
 
@@ -99,6 +103,9 @@ impl Session {
             }
             SessionEvent::Hold { lane, quiet_limit } => self.lane_turn(&lane).hold(quiet_limit),
             SessionEvent::Answer(answer) => self.store_answer(answer),
+            SessionEvent::SubSessionAnswer { child, key } => {
+                self.note_sub_session_answer(child, key_hash(&key));
+            }
             SessionEvent::ResetLane(lane) => self.reset_lane(lane),
         }
     }
@@ -143,6 +150,9 @@ impl Session {
                 self.turn = TurnState::default();
             }
             other => {
+                if let Lane::Child(child) = &other {
+                    self.sub_session_answers.remove(child);
+                }
                 self.side_turns.remove(&other);
                 self.lane_models.remove(&other);
                 self.lane_titles.remove(&other);

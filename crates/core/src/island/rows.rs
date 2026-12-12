@@ -203,7 +203,7 @@ fn running_children(
             member
                 .running_sub_sessions(context.now)
                 .into_iter()
-                .map(|sub_session| sub_session_row(member, sub_session, context.prices)),
+                .map(|sub_session| sub_session_row(member, sub_session, context)),
         );
     }
     children.sort_by(|a, b| {
@@ -245,7 +245,7 @@ fn subagent_row(
 fn sub_session_row(
     member: &Session,
     sub_session: SubagentRunning<'_>,
-    prices: &PriceTable,
+    context: RowContext<'_>,
 ) -> SessionRow {
     SessionRow {
         id: format!("{}/{}", member.id(), sub_session.agent),
@@ -253,9 +253,12 @@ fn sub_session_row(
         name: sub_session.name,
         model: sub_session
             .model
-            .map_or_else(String::new, |model| short_model(prices, model)),
+            .map_or_else(String::new, |model| short_model(context.prices, model)),
         cost_usd: member.sub_session_cost(sub_session.agent),
-        tokens: 0,
+        tokens: usage_tokens(
+            member.sub_session_usages(sub_session.agent),
+            context.cache_reads,
+        ),
         tokens_per_second: None,
         running_since: Some(sub_session.running_since),
         last_activity: sub_session.last_activity,

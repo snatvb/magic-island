@@ -174,6 +174,10 @@ pub fn answer_events(answer: &OpenCodeAnswer, child: Option<&str>) -> Vec<Sessio
         touch(Lane::Main, answer.at),
     ];
     if let Some(child) = child {
+        events.push(SessionEvent::SubSessionAnswer {
+            child: child.to_string(),
+            key: answer.message_id.clone(),
+        });
         events.push(touch(Lane::Child(child.to_string()), answer.at));
     }
     events

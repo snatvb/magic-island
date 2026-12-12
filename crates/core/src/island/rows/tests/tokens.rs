@@ -490,7 +490,7 @@ fn a_running_thread_member_child_row_shows_its_own_tokens() {
 }
 
 #[test]
-fn a_busy_opencode_sub_session_child_row_shows_no_tokens() {
+fn a_busy_opencode_sub_session_child_row_shows_only_its_own_tokens() {
     let now = utc("2026-12-02T12:00:00Z");
     let mut session = Session::new(Provider::OpenCode, "ses_main".to_string());
     let mut script = Script::default();
@@ -502,12 +502,21 @@ fn a_busy_opencode_sub_session_child_row_shows_no_tokens() {
                 at: now - TimeDelta::minutes(2),
             },
             answer(
+                now - TimeDelta::seconds(20),
+                "msg_0",
+                tokens(700, 0, 0, 0, 0),
+            ),
+            answer(
                 now - TimeDelta::seconds(10),
                 "msg_1",
                 tokens(500, 0, 1_000_000, 5_000, 5_000),
             ),
         ],
     );
+    session.apply_event(SessionEvent::SubSessionAnswer {
+        child: "ses_c1".to_string(),
+        key: "msg_1".to_string(),
+    });
     session.apply_event(SessionEvent::Turn {
         lane: Lane::Child("ses_c1".to_string()),
         event: TurnEvent::Open(now - TimeDelta::seconds(40)),
@@ -523,5 +532,5 @@ fn a_busy_opencode_sub_session_child_row_shows_no_tokens() {
     let children = &snapshot.rows[0].children;
     assert_eq!(children.len(), 1, "{children:?}");
     assert_eq!(children[0].id, "ses_main/ses_c1");
-    assert_eq!(children[0].tokens, 0);
+    assert_eq!(children[0].tokens, PROCESSED);
 }

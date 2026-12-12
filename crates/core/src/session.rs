@@ -80,6 +80,7 @@ pub struct Session {
     lane_titles: BTreeMap<Lane, String>,
     lane_totals: BTreeMap<Lane, SessionTotals>,
     lane_models: BTreeMap<Lane, String>,
+    sub_session_answers: BTreeMap<String, BTreeSet<u64>>,
     model_ids: Vec<String>,
     model_indexes: BTreeMap<String, u32>,
     hidden: bool,
@@ -101,6 +102,7 @@ impl Session {
             lane_titles: BTreeMap::new(),
             lane_totals: BTreeMap::new(),
             lane_models: BTreeMap::new(),
+            sub_session_answers: BTreeMap::new(),
             model_ids: Vec::new(),
             model_indexes: BTreeMap::new(),
             hidden: false,
@@ -216,6 +218,23 @@ impl Session {
         self.lane_totals
             .get(&Lane::Child(child.to_string()))
             .map_or(0.0, |totals| totals.reported_cost)
+    }
+
+    pub fn sub_session_usages(&self, child: &str) -> impl Iterator<Item = &TokenUsage> {
+        let main = self.answer_lanes.get(&Lane::Main);
+        self.sub_session_answers
+            .get(child)
+            .into_iter()
+            .flatten()
+            .filter_map(move |hash| main?.get(*hash))
+            .map(|message| &message.usage)
+    }
+
+    fn note_sub_session_answer(&mut self, child: String, key_hash: u64) {
+        self.sub_session_answers
+            .entry(child)
+            .or_default()
+            .insert(key_hash);
     }
 
     pub fn set_subagent_meta(&mut self, agent: &str, meta: SubagentMeta) -> bool {
@@ -389,6 +408,10 @@ impl Session {
         for lane in self.answer_lanes.values_mut() {
             lane.forget_before(before);
         }
+        let main = self.answer_lanes.get(&Lane::Main);
+        for hashes in self.sub_session_answers.values_mut() {
+            hashes.retain(|hash| main.is_some_and(|main| main.get(*hash).is_some()));
+        }
     }
 
     fn all_totals(&self) -> impl Iterator<Item = &SessionTotals> {
@@ -447,6 +470,7 @@ impl Session {
                     .entry(Lane::Main)
                     .or_default()
                     .put(hash, StoredMessage { model, ..stored });
+                self.note_sub_session_answer(child.id.clone(), hash);
             }
         }
         self.side_turns
