@@ -30,7 +30,6 @@ pub mod limit_notices;
 #[cfg(test)]
 mod link_text;
 pub mod main_menu;
-pub mod marketing;
 #[cfg(test)]
 mod notch_ears_tests;
 pub mod odometer;
@@ -47,8 +46,8 @@ pub mod presence_driver;
 mod press_feedback;
 pub mod ring_palette;
 pub mod settings_window;
-#[cfg(test)]
-mod test_platform;
+#[cfg(any(test, feature = "test-platform"))]
+pub mod test_platform;
 pub mod tray;
 pub mod update;
 pub mod usage_window;

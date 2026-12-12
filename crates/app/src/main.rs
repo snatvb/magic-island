@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return dump_snapshot(&options);
     }
     if let Some(dir) = &options.render_marketing {
-        return marketing::render(dir);
+        return magic_island_marketing::render(dir);
     }
     select_backend()?;
     let _instance = match platform::instance::claim_instance(&magic_island_store::instance_name(

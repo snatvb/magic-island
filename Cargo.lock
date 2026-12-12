@@ -2417,6 +2417,7 @@ dependencies = [
  "magic-island-ledger",
  "magic-island-limit-fetch",
  "magic-island-log",
+ "magic-island-marketing",
  "magic-island-motion",
  "magic-island-pricing",
  "magic-island-protocol",
@@ -2556,6 +2557,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-island-marketing"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-agent-claude",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-motion",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-ui",
+ "png",
+ "slint",
+]
+
+[[package]]
 name = "magic-island-motion"
 version = "0.10.2"
 
@@ -2637,7 +2656,6 @@ name = "magic-island-ui"
 version = "0.10.2"
 dependencies = [
  "chrono",
- "magic-island-agent-claude",
  "magic-island-agent-opencode",
  "magic-island-domain",
  "magic-island-island",
@@ -2651,7 +2669,6 @@ dependencies = [
  "magic-island-shared",
  "magic-island-store",
  "magic-island-update",
- "png",
  "rusqlite",
  "slint",
  "slint-build",

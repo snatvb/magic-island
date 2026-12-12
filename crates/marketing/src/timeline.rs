@@ -43,7 +43,7 @@ pub fn expansion_at(elapsed: Duration) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marketing::invented::{VIDEO_AGENTS, prices, snapshot};
+    use crate::invented::{VIDEO_AGENTS, prices, snapshot};
     use magic_island_island::Collapsed;
 
     fn running_count(elapsed: Duration) -> usize {

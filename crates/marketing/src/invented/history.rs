@@ -138,7 +138,7 @@ pub fn recent_sessions(prices: &PriceTable) -> Vec<Session> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marketing::invented::{STILL_AGENTS, STILL_NOW, at, prices, snapshot, usage_page};
+    use crate::invented::{STILL_AGENTS, STILL_NOW, at, prices, snapshot, usage_page};
 
     const CENT: f64 = 0.01;
 

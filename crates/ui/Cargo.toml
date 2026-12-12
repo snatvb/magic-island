@@ -19,8 +19,9 @@ magic-island-store.workspace = true
 magic-island-update.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
-png = "=0.18.1"
-magic-island-agent-claude.workspace = true
+
+[features]
+test-platform = ["slint/unstable-fontique-012"]
 
 [build-dependencies]
 slint-build = "=1.19.1"

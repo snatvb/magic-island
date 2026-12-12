@@ -198,7 +198,7 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     render(&window, &report);
 }
 
-pub(crate) fn new_usage_window() -> Result<AppWindow, slint::PlatformError> {
+pub fn new_usage_window() -> Result<AppWindow, slint::PlatformError> {
     let window = AppWindow::new()?;
     let view = chart_view(&window);
     state(&window).on_draw_plot(move |width, height, line, layers| {

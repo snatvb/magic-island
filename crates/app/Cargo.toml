@@ -9,6 +9,7 @@ magic-island-engine.workspace = true
 magic-island-island.workspace = true
 magic-island-limit-fetch.workspace = true
 magic-island-log.workspace = true
+magic-island-marketing.workspace = true
 magic-island-motion.workspace = true
 magic-island-protocol.workspace = true
 magic-island-store.workspace = true

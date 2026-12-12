@@ -12,10 +12,10 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 
 use super::canvas::Canvas;
 use super::invented;
-use crate::bridge::{DisplaySwitches, IslandOdometers};
-use crate::presence_driver::presence_target;
-use crate::{IslandWindow, font, offscreen, ring_palette};
 use magic_island_protocol::SpeedWindowSwitches;
+use magic_island_ui::bridge::{DisplaySwitches, IslandOdometers};
+use magic_island_ui::presence_driver::presence_target;
+use magic_island_ui::{IslandWindow, font, offscreen, ring_palette};
 
 const COLLAPSED_HEIGHT: f32 = 36.0;
 const MEASURE_SIDE: f32 = 1000.0;
@@ -126,7 +126,7 @@ fn even_physical(value: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marketing::invented::{VIDEO_START, at, prices, snapshot};
+    use crate::invented::{VIDEO_START, at, prices, snapshot};
     use magic_island_island::Collapsed;
 
     const EARLIER_STAGE_CLOCK: Duration = Duration::from_secs(40);
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_later_stage_lands_the_amount_on_the_new_value() {
-        crate::test_platform::install();
+        magic_island_ui::test_platform::install();
         let now = at(VIDEO_START);
         let earlier = Stage::new(1.0);
         earlier.present(&idle(13.96), now, 0.0, EARLIER_STAGE_CLOCK);

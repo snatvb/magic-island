@@ -9,9 +9,9 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 
 use super::canvas::Canvas;
 use super::window_frame::round_corners;
-use crate::AppWindow;
-use crate::offscreen;
-use crate::usage_window::{
+use magic_island_ui::AppWindow;
+use magic_island_ui::offscreen;
+use magic_island_ui::usage_window::{
     UsageHandle, UsagePanel, deliver, new_usage_window, push_limits, usage_handle,
 };
 

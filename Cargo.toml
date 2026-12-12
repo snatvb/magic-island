@@ -19,6 +19,7 @@ magic-island-ledger = { path = "crates/ledger" }
 magic-island-limit-fetch = { path = "crates/limit-fetch" }
 magic-island-log = { path = "crates/log" }
 magic-island-mac = { path = "crates/mac" }
+magic-island-marketing = { path = "crates/marketing" }
 magic-island-motion = { path = "crates/motion" }
 magic-island-platform = { path = "crates/platform" }
 magic-island-pricing = { path = "crates/pricing" }
