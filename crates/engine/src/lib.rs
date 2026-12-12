@@ -2,7 +2,7 @@
 extern crate magic_island_log;
 
 pub mod sources;
-pub mod t3_source;
+mod t3_source;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
@@ -18,8 +18,9 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use magic_island_domain::agent::{Agent, AgentError, AgentSpec};
 use magic_island_domain::limits::LimitWindow;
+use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::{Provider, Session};
-use magic_island_island::usage::{UsagePeriod, UsageReport, usage_report};
+use magic_island_island::usage::{UsageReport, usage_report};
 #[cfg(test)]
 use magic_island_ledger::LedgerDay;
 use magic_island_ledger::Memory;

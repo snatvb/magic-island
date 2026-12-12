@@ -102,12 +102,12 @@ minisign -Vm Magic-Island-X.Y.Z-mac.zip -p packaging/minisign.pub
 
 ## Project structure
 
-Crates depend only on crates below them, so a change rebuilds only what sits above it and each crate's tests run on
-their own (`cargo test -p magic-island-<name>`).
+Dependencies point down the table (inside one row, `engine` uses `limit-fetch` and `marketing` uses `ui`), so a change
+rebuilds only what sits above it and each crate's tests run on their own (`cargo test -p magic-island-<name>`).
 
 | Layer | Crate (`crates/…`) | What |
 |---|---|---|
-| base | `shared`, `update`, `motion`, `pricing`, `tail`, `log` | Screen geometry, self-update, animation curves, prices, file tailing, the log file. |
+| base | `shared`, `update`, `motion`, `pricing`, `tail`, `log`, `testkit` | Screen geometry, self-update, animation curves, prices, file tailing, the log file; test-only time zones. |
 | domain | `domain` | Sessions, turns, limits, the agent interface, calendar periods. |
 | data | `ledger`, `settings` | Day ledger, settings file format. |
 | agents | `agent-claude`, `agent-codex`, `agent-opencode` | Reading each agent's logs and limits. |

@@ -5,20 +5,13 @@ use chrono::{DateTime, NaiveDateTime, TimeDelta, TimeZone, Utc};
 use crate::day_rows;
 use magic_island_domain::period::add_days;
 use magic_island_domain::period::day_bounds;
-use magic_island_domain::period::{Period, PeriodWindow, hour_start, local_hour_floor};
+use magic_island_domain::period::{Period, UsagePeriod, hour_start, local_hour_floor};
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::Memory;
 use magic_island_ledger::{Ledger, LedgerProgress, LedgerRow, row_cost, summarize_day};
 use magic_island_pricing::{PriceLookup, PriceSource, PriceTable, TokenUsage};
 
 const HOURS: i64 = 24;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UsagePeriod {
-    Hours24,
-    Days7,
-    Days30,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderUsage {
@@ -74,17 +67,6 @@ pub struct TimeShare {
     pub start_local: NaiveDateTime,
     pub usd: f64,
     pub processed_tokens: u64,
-}
-
-impl UsagePeriod {
-    pub fn window<Tz: TimeZone>(self, now: DateTime<Utc>, tz: &Tz) -> PeriodWindow {
-        let period = match self {
-            UsagePeriod::Hours24 => Period::Hours24,
-            UsagePeriod::Days7 => Period::Days7,
-            UsagePeriod::Days30 => Period::Days30,
-        };
-        period.window(now, tz)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

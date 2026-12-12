@@ -6,4 +6,6 @@ license.workspace = true
 
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
+
+[dev-dependencies]
 toml = "=1.2.3"

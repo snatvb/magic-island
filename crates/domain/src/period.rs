@@ -36,6 +36,24 @@ impl Period {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UsagePeriod {
+    Hours24,
+    Days7,
+    Days30,
+}
+
+impl UsagePeriod {
+    pub fn window<Tz: TimeZone>(self, now: DateTime<Utc>, tz: &Tz) -> PeriodWindow {
+        let period = match self {
+            UsagePeriod::Hours24 => Period::Hours24,
+            UsagePeriod::Days7 => Period::Days7,
+            UsagePeriod::Days30 => Period::Days30,
+        };
+        period.window(now, tz)
+    }
+}
+
 pub fn memory_floor<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTime<Utc> {
     Period::Days7.window(now, tz).start
 }

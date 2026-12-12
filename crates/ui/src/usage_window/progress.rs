@@ -1,4 +1,5 @@
-use magic_island_island::usage::{UsagePeriod, UsagePoint, UsageReport};
+use magic_island_domain::period::UsagePeriod;
+use magic_island_island::usage::{UsagePoint, UsageReport};
 use magic_island_ledger::LedgerProgress;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 

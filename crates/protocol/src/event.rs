@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use magic_island_domain::limits::LimitWindow;
+use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
-use magic_island_island::usage::UsagePeriod;
 use magic_island_pricing::ModelPrice;
 
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;

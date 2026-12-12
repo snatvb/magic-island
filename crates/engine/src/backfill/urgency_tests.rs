@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use magic_island_island::usage::UsagePeriod;
+use magic_island_domain::period::UsagePeriod;
 
 use crate::DataSource;
 use crate::tests::{TempRoot, expect_no_report, far_day, month_backfill_source, spawn_usage_loop};

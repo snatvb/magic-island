@@ -28,5 +28,4 @@ slint-build = "=1.19.1"
 
 [dev-dependencies]
 magic-island-agent-opencode = { workspace = true, features = ["fixtures"] }
-rusqlite = { version = "=0.43.0", features = ["bundled"] }
 slint = { version = "=1.19.1", default-features = false, features = ["unstable-fontique-012"] }

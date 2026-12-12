@@ -3,8 +3,8 @@ slint::include_modules!();
 #[macro_use]
 extern crate magic_island_log;
 
-pub mod about;
-pub mod agent_colour;
+mod about;
+mod agent_colour;
 pub mod app_window;
 pub mod bridge;
 #[cfg(test)]
@@ -25,14 +25,14 @@ pub mod hover_driver;
 mod island_expansion_tests;
 #[cfg(test)]
 mod island_notice_tests;
-pub mod island_size;
+mod island_size;
 pub mod limit_notices;
 #[cfg(test)]
 mod link_text;
 pub mod main_menu;
 #[cfg(test)]
 mod notch_ears_tests;
-pub mod odometer;
+mod odometer;
 pub mod offscreen;
 #[cfg(test)]
 mod pill_centre_tests;
@@ -40,7 +40,7 @@ mod pill_centre_tests;
 mod pill_tests;
 pub mod placement;
 pub mod platform;
-pub mod position;
+mod position;
 pub mod presence_driver;
 #[cfg(test)]
 mod press_feedback;

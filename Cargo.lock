@@ -2600,7 +2600,6 @@ version = "0.10.2"
 dependencies = [
  "chrono",
  "magic-island-domain",
- "magic-island-island",
  "magic-island-pricing",
  "magic-island-settings",
 ]
@@ -2668,7 +2667,6 @@ dependencies = [
  "magic-island-shared",
  "magic-island-store",
  "magic-island-update",
- "rusqlite",
  "slint",
  "slint-build",
 ]
