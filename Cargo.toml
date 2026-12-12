@@ -1,20 +1,37 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/win", "crates/mac", "crates/app", "crates/agent-claude", "crates/agent-opencode", "crates/agent-codex"]
+members = ["crates/*"]
 exclude = ["vendor/softbuffer"]
 
 [workspace.package]
-version = "0.10.1"
+version = "0.10.2"
 edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
 magic-island-agent-claude = { path = "crates/agent-claude" }
-magic-island-agent-opencode = { path = "crates/agent-opencode" }
 magic-island-agent-codex = { path = "crates/agent-codex" }
-magic-island-core = { path = "crates/core" }
-magic-island-win = { path = "crates/win" }
+magic-island-agent-opencode = { path = "crates/agent-opencode" }
+magic-island-domain = { path = "crates/domain" }
+magic-island-engine = { path = "crates/engine" }
+magic-island-island = { path = "crates/island" }
+magic-island-ledger = { path = "crates/ledger" }
+magic-island-limit-fetch = { path = "crates/limit-fetch" }
+magic-island-log = { path = "crates/log" }
 magic-island-mac = { path = "crates/mac" }
+magic-island-marketing = { path = "crates/marketing" }
+magic-island-motion = { path = "crates/motion" }
+magic-island-platform = { path = "crates/platform" }
+magic-island-pricing = { path = "crates/pricing" }
+magic-island-protocol = { path = "crates/protocol" }
+magic-island-settings = { path = "crates/settings" }
+magic-island-shared = { path = "crates/shared" }
+magic-island-store = { path = "crates/store" }
+magic-island-tail = { path = "crates/tail" }
+magic-island-testkit = { path = "crates/testkit" }
+magic-island-ui = { path = "crates/ui" }
+magic-island-update = { path = "crates/update" }
+magic-island-win = { path = "crates/win" }
 
 [profile.release]
 lto = true

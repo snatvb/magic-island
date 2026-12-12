@@ -4,7 +4,7 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use magic_island_core::update::{ExeSwap, PackageKind, Version};
+use magic_island_update::{ExeSwap, PackageKind, Version};
 
 pub const PACKAGE_KIND: PackageKind = PackageKind::WindowsExe;
 

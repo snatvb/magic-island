@@ -8,11 +8,11 @@ use chrono::{DateTime, Utc};
 
 use crate::names::{ThreadNames, index_path};
 use crate::store::CodexStore;
-use magic_island_core::agent::{
+use magic_island_domain::agent::{
     Agent, AgentError, ChangeFilter, ChangeKind, FileReads, ReadReport, ReadWindow, WatchSpec,
 };
-use magic_island_core::files::modified_since;
-use magic_island_core::session::{Provider, Session};
+use magic_island_domain::session::{Provider, Session};
+use magic_island_tail::files::modified_since;
 
 pub(crate) fn sessions_dir(home: &Path) -> PathBuf {
     home.join("sessions")

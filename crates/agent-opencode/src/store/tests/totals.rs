@@ -41,9 +41,9 @@ fn an_own_price_never_re_prices_the_session_cost_opencode_reported() {
     let mut prices = PriceTable::embedded();
     prices.set_overrides(std::collections::BTreeMap::from([(
         "gateway/qwen3.8-flash-next".to_string(),
-        magic_island_core::pricing::ModelPrice {
+        magic_island_pricing::ModelPrice {
             input: 1.0,
-            ..magic_island_core::pricing::ModelPrice::default()
+            ..magic_island_pricing::ModelPrice::default()
         }
         .into(),
     )]));
@@ -95,9 +95,9 @@ fn session_totals_without_a_model_use_the_reported_cost_and_never_a_price() {
     let mut prices = PriceTable::embedded();
     prices.set_overrides(std::collections::BTreeMap::from([(
         "claude-opus-5-5".to_string(),
-        magic_island_core::pricing::ModelPrice {
+        magic_island_pricing::ModelPrice {
             input: 9.0,
-            ..magic_island_core::pricing::ModelPrice::default()
+            ..magic_island_pricing::ModelPrice::default()
         }
         .into(),
     )]));

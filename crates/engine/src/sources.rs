@@ -1,0 +1,74 @@
+mod agents;
+#[cfg(test)]
+mod tests;
+
+pub use agents::limit_sources;
+
+use chrono::{Local, Utc};
+use magic_island_domain::period::memory_floor;
+use magic_island_ledger::Ledger;
+use magic_island_pricing::PriceTable;
+use magic_island_protocol::{Clock, SpeedWindowSwitches};
+use magic_island_settings::Settings;
+use magic_island_store::cli::Options;
+use magic_island_store::{environment, ledger_file, load_ledger, load_provisional_ledger, t3_db};
+
+use crate::{DataSource, LedgerConfig};
+
+pub fn source_from_options(
+    options: &Options,
+    settings: &Settings,
+) -> Result<DataSource<Local>, String> {
+    let specs = agents::agent_specs(options, settings)?;
+    let mut prices = PriceTable::embedded();
+    prices.set_overrides(settings.prices.clone());
+    let clock = clock_from_options(options);
+    let memory_since = memory_floor(
+        clock() - chrono::TimeDelta::seconds(magic_island_ledger::LEDGER_GRACE_SECONDS),
+        &Local,
+    );
+    let mut source = specs
+        .into_iter()
+        .fold(
+            DataSource::new(prices.clone(), clock, Local),
+            DataSource::with_agent,
+        )
+        .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
+    let (ledger, provisional) = match ledger_file(options) {
+        Some(path) => (
+            LedgerConfig {
+                path: Some(path.clone()),
+                ledger: load_ledger(&path, &prices, &settings.session_filters),
+                memory_since,
+            },
+            load_provisional_ledger(&path, &prices, &settings.session_filters),
+        ),
+        None => (
+            LedgerConfig {
+                path: None,
+                ledger: Ledger::new(prices.tiers(), settings.session_filters.clone()),
+                memory_since,
+            },
+            None,
+        ),
+    };
+    source = source.with_ledger(ledger);
+    if let Some(provisional) = provisional {
+        source = source.with_provisional_ledger(provisional);
+    }
+    if let Some(db) = t3_db(
+        options.t3_db.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        source = source.with_t3(db);
+    }
+    Ok(source)
+}
+
+pub fn clock_from_options(options: &Options) -> Clock {
+    match options.now {
+        Some(at) => Box::new(move || at),
+        None => Box::new(Utc::now),
+    }
+}

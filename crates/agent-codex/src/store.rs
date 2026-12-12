@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 
 use crate::CodexLog;
 use crate::record::{CodexMeta, CodexRecord, parse_line};
-use magic_island_core::session::{Lane, Provider, Session, SessionEvent, SubagentMeta};
-use magic_island_core::tail::LineTail;
+use magic_island_domain::session::{Lane, Provider, Session, SessionEvent, SubagentMeta};
+use magic_island_tail::LineTail;
 
 const ROLLOUT_PREFIX: &str = "rollout-";
 const UUID_LEN: usize = 36;

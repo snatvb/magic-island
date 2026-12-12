@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-use magic_island_core::settings::IslandSize;
+use magic_island_shared::screen::IslandSize;
 
 mod activation;
 mod autostart;

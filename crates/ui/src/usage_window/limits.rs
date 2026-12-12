@@ -1,0 +1,123 @@
+use chrono::{DateTime, Utc};
+use magic_island_domain::session::Provider;
+use magic_island_island::{LimitBar, LimitGroup};
+use slint::SharedString;
+
+use super::limit_name::limit_name;
+use super::{UsageHandle, model, state};
+use crate::bridge::{bar_kind, limit_tone, reset_label, shown_left, tone_index};
+use crate::{AppWindow, UsageLimit, UsageLimitGroup};
+
+#[derive(Clone, Default)]
+pub struct LimitStrip {
+    groups: Vec<StripGroup>,
+}
+
+#[derive(Clone)]
+struct StripGroup {
+    provider: Provider,
+    limits: Vec<UsageLimit>,
+}
+
+pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Utc>) {
+    let mut shared = handle.lock().unwrap();
+    shared.limits = LimitStrip {
+        groups: groups.iter().map(|group| strip_group(group, now)).collect(),
+    };
+    if let Some(window) = shared.window.as_ref().and_then(slint::Weak::upgrade) {
+        show_limits(&window, &shared.limits);
+    }
+}
+
+const FEWEST_LIMIT_COLUMNS: usize = 3;
+
+pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip) {
+    let groups = strip.groups.iter().map(slint_group).collect();
+    state(window).set_limit_groups(model(groups));
+    state(window).set_limit_columns(strip.columns());
+}
+
+impl LimitStrip {
+    fn columns(&self) -> i32 {
+        let widest = self
+            .groups
+            .iter()
+            .map(|group| group.limits.len())
+            .max()
+            .unwrap_or_default();
+        i32::try_from(widest.max(FEWEST_LIMIT_COLUMNS)).unwrap_or(i32::MAX)
+    }
+}
+
+fn slint_group(group: &StripGroup) -> UsageLimitGroup {
+    UsageLimitGroup {
+        provider: group.provider.key().into(),
+        name: group.provider.name().into(),
+        limits: model(group.limits.clone()),
+    }
+}
+
+fn strip_group(group: &LimitGroup, now: DateTime<Utc>) -> StripGroup {
+    StripGroup {
+        provider: group.provider,
+        limits: group.bars.iter().map(|bar| limit_row(bar, now)).collect(),
+    }
+}
+
+fn limit_row(bar: &LimitBar, now: DateTime<Utc>) -> UsageLimit {
+    let name = limit_name(&bar.kind);
+    let resets = reset_label(bar, now);
+    let left = shown_left(100.0 - bar.remaining_percent);
+    let left_line = match bar.resets_at {
+        Some(_) => format!("{left} % left · +{} % in {resets}", 100.0 - left),
+        None => format!("{left} % left"),
+    };
+    UsageLimit {
+        name: SharedString::from(name.as_str()),
+        resets: SharedString::from(resets.as_str()),
+        left_line: SharedString::from(left_line.as_str()),
+        remaining: bar.remaining_percent as f32,
+        time_left: bar.time_left_percent as f32,
+        kind: bar_kind(&bar.kind),
+        tone: tone_index(limit_tone(
+            100.0 - bar.remaining_percent,
+            bar.time_left_percent,
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeDelta;
+    use magic_island_domain::limits::{LimitKind, PaceVerdict};
+
+    use super::*;
+
+    #[test]
+    fn a_window_that_has_not_started_shows_no_refill() {
+        let now = DateTime::parse_from_rfc3339("2026-12-07T18:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let rows = [
+            (
+                Some(now + TimeDelta::hours(2)),
+                60.0,
+                "2h 0m",
+                "60 % left · +40 % in 2h 0m",
+            ),
+            (None, 100.0, "idle", "100 % left"),
+        ];
+        for (resets_at, remaining_percent, resets, left_line) in rows {
+            let bar = LimitBar {
+                kind: LimitKind::FiveHour,
+                remaining_percent,
+                time_left_percent: 100.0,
+                verdict: PaceVerdict::OnTrack,
+                resets_at,
+            };
+            let row = limit_row(&bar, now);
+            assert_eq!(row.resets.as_str(), resets);
+            assert_eq!(row.left_line.as_str(), left_line);
+        }
+    }
+}

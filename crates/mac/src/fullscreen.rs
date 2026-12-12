@@ -1,5 +1,5 @@
 use libc::pid_t;
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 use objc2_app_kit::NSWorkspace;
 use objc2_core_foundation::{
     CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize,

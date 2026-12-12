@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use chrono::{Duration, Utc};
-use magic_island_core::agent::HistoryRequest;
-use magic_island_core::session::Session;
+use magic_island_domain::agent::HistoryRequest;
+use magic_island_domain::session::Session;
 
 use crate::names::tests::index_line;
 use crate::store::tests::{

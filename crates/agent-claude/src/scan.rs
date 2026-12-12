@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::store::{LogFile, classify_path};
-use magic_island_core::files::{self, ModifiedFile};
-use magic_island_core::session::Lane;
+use magic_island_domain::session::Lane;
+use magic_island_tail::files::{self, ModifiedFile};
 
 pub fn cold_scan_files(root: &Path, modified_since: SystemTime) -> io::Result<Vec<ModifiedFile>> {
     files::modified_since(root, modified_since, "jsonl")

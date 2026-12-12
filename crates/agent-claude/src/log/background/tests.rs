@@ -2,7 +2,7 @@ use chrono::{DateTime, TimeZone, Utc};
 
 use crate::SessionLog;
 use crate::record::{AssistantMessage, ClaudeLine, ClaudeRecord, TaskChanges};
-use magic_island_core::session::{Lane, Provider, Session};
+use magic_island_domain::session::{Lane, Provider, Session};
 
 fn at(minute: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 12, 10, 0, 0).unwrap()

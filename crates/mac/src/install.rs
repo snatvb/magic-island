@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use magic_island_core::update::{PackageKind, Version, bundle_root, is_offered_version};
+use magic_island_update::{PackageKind, Version, bundle_root, is_offered_version};
 
 mod swap;
 #[cfg(test)]

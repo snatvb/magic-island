@@ -8,8 +8,8 @@ use chrono::{DateTime, Utc};
 
 use crate::SessionLog;
 use crate::record::{ClaudeRecord, parse_line};
-use magic_island_core::session::{Lane, Provider, Session, SubagentMeta};
-use magic_island_core::tail::{LineTail, TailStatus};
+use magic_island_domain::session::{Lane, Provider, Session, SubagentMeta};
+use magic_island_tail::{LineTail, TailStatus};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LogFile {

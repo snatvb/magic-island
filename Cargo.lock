@@ -2408,71 +2408,147 @@ dependencies = [
 
 [[package]]
 name = "magic-island"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "chrono",
- "magic-island-agent-claude",
- "magic-island-agent-codex",
- "magic-island-agent-opencode",
- "magic-island-core",
- "magic-island-mac",
- "magic-island-win",
- "notify",
- "png",
+ "magic-island-domain",
+ "magic-island-engine",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-limit-fetch",
+ "magic-island-log",
+ "magic-island-marketing",
+ "magic-island-motion",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-store",
+ "magic-island-ui",
  "rusqlite",
  "slint",
- "slint-build",
  "winresource",
 ]
 
 [[package]]
 name = "magic-island-agent-claude"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "chrono",
- "magic-island-core",
+ "magic-island-domain",
+ "magic-island-pricing",
+ "magic-island-tail",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "magic-island-agent-codex"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "chrono",
- "magic-island-core",
+ "magic-island-domain",
+ "magic-island-pricing",
+ "magic-island-tail",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "magic-island-agent-opencode"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "chrono",
- "magic-island-core",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-pricing",
+ "magic-island-settings",
  "rusqlite",
  "serde_json",
 ]
 
 [[package]]
-name = "magic-island-core"
-version = "0.10.1"
+name = "magic-island-domain"
+version = "0.10.2"
 dependencies = [
  "chrono",
- "minisign-verify",
+ "magic-island-pricing",
+ "magic-island-testkit",
  "serde",
  "serde_json",
- "toml",
+]
+
+[[package]]
+name = "magic-island-engine"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-agent-claude",
+ "magic-island-agent-codex",
+ "magic-island-agent-opencode",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-limit-fetch",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-store",
+ "notify",
+ "rusqlite",
+]
+
+[[package]]
+name = "magic-island-island"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-ledger",
+ "magic-island-pricing",
+ "magic-island-settings",
+ "magic-island-testkit",
+]
+
+[[package]]
+name = "magic-island-ledger"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-pricing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magic-island-limit-fetch"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-agent-claude",
+ "magic-island-domain",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-protocol",
+]
+
+[[package]]
+name = "magic-island-log"
+version = "0.10.2"
+dependencies = [
+ "chrono",
 ]
 
 [[package]]
 name = "magic-island-mac"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "block2 0.6.2",
  "libc",
- "magic-island-core",
+ "magic-island-shared",
+ "magic-island-update",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -2481,10 +2557,135 @@ dependencies = [
 ]
 
 [[package]]
-name = "magic-island-win"
-version = "0.10.1"
+name = "magic-island-marketing"
+version = "0.10.2"
 dependencies = [
- "magic-island-core",
+ "chrono",
+ "magic-island-agent-claude",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-motion",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-ui",
+ "png",
+ "slint",
+]
+
+[[package]]
+name = "magic-island-motion"
+version = "0.10.2"
+
+[[package]]
+name = "magic-island-platform"
+version = "0.10.2"
+dependencies = [
+ "magic-island-mac",
+ "magic-island-win",
+]
+
+[[package]]
+name = "magic-island-pricing"
+version = "0.10.2"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magic-island-protocol"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-pricing",
+ "magic-island-settings",
+]
+
+[[package]]
+name = "magic-island-settings"
+version = "0.10.2"
+dependencies = [
+ "magic-island-domain",
+ "magic-island-pricing",
+ "magic-island-shared",
+ "magic-island-update",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "magic-island-shared"
+version = "0.10.2"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "magic-island-store"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-ledger",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-pricing",
+ "magic-island-settings",
+ "magic-island-shared",
+]
+
+[[package]]
+name = "magic-island-tail"
+version = "0.10.2"
+
+[[package]]
+name = "magic-island-testkit"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+]
+
+[[package]]
+name = "magic-island-ui"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-agent-opencode",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-ledger",
+ "magic-island-log",
+ "magic-island-motion",
+ "magic-island-platform",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-shared",
+ "magic-island-store",
+ "magic-island-update",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "magic-island-update"
+version = "0.10.2"
+dependencies = [
+ "minisign-verify",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "magic-island-win"
+version = "0.10.2"
+dependencies = [
+ "magic-island-shared",
+ "magic-island-update",
  "windows",
 ]
 

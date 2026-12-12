@@ -9,7 +9,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::{OpenCodeAnswer, OpenCodeSessionRow, parse_answer, parse_session_model};
-use magic_island_core::session::SessionTotals;
+use magic_island_domain::session::SessionTotals;
 
 const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated, cost, model from session_v2 where time_updated >= ?1";
 const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and time_created >= ?1";

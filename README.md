@@ -102,11 +102,20 @@ minisign -Vm Magic-Island-X.Y.Z-mac.zip -p packaging/minisign.pub
 
 ## Project structure
 
-| Crate | Folder | What |
+Dependencies point down the table (inside one row, `engine` uses `limit-fetch` and `marketing` uses `ui`), so a change
+rebuilds only what sits above it and each crate's tests run on their own (`cargo test -p magic-island-<name>`).
+
+| Layer | Crate (`crates/…`) | What |
 |---|---|---|
-| `magic-island-core` | `crates/core` | Pure logic: log parsing, sessions, prices, limits, usage history. No UI, no Win32. |
-| `magic-island-win` | `crates/win` | Win32 wrappers: window placement, no-focus windows, monitors, autostart. |
-| `magic-island` | `crates/app` | The app: Slint UI (`crates/app/ui`), tray, data sources, settings and usage windows. |
+| base | `shared`, `update`, `motion`, `pricing`, `tail`, `log`, `testkit` | Screen geometry, self-update, animation curves, prices, file tailing, the log file; test-only time zones. |
+| domain | `domain` | Sessions, turns, limits, the agent interface, calendar periods. |
+| data | `ledger`, `settings` | Day ledger, settings file format. |
+| agents | `agent-claude`, `agent-codex`, `agent-opencode` | Reading each agent's logs and limits. |
+| platform | `win`, `mac`, `platform` | Win32 and AppKit wrappers; `platform` picks the one for the OS. |
+| view | `island`, `store`, `protocol` | What the island shows; settings and ledger on disk; messages between the UI and the data thread. |
+| threads | `limit-fetch`, `engine` | Limits from the agent CLIs; the data thread. No Slint. |
+| UI | `ui`, `marketing` | Slint UI (`crates/ui/ui`), windows, tray; README image renderer. |
+| app | `app` (`magic-island`) | `main.rs`: wires the engine to the UI. |
 
 ## License
 

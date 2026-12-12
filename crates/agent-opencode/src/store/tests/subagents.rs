@@ -101,3 +101,27 @@ fn a_child_moved_into_its_parent_keeps_its_title_and_late_activity() {
     assert_eq!(children[0].name, "explore");
     assert_eq!(children[0].running_since, at(10, 0));
 }
+
+fn usage_sum<'a>(usages: impl Iterator<Item = &'a TokenUsage>) -> u64 {
+    usages.map(TokenUsage::processed_tokens).sum()
+}
+
+#[test]
+fn a_sub_session_keeps_its_own_tokens_apart_from_the_parent() {
+    let mut store = OpenCodeStore::default();
+    store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+    store.apply_answer(answer("p1", "m0", "test-model", usage(1_000, 0), 0.0));
+    store.apply_answer(answer("c1", "m1", "test-model", usage(100, 20), 0.0));
+    store.apply_answer(answer("c1", "m1", "test-model", usage(100, 30), 0.0));
+    let parent = session(&store, "p1");
+    assert_eq!(usage_sum(parent.sub_session_usages("c1")), 130);
+    assert_eq!(usage_sum(parent.usages()), 1_130);
+}
+
+#[test]
+fn a_sub_session_seen_top_level_first_brings_its_tokens_into_the_parent() {
+    let mut store = store_with_answers([answer("c1", "m1", "test-model", usage(100, 20), 0.0)]);
+    store.apply_session(row("c1", Some("p1"), None, None, Some(at(10, 0)), None));
+    let parent = session(&store, "p1");
+    assert_eq!(usage_sum(parent.sub_session_usages("c1")), 120);
+}

@@ -45,9 +45,9 @@ fn override_beats_the_reported_price() {
     let mut prices = PriceTable::embedded();
     prices.set_overrides(std::collections::BTreeMap::from([(
         "gateway/qwen3.8-flash-next".to_string(),
-        magic_island_core::pricing::ModelPrice {
+        magic_island_pricing::ModelPrice {
             input: 2.0,
-            ..magic_island_core::pricing::ModelPrice::default()
+            ..magic_island_pricing::ModelPrice::default()
         }
         .into(),
     )]));

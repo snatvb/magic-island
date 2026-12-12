@@ -1,4 +1,4 @@
-use magic_island_core::menu::MenuCommand;
+use magic_island_shared::menu::MenuCommand;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};

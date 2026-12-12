@@ -517,17 +517,18 @@ fn the_dump_backfills_a_missing_day_and_shows_the_month() {
     assert!(stdout.contains("month $4.00\n"), "{stdout}");
 
     let written = fs::read_to_string(&ledger_path).expect("the dump persists the ledger");
-    let reloaded = magic_island_core::ledger::Ledger::from_json(&written).expect("it parses");
+    let reloaded = magic_island_ledger::Ledger::from_json(&written).expect("it parses");
     assert!(reloaded.contains_day(then, &chrono::Local));
 }
 
 fn preseeded_ledger_json(now: chrono::DateTime<chrono::Utc>, skip: chrono::NaiveDate) -> String {
-    use magic_island_core::ledger::{Ledger, LedgerDay, day_bounds};
-    use magic_island_core::pricing::PriceTable;
+    use magic_island_domain::period::day_bounds;
+    use magic_island_ledger::{Ledger, LedgerDay};
+    use magic_island_pricing::PriceTable;
 
     let prices = PriceTable::embedded();
     let mut ledger = Ledger::new(prices.tiers(), vec!["**/*.jsonl".to_string()]);
-    let floor_day = magic_island_core::period::memory_floor(now, &chrono::Local)
+    let floor_day = magic_island_domain::period::memory_floor(now, &chrono::Local)
         .with_timezone(&chrono::Local)
         .date_naive();
     let mut date = now

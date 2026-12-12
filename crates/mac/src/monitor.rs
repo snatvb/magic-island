@@ -1,4 +1,4 @@
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 
 mod camera;
 mod nearest;

@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 packaging_dir="$repo_root/packaging/macos"
-icon_svg="$repo_root/crates/app/ui/assets/source/app.svg"
+icon_svg="$repo_root/crates/ui/ui/assets/source/app.svg"
 binary="$repo_root/target/release/magic-island"
 app="$repo_root/target/release/bundle/Magic Island.app"
 contents="$app/Contents"

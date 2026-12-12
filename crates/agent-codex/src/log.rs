@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 
 use super::record::CodexRecord;
-use magic_island_core::pricing::{Speed, TokenUsage};
-use magic_island_core::session::{AnswerRecord, Lane, SessionEvent};
-use magic_island_core::turn::TurnEvent;
+use magic_island_domain::session::{AnswerRecord, Lane, SessionEvent};
+use magic_island_domain::turn::TurnEvent;
+use magic_island_pricing::{Speed, TokenUsage};
 
 #[derive(Debug, Default)]
 pub struct CodexLog {

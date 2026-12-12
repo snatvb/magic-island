@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use magic_island_core::update::Version;
+use magic_island_update::Version;
 
 use super::swap::swap_command;
 use super::*;

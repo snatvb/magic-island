@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
-use magic_island_core::agent::{LimitsProbe, ProbeCommand, find_program};
-use magic_island_core::limits::{LimitKind, LimitWindow, LimitsError};
+use magic_island_domain::agent::{LimitsProbe, ProbeCommand, find_program};
+use magic_island_domain::limits::{LimitKind, LimitWindow, LimitsError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

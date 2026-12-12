@@ -1,0 +1,11 @@
+[package]
+name = "magic-island-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+magic-island-domain.workspace = true
+magic-island-pricing.workspace = true
+magic-island-settings.workspace = true

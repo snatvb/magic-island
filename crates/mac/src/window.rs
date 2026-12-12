@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr::NonNull;
 
-use magic_island_core::screen::ScreenRect;
+use magic_island_shared::screen::ScreenRect;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
