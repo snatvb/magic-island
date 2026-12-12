@@ -1,6 +1,7 @@
 use super::*;
 use crate::app_window::Page;
 use crate::data::SpeedWindowSwitches;
+use crate::{PriceSource, TagTone};
 use chrono::{DateTime, Utc};
 use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
@@ -37,6 +38,7 @@ mod opencode_add;
 mod overrun;
 mod panel_limits;
 mod period;
+mod price_list;
 mod prices;
 mod removal;
 mod reset_share;
@@ -80,6 +82,7 @@ fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
         model: model.to_string(),
         builtin: String::new(),
         unpriced: false,
+        priced_by_agent: false,
         custom,
         added: false,
         removable: false,
@@ -89,6 +92,8 @@ fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
         tier_fields: ["0"; FIELDS].map(str::to_string),
         based_on: None,
         linked: false,
+        link_broken: false,
+        target_line: String::new(),
         based_options: Vec::new(),
     }
 }

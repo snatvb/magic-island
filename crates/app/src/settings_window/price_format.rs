@@ -63,20 +63,26 @@ pub(super) fn linked_text(
     lookup: &PriceLookup,
     price: Option<&ModelPrice>,
 ) -> String {
+    format!("Same as {target}: {}", target_line(lookup, price))
+}
+
+pub(super) fn target_line(lookup: &PriceLookup, price: Option<&ModelPrice>) -> String {
     match lookup {
-        PriceLookup::Free => format!("Same as {target}: Free"),
-        PriceLookup::Unknown => {
-            format!("Same as {target}: no price found, counted as $0")
-        }
+        PriceLookup::Free => "Free".to_string(),
+        PriceLookup::Unknown => "no price found, counted as $0".to_string(),
         PriceLookup::Priced { .. } => match price {
             Some(price) => format!(
-                "Same as {target}: {}{}",
+                "{}{}",
                 rates_text(price),
                 tier_note(price.long_context.as_deref())
             ),
-            None => format!("Same as {target}: Free"),
+            None => "Free".to_string(),
         },
     }
+}
+
+pub(super) fn origin_text(target: &str) -> String {
+    format!("Copied from {target}")
 }
 
 pub(super) fn builtin_text(table: &PriceTable, model: &str, lookup: &PriceLookup) -> String {

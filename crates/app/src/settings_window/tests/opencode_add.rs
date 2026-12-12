@@ -200,23 +200,21 @@ fn switching_off_my_price_of_a_model_opencode_did_not_price_shows_what_a_reopen_
     panel_with(&panel, island_snapshot(&answers, &path));
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    panel.toggle(index as i32, false);
-    let relabelled = panel.views.row_data(index).unwrap();
+    panel.choose_source(index as i32, 0);
     let relabelled_row = panel.rows.borrow()[index].clone();
 
     let (reopened, _events) = started_island(&path, Some(path.clone()), &[]);
     panel_with(&reopened, island_snapshot(&answers, &path));
     reopened.rebuild();
     let reopened_index = row_of(&reopened, "gateway/team-model");
-    let fresh = reopened.views.row_data(reopened_index).unwrap();
     let fresh_row = reopened.rows.borrow()[reopened_index].clone();
     eprintln!(
         "k5d relabel off: after the switch {:?} (unpriced {}), after a reopen {:?} (unpriced {})",
-        relabelled.builtin, relabelled_row.unpriced, fresh.builtin, fresh_row.unpriced
+        relabelled_row.builtin, relabelled_row.unpriced, fresh_row.builtin, fresh_row.unpriced
     );
     assert_eq!(
-        (relabelled.builtin.to_string(), relabelled_row.unpriced),
-        (fresh.builtin.to_string(), fresh_row.unpriced),
+        (relabelled_row.builtin.clone(), relabelled_row.unpriced),
+        (fresh_row.builtin.clone(), fresh_row.unpriced),
         "OpenCode reported $0 for this model: switching My price off must read as unpriced, like the reopened window"
     );
 }
@@ -232,7 +230,7 @@ fn switching_my_price_on_at_zero_for_an_agent_priced_model_saves_the_zero_price(
     );
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
-    panel.toggle(index as i32, true);
+    panel.choose_source(index as i32, 1);
     let on_disk = prices_on_disk(&path);
     assert!(
         on_disk.contains_key("gateway/team-model"),
@@ -272,27 +270,21 @@ fn switching_my_price_off_replaces_the_own_price_subtitle() {
     panel.rebuild();
     let index = row_of(&panel, "gateway/team-model");
     assert!(
-        panel
-            .views
-            .row_data(index)
-            .unwrap()
-            .builtin
-            .starts_with("My price:"),
+        panel.rows.borrow()[index].builtin.starts_with("My price:"),
         "the row must start with the own price"
     );
-    panel.toggle(index as i32, false);
-    let after = panel.views.row_data(index).expect("the row is shown");
+    panel.choose_source(index as i32, 0);
+    let after = panel.rows.borrow()[index].clone();
     assert!(
         !after.builtin.starts_with("My price"),
         "the switch is off and the price is removed from the file, yet the subtitle still reads {:?}",
         after.builtin
     );
     assert!(!after.custom);
-    panel.toggle(index as i32, true);
-    let back = panel.views.row_data(index).expect("the row is shown");
+    panel.choose_source(index as i32, 1);
+    let back = panel.rows.borrow()[index].clone();
     assert_eq!(
-        back.builtin.to_string(),
-        "My price: $0.5 input · $1 output",
+        back.builtin, "My price: $0.5 input · $1 output",
         "switching the price back on did not restore the own-price subtitle"
     );
 }
@@ -323,9 +315,9 @@ fn an_added_row_switched_off_and_on_again_saves_the_zero_price() {
     panel.rebuild();
     panel.add_model("openrouter/x");
     let index = row_of(&panel, "openrouter/x");
-    panel.toggle(index as i32, false);
+    panel.choose_source(index as i32, 0);
     assert!(!prices_on_disk(&path).contains_key("openrouter/x"));
-    panel.toggle(index as i32, true);
+    panel.choose_source(index as i32, 1);
     assert!(
         prices_on_disk(&path).contains_key("openrouter/x"),
         "My price is switched on at $0 and nothing was saved: {}",

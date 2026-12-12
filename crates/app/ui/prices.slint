@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, LinkText } from "common.slint";
-import { IosInput, PriceRow } from "settings_prices.slint";
+import { IosInput } from "settings_prices.slint";
+import { PriceRow } from "price_row.slint";
 import { SettingsState } from "settings_state.slint";
 
 export component PricesPage inherits Rectangle {
@@ -32,7 +33,7 @@ export component PricesPage inherits Rectangle {
                 padding-left: 16px;
                 padding-top: 6px;
                 Text {
-                    text: "Dollars per 1 million tokens. Turn on My price to use your own price instead of the built-in one. Changes are saved automatically.";
+                    text: "Dollars per 1 million tokens. Click a model to set where its price comes from. Changes are saved automatically.";
                     color: Theme.secondary;
                     font-size: 13px;
                     wrap: word-wrap;
@@ -45,15 +46,63 @@ export component PricesPage inherits Rectangle {
                 clip: true;
                 VerticalLayout {
                     alignment: start;
+                    if SettingsState.rows.length > 0 : HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 8px;
+                        padding-bottom: 4px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Model";
+                            color: Theme.secondary;
+                            font-size: 11px;
+                        }
+                        Text {
+                            width: 64px;
+                            text: "Input";
+                            color: Theme.secondary;
+                            font-size: 11px;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            width: 64px;
+                            text: "Output";
+                            color: Theme.secondary;
+                            font-size: 11px;
+                            horizontal-alignment: right;
+                        }
+                        HorizontalLayout {
+                            width: 176px;
+                            padding-left: 16px;
+                            Text {
+                                text: "Price";
+                                color: Theme.secondary;
+                                font-size: 11px;
+                            }
+                        }
+                    }
                     for row-view[index] in SettingsState.rows : VerticalLayout {
                         PriceRow {
                             view: row-view;
                             index: index;
+                            row-clicked() => {
+                                SettingsState.row-clicked(index);
+                            }
+                            source-chosen(seg) => {
+                                SettingsState.source-chosen(index, seg);
+                            }
+                            target-chosen(idx) => {
+                                SettingsState.target-chosen(index, idx);
+                            }
+                            customize-clicked() => {
+                                SettingsState.customize-clicked(index);
+                            }
+                            relink-clicked() => {
+                                SettingsState.relink-clicked(index);
+                            }
                             field-edited(row, field, text) => {
                                 SettingsState.field-edited(row, field, text);
-                            }
-                            custom-toggled(row, on) => {
-                                SettingsState.custom-toggled(row, on);
                             }
                             tier-toggled(row, on) => {
                                 SettingsState.tier-toggled(row, on);
@@ -63,12 +112,6 @@ export component PricesPage inherits Rectangle {
                             }
                             model-removed(row) => {
                                 SettingsState.model-removed(row);
-                            }
-                            based-chosen(choice) => {
-                                SettingsState.based-chosen(index, choice);
-                            }
-                            relink-clicked() => {
-                                SettingsState.relink-clicked(index);
                             }
                         }
                         if index < SettingsState.rows.length - 1 : HorizontalLayout {

@@ -159,7 +159,7 @@ fn a_toggle_saves_immediately() {
     let path = scratch.file("session_filters = []\n");
     let (panel, events) = started_island(&path, Some(path.clone()), &["claude-sonnet-5-5"]);
     panel.rebuild();
-    panel.toggle(0, true);
+    panel.choose_source(0, 1);
     let on_disk = prices_on_disk(&path);
     assert!(on_disk.contains_key("claude-sonnet-5-5"));
     assert!(

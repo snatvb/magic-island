@@ -22,7 +22,8 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.edit("m", 0, "5");
                 case.expect_disk("m", &custb(5.0, 20.0, 0.2, 5.0, 8.0, OPUS));
-                case.expect_chip("m", "copy · edited");
+                case.expect_tag("m", "custom");
+                case.expect_tone("m", TagTone::Own);
                 case.expect_relink("m", true);
                 case.expect_fields("m", ["5", "20", "0.2", "5", "8"]);
                 case.expect_line("m", "My price: $5 input · $20 output");
@@ -44,7 +45,8 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.edit("m", 0, "abc");
                 case.expect_disk("m", &custb(4.0, 20.0, 0.2, 5.0, 8.0, OPUS));
-                case.expect_chip("m", "copy · edited");
+                case.expect_tag("m", "custom");
+                case.expect_tone("m", TagTone::Own);
                 case.expect_relink("m", true);
                 case.expect_fields("m", ["abc", "20", "0.2", "5", "8"]);
                 case.expect_error(
@@ -74,7 +76,8 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.panel.tier_toggle(case.index("m") as i32, true);
                 case.expect_disk("m", &haiku_copy(100_000, 0.5));
-                case.expect_chip("m", "copy · edited");
+                case.expect_tag("m", "custom");
+                case.expect_tone("m", TagTone::Own);
             },
         },
         Cell {
@@ -105,13 +108,13 @@ pub(super) fn cells() -> Vec<Cell> {
             },
         },
         Cell {
-            name: "linked-my-price-off",
+            name: "linked-source-builtin",
             file: LINKED_OPUS,
             models: &["m"],
             run: |case| {
-                case.panel.toggle(case.index("m") as i32, false);
+                case.source("m", 0);
                 case.expect_disk_gone("m");
-                case.expect("custom off", false, case.view("m").custom);
+                case.expect_source("m", PriceSource::BuiltIn);
             },
         },
         Cell {
@@ -119,11 +122,11 @@ pub(super) fn cells() -> Vec<Cell> {
             file: LINKED_OPUS,
             models: &["m"],
             run: |case| {
-                case.panel.toggle(case.index("m") as i32, false);
-                case.panel.toggle(case.index("m") as i32, true);
+                case.source("m", 0);
+                case.source("m", 1);
                 case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
-                case.expect_chip("m", "");
-                case.expect_selected("m", "None");
+                case.expect_source("m", PriceSource::Custom);
+                case.expect_tag("m", "custom");
                 case.expect_fields("m", ["0"; FIELDS]);
             },
         },
@@ -132,12 +135,23 @@ pub(super) fn cells() -> Vec<Cell> {
             file: COPY_OPUS,
             models: &["m"],
             run: |case| {
-                case.panel.toggle(case.index("m") as i32, false);
-                case.panel.toggle(case.index("m") as i32, true);
+                case.source("m", 0);
+                case.source("m", 1);
                 case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
-                case.expect_chip("m", "");
-                case.expect_selected("m", "None");
+                case.expect_source("m", PriceSource::Custom);
+                case.expect_tag("m", "custom");
                 case.expect_fields("m", ["0"; FIELDS]);
+            },
+        },
+        Cell {
+            name: "linked-segment-custom-keeps-origin",
+            file: LINKED_OPUS,
+            models: &["m"],
+            run: |case| {
+                case.source("m", 1);
+                case.expect_disk("m", &custb(4.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.expect_source("m", PriceSource::Custom);
+                case.expect_relink("m", true);
             },
         },
         Cell {
@@ -163,19 +177,8 @@ pub(super) fn cells() -> Vec<Cell> {
                 case.expect_disk("m", &lnk("x"));
                 case.expect_fields("m", ["0"; FIELDS]);
                 case.expect_line("m", "Same as x: no price found, counted as $0");
-                case.expect_chip("m", "linked");
-            },
-        },
-        Cell {
-            name: "linked-pick-none",
-            file: LINKED_OPUS,
-            models: &["m"],
-            run: |case| {
-                case.pick("m", "None");
-                case.expect_disk("m", &cust(4.0, 20.0, 0.2, 5.0, 8.0));
-                case.expect_chip("m", "");
-                case.expect_relink("m", false);
-                case.expect_fields("m", ["4", "20", "0.2", "5", "8"]);
+                case.expect_tag("m", "= x");
+                case.expect_tone("m", TagTone::Warn);
             },
         },
         Cell {
@@ -185,7 +188,8 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.pick("m", OPUS);
                 case.expect_disk("m", &lnk(OPUS));
-                case.expect_chip("m", "linked");
+                case.expect_tag("m", "= claude-opus-5-5");
+                case.expect_tone("m", TagTone::Link);
             },
         },
         Cell {
@@ -195,7 +199,8 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.pick("m", OPUS);
                 case.expect_disk("m", &lnk(OPUS));
-                case.expect_chip("m", "linked");
+                case.expect_tag("m", "= claude-opus-5-5");
+                case.expect_tone("m", TagTone::Link);
                 case.expect_fields("m", ["4", "20", "0.2", "5", "8"]);
                 case.expect_line("m", "Same as claude-opus-5-5: $4 input · $20 output");
             },
@@ -207,19 +212,21 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.panel.relink(case.index("m") as i32);
                 case.expect_disk("m", &lnk(OPUS));
-                case.expect_chip("m", "linked");
+                case.expect_tag("m", "= claude-opus-5-5");
+                case.expect_tone("m", TagTone::Link);
                 case.expect_relink("m", false);
                 case.expect_fields("m", ["4", "20", "0.2", "5", "8"]);
             },
         },
         Cell {
-            name: "copy-edited-pick-none",
+            name: "copy-edited-segment-custom-keeps-origin",
             file: COPY_OPUS,
             models: &["m"],
             run: |case| {
-                case.pick("m", "None");
-                case.expect_disk("m", &cust(5.0, 20.0, 0.2, 5.0, 8.0));
-                case.expect_chip("m", "");
+                case.source("m", 1);
+                case.expect_disk("m", &custb(5.0, 20.0, 0.2, 5.0, 8.0, OPUS));
+                case.expect_tag("m", "custom");
+                case.expect_relink("m", true);
             },
         },
         Cell {
@@ -243,40 +250,39 @@ pub(super) fn cells() -> Vec<Cell> {
                 case.panel.add_model("gateway/team-model");
                 case.pick("gateway/team-model", OPUS);
                 case.expect_disk("gateway/team-model", &lnk(OPUS));
-                case.expect_chip("gateway/team-model", "linked");
+                case.expect_tag("gateway/team-model", "= claude-opus-5-5");
+                case.expect_tone("gateway/team-model", TagTone::Link);
                 case.expect_events(1);
             },
         },
         Cell {
-            name: "added-pick-none",
+            name: "added-row-is-custom",
             file: "session_filters = []\n",
             models: &[],
             run: |case| {
                 case.panel.add_model("gateway/team-model");
-                case.pick("gateway/team-model", "None");
-                case.expect_disk("gateway/team-model", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
-                case.expect_chip("gateway/team-model", "");
+                case.expect_source("gateway/team-model", PriceSource::Custom);
+                case.expect_tag("gateway/team-model", "custom");
+                case.expect_tone("gateway/team-model", TagTone::Own);
             },
         },
         Cell {
-            name: "builtin-toggle-on",
+            name: "builtin-segment-custom",
             file: "session_filters = []\n",
             models: &["claude-opus-5-5"],
             run: |case| {
-                case.panel
-                    .toggle(case.index("claude-opus-5-5") as i32, true);
+                case.source("claude-opus-5-5", 1);
                 case.expect_disk("claude-opus-5-5", &cust(4.0, 20.0, 0.2, 5.0, 8.0));
-                case.expect_chip("claude-opus-5-5", "");
-                case.expect_selected("claude-opus-5-5", "None");
+                case.expect_source("claude-opus-5-5", PriceSource::Custom);
+                case.expect_tag("claude-opus-5-5", "custom");
             },
         },
         Cell {
-            name: "builtin-toggle-on-then-pick",
+            name: "builtin-custom-then-pick",
             file: "session_filters = []\n",
             models: &["claude-opus-5-5"],
             run: |case| {
-                case.panel
-                    .toggle(case.index("claude-opus-5-5") as i32, true);
+                case.source("claude-opus-5-5", 1);
                 case.pick("claude-opus-5-5", "claude-haiku-5-5");
                 case.expect_disk("claude-opus-5-5", &lnk("claude-haiku-5-5"));
             },
@@ -289,7 +295,6 @@ pub(super) fn cells() -> Vec<Cell> {
                 case.expect(
                     "options",
                     [
-                        "None",
                         "claude-fable-5-2",
                         "claude-haiku-5-5",
                         "claude-opus-5",
@@ -302,7 +307,11 @@ pub(super) fn cells() -> Vec<Cell> {
                     ]
                     .map(String::from)
                     .to_vec(),
-                    case.row("m").based_options.clone(),
+                    case.view("m")
+                        .target_options
+                        .iter()
+                        .map(|text| text.to_string())
+                        .collect(),
                 );
                 case.expect_selected("m", OPUS);
             },
@@ -314,7 +323,8 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.expect_line("m", "Same as <synthetic>: Free");
                 case.expect_fields("m", ["0"; FIELDS]);
-                case.expect_chip("m", "linked");
+                case.expect_tag("m", "= <synthetic>");
+                case.expect_tone("m", TagTone::Link);
             },
         },
         Cell {
@@ -323,7 +333,8 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.expect_line("m", "Same as gone-model: no price found, counted as $0");
-                case.expect_chip("m", "linked");
+                case.expect_tag("m", "= gone-model");
+                case.expect_tone("m", TagTone::Warn);
             },
         },
         Cell {

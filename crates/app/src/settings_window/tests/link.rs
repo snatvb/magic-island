@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn a_linked_row_shows_its_targets_price_and_the_linked_chip() {
+fn a_linked_row_shows_its_targets_price_and_a_link_tag() {
     let scratch = Scratch::new("link-show");
     let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
@@ -16,8 +16,9 @@ fn a_linked_row_shows_its_targets_price_and_the_linked_chip() {
         "Same as claude-opus-5-5: $4 input · $20 output"
     );
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.chip.to_string(), "linked");
-    assert!(!view.relink);
+    assert_eq!(view.tag.to_string(), "= claude-opus-5-5");
+    assert_eq!(view.tag_tone, TagTone::Link);
+    assert_eq!(view.source, PriceSource::SameAs);
 }
 
 #[test]
@@ -62,7 +63,8 @@ fn a_linked_row_to_a_model_with_no_price_says_so() {
     );
     assert!(row.linked);
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.chip.to_string(), "linked");
+    assert_eq!(view.tag.to_string(), "= gone-model");
+    assert_eq!(view.tag_tone, TagTone::Warn);
 }
 
 #[test]
@@ -80,8 +82,9 @@ fn editing_a_linked_row_breaks_the_link_into_a_copy() {
     assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(row.fields[0], "5");
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.chip.to_string(), "copy · edited");
-    assert!(view.relink);
+    assert_eq!(view.tag.to_string(), "custom");
+    assert_eq!(view.tag_tone, TagTone::Own);
+    assert_eq!(view.source, PriceSource::Custom);
     assert_eq!(
         prices_on_disk(&path)["m"],
         PriceOverride::Custom {
@@ -112,8 +115,8 @@ fn relink_makes_a_broken_copy_linked_again_and_drops_the_edits() {
         }
     );
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.chip.to_string(), "linked");
-    assert!(!view.relink);
+    assert_eq!(view.tag.to_string(), "= claude-opus-5-5");
+    assert_eq!(view.tag_tone, TagTone::Link);
 }
 
 #[test]
@@ -129,7 +132,7 @@ fn picking_a_model_on_an_added_row_saves_same_as_immediately() {
         .iter()
         .position(|option| option == "claude-opus-5-5")
         .expect("opus is offered");
-    panel.based_chosen(index as i32, choice as i32);
+    panel.target_chosen(index as i32, (choice - 1) as i32);
     let row = panel.rows.borrow()[index].clone();
     assert!(row.linked);
     assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
@@ -145,30 +148,25 @@ fn picking_a_model_on_an_added_row_saves_same_as_immediately() {
 }
 
 #[test]
-fn picking_none_keeps_the_current_numbers_as_an_own_price() {
-    let scratch = Scratch::new("link-none");
+fn segmenting_custom_on_a_linked_row_keeps_the_numbers_and_the_origin() {
+    let scratch = Scratch::new("link-segment-custom");
     let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
-    let choice = panel.rows.borrow()[index]
-        .based_options
-        .iter()
-        .position(|option| option == "None")
-        .expect("None is offered");
-    panel.based_chosen(index as i32, choice as i32);
+    panel.choose_source(index as i32, 1);
     let row = panel.rows.borrow()[index].clone();
     assert!(!row.linked);
-    assert_eq!(row.based_on, None);
+    assert_eq!(row.based_on.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(row.fields[0], "4");
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.chip.to_string(), "");
-    assert!(!view.relink);
+    assert_eq!(view.tag.to_string(), "custom");
+    assert_eq!(view.tag_tone, TagTone::Own);
     assert_eq!(
         prices_on_disk(&path)["m"],
         PriceOverride::Custom {
             price: price(4.0, 20.0, 0.2, 5.0, 8.0),
-            based_on: None,
+            based_on: Some("claude-opus-5-5".to_string()),
         }
     );
 }
@@ -180,19 +178,19 @@ fn switching_my_price_off_and_on_while_linked_starts_fresh_without_a_link() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
-    panel.toggle(index as i32, false);
+    panel.choose_source(index as i32, 0);
     assert!(!prices_on_disk(&path).contains_key("m"));
-    panel.toggle(index as i32, true);
+    panel.choose_source(index as i32, 1);
     let row = panel.rows.borrow()[index].clone();
     assert!(!row.linked);
     assert_eq!(row.based_on, None);
     assert_eq!(row.fields, ["0"; FIELDS]);
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.chip.to_string(), "");
+    assert_eq!(view.tag.to_string(), "custom");
 }
 
 #[test]
-fn the_dropdown_offers_none_then_the_priced_models_without_the_rows_own() {
+fn the_dropdown_offers_the_priced_models_without_the_rows_own_or_none() {
     let scratch = Scratch::new("link-options");
     let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
     let (panel, _events) = started_island(
@@ -202,22 +200,26 @@ fn the_dropdown_offers_none_then_the_priced_models_without_the_rows_own() {
     );
     panel.rebuild();
     let index = row_of(&panel, "m");
-    let options = panel.rows.borrow()[index].based_options.clone();
-    assert_eq!(options[0], "None");
+    let view = panel.views.row_data(index).unwrap();
+    let options: Vec<String> = view
+        .target_options
+        .iter()
+        .map(|text| text.to_string())
+        .collect();
     assert!(
         !options.contains(&"m".to_string()),
         "a row's own model is in its dropdown"
     );
+    assert!(!options.contains(&"None".to_string()), "None is offered");
     assert!(options.contains(&"claude-opus-5-5".to_string()));
     assert!(options.contains(&"claude-sonnet-5-5".to_string()));
     assert!(
         !options.contains(&"qwen3.8-flash-next".to_string()),
         "an unpriced row is offered"
     );
-    let rest = &options[1..];
-    let mut sorted = rest.to_vec();
+    let mut sorted = options.clone();
     sorted.sort();
-    assert_eq!(rest, sorted.as_slice(), "options are not sorted by id");
+    assert_eq!(options, sorted, "options are not sorted by id");
 }
 
 #[test]
@@ -227,10 +229,14 @@ fn a_selected_target_that_is_not_offered_is_appended_to_the_dropdown() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
-    let options = panel.rows.borrow()[index].based_options.clone();
-    assert_eq!(options.last().map(String::as_str), Some("gone-model"));
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.based_selected, (options.len() - 1) as i32);
+    let options: Vec<String> = view
+        .target_options
+        .iter()
+        .map(|text| text.to_string())
+        .collect();
+    assert_eq!(options.last().map(String::as_str), Some("gone-model"));
+    assert_eq!(view.target_selected, (options.len() - 1) as i32);
 }
 
 #[test]

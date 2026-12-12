@@ -91,7 +91,12 @@ impl Case {
             .iter()
             .position(|candidate| candidate == option)
             .unwrap_or_else(|| panic!("{model} dropdown has no {option}"));
-        self.panel.based_chosen(index as i32, choice as i32);
+        self.panel.target_chosen(index as i32, (choice - 1) as i32);
+    }
+
+    pub(super) fn source(&self, model: &str, segment: u8) {
+        self.panel
+            .choose_source(self.index(model) as i32, segment as i32);
     }
 
     pub(super) fn expect<T: PartialEq + Debug>(&mut self, what: &str, expected: T, actual: T) {
@@ -115,13 +120,24 @@ impl Case {
         );
     }
 
-    pub(super) fn expect_chip(&mut self, model: &str, expected: &str) {
-        let chip = self.view(model).chip.to_string();
-        self.expect("chip", expected.to_string(), chip);
+    pub(super) fn expect_tag(&mut self, model: &str, expected: &str) {
+        let tag = self.view(model).tag.to_string();
+        self.expect("tag", expected.to_string(), tag);
+    }
+
+    pub(super) fn expect_tone(&mut self, model: &str, expected: TagTone) {
+        let tone = self.view(model).tag_tone;
+        self.expect("tag tone", expected, tone);
+    }
+
+    pub(super) fn expect_source(&mut self, model: &str, expected: PriceSource) {
+        let source = self.view(model).source;
+        self.expect("source", expected, source);
     }
 
     pub(super) fn expect_relink(&mut self, model: &str, expected: bool) {
-        let shown = self.view(model).relink;
+        let view = self.view(model);
+        let shown = view.origin && view.source == PriceSource::Custom;
         self.expect("relink shown", expected, shown);
     }
 
@@ -136,10 +152,14 @@ impl Case {
     }
 
     pub(super) fn expect_selected(&mut self, model: &str, expected: &str) {
-        let options = self.row(model).based_options.clone();
-        let selected = self.view(model).based_selected;
+        let view = self.view(model);
+        let options = view
+            .target_options
+            .iter()
+            .map(|text| text.to_string())
+            .collect::<Vec<_>>();
         let chosen = options
-            .get(usize::try_from(selected).unwrap_or(0))
+            .get(usize::try_from(view.target_selected).unwrap_or(0))
             .cloned()
             .unwrap_or_default();
         self.expect("dropdown selection", expected.to_string(), chosen);

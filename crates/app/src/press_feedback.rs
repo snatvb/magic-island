@@ -12,7 +12,6 @@ use std::time::Duration;
 
 type Rgb = (u8, u8, u8);
 type Size = (u32, u32);
-type Area = (u32, u32, u32, u32);
 
 const TOLERANCE: u8 = 2;
 const GROUND: Rgb = (0, 0, 0);
@@ -105,26 +104,6 @@ fn assert_pixel(data: &[Rgb8Pixel], size: Size, at: (u32, u32), expected: Rgb) {
         same(actual, expected),
         "the pixel at {at:?} is {actual:?}, expected {expected:?}"
     );
-}
-
-fn count_colour(data: &[Rgb8Pixel], size: Size, area: Area, colour: Rgb) -> usize {
-    let (x0, y0, width, height) = area;
-    (y0..y0 + height)
-        .flat_map(|y| (x0..x0 + width).map(move |x| (x, y)))
-        .filter(|at| same(pixel(data, size, *at), colour))
-        .count()
-}
-
-fn brightest(data: &[Rgb8Pixel], size: Size, area: Area) -> u8 {
-    let (x0, y0, width, height) = area;
-    (y0..y0 + height)
-        .flat_map(|y| (x0..x0 + width).map(move |x| (x, y)))
-        .map(|at| {
-            let p = &data[(at.1 * size.0 + at.0) as usize];
-            p.r.max(p.g).max(p.b)
-        })
-        .max()
-        .unwrap_or(0)
 }
 
 fn knob_span(data: &[Rgb8Pixel], width: u32, y: u32, from: u32, to: u32) -> (u32, u32) {
@@ -528,9 +507,6 @@ fn the_round_refresh_button_walks_fill_separator_pressed_and_back() {
     assert_pixel(&painted(REFRESH_SIZE), REFRESH_SIZE, at, FILL);
 }
 
-const REMOVE_AREA: Area = (318, 148, 36, 36);
-const REMOVE_HELD: (f32, f32) = (334.0, 164.0);
-const CROSS_INK: u8 = 100;
 const OFF_TRACK: (u32, u32) = (60, 35);
 const OFF_HELD: (f32, f32) = (45.5, 35.5);
 const ON_TRACK: (u32, u32) = (31, 85);
@@ -539,34 +515,6 @@ const OFF_ROW_Y: u32 = 35;
 const ON_ROW_Y: u32 = 85;
 const TRACK_FROM: u32 = 20;
 const TRACK_TO: u32 = 72;
-
-#[test]
-fn the_removal_cross_darkens_under_the_press_and_keeps_its_ink() {
-    let probe = switch_probe();
-    let rest = painted(SWITCH_SIZE);
-    let ink = brightest(&rest, SWITCH_SIZE, REMOVE_AREA);
-    assert!(ink > CROSS_INK, "the cross is not drawn here: {ink}");
-    assert_eq!(count_colour(&rest, SWITCH_SIZE, REMOVE_AREA, PRESSED), 0);
-
-    move_to(probe.window(), REMOVE_HELD);
-    let hovered = painted(SWITCH_SIZE);
-    assert!(
-        count_colour(&hovered, SWITCH_SIZE, REMOVE_AREA, SEPARATOR) > 100,
-        "hovering the cross did not fill it with the separator"
-    );
-
-    press_at(probe.window(), REMOVE_HELD);
-    let held = painted(SWITCH_SIZE);
-    assert!(
-        count_colour(&held, SWITCH_SIZE, REMOVE_AREA, PRESSED) > 100,
-        "pressing the cross did not fill it with the pressed colour"
-    );
-    let kept = brightest(&held, SWITCH_SIZE, REMOVE_AREA);
-    assert!(
-        kept >= ink,
-        "the cross faded under the press: its brightest pixel is {kept}, at rest it was {ink}"
-    );
-}
 
 #[test]
 fn the_off_switch_track_steps_to_the_separator_on_hover_and_press() {

@@ -1,0 +1,384 @@
+import { Theme, SegmentedChoice, LinkText } from "common.slint";
+import { Dropdown } from "dropdown.slint";
+import { IosInput, IosSwitch, PriceColumn } from "settings_prices.slint";
+
+export enum PriceSource {
+    built-in,
+    custom,
+    same-as,
+}
+
+export enum TagTone {
+    plain,
+    own,
+    link,
+    warn,
+}
+
+export struct PriceRowView {
+    model: string,
+    open: bool,
+    source: PriceSource,
+    input-price: string,
+    output-price: string,
+    tag: string,
+    tag-tone: TagTone,
+    builtin-text: string,
+    target-options: [string],
+    target-selected: int,
+    target-text: string,
+    origin: bool,
+    origin-text: string,
+    fields: [string],
+    long-context: bool,
+    tier-threshold: string,
+    tier-fields: [string],
+    error: string,
+    removable: bool,
+}
+
+component TagPill inherits Rectangle {
+    in property <string> text;
+    in property <TagTone> tone;
+    property <color> ink: root.tone == TagTone.warn
+        ? Theme.orange
+        : root.tone == TagTone.plain
+            ? Theme.secondary
+            : Theme.label;
+    property <color> wash: root.tone == TagTone.own
+        ? Theme.green.with-alpha(0.16)
+        : root.tone == TagTone.link
+            ? Theme.blue.with-alpha(0.16)
+            : root.tone == TagTone.warn
+                ? Theme.orange.with-alpha(0.16)
+                : Theme.fill;
+    height: 19px;
+    border-radius: 999px;
+    background: root.wash;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
+        Text {
+            text: root.text;
+            color: root.ink;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component PriceRow inherits VerticalLayout {
+    in property <PriceRowView> view;
+    in property <int> index;
+    callback row-clicked();
+    callback source-chosen(int);
+    callback target-chosen(int);
+    callback customize-clicked();
+    callback relink-clicked();
+    callback field-edited(int, int, string);
+    callback tier-toggled(int, bool);
+    callback tier-field-edited(int, int, string);
+    callback model-removed(int);
+
+    property <int> segment: root.view.source == PriceSource.built-in
+        ? 0
+        : root.view.source == PriceSource.custom
+            ? 1
+            : 2;
+
+    line := Rectangle {
+        height: 36px;
+        background: line-touch.pressed
+            ? Theme.fill
+            : line-touch.has-hover
+                ? Theme.fill.with-alpha(Theme.hover-alpha)
+                : transparent;
+        animate background { duration: Theme.press-time; easing: ease-out; }
+        line-touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            clicked => {
+                root.row-clicked();
+            }
+        }
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.view.model;
+                color: Theme.label;
+                font-size: 13px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                width: 64px;
+                text: root.view.input-price;
+                color: root.view.source == PriceSource.custom ? Theme.label : Theme.secondary;
+                font-size: 13px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            Text {
+                width: 64px;
+                text: root.view.output-price;
+                color: root.view.source == PriceSource.custom ? Theme.label : Theme.secondary;
+                font-size: 13px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                width: 176px;
+                padding-left: 16px;
+                alignment: center;
+                HorizontalLayout {
+                    alignment: start;
+                    TagPill {
+                        text: root.view.tag;
+                        tone: root.view.tag-tone;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.view.open : VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 12px;
+        spacing: 10px;
+
+        SegmentedChoice {
+            width: 300px;
+            options: ["Built-in", "Custom", "Same as"];
+            selected: root.segment;
+            chosen(seg) => {
+                root.source-chosen(seg);
+            }
+        }
+
+        if root.view.source == PriceSource.built-in : Text {
+            text: root.view.builtin-text;
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+
+        if root.view.source == PriceSource.same-as : VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Dropdown {
+                    width: 240px;
+                    options: root.view.target-options;
+                    selected: root.view.target-selected;
+                    chosen(idx) => {
+                        root.target-chosen(idx);
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.view.target-text;
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+            }
+            LinkText {
+                text: "Customize a copy";
+                font-size: 13px;
+                clicked => {
+                    root.customize-clicked();
+                }
+            }
+        }
+
+        if root.view.source == PriceSource.custom : VerticalLayout {
+            spacing: 10px;
+            if root.view.origin : HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: root.view.origin-text;
+                    color: Theme.secondary;
+                    font-size: 13px;
+                }
+                LinkText {
+                    text: "Relink";
+                    font-size: 13px;
+                    clicked => {
+                        root.relink-clicked();
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                PriceColumn {
+                    label: "Input";
+                    value: root.view.fields[0];
+                    edited(text) => {
+                        root.field-edited(root.index, 0, text);
+                    }
+                }
+                PriceColumn {
+                    label: "Output";
+                    value: root.view.fields[1];
+                    edited(text) => {
+                        root.field-edited(root.index, 1, text);
+                    }
+                }
+                PriceColumn {
+                    label: "Read";
+                    value: root.view.fields[2];
+                    edited(text) => {
+                        root.field-edited(root.index, 2, text);
+                    }
+                }
+                PriceColumn {
+                    label: "Write 5m";
+                    value: root.view.fields[3];
+                    edited(text) => {
+                        root.field-edited(root.index, 3, text);
+                    }
+                }
+                PriceColumn {
+                    label: "Write 1h";
+                    value: root.view.fields[4];
+                    edited(text) => {
+                        root.field-edited(root.index, 4, text);
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Long context";
+                        color: Theme.label;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IosSwitch {
+                            checked: root.view.long-context;
+                            toggled(on) => {
+                                root.tier-toggled(root.index, on);
+                            }
+                        }
+                    }
+                }
+                if root.view.long-context : VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "Above";
+                            color: Theme.secondary;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        IosInput {
+                            width: 112px;
+                            value: root.view.tier-threshold;
+                            edited(text) => {
+                                root.tier-field-edited(root.index, 0, text);
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "prompt tokens";
+                            color: Theme.secondary;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        PriceColumn {
+                            label: "Input";
+                            value: root.view.tier-fields[0];
+                            edited(text) => {
+                                root.tier-field-edited(root.index, 1, text);
+                            }
+                        }
+                        PriceColumn {
+                            label: "Output";
+                            value: root.view.tier-fields[1];
+                            edited(text) => {
+                                root.tier-field-edited(root.index, 2, text);
+                            }
+                        }
+                        PriceColumn {
+                            label: "Read";
+                            value: root.view.tier-fields[2];
+                            edited(text) => {
+                                root.tier-field-edited(root.index, 3, text);
+                            }
+                        }
+                        PriceColumn {
+                            label: "Write 5m";
+                            value: root.view.tier-fields[3];
+                            edited(text) => {
+                                root.tier-field-edited(root.index, 4, text);
+                            }
+                        }
+                        PriceColumn {
+                            label: "Write 1h";
+                            value: root.view.tier-fields[4];
+                            edited(text) => {
+                                root.tier-field-edited(root.index, 5, text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.view.error != "" : Text {
+            text: root.view.error;
+            color: Theme.red;
+            font-size: 12px;
+        }
+
+        if root.view.removable : LinkText {
+            text: "Remove";
+            color: Theme.red;
+            font-size: 13px;
+            clicked => {
+                root.model-removed(root.index);
+            }
+        }
+    }
+}
+
+export component SwitchProbe inherits Window {
+    width: 380px;
+    height: 220px;
+    background: Theme.ground;
+    in property <bool> off-checked;
+    in property <bool> on-checked: true;
+    callback off-toggled(bool);
+    callback on-toggled(bool);
+    off-switch := IosSwitch {
+        x: 20px;
+        y: 20px;
+        checked: root.off-checked;
+        toggled(value) => {
+            root.off-toggled(value);
+        }
+    }
+    on-switch := IosSwitch {
+        x: 20px;
+        y: 70px;
+        checked: root.on-checked;
+        toggled(value) => {
+            root.on-toggled(value);
+        }
+    }
+}

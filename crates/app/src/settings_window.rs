@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use magic_island_core::island::IslandSnapshot;
-use magic_island_core::pricing::{PriceLookup, PriceOverride, PriceTable};
+use magic_island_core::pricing::{PriceLookup, PriceOverride, PriceTable, TokenUsage};
 use magic_island_core::settings::{LimitSwitchRow, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -19,7 +19,7 @@ use crate::{bridge, config};
 use magic_island_core::pricing::Tier;
 #[cfg(test)]
 use price_format::price_texts;
-use price_format::{PRICED_BY_AGENT, builtin_text, own_price_text};
+use price_format::{PRICED_BY_AGENT, builtin_text, own_price_text, target_line};
 pub use price_rows::*;
 
 mod choices;
@@ -57,6 +57,7 @@ pub struct SettingsPanel {
     window: RefCell<Option<Weak<AppWindow>>>,
     rows: RefCell<Vec<PriceRow>>,
     errors: RefCell<Vec<String>>,
+    open: RefCell<Option<String>>,
     built_from: RefCell<BTreeMap<String, PriceOverride>>,
     removed: RefCell<BTreeSet<String>>,
     status: RefCell<(String, bool)>,
@@ -90,6 +91,7 @@ impl SettingsPanel {
             window: RefCell::new(None),
             rows: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
+            open: RefCell::new(None),
             built_from: RefCell::new(BTreeMap::new()),
             removed: RefCell::new(BTreeSet::new()),
             status: RefCell::new((String::new(), true)),
@@ -120,9 +122,21 @@ impl SettingsPanel {
         state(window).on_field_edited(move |row, field, text| {
             for_edit.edit(row, field, text.to_string());
         });
-        let for_toggle = Rc::clone(self);
-        state(window).on_custom_toggled(move |row, on| {
-            for_toggle.toggle(row, on);
+        let for_row = Rc::clone(self);
+        state(window).on_row_clicked(move |row| {
+            for_row.row_clicked(row);
+        });
+        let for_source = Rc::clone(self);
+        state(window).on_source_chosen(move |row, segment| {
+            for_source.choose_source(row, segment);
+        });
+        let for_target = Rc::clone(self);
+        state(window).on_target_chosen(move |row, index| {
+            for_target.target_chosen(row, index);
+        });
+        let for_customize = Rc::clone(self);
+        state(window).on_customize_clicked(move |row| {
+            for_customize.customize(row);
         });
         let for_tier_edit = Rc::clone(self);
         state(window).on_tier_field_edited(move |row, field, text| {
@@ -131,10 +145,6 @@ impl SettingsPanel {
         let for_tier_toggle = Rc::clone(self);
         state(window).on_tier_toggled(move |row, on| {
             for_tier_toggle.tier_toggle(row, on);
-        });
-        let for_based = Rc::clone(self);
-        state(window).on_based_chosen(move |row, index| {
-            for_based.based_chosen(row, index);
         });
         let for_relink = Rc::clone(self);
         state(window).on_relink_clicked(move |row| {
@@ -192,12 +202,35 @@ impl SettingsPanel {
             &self.latest_models(|snapshot| &snapshot.reported_models),
             self.snapshot_arrived(),
         );
-        let views: Vec<PriceRowView> = rows.iter().map(|row| row_view(row, "")).collect();
+        let views: Vec<PriceRowView> = rows.iter().map(|row| self.view_of(row, "")).collect();
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
+        let still_present = self
+            .open
+            .borrow()
+            .as_deref()
+            .is_some_and(|model| rows.iter().any(|row| row.model == model));
+        if !still_present {
+            *self.open.borrow_mut() = None;
+        }
         *self.rows.borrow_mut() = rows;
         *self.built_from.borrow_mut() = prices;
         self.removed.borrow_mut().clear();
         self.views.set_vec(views);
+    }
+
+    fn view_of(&self, row: &PriceRow, error: &str) -> PriceRowView {
+        let open = self.open.borrow().as_deref() == Some(row.model.as_str());
+        row_view(row, error, open, &PriceTable::embedded())
+    }
+
+    fn refresh_open(&self) {
+        let open = self.open.borrow().clone();
+        for index in 0..self.views.row_count() {
+            if let Some(mut view) = self.views.row_data(index) {
+                view.open = open.as_deref() == Some(view.model.as_str());
+                self.views.set_row_data(index, view);
+            }
+        }
     }
 
     fn refresh_prices_from_file(&self) {
@@ -227,7 +260,7 @@ impl SettingsPanel {
         if let (Some(row), Some(error)) = (rows.get(index), errors.get(index))
             && index < self.views.row_count()
         {
-            self.views.set_row_data(index, row_view(row, error));
+            self.views.set_row_data(index, self.view_of(row, error));
         }
     }
 
@@ -274,28 +307,6 @@ impl SettingsPanel {
         self.arm_autosave();
     }
 
-    fn toggle(&self, row: i32, on: bool) {
-        let Ok(index) = usize::try_from(row) else {
-            return;
-        };
-        if let Some(target) = self.rows.borrow_mut().get_mut(index) {
-            target.custom = on;
-            target.added = false;
-            if on {
-                let was_linked = target.linked || target.based_on.is_some();
-                target.based_on = None;
-                target.linked = false;
-                if was_linked {
-                    let table = PriceTable::embedded();
-                    apply_builtin(target, &table);
-                }
-            }
-        }
-        self.refresh_row(index);
-        self.pending.stop();
-        self.autosave();
-    }
-
     fn tier_toggle(&self, row: i32, on: bool) {
         let Ok(index) = usize::try_from(row) else {
             return;
@@ -336,8 +347,9 @@ impl SettingsPanel {
         self.removed.borrow_mut().remove(&row.model);
         self.refresh_options();
         let index = self.rows.borrow().len() - 1;
+        *self.open.borrow_mut() = Some(row.model.clone());
         let view_row = self.rows.borrow()[index].clone();
-        let _ = self.views.push_row(row_view(&view_row, ""));
+        let _ = self.views.push_row(self.view_of(&view_row, ""));
         self.autosave();
         if !self.built_from.borrow().contains_key(&row.model) && self.status.borrow().1 {
             self.set_status(&format!("Type the price for {}", row.model), true);
@@ -363,6 +375,9 @@ impl SettingsPanel {
         self.rows.borrow_mut().remove(index);
         self.errors.borrow_mut().remove(index);
         let _ = self.views.remove_row(index);
+        if self.open.borrow().as_deref() == Some(model.as_str()) {
+            *self.open.borrow_mut() = None;
+        }
         self.removed.borrow_mut().insert(model.clone());
         self.refresh_options();
         self.set_status(&format!("Removed {model}"), true);

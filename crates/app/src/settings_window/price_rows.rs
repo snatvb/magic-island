@@ -6,18 +6,20 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use super::FIELDS;
 use super::price_format::{
-    PRICED_BY_AGENT, builtin_text, linked_text, own_price_text, price_texts, tier_texts,
-    untiered_texts,
+    PRICED_BY_AGENT, builtin_text, linked_text, origin_text, own_price_text, price_texts,
+    target_line, tier_texts, untiered_texts,
 };
-use crate::PriceRowView;
+use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
 
 const SYNTHETIC: &str = "<synthetic>";
+const NO_PRICE: &str = "—";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceRow {
     pub model: String,
     pub builtin: String,
     pub unpriced: bool,
+    pub priced_by_agent: bool,
     pub custom: bool,
     pub added: bool,
     pub removable: bool,
@@ -27,6 +29,8 @@ pub struct PriceRow {
     pub tier_fields: [String; FIELDS],
     pub based_on: Option<String>,
     pub linked: bool,
+    pub link_broken: bool,
+    pub target_line: String,
     pub based_options: Vec<String>,
 }
 
@@ -95,6 +99,7 @@ fn build_row(model: &str, context: &RowContext<'_>) -> PriceRow {
                 model: model.to_string(),
                 builtin: linked_text(target, &target_lookup, base.as_ref()),
                 unpriced: false,
+                priced_by_agent: false,
                 custom: true,
                 added: false,
                 removable,
@@ -107,6 +112,8 @@ fn build_row(model: &str, context: &RowContext<'_>) -> PriceRow {
                 tier_fields,
                 based_on: Some(target.clone()),
                 linked: true,
+                link_broken: matches!(target_lookup, PriceLookup::Unknown),
+                target_line: target_line(&target_lookup, base.as_ref()),
                 based_options: Vec::new(),
             }
         }
@@ -123,10 +130,22 @@ fn build_row(model: &str, context: &RowContext<'_>) -> PriceRow {
                         (builtin_tier.is_some(), threshold, fields)
                     }
                 };
+            let (link_broken, target_line) = match based_on.as_deref() {
+                Some(target) => {
+                    let lookup = context.resolving.lookup(target, &TokenUsage::default());
+                    let base = context.resolving.base_price(target);
+                    (
+                        matches!(lookup, PriceLookup::Unknown),
+                        target_line(&lookup, base.as_ref()),
+                    )
+                }
+                None => (false, String::new()),
+            };
             PriceRow {
                 model: model.to_string(),
                 builtin: own_price_text(price),
                 unpriced: false,
+                priced_by_agent: false,
                 custom: true,
                 added: false,
                 removable,
@@ -136,6 +155,8 @@ fn build_row(model: &str, context: &RowContext<'_>) -> PriceRow {
                 tier_fields,
                 based_on: based_on.clone(),
                 linked: false,
+                link_broken,
+                target_line,
                 based_options: Vec::new(),
             }
         }
@@ -166,6 +187,7 @@ fn plain_row(model: &str, context: &RowContext<'_>, removable: bool) -> PriceRow
         unpriced: matches!(lookup, PriceLookup::Unknown)
             && !priced_by_agent
             && context.unpriced.contains(model),
+        priced_by_agent,
         custom: false,
         added: false,
         removable,
@@ -175,6 +197,8 @@ fn plain_row(model: &str, context: &RowContext<'_>, removable: bool) -> PriceRow
         tier_fields,
         based_on: None,
         linked: false,
+        link_broken: false,
+        target_line: String::new(),
         based_options: Vec::new(),
     }
 }
@@ -206,7 +230,11 @@ pub(super) fn apply_link(row: &mut PriceRow, target: &str, resolving: &PriceTabl
     row.tier_fields = tier_fields;
     row.based_on = Some(target.to_string());
     row.linked = true;
+    row.custom = true;
+    row.link_broken = matches!(target_lookup, PriceLookup::Unknown);
+    row.target_line = target_line(&target_lookup, base.as_ref());
     row.unpriced = false;
+    row.priced_by_agent = false;
 }
 
 pub(super) fn apply_builtin(row: &mut PriceRow, table: &PriceTable) {
@@ -225,6 +253,8 @@ pub(super) fn apply_builtin(row: &mut PriceRow, table: &PriceTable) {
     row.tier_fields = tier_fields;
     row.based_on = None;
     row.linked = false;
+    row.link_broken = false;
+    row.target_line = String::new();
 }
 
 pub(super) fn new_model_row(
@@ -252,6 +282,7 @@ pub(super) fn new_model_row(
         model: model.to_string(),
         builtin: builtin_text(table, model, &lookup),
         unpriced: matches!(lookup, PriceLookup::Unknown),
+        priced_by_agent: false,
         custom: true,
         added: true,
         removable: true,
@@ -261,6 +292,8 @@ pub(super) fn new_model_row(
         tier_fields,
         based_on: None,
         linked: false,
+        link_broken: false,
+        target_line: String::new(),
         based_options: vec!["None".to_string()],
     })
 }
@@ -318,34 +351,93 @@ fn texts(values: &[String]) -> ModelRc<SharedString> {
     )))
 }
 
-pub(super) fn row_view(row: &PriceRow, error: &str) -> PriceRowView {
+fn target_options(row: &PriceRow) -> Vec<String> {
+    row.based_options.iter().skip(1).cloned().collect()
+}
+
+fn builtin_view_text(row: &PriceRow, table: &PriceTable) -> String {
+    if row.priced_by_agent {
+        return PRICED_BY_AGENT.to_string();
+    }
+    builtin_text(table, &row.model, &table.builtin_lookup(&row.model))
+}
+
+fn price_column(row: &PriceRow, index: usize) -> String {
+    if row.unpriced || row.priced_by_agent || row.link_broken {
+        return NO_PRICE.to_string();
+    }
+    row.fields[index].clone()
+}
+
+fn tag_and_tone(row: &PriceRow, table: &PriceTable) -> (String, TagTone) {
+    if row.linked {
+        let target = row.based_on.as_deref().unwrap_or_default();
+        let text = format!("= {target}");
+        let tone = if row.link_broken {
+            TagTone::Warn
+        } else {
+            TagTone::Link
+        };
+        return (text, tone);
+    }
+    if row.custom {
+        return ("custom".to_string(), TagTone::Own);
+    }
+    if row.priced_by_agent {
+        return ("agent".to_string(), TagTone::Plain);
+    }
+    if row.unpriced {
+        return ("no price".to_string(), TagTone::Warn);
+    }
+    if matches!(table.builtin_lookup(&row.model), PriceLookup::Free) {
+        return ("free".to_string(), TagTone::Plain);
+    }
+    ("built-in".to_string(), TagTone::Plain)
+}
+
+fn source_of(row: &PriceRow) -> ViewSource {
+    if row.linked {
+        ViewSource::SameAs
+    } else if row.custom {
+        ViewSource::Custom
+    } else {
+        ViewSource::BuiltIn
+    }
+}
+
+pub(super) fn row_view(
+    row: &PriceRow,
+    error: &str,
+    open: bool,
+    table: &PriceTable,
+) -> PriceRowView {
+    let options = target_options(row);
     let selected = row
         .based_on
         .as_deref()
-        .and_then(|target| row.based_options.iter().position(|option| option == target))
+        .and_then(|target| options.iter().position(|option| option == target))
         .unwrap_or(0);
-    let chip = if row.linked {
-        "linked"
-    } else if row.based_on.is_some() {
-        "copy · edited"
-    } else {
-        ""
-    };
+    let (tag, tag_tone) = tag_and_tone(row, table);
+    let origin_text = row.based_on.as_deref().map(origin_text).unwrap_or_default();
     PriceRowView {
         model: row.model.as_str().into(),
-        builtin: row.builtin.as_str().into(),
-        unpriced: row.unpriced,
-        custom: row.custom,
+        open,
+        source: source_of(row),
+        input_price: price_column(row, 0).into(),
+        output_price: price_column(row, 1).into(),
+        tag: tag.into(),
+        tag_tone,
+        builtin_text: builtin_view_text(row, table).into(),
+        target_options: texts(&options),
+        target_selected: selected as i32,
+        target_text: row.target_line.as_str().into(),
+        origin: row.based_on.is_some(),
+        origin_text: origin_text.into(),
         fields: texts(&row.fields),
-        error: error.into(),
-        removable: row.removable,
-        tier_visible: row.custom,
         long_context: row.long_context,
         tier_threshold: row.tier_threshold.as_str().into(),
         tier_fields: texts(&row.tier_fields),
-        based_options: texts(&row.based_options),
-        based_selected: selected as i32,
-        chip: chip.into(),
-        relink: !row.linked && row.based_on.is_some(),
+        error: error.into(),
+        removable: row.removable,
     }
 }

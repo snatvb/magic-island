@@ -328,6 +328,6 @@ fn a_toggle_disarms_the_pending_autosave_timer() {
     let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
     panel.rebuild();
     panel.edit(0, 0, "6".to_string());
-    panel.toggle(0, false);
+    panel.choose_source(0, 0);
     assert!(!panel.pending.running());
 }
