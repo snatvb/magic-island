@@ -48,7 +48,8 @@ fn override_beats_the_reported_price() {
         magic_island_core::pricing::ModelPrice {
             input: 2.0,
             ..magic_island_core::pricing::ModelPrice::default()
-        },
+        }
+        .into(),
     )]));
     let cost = session(&store, "s1").cost_total(&prices);
     assert!(within(cost, 2.0), "{cost:?}");

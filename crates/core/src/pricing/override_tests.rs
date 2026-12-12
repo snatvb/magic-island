@@ -1,17 +1,23 @@
 use super::tests::{priced, usage, within};
 use super::*;
 
-fn flat(id: &str, input: f64) -> BTreeMap<String, ModelPrice> {
+pub(super) fn flat(id: &str, input: f64) -> BTreeMap<String, PriceOverride> {
     BTreeMap::from([(
         id.to_string(),
         ModelPrice {
             input,
             ..ModelPrice::default()
-        },
+        }
+        .into(),
     )])
 }
 
-fn tiered(id: &str, input: f64, above: u64, tier_input: f64) -> BTreeMap<String, ModelPrice> {
+pub(super) fn tiered(
+    id: &str,
+    input: f64,
+    above: u64,
+    tier_input: f64,
+) -> BTreeMap<String, PriceOverride> {
     BTreeMap::from([(
         id.to_string(),
         ModelPrice {
@@ -24,7 +30,8 @@ fn tiered(id: &str, input: f64, above: u64, tier_input: f64) -> BTreeMap<String,
                 },
             })),
             ..ModelPrice::default()
-        },
+        }
+        .into(),
     )])
 }
 

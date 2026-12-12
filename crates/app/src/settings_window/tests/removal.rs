@@ -3,8 +3,11 @@ use super::*;
 #[test]
 fn only_a_model_the_logs_never_saw_can_be_removed() {
     let overrides = BTreeMap::from([
-        ("mine".to_string(), price(1.0, 2.0, 0.0, 0.0, 0.0)),
-        ("seen-mine".to_string(), price(2.0, 3.0, 0.0, 0.0, 0.0)),
+        ("mine".to_string(), price(1.0, 2.0, 0.0, 0.0, 0.0).into()),
+        (
+            "seen-mine".to_string(),
+            price(2.0, 3.0, 0.0, 0.0, 0.0).into(),
+        ),
     ]);
     let rows = price_rows(
         &seen(&["seen-mine", "seen-plain"]),
@@ -135,7 +138,10 @@ fn removing_a_row_keeps_another_rows_half_typed_text_and_error() {
     );
     let on_disk = prices_on_disk(&path);
     assert!(!on_disk.contains_key("my-hand-model"));
-    assert_eq!(on_disk["claude-opus-5"], price(5.0, 25.0, 0.5, 6.25, 10.0));
+    assert_eq!(
+        on_disk["claude-opus-5"],
+        price(5.0, 25.0, 0.5, 6.25, 10.0).into()
+    );
 }
 
 const OWNED_HAND: &str = "[prices.\"my-hand-model\"]\ninput = 1.5\noutput = 7.5\ncache_read = 0.2\ncache_write_5m = 2.5\ncache_write_1h = 4.0\n";
@@ -262,16 +268,10 @@ fn a_remove_and_add_while_the_file_is_broken_never_writes_an_all_zero_price() {
     panel.pending.stop();
     panel.autosave();
     let on_disk = prices_on_disk(&path);
+    let zero = price(0.0, 0.0, 0.0, 0.0, 0.0).into();
     assert_ne!(
         on_disk.get("my-hand-model"),
-        Some(&ModelPrice {
-            input: 0.0,
-            output: 0.0,
-            cache_read: 0.0,
-            cache_write_5m: 0.0,
-            cache_write_1h: 0.0,
-            long_context: None,
-        }),
+        Some(&zero),
         "a remove + Add made while the file was broken wrote an all-zero own price once it was fixed"
     );
 }

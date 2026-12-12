@@ -10,7 +10,7 @@ mod speed;
 mod updates;
 
 use super::*;
-use crate::pricing::Tier;
+use crate::pricing::{ModelPrice, Tier};
 
 fn price(
     input: f64,
@@ -53,7 +53,7 @@ fn sample() -> Settings {
         },
         prices: BTreeMap::from([(
             "qwen3.8-flash-next".to_string(),
-            price(0.5, 2.0, 0.05, 0.0, 0.0),
+            price(0.5, 2.0, 0.05, 0.0, 0.0).into(),
         )]),
         session_filters: DEFAULT_SESSION_FILTERS
             .iter()
@@ -213,7 +213,7 @@ fn explicit_empty_session_filters_stays_empty() {
 #[test]
 fn partial_price_missing_fields_are_zero() {
     let settings = Settings::from_toml("[prices.\"m\"]\ninput = 1.0").unwrap();
-    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
+    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0).into());
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn unknown_keys_inside_position_and_price_are_ignored() {
             anchor: Anchor::BottomRight
         }
     );
-    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0));
+    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0).into());
 }
 
 #[test]
@@ -274,9 +274,9 @@ fn rich_settings_round_trip() {
             placement: Placement::Free { x: 300, y: -20 },
         },
         prices: BTreeMap::from([
-            ("a".to_string(), price(1.0, 2.0, 3.0, 4.0, 5.0)),
-            ("b".to_string(), price(0.25, 0.5, 0.0, 0.0, 0.0)),
-            ("c".to_string(), price(0.0, 0.0, 0.0, 0.125, 0.25)),
+            ("a".to_string(), price(1.0, 2.0, 3.0, 4.0, 5.0).into()),
+            ("b".to_string(), price(0.25, 0.5, 0.0, 0.0, 0.0).into()),
+            ("c".to_string(), price(0.0, 0.0, 0.0, 0.125, 0.25).into()),
         ]),
         session_filters: vec!["custom-one".to_string(), "custom-two".to_string()],
         share_rings: ShareRings::Tokens,
@@ -390,7 +390,10 @@ fn with_position_keeps_a_hand_added_price() {
     .expect("a valid file has a rewrite");
     let settings = Settings::from_toml(&text).unwrap();
     assert_eq!(settings.position, moved());
-    assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    assert_eq!(
+        settings.prices["my-model"],
+        price(1.0, 2.0, 0.1, 0.0, 0.0).into()
+    );
 }
 
 #[test]

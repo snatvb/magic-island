@@ -423,7 +423,8 @@ pub(crate) fn random_prices() -> PriceTable {
                 cache_write_5m: 0.0,
                 cache_write_1h: 0.0,
                 long_context: None,
-            },
+            }
+            .into(),
         ),
         (
             "claude-haiku-5-5".to_string(),
@@ -434,7 +435,8 @@ pub(crate) fn random_prices() -> PriceTable {
                 cache_write_5m: 0.0,
                 cache_write_1h: 0.0,
                 long_context: None,
-            },
+            }
+            .into(),
         ),
     ]));
     table

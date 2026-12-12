@@ -64,6 +64,12 @@ export component PricesPage inherits Rectangle {
                             model-removed(row) => {
                                 SettingsState.model-removed(row);
                             }
+                            based-chosen(choice) => {
+                                SettingsState.based-chosen(index, choice);
+                            }
+                            relink-clicked() => {
+                                SettingsState.relink-clicked(index);
+                            }
                         }
                         if index < SettingsState.rows.length - 1 : HorizontalLayout {
                             padding-left: 16px;

@@ -81,7 +81,10 @@ fn adding_a_model_with_only_zeros_writes_nothing_and_the_typed_price_is_saved() 
         1
     );
     type_into(&panel, "openrouter/x", 0, "1.5");
-    assert_eq!(prices_on_disk(&path)["openrouter/x"].input, 1.5);
+    assert_eq!(
+        custom_price(&prices_on_disk(&path)["openrouter/x"]).input,
+        1.5
+    );
     assert_eq!(panel.status.borrow().0, "✓ Saved");
     assert_eq!(events.try_iter().count(), 1);
 }
@@ -238,7 +241,7 @@ fn switching_my_price_on_at_zero_for_an_agent_priced_model_saves_the_zero_price(
     );
     assert_eq!(
         on_disk["gateway/team-model"],
-        price(0.0, 0.0, 0.0, 0.0, 0.0)
+        price(0.0, 0.0, 0.0, 0.0, 0.0).into()
     );
     assert_eq!(panel.status.borrow().0, "✓ Saved");
     assert_eq!(events.try_iter().count(), 1);

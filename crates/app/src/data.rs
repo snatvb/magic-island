@@ -16,7 +16,7 @@ use magic_island_core::island::Memory;
 use magic_island_core::ledger::LedgerDay;
 use magic_island_core::ledger::{Ledger, LedgerFacts, ledger_progress};
 use magic_island_core::limits::LimitWindow;
-use magic_island_core::pricing::{ModelPrice, PriceTable};
+use magic_island_core::pricing::{PriceOverride, PriceTable};
 use magic_island_core::session::{Provider, Session};
 use magic_island_core::usage::{UsagePeriod, UsageReport, usage_report};
 
@@ -173,7 +173,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.limits.insert(provider, windows);
     }
 
-    pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
+    pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, PriceOverride>) {
         let tiers_before = self.prices.tiers();
         self.prices.set_overrides(overrides);
         if self.prices.tiers() != tiers_before {
@@ -268,7 +268,7 @@ pub enum DataEvent {
         provider: Provider,
         windows: Vec<LimitWindow>,
     },
-    Prices(BTreeMap<String, ModelPrice>),
+    Prices(BTreeMap<String, PriceOverride>),
     ViewChanged,
     UsageRequested(UsagePeriod),
 }

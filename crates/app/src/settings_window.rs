@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use magic_island_core::island::IslandSnapshot;
-use magic_island_core::pricing::{ModelPrice, PriceLookup, PriceTable};
+use magic_island_core::pricing::{PriceLookup, PriceOverride, PriceTable};
 use magic_island_core::settings::{LimitSwitchRow, Settings};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -27,6 +27,7 @@ mod limit_alerts;
 mod panel_limits;
 mod position;
 mod price_format;
+mod price_link;
 mod price_rows;
 mod rings;
 
@@ -53,7 +54,7 @@ pub struct SettingsPanel {
     window: RefCell<Option<Weak<AppWindow>>>,
     rows: RefCell<Vec<PriceRow>>,
     errors: RefCell<Vec<String>>,
-    built_from: RefCell<BTreeMap<String, ModelPrice>>,
+    built_from: RefCell<BTreeMap<String, PriceOverride>>,
     removed: RefCell<BTreeSet<String>>,
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
@@ -127,6 +128,14 @@ impl SettingsPanel {
         let for_tier_toggle = Rc::clone(self);
         state(window).on_tier_toggled(move |row, on| {
             for_tier_toggle.tier_toggle(row, on);
+        });
+        let for_based = Rc::clone(self);
+        state(window).on_based_chosen(move |row, index| {
+            for_based.based_chosen(row, index);
+        });
+        let for_relink = Rc::clone(self);
+        state(window).on_relink_clicked(move |row| {
+            for_relink.relink(row);
         });
         self.bind_position(window);
         let for_add = Rc::clone(self);
@@ -238,6 +247,7 @@ impl SettingsPanel {
                 *value = text;
             }
             target.added = false;
+            target.linked = false;
         }
         self.arm_autosave();
     }
@@ -256,6 +266,7 @@ impl SettingsPanel {
                 }
             }
             target.added = false;
+            target.linked = false;
         }
         self.arm_autosave();
     }
@@ -267,6 +278,15 @@ impl SettingsPanel {
         if let Some(target) = self.rows.borrow_mut().get_mut(index) {
             target.custom = on;
             target.added = false;
+            if on {
+                let was_linked = target.linked || target.based_on.is_some();
+                target.based_on = None;
+                target.linked = false;
+                if was_linked {
+                    let table = PriceTable::embedded();
+                    apply_builtin(target, &table);
+                }
+            }
         }
         self.refresh_row(index);
         self.pending.stop();
@@ -280,6 +300,7 @@ impl SettingsPanel {
         if let Some(target) = self.rows.borrow_mut().get_mut(index) {
             target.long_context = on;
             target.added = false;
+            target.linked = false;
         }
         self.refresh_row(index);
         self.pending.stop();
@@ -310,7 +331,10 @@ impl SettingsPanel {
         self.rows.borrow_mut().push(row.clone());
         self.errors.borrow_mut().push(String::new());
         self.removed.borrow_mut().remove(&row.model);
-        let _ = self.views.push_row(row_view(&row, ""));
+        self.refresh_options();
+        let index = self.rows.borrow().len() - 1;
+        let view_row = self.rows.borrow()[index].clone();
+        let _ = self.views.push_row(row_view(&view_row, ""));
         self.autosave();
         if !self.built_from.borrow().contains_key(&row.model) && self.status.borrow().1 {
             self.set_status(&format!("Type the price for {}", row.model), true);
@@ -337,6 +361,7 @@ impl SettingsPanel {
         self.errors.borrow_mut().remove(index);
         let _ = self.views.remove_row(index);
         self.removed.borrow_mut().insert(model.clone());
+        self.refresh_options();
         self.set_status(&format!("Removed {model}"), true);
         self.arm_autosave();
     }
@@ -344,7 +369,9 @@ impl SettingsPanel {
     fn autosave(&self) {
         let rows = self.rows.borrow().clone();
         let built_from = self.built_from.borrow().clone();
-        let mut collected = collect_changes(&rows, &built_from);
+        let mut resolving = PriceTable::embedded();
+        resolving.set_overrides(built_from.clone());
+        let mut collected = collect_changes(&rows, &built_from, &resolving);
         for model in self.removed.borrow().iter() {
             if built_from.contains_key(model) && rows.iter().all(|row| row.model != *model) {
                 collected.changes.insert(model.clone(), None);
@@ -372,58 +399,24 @@ impl SettingsPanel {
             Ok(prices) => {
                 self.removed.borrow_mut().clear();
                 self.settings.borrow_mut().prices = prices.clone();
-                let mut built = self.built_from.borrow_mut();
-                for (model, change) in &collected.changes {
-                    match change {
-                        Some(price) => {
-                            built.insert(model.clone(), price.clone());
-                        }
-                        None => {
-                            built.remove(model);
+                {
+                    let mut built = self.built_from.borrow_mut();
+                    for (model, change) in &collected.changes {
+                        match change {
+                            Some(price) => {
+                                built.insert(model.clone(), price.clone());
+                            }
+                            None => {
+                                built.remove(model);
+                            }
                         }
                     }
                 }
                 let _ = self.data_events.send(DataEvent::Prices(prices));
-                self.relabel(&collected.changes);
+                self.relabel();
                 self.set_status("✓ Saved", true);
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
-        }
-    }
-
-    fn relabel(&self, changes: &BTreeMap<String, Option<ModelPrice>>) {
-        let table = PriceTable::embedded();
-        let seen = self.latest_models(|snapshot| &snapshot.models_seen);
-        let unpriced = self.latest_models(|snapshot| &snapshot.unpriced_models);
-        let reported = self.latest_models(|snapshot| &snapshot.reported_models);
-        let mut refreshed = Vec::new();
-        {
-            let mut rows = self.rows.borrow_mut();
-            for (index, row) in rows.iter_mut().enumerate() {
-                let Some(change) = changes.get(&row.model) else {
-                    continue;
-                };
-                let lookup = table.builtin_lookup(&row.model);
-                row.builtin = match change {
-                    Some(price) => own_price_text(price),
-                    None => {
-                        if matches!(lookup, PriceLookup::Unknown) && reported.contains(&row.model) {
-                            PRICED_BY_AGENT.to_string()
-                        } else {
-                            builtin_text(&table, &row.model, &lookup)
-                        }
-                    }
-                };
-                let unknown = change.is_none()
-                    && matches!(lookup, PriceLookup::Unknown)
-                    && !reported.contains(&row.model);
-                row.unpriced =
-                    unknown && (unpriced.contains(&row.model) || seen.contains(&row.model));
-                refreshed.push(index);
-            }
-        }
-        for index in refreshed {
-            self.refresh_row(index);
         }
     }
 }

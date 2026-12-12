@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::pricing::ModelPrice;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refresh {
     Redraw,
@@ -266,7 +268,7 @@ pub fn with_font(text: &str, family: Option<&str>) -> Option<String> {
 
 pub fn with_price_changes(
     text: &str,
-    changes: &BTreeMap<String, Option<ModelPrice>>,
+    changes: &BTreeMap<String, Option<PriceOverride>>,
 ) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
@@ -277,12 +279,15 @@ pub fn with_price_changes(
     };
     for (model, change) in changes {
         match change {
-            Some(price) => {
+            Some(override_) => {
                 let kept = match prices.remove(model) {
                     Some(toml::Value::Table(entry)) => Some(entry),
                     _ => None,
                 };
-                prices.insert(model.clone(), toml::Value::Table(price_entry(price, kept)));
+                prices.insert(
+                    model.clone(),
+                    toml::Value::Table(price_entry(override_, kept)),
+                );
             }
             None => {
                 prices.remove(model);
@@ -305,28 +310,56 @@ fn price_fields(price: &ModelPrice) -> [(&'static str, f64); 5] {
     ]
 }
 
-fn price_entry(price: &ModelPrice, kept: Option<toml::Table>) -> toml::Table {
+fn price_entry(override_: &PriceOverride, kept: Option<toml::Table>) -> toml::Table {
     let mut entry = kept.unwrap_or_default();
-    for (key, value) in price_fields(price) {
-        entry.insert(key.to_string(), toml::Value::Float(value));
-    }
-    match price.long_context.as_deref() {
-        Some(tier) => {
-            let mut tier_table = match entry.remove("long_context") {
-                Some(toml::Value::Table(table)) => table,
-                _ => toml::Table::new(),
-            };
-            tier_table.insert(
-                "above_prompt_tokens".to_string(),
-                toml::Value::Integer(tier.above_prompt_tokens as i64),
-            );
-            for (key, value) in price_fields(&tier.price) {
-                tier_table.insert(key.to_string(), toml::Value::Float(value));
+    match override_ {
+        PriceOverride::Custom { price, based_on } => {
+            entry.remove("same_as");
+            for (key, value) in price_fields(price) {
+                entry.insert(key.to_string(), toml::Value::Float(value));
             }
-            entry.insert("long_context".to_string(), toml::Value::Table(tier_table));
+            match price.long_context.as_deref() {
+                Some(tier) => {
+                    let mut tier_table = match entry.remove("long_context") {
+                        Some(toml::Value::Table(table)) => table,
+                        _ => toml::Table::new(),
+                    };
+                    tier_table.insert(
+                        "above_prompt_tokens".to_string(),
+                        toml::Value::Integer(tier.above_prompt_tokens as i64),
+                    );
+                    for (key, value) in price_fields(&tier.price) {
+                        tier_table.insert(key.to_string(), toml::Value::Float(value));
+                    }
+                    entry.insert("long_context".to_string(), toml::Value::Table(tier_table));
+                }
+                None => {
+                    entry.remove("long_context");
+                }
+            }
+            match based_on {
+                Some(model) => {
+                    entry.insert("based_on".to_string(), toml::Value::String(model.clone()));
+                }
+                None => {
+                    entry.remove("based_on");
+                }
+            }
         }
-        None => {
-            entry.remove("long_context");
+        PriceOverride::Linked { model } => {
+            let dropped = [
+                "input",
+                "output",
+                "cache_read",
+                "cache_write_5m",
+                "cache_write_1h",
+                "long_context",
+                "based_on",
+            ];
+            for key in dropped {
+                entry.remove(key);
+            }
+            entry.insert("same_as".to_string(), toml::Value::String(model.clone()));
         }
     }
     entry

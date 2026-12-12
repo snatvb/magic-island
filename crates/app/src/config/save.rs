@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use magic_island_core::pricing::ModelPrice;
+use magic_island_core::pricing::PriceOverride;
 use magic_island_core::settings::{
     AnyChoice, HiddenLimits, IslandSize, LimitAlerts, Position, Settings, with_choice_index,
     with_drag_hint_seen, with_font, with_island_size, with_limit_alerts, with_panel_limits,
@@ -182,8 +182,8 @@ pub fn save_show_speed(path: &Path, show_speed: bool) -> std::io::Result<()> {
 
 pub fn save_prices(
     path: &Path,
-    changes: &BTreeMap<String, Option<ModelPrice>>,
-) -> std::io::Result<BTreeMap<String, ModelPrice>> {
+    changes: &BTreeMap<String, Option<PriceOverride>>,
+) -> std::io::Result<BTreeMap<String, PriceOverride>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => with_price_changes(&text, changes).ok_or_else(|| {
             std::io::Error::new(
@@ -204,7 +204,9 @@ pub fn save_prices(
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))
 }
 
-fn added_prices(changes: &BTreeMap<String, Option<ModelPrice>>) -> BTreeMap<String, ModelPrice> {
+fn added_prices(
+    changes: &BTreeMap<String, Option<PriceOverride>>,
+) -> BTreeMap<String, PriceOverride> {
     changes
         .iter()
         .filter_map(|(model, change)| change.clone().map(|price| (model.clone(), price)))

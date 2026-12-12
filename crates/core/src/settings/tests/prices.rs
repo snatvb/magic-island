@@ -1,7 +1,11 @@
 use super::*;
+use crate::pricing::PriceOverride;
 
-fn one_change() -> BTreeMap<String, Option<ModelPrice>> {
-    BTreeMap::from([("my-model".to_string(), Some(price(1.0, 2.0, 0.1, 0.0, 0.0)))])
+fn one_change() -> BTreeMap<String, Option<PriceOverride>> {
+    BTreeMap::from([(
+        "my-model".to_string(),
+        Some(price(1.0, 2.0, 0.1, 0.0, 0.0).into()),
+    )])
 }
 
 fn flat(value: f64) -> ModelPrice {
@@ -12,7 +16,10 @@ fn flat(value: f64) -> ModelPrice {
 fn with_price_changes_on_empty_text_writes_the_price() {
     let text = with_price_changes("", &one_change()).expect("empty text is valid");
     let settings = Settings::from_toml(&text).unwrap();
-    assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    assert_eq!(
+        settings.prices["my-model"],
+        price(1.0, 2.0, 0.1, 0.0, 0.0).into()
+    );
 }
 
 #[test]
@@ -33,7 +40,10 @@ fn with_price_changes_keeps_the_position_and_keys_this_version_does_not_know() {
         }
     );
     assert!(text.contains("start_hidden = true"), "{text}");
-    assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    assert_eq!(
+        settings.prices["my-model"],
+        price(1.0, 2.0, 0.1, 0.0, 0.0).into()
+    );
 }
 
 #[test]
@@ -46,13 +56,16 @@ fn with_price_changes_keeps_models_and_values_it_was_not_asked_about() {
     let settings = Settings::from_toml(&text).unwrap();
     assert_eq!(
         settings.prices["hand-model"],
-        price(0.01875, 2.0, 0.1, 0.0, 0.0)
+        price(0.01875, 2.0, 0.1, 0.0, 0.0).into()
     );
     assert_eq!(
         settings.prices["<synthetic>"],
-        price(1.0, 0.0, 0.0, 0.0, 0.0)
+        price(1.0, 0.0, 0.0, 0.0, 0.0).into()
     );
-    assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    assert_eq!(
+        settings.prices["my-model"],
+        price(1.0, 2.0, 0.1, 0.0, 0.0).into()
+    );
     assert!(text.contains("input = 0.01875"), "{text}");
 }
 
@@ -65,7 +78,10 @@ fn with_price_changes_keeps_an_unknown_field_inside_a_changed_model() {
     .expect("a valid file has a rewrite");
     assert!(text.contains("batch_discount = 0.5"), "{text}");
     let settings = Settings::from_toml(&text).unwrap();
-    assert_eq!(settings.prices["my-model"], price(1.0, 2.0, 0.1, 0.0, 0.0));
+    assert_eq!(
+        settings.prices["my-model"],
+        price(1.0, 2.0, 0.1, 0.0, 0.0).into()
+    );
 }
 
 #[test]
@@ -122,14 +138,14 @@ fn with_price_changes_round_trips_awkward_model_ids() {
         "tab\there",
         "<synthetic>",
     ];
-    let changes: BTreeMap<String, Option<ModelPrice>> = ids
+    let changes: BTreeMap<String, Option<PriceOverride>> = ids
         .iter()
         .enumerate()
-        .map(|(index, id)| (id.to_string(), Some(flat(index as f64 + 0.5))))
+        .map(|(index, id)| (id.to_string(), Some(flat(index as f64 + 0.5).into())))
         .collect();
     let text = with_price_changes("session_filters = []\n", &changes).expect("a valid file");
     let back = Settings::from_toml(&text).expect("the rewrite parses");
-    let written: BTreeMap<String, ModelPrice> = changes
+    let written: BTreeMap<String, PriceOverride> = changes
         .iter()
         .map(|(model, change)| (model.clone(), change.clone().expect("a price")))
         .collect();
@@ -142,7 +158,7 @@ fn a_user_price_with_a_long_context_tier_round_trips_through_the_file() {
     let text = "[prices.\"m\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 1.25\ncache_write_1h = 2.0\n\n[prices.\"m\".long_context]\nabove_prompt_tokens = 200000\ninput = 3.0\noutput = 9.0\ncache_read = 0.3\ncache_write_5m = 3.75\ncache_write_1h = 6.0\n";
     let settings = Settings::from_toml(text)
         .unwrap_or_else(|error| panic!("a tiered price must load: {error}"));
-    assert_eq!(settings.prices["m"], tiered_price());
+    assert_eq!(settings.prices["m"], tiered_price().into());
     let written = settings.to_toml();
     assert_eq!(
         Settings::from_toml(&written).unwrap(),
@@ -160,19 +176,203 @@ fn a_user_price_with_a_long_context_tier_round_trips_through_the_file() {
 fn with_price_changes_writes_the_tier_table_and_removes_it_with_the_price_s_none() {
     let saved = with_price_changes(
         "[prices.\"m\"]\ninput = 1.0\n",
-        &BTreeMap::from([("m".to_string(), Some(tiered_price()))]),
+        &BTreeMap::from([("m".to_string(), Some(tiered_price().into()))]),
     )
     .expect("a valid file has a rewrite");
     assert!(saved.contains("[prices.m.long_context]"), "{saved}");
     assert!(saved.contains("above_prompt_tokens = 200000"), "{saved}");
     let back = Settings::from_toml(&saved).expect("the tiered file reads back");
-    assert_eq!(back.prices["m"], tiered_price());
+    assert_eq!(back.prices["m"], tiered_price().into());
     let removed = with_price_changes(
         &saved,
-        &BTreeMap::from([("m".to_string(), Some(price(1.0, 2.0, 0.1, 1.25, 2.0)))]),
+        &BTreeMap::from([(
+            "m".to_string(),
+            Some(price(1.0, 2.0, 0.1, 1.25, 2.0).into()),
+        )]),
     )
     .expect("a valid file has a rewrite");
     assert!(!removed.contains("long_context"), "{removed}");
     let back = Settings::from_toml(&removed).expect("the untiered file reads back");
-    assert_eq!(back.prices["m"], price(1.0, 2.0, 0.1, 1.25, 2.0));
+    assert_eq!(back.prices["m"], price(1.0, 2.0, 0.1, 1.25, 2.0).into());
+}
+
+#[test]
+fn a_linked_price_round_trips_through_the_file() {
+    let text = "[prices.\"local/qwen\"]\nsame_as = \"claude-haiku-5-5\"\n";
+    let settings = Settings::from_toml(text).unwrap();
+    assert_eq!(
+        settings.prices["local/qwen"],
+        PriceOverride::Linked {
+            model: "claude-haiku-5-5".to_string()
+        }
+    );
+    let written = settings.to_toml();
+    assert!(
+        written.contains("same_as = \"claude-haiku-5-5\""),
+        "{written}"
+    );
+    assert_eq!(Settings::from_toml(&written).unwrap(), settings);
+}
+
+#[test]
+fn a_custom_copy_with_based_on_round_trips() {
+    let text = "[prices.\"local/qwen\"]\ninput = 0.06\noutput = 0.36\ncache_read = 0.005\ncache_write_5m = 0.0\ncache_write_1h = 0.0\nbased_on = \"claude-haiku-5-5\"\n";
+    let settings = Settings::from_toml(text).unwrap();
+    assert_eq!(
+        settings.prices["local/qwen"],
+        PriceOverride::Custom {
+            price: price(0.06, 0.36, 0.005, 0.0, 0.0),
+            based_on: Some("claude-haiku-5-5".to_string()),
+        }
+    );
+    let written = settings.to_toml();
+    assert!(
+        written.contains("based_on = \"claude-haiku-5-5\""),
+        "{written}"
+    );
+    assert_eq!(Settings::from_toml(&written).unwrap(), settings);
+}
+
+#[test]
+fn a_custom_without_origin_writes_no_based_on_and_no_same_as() {
+    let written = with_price_changes(
+        "",
+        &BTreeMap::from([("m".to_string(), Some(price(1.0, 2.0, 0.0, 0.0, 0.0).into()))]),
+    )
+    .unwrap();
+    assert!(!written.contains("based_on"), "{written}");
+    assert!(!written.contains("same_as"), "{written}");
+    assert!(written.contains("input = 1.0"), "{written}");
+}
+
+#[test]
+fn an_old_file_loads_as_a_custom_price_without_origin() {
+    let settings =
+        Settings::from_toml("[prices.\"my-model\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\n")
+            .unwrap();
+    assert_eq!(
+        settings.prices["my-model"],
+        PriceOverride::Custom {
+            price: price(1.0, 2.0, 0.1, 0.0, 0.0),
+            based_on: None,
+        }
+    );
+}
+
+#[test]
+fn same_as_wins_over_number_keys_and_they_are_dropped_on_write() {
+    let text = "[prices.\"m\"]\nsame_as = \"x\"\ninput = 1.0\noutput = 2.0\n";
+    let settings = Settings::from_toml(text).unwrap();
+    assert_eq!(
+        settings.prices["m"],
+        PriceOverride::Linked {
+            model: "x".to_string()
+        }
+    );
+    let written = with_price_changes(
+        text,
+        &BTreeMap::from([(
+            "m".to_string(),
+            Some(PriceOverride::Linked {
+                model: "x".to_string(),
+            }),
+        )]),
+    )
+    .unwrap();
+    assert!(!written.contains("input"), "{written}");
+    assert!(!written.contains("output"), "{written}");
+    assert!(written.contains("same_as = \"x\""), "{written}");
+}
+
+#[test]
+fn switching_an_entry_from_custom_to_linked_removes_the_number_keys() {
+    let text = "[prices.\"m\"]\ninput = 1.0\noutput = 2.0\nbased_on = \"x\"\n\n[prices.\"m\".long_context]\nabove_prompt_tokens = 100000\ninput = 3.0\n";
+    let written = with_price_changes(
+        text,
+        &BTreeMap::from([(
+            "m".to_string(),
+            Some(PriceOverride::Linked {
+                model: "y".to_string(),
+            }),
+        )]),
+    )
+    .unwrap();
+    assert!(!written.contains("input"), "{written}");
+    assert!(!written.contains("output"), "{written}");
+    assert!(!written.contains("based_on"), "{written}");
+    assert!(!written.contains("long_context"), "{written}");
+    assert!(written.contains("same_as = \"y\""), "{written}");
+}
+
+#[test]
+fn switching_an_entry_from_linked_to_custom_removes_same_as() {
+    let written = with_price_changes(
+        "[prices.\"m\"]\nsame_as = \"x\"\n",
+        &BTreeMap::from([("m".to_string(), Some(price(1.0, 2.0, 0.0, 0.0, 0.0).into()))]),
+    )
+    .unwrap();
+    assert!(!written.contains("same_as"), "{written}");
+    assert!(written.contains("input = 1.0"), "{written}");
+    let back = Settings::from_toml(&written).unwrap();
+    assert_eq!(back.prices["m"], price(1.0, 2.0, 0.0, 0.0, 0.0).into());
+}
+
+#[test]
+fn a_linked_entry_keeps_unknown_keys() {
+    let written = with_price_changes(
+        "[prices.\"m\"]\nsame_as = \"x\"\nbatch_discount = 0.5\n",
+        &BTreeMap::from([(
+            "m".to_string(),
+            Some(PriceOverride::Linked {
+                model: "x".to_string(),
+            }),
+        )]),
+    )
+    .unwrap();
+    assert!(written.contains("batch_discount = 0.5"), "{written}");
+    assert!(written.contains("same_as = \"x\""), "{written}");
+}
+
+#[test]
+fn an_empty_same_as_is_a_settings_error() {
+    assert!(Settings::from_toml("[prices.\"m\"]\nsame_as = \"\"\n").is_err());
+}
+
+#[test]
+fn an_empty_based_on_is_a_settings_error() {
+    assert!(Settings::from_toml("[prices.\"m\"]\ninput = 1.0\nbased_on = \"\"\n").is_err());
+}
+
+#[test]
+fn based_on_without_numbers_loads_an_all_zero_custom_price() {
+    let settings = Settings::from_toml("[prices.\"m\"]\nbased_on = \"x\"\n").unwrap();
+    assert_eq!(
+        settings.prices["m"],
+        PriceOverride::Custom {
+            price: price(0.0, 0.0, 0.0, 0.0, 0.0),
+            based_on: Some("x".to_string()),
+        }
+    );
+}
+
+#[test]
+fn a_same_as_pointing_at_an_unknown_model_loads() {
+    let settings = Settings::from_toml("[prices.\"m\"]\nsame_as = \"gone-model\"\n").unwrap();
+    assert_eq!(
+        settings.prices["m"],
+        PriceOverride::Linked {
+            model: "gone-model".to_string()
+        }
+    );
+}
+
+#[test]
+fn a_custom_tier_keeps_unknown_keys_inside_its_table() {
+    let text = "[prices.\"m\"]\ninput = 1.0\n\n[prices.\"m\".long_context]\nabove_prompt_tokens = 200000\ninput = 3.0\nbatch = 0.5\n";
+    let written = with_price_changes(
+        text,
+        &BTreeMap::from([("m".to_string(), Some(tiered_price().into()))]),
+    )
+    .unwrap();
+    assert!(written.contains("batch = 0.5"), "{written}");
 }

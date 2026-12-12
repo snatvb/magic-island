@@ -69,6 +69,8 @@ export global SettingsState {
     callback custom-toggled(int, bool);
     callback tier-toggled(int, bool);
     callback tier-field-edited(int, int, string);
+    callback based-chosen(int, int);
+    callback relink-clicked(int);
     in property <string> drag-keys;
     in property <bool> menu-bar-available;
     in property <bool> menu-bar-on;

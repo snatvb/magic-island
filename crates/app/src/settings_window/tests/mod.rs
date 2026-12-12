@@ -5,6 +5,8 @@ use chrono::{DateTime, Utc};
 use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_core::island::{Collapsed, LimitRing, LimitRings, build_snapshot};
 use magic_island_core::pricing::DEFAULT_TIER_THRESHOLD;
+use magic_island_core::pricing::ModelPrice;
+use magic_island_core::pricing::PriceOverride;
 use magic_island_core::pricing::TokenUsage;
 use magic_island_core::settings::{
     Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSize, IslandSpeedMode, LIMIT_RING,
@@ -27,6 +29,7 @@ mod hand_edits;
 mod island_redraw;
 mod island_size;
 mod limit_alerts;
+mod link;
 mod notch;
 mod opencode_add;
 mod overrun;
@@ -63,6 +66,13 @@ fn seen(models: &[&str]) -> BTreeSet<String> {
     models.iter().map(|model| model.to_string()).collect()
 }
 
+fn custom_price(override_: &PriceOverride) -> &ModelPrice {
+    match override_ {
+        PriceOverride::Custom { price, .. } => price,
+        other => panic!("expected a custom price, got {other:?}"),
+    }
+}
+
 fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
     PriceRow {
         model: model.to_string(),
@@ -75,6 +85,9 @@ fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
         long_context: false,
         tier_threshold: DEFAULT_TIER_THRESHOLD.to_string(),
         tier_fields: ["0"; FIELDS].map(str::to_string),
+        based_on: None,
+        linked: false,
+        based_options: Vec::new(),
     }
 }
 
@@ -198,7 +211,7 @@ fn switch_on(panel: &SettingsPanel, model: &str) {
     panel.autosave();
 }
 
-fn prices_on_disk(path: &Path) -> BTreeMap<String, ModelPrice> {
+fn prices_on_disk(path: &Path) -> BTreeMap<String, PriceOverride> {
     Settings::from_toml(&std::fs::read_to_string(path).unwrap())
         .unwrap()
         .prices

@@ -4,6 +4,9 @@ use serde::Deserialize;
 
 mod embedded;
 mod family;
+mod link;
+
+pub use link::PriceOverride;
 
 const PER_MILLION: f64 = 1_000_000.0;
 
@@ -215,12 +218,15 @@ pub struct PriceTable {
     models: BTreeMap<String, Entry>,
     families: BTreeMap<String, String>,
     free: Vec<String>,
-    overrides: BTreeMap<String, ModelPrice>,
+    overrides: BTreeMap<String, PriceOverride>,
 }
 
 enum Resolved<'a> {
     Override {
         price: &'a ModelPrice,
+    },
+    Linked {
+        target: Linked<'a>,
     },
     Free,
     Table {
@@ -228,6 +234,12 @@ enum Resolved<'a> {
         source: PriceSource,
     },
     Miss,
+}
+
+enum Linked<'a> {
+    Custom { price: &'a ModelPrice },
+    Builtin { entry: &'a Entry },
+    Free,
 }
 
 impl PriceTable {
@@ -241,7 +253,7 @@ impl PriceTable {
         })
     }
 
-    pub fn set_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
+    pub fn set_overrides(&mut self, overrides: BTreeMap<String, PriceOverride>) {
         self.overrides = overrides;
     }
 
@@ -262,6 +274,21 @@ impl PriceTable {
                 price: price.price_for(usage),
                 source: PriceSource::Override,
             },
+            Resolved::Linked {
+                target: Linked::Custom { price },
+            } => PriceLookup::Priced {
+                price: price.price_for(usage),
+                source: PriceSource::Override,
+            },
+            Resolved::Linked {
+                target: Linked::Builtin { entry },
+            } => PriceLookup::Priced {
+                price: entry.base.price_for(usage),
+                source: PriceSource::Override,
+            },
+            Resolved::Linked {
+                target: Linked::Free,
+            } => PriceLookup::Free,
             Resolved::Free => PriceLookup::Free,
             Resolved::Table { entry, source } => PriceLookup::Priced {
                 price: entry.base.price_for(usage),
@@ -274,6 +301,20 @@ impl PriceTable {
     pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
         match self.resolve(model_id) {
             Resolved::Override { price } => Some(price.price_for(usage).subtotal(usage)),
+            Resolved::Linked {
+                target: Linked::Custom { price },
+            } => Some(price.price_for(usage).subtotal(usage)),
+            Resolved::Linked {
+                target: Linked::Builtin { entry },
+            } => Some(cost_of_entry(
+                entry,
+                usage,
+                speed,
+                self.long_context(model_id, usage),
+            )),
+            Resolved::Linked {
+                target: Linked::Free,
+            } => Some(0.0),
             _ => self.cost_of_tokens(model_id, usage, speed, self.long_context(model_id, usage)),
         }
     }
@@ -287,14 +328,7 @@ impl PriceTable {
     ) -> Option<f64> {
         match self.resolve_table(model_id) {
             Resolved::Free => Some(0.0),
-            Resolved::Table { entry, .. } => {
-                let fast = if speed == Speed::Fast {
-                    entry.fast_multiplier
-                } else {
-                    1.0
-                };
-                Some(entry.base.tier_price(long_context).subtotal(usage) * fast)
-            }
+            Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
             _ => None,
         }
     }
@@ -308,9 +342,18 @@ impl PriceTable {
         long_context: bool,
         reported_usd: f64,
     ) -> f64 {
-        match self.override_for(model_id) {
-            Some(price) => price.tier_price(long_context).subtotal(tokens),
-            None => {
+        match self.resolve(model_id) {
+            Resolved::Override { price } => price.tier_price(long_context).subtotal(tokens),
+            Resolved::Linked {
+                target: Linked::Custom { price },
+            } => price.tier_price(long_context).subtotal(tokens),
+            Resolved::Linked {
+                target: Linked::Builtin { entry },
+            } => cost_of_entry(entry, tokens, speed, long_context),
+            Resolved::Linked {
+                target: Linked::Free,
+            } => 0.0,
+            _ => {
                 reported_usd
                     + self
                         .cost_of_tokens(model_id, unreported, speed, long_context)
@@ -331,21 +374,29 @@ impl PriceTable {
                     .map(|tier| (model.clone(), tier.above_prompt_tokens))
             })
             .collect();
-        for (key, price) in &self.overrides {
-            if let Some(tier) = price.long_context.as_ref() {
-                tiers.insert(key.clone(), tier.above_prompt_tokens);
+        for key in self.overrides.keys() {
+            if let Some(threshold) = self.override_tier(key) {
+                tiers.insert(key.clone(), threshold);
             }
         }
         tiers
     }
 
     pub fn long_context(&self, model_id: &str, usage: &TokenUsage) -> bool {
-        if let Some(price) = self.override_for(model_id) {
-            return price.tier_applies(usage);
-        }
-        match self.resolve_table(model_id) {
+        match self.resolve(model_id) {
+            Resolved::Override { price } => price.tier_applies(usage),
+            Resolved::Linked {
+                target: Linked::Custom { price },
+            } => price.tier_applies(usage),
+            Resolved::Linked {
+                target: Linked::Builtin { entry },
+            } => entry.base.tier_applies(usage),
+            Resolved::Linked {
+                target: Linked::Free,
+            } => false,
+            Resolved::Free => false,
             Resolved::Table { entry, .. } => entry.base.tier_applies(usage),
-            _ => false,
+            Resolved::Miss => false,
         }
     }
 
@@ -363,37 +414,26 @@ impl PriceTable {
         speed: Speed,
         reported: Option<f64>,
     ) -> Option<f64> {
-        if let Some(price) = self.override_for(model_id) {
-            return Some(price.price_for(usage).subtotal(usage));
-        }
-        match reported {
-            Some(reported) if reported > 0.0 => Some(reported),
-            _ => self.cost_usd(model_id, usage, speed),
-        }
-    }
-
-    fn override_for(&self, model_id: &str) -> Option<&ModelPrice> {
-        if let Some(price) = self.overrides.get(model_id) {
-            return Some(price);
-        }
-        if !matches!(self.resolve_table(model_id), Resolved::Miss) {
-            return None;
-        }
-        let suffix = format!("/{model_id}");
-        let mut routed = self
-            .overrides
-            .iter()
-            .filter(|(key, _price)| key.ends_with(&suffix));
-        match (routed.next(), routed.next()) {
-            (Some((_key, price)), None) => Some(price),
-            _ => None,
-        }
-    }
-
-    fn resolve(&self, model_id: &str) -> Resolved<'_> {
-        match self.override_for(model_id) {
-            Some(price) => Resolved::Override { price },
-            None => self.resolve_table(model_id),
+        match self.resolve(model_id) {
+            Resolved::Override { price } => Some(price.price_for(usage).subtotal(usage)),
+            Resolved::Linked {
+                target: Linked::Custom { price },
+            } => Some(price.price_for(usage).subtotal(usage)),
+            Resolved::Linked {
+                target: Linked::Builtin { entry },
+            } => Some(cost_of_entry(
+                entry,
+                usage,
+                speed,
+                self.long_context(model_id, usage),
+            )),
+            Resolved::Linked {
+                target: Linked::Free,
+            } => Some(0.0),
+            _ => match reported {
+                Some(reported) if reported > 0.0 => Some(reported),
+                _ => self.cost_usd(model_id, usage, speed),
+            },
         }
     }
 
@@ -417,6 +457,17 @@ impl PriceTable {
     }
 }
 
+fn cost_of_entry(entry: &Entry, usage: &TokenUsage, speed: Speed, long_context: bool) -> f64 {
+    let fast = if speed == Speed::Fast {
+        entry.fast_multiplier
+    } else {
+        1.0
+    };
+    entry.base.tier_price(long_context).subtotal(usage) * fast
+}
+
+#[cfg(test)]
+mod link_tests;
 #[cfg(test)]
 mod override_tests;
 #[cfg(test)]

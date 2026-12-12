@@ -16,12 +16,12 @@ fn qwen_price() -> magic_island_core::pricing::ModelPrice {
     }
 }
 
-fn qwen_changes() -> BTreeMap<String, Option<magic_island_core::pricing::ModelPrice>> {
-    BTreeMap::from([("qwen3.8-flash-next".to_string(), Some(qwen_price()))])
+fn qwen_changes() -> BTreeMap<String, Option<magic_island_core::pricing::PriceOverride>> {
+    BTreeMap::from([("qwen3.8-flash-next".to_string(), Some(qwen_price().into()))])
 }
 
-fn qwen_prices() -> BTreeMap<String, magic_island_core::pricing::ModelPrice> {
-    BTreeMap::from([("qwen3.8-flash-next".to_string(), qwen_price())])
+fn qwen_prices() -> BTreeMap<String, magic_island_core::pricing::PriceOverride> {
+    BTreeMap::from([("qwen3.8-flash-next".to_string(), qwen_price().into())])
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn save_prices_on_a_missing_file_ignores_models_it_only_removes() {
     let file = dir.path.join("settings.toml");
     let changes = BTreeMap::from([
         ("gone".to_string(), None),
-        ("qwen3.8-flash-next".to_string(), Some(qwen_price())),
+        ("qwen3.8-flash-next".to_string(), Some(qwen_price().into())),
     ]);
     let written = save_prices(&file, &changes).unwrap();
     assert_eq!(written, qwen_prices());
@@ -69,8 +69,19 @@ fn save_prices_keeps_a_price_it_was_not_asked_about() {
     );
     save_prices(&file, &qwen_changes()).unwrap();
     let settings = read_back(&file);
-    assert_eq!(settings.prices["qwen3.8-flash-next"], qwen_price());
-    assert_eq!(settings.prices["gemini-cheap"].cache_read, 0.01875);
+    assert_eq!(settings.prices["qwen3.8-flash-next"], qwen_price().into());
+    assert_eq!(
+        settings.prices["gemini-cheap"],
+        magic_island_core::pricing::ModelPrice {
+            input: 0.075,
+            output: 0.3,
+            cache_read: 0.01875,
+            cache_write_5m: 0.0,
+            cache_write_1h: 0.0,
+            long_context: None,
+        }
+        .into()
+    );
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.contains("input = 0.075"), "{text}");
     assert!(text.contains("cache_read = 0.01875"), "{text}");
@@ -86,7 +97,10 @@ fn save_prices_keeps_an_unknown_field_inside_a_price_table() {
     save_prices(&file, &qwen_changes()).unwrap();
     let text = fs::read_to_string(&file).unwrap();
     assert!(text.contains("batch_discount = 0.5"), "{text}");
-    assert_eq!(read_back(&file).prices["qwen3.8-flash-next"], qwen_price());
+    assert_eq!(
+        read_back(&file).prices["qwen3.8-flash-next"],
+        qwen_price().into()
+    );
 }
 
 #[test]

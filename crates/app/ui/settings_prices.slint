@@ -1,4 +1,5 @@
 import { Theme } from "common.slint";
+import { Dropdown } from "dropdown.slint";
 
 export struct PriceRowView {
     model: string,
@@ -12,6 +13,10 @@ export struct PriceRowView {
     long-context: bool,
     tier-threshold: string,
     tier-fields: [string],
+    based-options: [string],
+    based-selected: int,
+    chip: string,
+    relink: bool,
 }
 
 export component IosInput inherits Rectangle {
@@ -119,6 +124,8 @@ export component PriceRow inherits VerticalLayout {
     callback tier-toggled(int, bool);
     callback tier-field-edited(int, int, string);
     callback model-removed(int);
+    callback based-chosen(int);
+    callback relink-clicked();
     padding-top: 12px;
     padding-bottom: 12px;
     padding-left: 16px;
@@ -188,6 +195,46 @@ export component PriceRow inherits VerticalLayout {
     }
     if root.view.custom : VerticalLayout {
         padding-top: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Based on";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            Dropdown {
+                width: 220px;
+                options: root.view.based-options;
+                selected: root.view.based-selected;
+                chosen(index) => {
+                    root.based-chosen(index);
+                }
+            }
+            if root.view.chip != "" : Text {
+                text: root.view.chip;
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            if root.view.relink : Rectangle {
+                width: 56px;
+                relink-touch := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        root.relink-clicked();
+                    }
+                }
+                Text {
+                    text: "Relink";
+                    color: Theme.blue;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
         HorizontalLayout {
             spacing: 8px;
             PriceColumn {
@@ -365,6 +412,10 @@ export component SwitchProbe inherits Window {
             long-context: false,
             tier-threshold: "",
             tier-fields: [],
+            based-options: [],
+            based-selected: 0,
+            chip: "",
+            relink: false,
         };
         model-removed(index) => {
             root.removed(index);

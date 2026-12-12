@@ -336,8 +336,8 @@ mod tests {
         let settings = read_back(&file);
         assert_eq!(settings.position, moved_position());
         assert_eq!(
-            settings.prices["my-model"],
-            magic_island_core::pricing::ModelPrice {
+            settings.prices["my-model"].as_custom().unwrap(),
+            &magic_island_core::pricing::ModelPrice {
                 input: 1.0,
                 output: 2.0,
                 cache_read: 0.1,
@@ -447,7 +447,7 @@ mod tests {
             settings.position.monitor,
             Some("\\\\.\\DISPLAY1".to_string())
         );
-        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
     }
 
     #[test]
@@ -478,7 +478,7 @@ mod tests {
         assert!(text.contains("share_rings = \"money\""), "{text}");
         assert!(text.contains("share_period = \"month\""), "{text}");
         assert!(!text.contains("share_rings = \"month\""), "{text}");
-        assert_eq!(read_back(&file).prices["m"].input, 1.0);
+        assert_eq!(read_back(&file).prices["m"].as_custom().unwrap().input, 1.0);
     }
 
     #[test]
@@ -511,7 +511,7 @@ mod tests {
             settings.position.monitor,
             Some("\\\\.\\DISPLAY1".to_string())
         );
-        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
     }
 
     #[test]
@@ -562,7 +562,7 @@ mod tests {
             settings.position.monitor,
             Some("\\\\.\\DISPLAY1".to_string())
         );
-        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
     }
 
     #[test]
@@ -593,7 +593,7 @@ mod tests {
         let settings = read_back(&file);
         assert_eq!(settings.island_speed_window, SpeedWindow::S15);
         assert_eq!(settings.row_speed_window, SpeedWindow::M5);
-        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
         assert_eq!(
             settings.position.monitor,
             Some("\\\\.\\DISPLAY2".to_string()),
@@ -617,7 +617,7 @@ mod tests {
         let settings = read_back(&file);
         assert_eq!(settings.island_speed_window, SpeedWindow::S15);
         assert_eq!(settings.session_filters, vec!["-x-".to_string()]);
-        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
         assert_eq!(
             settings.position.monitor,
             Some("\\\\.\\DISPLAY2".to_string()),
@@ -696,7 +696,7 @@ mod tests {
             settings.position.monitor,
             Some("\\\\.\\DISPLAY1".to_string())
         );
-        assert_eq!(settings.prices["my-model"].input, 1.0);
+        assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
     }
 
     #[test]

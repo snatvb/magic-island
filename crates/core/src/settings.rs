@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::color::Rgb;
 use crate::period::Period;
-use crate::pricing::ModelPrice;
+use crate::pricing::PriceOverride;
 
 mod choice;
 mod lenient;
@@ -77,7 +77,7 @@ pub struct Settings {
     #[serde(default, deserialize_with = "lenient_or_default")]
     pub position: Position,
     #[serde(default)]
-    pub prices: BTreeMap<String, ModelPrice>,
+    pub prices: BTreeMap<String, PriceOverride>,
     #[serde(
         default = "default_session_filters",
         deserialize_with = "deserialize_session_filters"

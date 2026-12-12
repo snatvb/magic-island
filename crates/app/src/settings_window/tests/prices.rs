@@ -70,7 +70,7 @@ fn a_model_no_agent_priced_goes_first_and_says_it_counts_as_zero() {
 fn a_model_no_log_has_run_shows_the_price_it_was_added_with() {
     let overrides = BTreeMap::from([(
         "openrouter/qwen3.8".to_string(),
-        price(0.0, 0.0, 0.0, 0.0, 0.0),
+        price(0.0, 0.0, 0.0, 0.0, 0.0).into(),
     )]);
     let rows = price_rows(
         &BTreeSet::new(),
@@ -125,7 +125,10 @@ fn a_model_id_that_is_already_a_row_is_refused() {
 
 #[test]
 fn a_model_with_my_price_shows_it_switched_on() {
-    let overrides = BTreeMap::from([("my-model".to_string(), price(1.0, 2.0, 0.1, 1.25, 2.0))]);
+    let overrides = BTreeMap::from([(
+        "my-model".to_string(),
+        price(1.0, 2.0, 0.1, 1.25, 2.0).into(),
+    )]);
     let rows = price_rows(
         &BTreeSet::new(),
         &overrides,
@@ -143,7 +146,7 @@ fn a_model_with_my_price_shows_it_switched_on() {
 fn a_model_with_my_price_shows_it_in_the_subtitle_and_leaves_the_unpriced_group() {
     let overrides = BTreeMap::from([(
         "my-hand-model".to_string(),
-        price(1.551, 7.5, 0.2, 2.5, 4.0),
+        price(1.551, 7.5, 0.2, 2.5, 4.0).into(),
     )]);
     let rows = price_rows(
         &seen(&["my-hand-model", "a-unknown"]),
@@ -164,7 +167,7 @@ fn a_model_with_my_price_shows_it_in_the_subtitle_and_leaves_the_unpriced_group(
 fn a_known_model_with_my_price_shows_the_own_price_too() {
     let overrides = BTreeMap::from([(
         "claude-opus-5-5".to_string(),
-        price(0.4, 0.8, 0.1, 1.25, 2.0),
+        price(0.4, 0.8, 0.1, 1.25, 2.0).into(),
     )]);
     let rows = price_rows(
         &seen(&["claude-opus-5-5"]),
@@ -180,7 +183,7 @@ fn a_known_model_with_my_price_shows_the_own_price_too() {
 
 #[test]
 fn unknown_models_come_first_then_the_rest_by_name() {
-    let overrides = BTreeMap::from([("zz-own".to_string(), price(1.0, 0.0, 0.0, 0.0, 0.0))]);
+    let overrides = BTreeMap::from([("zz-own".to_string(), price(1.0, 0.0, 0.0, 0.0, 0.0).into())]);
     let rows = price_rows(
         &seen(&[
             "claude-sonnet-5-5",
@@ -209,16 +212,16 @@ fn unknown_models_come_first_then_the_rest_by_name() {
 #[test]
 fn a_switched_off_row_that_was_never_saved_changes_nothing() {
     let rows = [row_with("m", false, ["3", "1", "1", "1", "1"])];
-    let collected = collect_changes(&rows, &BTreeMap::new());
+    let collected = collect_changes(&rows, &BTreeMap::new(), &PriceTable::embedded());
     assert_eq!(collected.changes, BTreeMap::new());
     assert_eq!(collected.errors, [""]);
 }
 
 #[test]
 fn a_switched_off_own_price_is_removed() {
-    let saved = BTreeMap::from([("m".to_string(), price(3.0, 1.0, 1.0, 1.0, 1.0))]);
+    let saved = BTreeMap::from([("m".to_string(), price(3.0, 1.0, 1.0, 1.0, 1.0).into())]);
     let rows = [row_with("m", false, ["3", "1", "1", "1", "1"])];
-    let collected = collect_changes(&rows, &saved);
+    let collected = collect_changes(&rows, &saved, &PriceTable::embedded());
     assert_eq!(collected.changes["m"], None);
     assert_eq!(collected.errors, [""]);
 }
@@ -226,24 +229,27 @@ fn a_switched_off_own_price_is_removed() {
 #[test]
 fn a_switched_on_row_counts_empty_fields_as_zero() {
     let rows = [row_with("m", true, ["3", "", "", "", ""])];
-    let collected = collect_changes(&rows, &BTreeMap::new());
-    assert_eq!(collected.changes["m"], Some(price(3.0, 0.0, 0.0, 0.0, 0.0)));
+    let collected = collect_changes(&rows, &BTreeMap::new(), &PriceTable::embedded());
+    assert_eq!(
+        collected.changes["m"],
+        Some(price(3.0, 0.0, 0.0, 0.0, 0.0).into())
+    );
 }
 
 #[test]
 fn a_row_accepts_comma_decimals_in_every_field() {
     let rows = [row_with("m", true, ["1,5", "15", "0.15", "1.875", "3"])];
-    let collected = collect_changes(&rows, &BTreeMap::new());
+    let collected = collect_changes(&rows, &BTreeMap::new(), &PriceTable::embedded());
     assert_eq!(
         collected.changes["m"],
-        Some(price(1.5, 15.0, 0.15, 1.875, 3.0))
+        Some(price(1.5, 15.0, 0.15, 1.875, 3.0).into())
     );
 }
 
 #[test]
 fn a_bad_field_in_a_row_never_saved_adds_no_price() {
     let rows = [row_with("m", true, ["", "abc", "", "", ""])];
-    let collected = collect_changes(&rows, &BTreeMap::new());
+    let collected = collect_changes(&rows, &BTreeMap::new(), &PriceTable::embedded());
     assert_eq!(collected.changes, BTreeMap::new());
     assert_eq!(
         collected.errors,
@@ -253,45 +259,48 @@ fn a_bad_field_in_a_row_never_saved_adds_no_price() {
 
 #[test]
 fn an_untouched_own_row_produces_no_change() {
-    let saved = BTreeMap::from([("m".to_string(), price(0.075, 0.3, 0.01875, 0.0, 0.0))]);
+    let saved = BTreeMap::from([("m".to_string(), price(0.075, 0.3, 0.01875, 0.0, 0.0).into())]);
     let mut row = row_with("m", true, ["0"; FIELDS]);
-    row.fields = price_texts(&saved["m"]);
-    let collected = collect_changes(&[row], &saved);
+    row.fields = price_texts(&price(0.075, 0.3, 0.01875, 0.0, 0.0));
+    let collected = collect_changes(&[row], &saved, &PriceTable::embedded());
     assert_eq!(collected.changes, BTreeMap::new());
     assert_eq!(collected.errors, [""]);
 }
 
 #[test]
 fn an_edited_own_row_reports_the_new_price() {
-    let saved = BTreeMap::from([("m".to_string(), price(5.0, 25.0, 0.5, 6.25, 10.0))]);
+    let saved = BTreeMap::from([("m".to_string(), price(5.0, 25.0, 0.5, 6.25, 10.0).into())]);
     let rows = [row_with("m", true, ["6", "25", "0.5", "6.25", "10"])];
-    let collected = collect_changes(&rows, &saved);
+    let collected = collect_changes(&rows, &saved, &PriceTable::embedded());
     assert_eq!(
         collected.changes["m"],
-        Some(price(6.0, 25.0, 0.5, 6.25, 10.0))
+        Some(price(6.0, 25.0, 0.5, 6.25, 10.0).into())
     );
     assert_eq!(collected.errors, [""]);
 }
 
 #[test]
 fn an_own_row_retyped_to_the_saved_value_produces_no_change() {
-    let saved = BTreeMap::from([("m".to_string(), price(5.0, 25.0, 0.5, 6.25, 10.0))]);
+    let saved = BTreeMap::from([("m".to_string(), price(5.0, 25.0, 0.5, 6.25, 10.0).into())]);
     let rows = [row_with("m", true, ["$5", "25", "0.5", "6.25", "10"])];
-    let collected = collect_changes(&rows, &saved);
+    let collected = collect_changes(&rows, &saved, &PriceTable::embedded());
     assert_eq!(collected.changes, BTreeMap::new());
     assert_eq!(collected.errors, [""]);
 }
 
 #[test]
 fn a_bad_field_keeps_the_last_saved_price_and_names_the_field() {
-    let saved = BTreeMap::from([("b".to_string(), price(7.0, 7.0, 7.0, 7.0, 7.0))]);
+    let saved = BTreeMap::from([("b".to_string(), price(7.0, 7.0, 7.0, 7.0, 7.0).into())]);
     let rows = [
         row_with("a", true, ["1", "2", "", "", ""]),
         row_with("b", true, ["", "", "", "", "-1"]),
     ];
-    let collected = collect_changes(&rows, &saved);
+    let collected = collect_changes(&rows, &saved, &PriceTable::embedded());
     assert_eq!(collected.changes.keys().collect::<Vec<_>>(), vec!["a"]);
-    assert_eq!(collected.changes["a"], Some(price(1.0, 2.0, 0.0, 0.0, 0.0)));
+    assert_eq!(
+        collected.changes["a"],
+        Some(price(1.0, 2.0, 0.0, 0.0, 0.0).into())
+    );
     assert_eq!(
         collected.errors,
         [

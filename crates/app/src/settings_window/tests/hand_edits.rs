@@ -11,7 +11,7 @@ fn a_price_added_by_hand_survives_an_autosave_of_another_model() {
     panel.rebuild();
     type_into(&panel, "claude-opus-5", 0, "6");
     let on_disk = prices_on_disk(&path);
-    assert_eq!(on_disk["claude-opus-5"].input, 6.0);
+    assert_eq!(on_disk["claude-opus-5"].as_custom().unwrap().input, 6.0);
     assert!(
         on_disk.contains_key("my-local-model"),
         "the hand-added price is gone after an autosave: {}",
@@ -37,7 +37,8 @@ fn a_hand_changed_value_in_another_row_survives_a_switch() {
     let on_disk = prices_on_disk(&path);
     assert!(on_disk.contains_key("claude-sonnet-5-5"));
     assert_eq!(
-        on_disk["claude-opus-5"].input, 7.0,
+        on_disk["claude-opus-5"].as_custom().unwrap().input,
+        7.0,
         "the hand edit of opus was reverted by a switch on another row"
     );
 }
@@ -57,7 +58,8 @@ fn an_untouched_price_is_never_rounded_by_an_autosave() {
     let on_disk = prices_on_disk(&path);
     assert!(on_disk.contains_key("claude-opus-5"));
     assert_eq!(
-        on_disk["gemini-cheap"].cache_read, 0.01875,
+        on_disk["gemini-cheap"].as_custom().unwrap().cache_read,
+        0.01875,
         "an untouched row was rewritten from its 4-decimal text"
     );
 }
@@ -89,11 +91,26 @@ fn a_hand_edit_made_while_the_window_is_open_survives_two_autosaves() {
     panel.rebuild();
     hand_edit(&path, "input = 5.0", "input = 7.0");
     type_into(&panel, "claude-sonnet-5-5", 0, "1.5");
-    assert_eq!(prices_on_disk(&path)["claude-opus-5"].input, 7.0);
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.75");
-    assert_eq!(prices_on_disk(&path)["claude-sonnet-5-5"].input, 1.75);
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"].input,
+        prices_on_disk(&path)["claude-opus-5"]
+            .as_custom()
+            .unwrap()
+            .input,
+        7.0
+    );
+    type_into(&panel, "claude-sonnet-5-5", 0, "1.75");
+    assert_eq!(
+        prices_on_disk(&path)["claude-sonnet-5-5"]
+            .as_custom()
+            .unwrap()
+            .input,
+        1.75
+    );
+    assert_eq!(
+        prices_on_disk(&path)["claude-opus-5"]
+            .as_custom()
+            .unwrap()
+            .input,
         7.0,
         "the opus row was never touched in the window; its hand edit was reverted by the second autosave"
     );
@@ -113,7 +130,10 @@ fn a_hand_edit_of_a_model_just_saved_in_the_window_survives_the_next_autosave() 
     hand_edit(&path, "input = 6.0", "input = 8.0");
     type_into(&panel, "claude-sonnet-5-5", 0, "1.5");
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"].input,
+        prices_on_disk(&path)["claude-opus-5"]
+            .as_custom()
+            .unwrap()
+            .input,
         8.0,
         "the window wrote its own earlier opus price over the hand edit"
     );
@@ -193,9 +213,10 @@ fn an_untouched_field_of_an_edited_row_keeps_its_fifth_decimal() {
     panel.rebuild();
     type_into(&panel, "gemini-cheap", 0, "0.08");
     let on_disk = prices_on_disk(&path);
-    assert_eq!(on_disk["gemini-cheap"].input, 0.08);
+    assert_eq!(on_disk["gemini-cheap"].as_custom().unwrap().input, 0.08);
     assert_eq!(
-        on_disk["gemini-cheap"].cache_read, 0.01875,
+        on_disk["gemini-cheap"].as_custom().unwrap().cache_read,
+        0.01875,
         "only Input was edited; Cache read was rewritten from its 4-decimal text"
     );
 }

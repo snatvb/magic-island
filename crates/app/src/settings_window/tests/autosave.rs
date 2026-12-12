@@ -49,7 +49,10 @@ fn an_autosave_on_a_file_broken_while_running_keeps_the_file_and_the_prices() {
         events.try_recv().is_err(),
         "the island got prices that were not saved"
     );
-    assert_eq!(panel.settings.borrow().prices["claude-opus-5"].input, 5.0);
+    assert_eq!(
+        custom_price(&panel.settings.borrow().prices["claude-opus-5"]).input,
+        5.0
+    );
 }
 
 #[test]
@@ -97,7 +100,7 @@ fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
     let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(back.position, moved);
     assert_eq!(back.session_filters, vec!["-mine-".to_string()]);
-    assert_eq!(back.prices["claude-opus-5"].output, 30.0);
+    assert_eq!(custom_price(&back.prices["claude-opus-5"]).output, 30.0);
     assert!(back.prices.contains_key("claude-sonnet-5-5"));
     let sent: Vec<DataEvent> = events.try_iter().collect();
     assert_eq!(sent.len(), 2, "{sent:?}");
@@ -115,7 +118,10 @@ fn a_file_fixed_by_hand_after_a_broken_start_takes_prices_again() {
     switch_on(&panel, "claude-opus-5");
     type_into(&panel, "claude-opus-5", 0, "9");
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"].input,
+        prices_on_disk(&path)["claude-opus-5"]
+            .as_custom()
+            .unwrap()
+            .input,
         9.0,
         "the file was fixed by hand, the price is still not saved"
     );
@@ -138,8 +144,11 @@ fn a_rebuild_after_a_hand_edit_sends_the_file_prices_once() {
     let DataEvent::Prices(prices) = &sent[0] else {
         panic!("expected a prices event, got {:?}", sent[0]);
     };
-    assert_eq!(prices["claude-opus-5"].input, 7.0);
-    assert_eq!(panel.settings.borrow().prices["claude-opus-5"].input, 7.0);
+    assert_eq!(custom_price(&prices["claude-opus-5"]).input, 7.0);
+    assert_eq!(
+        custom_price(&panel.settings.borrow().prices["claude-opus-5"]).input,
+        7.0
+    );
     panel.rebuild();
     assert_eq!(events.try_iter().count(), 0);
 }
@@ -179,7 +188,13 @@ fn a_model_added_by_hand_is_saved_when_a_price_is_typed_and_stays_after_the_wind
     );
     type_into(&panel, "openrouter/x", 0, "0.075");
     assert_eq!(panel.status.borrow().0, "✓ Saved");
-    assert_eq!(prices_on_disk(&path)["openrouter/x"].input, 0.075);
+    assert_eq!(
+        prices_on_disk(&path)["openrouter/x"]
+            .as_custom()
+            .unwrap()
+            .input,
+        0.075
+    );
     let sent: Vec<DataEvent> = events.try_iter().collect();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert!(matches!(sent[0], DataEvent::Prices(_)));

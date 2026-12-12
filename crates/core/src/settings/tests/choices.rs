@@ -208,7 +208,10 @@ fn with_choice_index_keeps_the_keys_and_tables_this_version_does_not_know() {
     let settings = Settings::from_toml(&saved).unwrap();
     assert_eq!(settings.limit_ring, LimitRingMode::Week);
     assert!(settings.show_speed);
-    assert_eq!(settings.prices["hand-model"].input, 0.5);
+    assert_eq!(
+        settings.prices["hand-model"],
+        price(0.5, 0.0, 0.0, 0.0, 0.0).into()
+    );
 }
 
 #[test]
