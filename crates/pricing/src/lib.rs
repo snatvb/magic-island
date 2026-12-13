@@ -354,9 +354,10 @@ impl PriceTable {
                 Some(threshold) => {
                     tiers.insert(key.clone(), threshold);
                 }
-                None => {
+                None if matches!(self.overrides[key], PriceOverride::Linked { .. }) => {
                     tiers.remove(key);
                 }
+                None => {}
             }
         }
         tiers

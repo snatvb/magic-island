@@ -373,3 +373,57 @@ fn a_built_in_model_with_a_broken_link_is_unpriced_on_every_path() {
         assert_eq!(table.tiers().get(model), None, "{model}");
     }
 }
+
+#[test]
+fn a_saved_entry_reads_as_a_link_a_copy_or_an_error() {
+    let read = |json: &str| serde_json::from_str::<PriceOverride>(json).ok();
+    let copy = |origin: Option<&str>| PriceOverride::Custom {
+        price: ModelPrice {
+            input: 1.0,
+            ..ModelPrice::default()
+        },
+        based_on: origin.map(str::to_string),
+    };
+    let cases = [
+        (
+            r#"{"same_as":"x"}"#,
+            Some(PriceOverride::Linked {
+                model: "x".to_string(),
+            }),
+        ),
+        (r#"{"same_as":""}"#, None),
+        (r#"{"input":1.0,"based_on":"x"}"#, Some(copy(Some("x")))),
+        (r#"{"input":1.0,"based_on":""}"#, None),
+        (r#"{"input":1.0}"#, Some(copy(None))),
+    ];
+    for (json, expected) in cases {
+        assert_eq!(read(json), expected, "{json}");
+    }
+}
+
+#[test]
+fn only_a_link_drops_the_built_in_tier_of_its_model() {
+    let mut table = PriceTable::embedded();
+    table.set_overrides(flat("claude-haiku-5-5", 1.0));
+    assert_eq!(table.tiers().get("claude-haiku-5-5"), Some(&100_000));
+    table.set_overrides(linked("claude-haiku-5-5", "claude-sonnet-5-5"));
+    assert_eq!(table.tiers().get("claude-haiku-5-5"), None);
+}
+
+#[test]
+fn priced_by_user_holds_for_every_saved_entry_and_nothing_else() {
+    let mut overrides = flat("own", 1.0);
+    overrides.extend(linked("free-link", "<synthetic>"));
+    overrides.extend(linked("broken-link", "gone-model"));
+    let mut table = PriceTable::embedded();
+    table.set_overrides(overrides);
+    for (model, expected) in [
+        ("own", true),
+        ("free-link", true),
+        ("broken-link", true),
+        ("claude-opus-5-5", false),
+        ("no-such-model", false),
+    ] {
+        assert_eq!(table.priced_by_user(model), expected, "{model}");
+    }
+}
