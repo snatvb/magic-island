@@ -1,5 +1,6 @@
 use super::*;
 use crate::SettingsState;
+use crate::compare_window::{ComparePanel, compare_handle};
 use crate::island_link_tests::{IslandParts, panel_on_island};
 use crate::usage_window::usage_handle;
 use chrono::Utc;
@@ -49,6 +50,9 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
     let policies: PolicyLog = Rc::new(RefCell::new(Vec::new()));
     let recorded = Rc::clone(&policies);
     let (events, _received) = mpsc::channel::<DataEvent>();
+    let settings = Rc::new(RefCell::new(
+        magic_island_store::load_settings(Some(path)).settings,
+    ));
     let settings_panel = panel_on_island(
         IslandParts {
             island: slint::Weak::default(),
@@ -57,20 +61,24 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
             clock: Box::new(Utc::now) as Clock,
             odometers: Rc::new(IslandOdometers::default()),
         },
-        Rc::new(RefCell::new(
-            magic_island_store::load_settings(Some(path)).settings,
-        )),
+        Rc::clone(&settings),
         Some(path.to_path_buf()),
         events,
         Arc::new(Mutex::new(None)),
     );
-    let slot = Rc::new(AppWindowSlot::new(
-        usage_handle_panel(),
-        settings_panel,
-        None,
-        UpdateHub::new(),
-        Rc::new(move |policy| recorded.borrow_mut().push(policy)),
-    ));
+    let compare = ComparePanel::new(
+        compare_handle(),
+        Rc::clone(&settings),
+        Some(path.to_path_buf()),
+    );
+    let slot = Rc::new(AppWindowSlot::new(AppWindowParts {
+        usage: usage_handle_panel(),
+        compare,
+        settings: settings_panel,
+        log_file: None,
+        updates: UpdateHub::new(),
+        policy: Rc::new(move |policy| recorded.borrow_mut().push(policy)),
+    }));
     (slot, policies)
 }
 
@@ -282,6 +290,7 @@ fn each_sidebar_entry_opens_the_page_its_label_names() {
     let window = shown.as_ref().expect("the usage page opened a window");
     let entries = [
         ("Usage", Page::Usage),
+        ("Compare", Page::Compare),
         ("Settings", Page::Settings),
         ("Prices", Page::Prices),
         ("Appearance", Page::Appearance),

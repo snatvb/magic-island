@@ -1,0 +1,254 @@
+use super::*;
+use crate::usage_window::new_usage_window;
+use magic_island_domain::period::UsagePeriod;
+use magic_island_island::compare::{CompareModel, CompareQuery, CompareReport};
+use magic_island_pricing::PriceTable;
+use slint::Model;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+struct Harness {
+    window: AppWindow,
+    panel: Rc<ComparePanel>,
+    handle: CompareHandle,
+    rx: mpsc::Receiver<DataEvent>,
+    file: PathBuf,
+}
+
+impl Harness {
+    fn new(saved: Option<Vec<String>>) -> Harness {
+        magic_island_ui_kit::test_platform::install();
+        let window = new_usage_window().expect("a window on the software platform");
+        window.set_page(AppPage::Compare);
+        let file = std::env::temp_dir().join(format!(
+            "magic-island-compare-{}-{}.toml",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        let settings = Settings {
+            compare_against: saved.clone(),
+            ..Default::default()
+        };
+        let settings = Rc::new(RefCell::new(settings));
+        let handle = compare_handle();
+        let panel = ComparePanel::new(handle.clone(), Rc::clone(&settings), Some(file.clone()));
+        panel.attach(&window);
+        let (tx, rx) = mpsc::channel();
+        panel.attach_sender(tx);
+        panel.open(&window);
+        Harness {
+            window,
+            panel,
+            handle,
+            rx,
+            file,
+        }
+    }
+
+    fn deliver(&self, mutate: impl FnOnce(&mut CompareReport)) {
+        let query = self.handle.lock().unwrap().query.clone().expect("a query");
+        let mut report = CompareReport {
+            query,
+            complete: true,
+            used: Vec::new(),
+            used_recently: Vec::new(),
+            actual_usd: 0.0,
+            models: Vec::new(),
+            cumulative: Vec::new(),
+        };
+        mutate(&mut report);
+        deliver(&self.handle, report);
+    }
+
+    fn sent(&self) -> Vec<CompareQuery> {
+        self.rx
+            .try_iter()
+            .filter_map(|event| match event {
+                DataEvent::CompareRequested(query) => Some(query),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn saved_set(&self) -> Option<Vec<String>> {
+        magic_island_store::load_settings(Some(&self.file))
+            .settings
+            .compare_against
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.file);
+    }
+}
+
+fn model(id: &str, usd: Option<f64>, diff: Option<i64>) -> CompareModel {
+    CompareModel {
+        model: id.to_string(),
+        usd,
+        diff_percent: diff,
+    }
+}
+
+#[test]
+fn the_view_maps_a_report_to_bars_chips_and_a_total() {
+    let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
+    harness.deliver(|report| {
+        report.complete = false;
+        report.actual_usd = 100.0;
+        report.used = vec![("a".to_string(), 100.0)];
+        report.models = vec![model("a", Some(60.0), Some(-40)), model("b", None, None)];
+    });
+    let state = harness.window.global::<CompareState>();
+    assert_eq!(state.get_total().to_string(), "≥$100.00");
+    assert_eq!(state.get_empty().to_string(), "");
+    let bars = state.get_bars();
+    assert_eq!(bars.row_count(), 3);
+    let actual = bars.row_data(0).expect("the actual bar");
+    assert_eq!(actual.label.to_string(), "Actual");
+    assert_eq!(actual.amount.to_string(), "$100.00");
+    assert_eq!(actual.diff.to_string(), "");
+    assert!(actual.priced);
+    let as_a = bars.row_data(1).expect("the as-a bar");
+    assert_eq!(as_a.label.to_string(), "as a");
+    assert_eq!(as_a.amount.to_string(), "$60.00");
+    assert_eq!(as_a.diff.to_string(), "−40%");
+    assert!(as_a.priced);
+    let as_b = bars.row_data(2).expect("the as-b bar");
+    assert_eq!(as_b.label.to_string(), "as b");
+    assert_eq!(as_b.amount.to_string(), "");
+    assert!(!as_b.priced);
+    let chips = state.get_chips();
+    assert_eq!(chips.row_count(), 2);
+    assert!(chips.row_data(0).expect("chip a").priced);
+    assert!(!chips.row_data(1).expect("chip b").priced);
+    let options = state.get_model_options();
+    assert_eq!(options.row_data(0).expect("all").to_string(), "All models");
+    assert_eq!(options.row_data(1).expect("a").to_string(), "a");
+}
+
+#[test]
+fn set_actions_change_the_set_save_it_and_request_once() {
+    let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
+    harness.sent();
+
+    harness.panel.remove_chip(&harness.window, 0);
+    assert_eq!(
+        harness.handle.lock().unwrap().against,
+        vec!["b".to_string()]
+    );
+    assert_eq!(harness.saved_set(), Some(vec!["b".to_string()]));
+    let sent = harness.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].against, vec!["b".to_string()]);
+
+    harness.sent();
+    harness.panel.edit_none(&harness.window);
+    assert!(harness.handle.lock().unwrap().against.is_empty());
+    assert_eq!(harness.saved_set(), Some(Vec::new()));
+    assert_eq!(harness.sent()[0].against, Vec::<String>::new());
+
+    harness.sent();
+    harness.panel.edit_all(&harness.window);
+    assert_eq!(
+        harness.handle.lock().unwrap().against,
+        PriceTable::embedded().priced_models()
+    );
+    assert_eq!(harness.sent().len(), 1);
+}
+
+#[test]
+fn used_by_me_and_only_take_the_report_and_one_row() {
+    let harness = Harness::new(Some(vec!["a".to_string()]));
+    harness.deliver(|report| {
+        report.used_recently = vec!["x".to_string(), "y".to_string()];
+        report.used = vec![("x".to_string(), 1.0)];
+    });
+    harness.sent();
+    harness.panel.edit_used(&harness.window);
+    assert_eq!(
+        harness.handle.lock().unwrap().against,
+        vec!["x".to_string(), "y".to_string()]
+    );
+    assert_eq!(
+        harness.saved_set(),
+        Some(vec!["x".to_string(), "y".to_string()])
+    );
+
+    harness.panel.toggle_edit(&harness.window);
+    let rows = harness.window.global::<CompareState>().get_edit_rows();
+    let priced = (0..rows.row_count())
+        .find(|index| rows.row_data(*index).expect("a row").priced)
+        .expect("a priced row");
+    let chosen = rows.row_data(priced).expect("a row").model.to_string();
+    harness.sent();
+    harness.panel.only(&harness.window, priced as i32);
+    assert_eq!(harness.handle.lock().unwrap().against, vec![chosen]);
+    assert_eq!(harness.sent().len(), 1);
+}
+
+#[test]
+fn search_filters_the_edit_rows_without_requesting() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness
+        .window
+        .global::<CompareState>()
+        .set_search("claude-opus".into());
+    harness.panel.refresh_search(&harness.window);
+    harness.sent();
+    let rows = harness.window.global::<CompareState>().get_edit_rows();
+    assert!(rows.row_count() > 0);
+    for index in 0..rows.row_count() {
+        let row = rows.row_data(index).expect("an edit row");
+        assert!(
+            row.model.to_lowercase().contains("claude-opus"),
+            "{}",
+            row.model
+        );
+    }
+    assert!(harness.sent().is_empty());
+}
+
+#[test]
+fn a_stale_report_is_ignored() {
+    let harness = Harness::new(Some(vec!["a".to_string()]));
+    let query = CompareQuery {
+        period: UsagePeriod::Hours24,
+        model: None,
+        against: vec!["zzz".to_string()],
+    };
+    deliver(
+        &harness.handle,
+        CompareReport {
+            query,
+            complete: true,
+            used: vec![],
+            used_recently: vec![],
+            actual_usd: 5.0,
+            models: vec![],
+            cumulative: vec![],
+        },
+    );
+    assert!(harness.handle.lock().unwrap().report.is_none());
+    assert!(harness.window.global::<CompareState>().get_loading());
+}
+
+#[test]
+fn compare_from_usage_opens_the_page_with_the_model_and_period() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness
+        .window
+        .invoke_compare_from_usage("claude-opus-5-5".into(), 1);
+    assert_eq!(harness.window.get_page(), AppPage::Compare);
+    assert_eq!(
+        harness.handle.lock().unwrap().model.as_deref(),
+        Some("claude-opus-5-5")
+    );
+    let sent = harness.sent();
+    let last = sent.last().expect("a request was sent");
+    assert_eq!(last.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(last.period, UsagePeriod::Days7);
+}

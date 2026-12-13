@@ -11,13 +11,15 @@ use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
-    AppWindow, ChartGeometry, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry,
-    UsageState, UsageType,
+    AppWindow, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry, UsageState, UsageType,
 };
 use magic_island_protocol::DataEvent;
 
-mod curve;
-use curve::outline;
+use crate::chart::{
+    ChartAxis, PlotSize, chart_axis as axis_from_peak, chart_ticks as ticks_with, curve::outline,
+    plot_image, point_x,
+};
+pub(crate) use crate::chart::{ChartView, chart_view, hover_index, level_y, point_share};
 
 mod limit_name;
 mod limits;
@@ -340,12 +342,6 @@ fn charted_providers(report: &UsageReport) -> Vec<Provider> {
         .collect()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ChartAxis {
-    top: f64,
-    step: f64,
-}
-
 pub(crate) fn chart_axis(report: &UsageReport, tokens: bool) -> ChartAxis {
     let peak = report
         .points
@@ -354,41 +350,11 @@ pub(crate) fn chart_axis(report: &UsageReport, tokens: bool) -> ChartAxis {
         .flatten()
         .map(|usage| value(usage, tokens))
         .fold(0.0f64, f64::max);
-    if peak <= 0.0 {
-        return ChartAxis {
-            top: 1.0,
-            step: 1.0,
-        };
-    }
-    let step = nice_step(peak / 3.0);
-    let intervals = (peak / step - 1e-9).ceil().max(1.0);
-    ChartAxis {
-        top: step * intervals,
-        step,
-    }
+    axis_from_peak(peak)
 }
 
-fn nice_step(raw: f64) -> f64 {
-    let scale = 10f64.powf(raw.log10().floor());
-    let mantissa = raw / scale;
-    let nice = [1.0, 2.0, 2.5, 5.0]
-        .into_iter()
-        .find(|nice| mantissa <= nice + 1e-9)
-        .unwrap_or(10.0);
-    nice * scale
-}
-
-fn chart_ticks(axis: &ChartAxis, tokens: bool) -> Vec<ChartTick> {
-    let intervals = (axis.top / axis.step).round() as usize;
-    (0..=intervals)
-        .map(|index| {
-            let level = index as f64 * axis.step;
-            ChartTick {
-                label: SharedString::from(axis_amount(level, tokens).as_str()),
-                share: (level / axis.top) as f32,
-            }
-        })
-        .collect()
+pub(crate) fn chart_ticks(axis: &ChartAxis, tokens: bool) -> Vec<ChartTick> {
+    ticks_with(axis, |level| axis_amount(level, tokens))
 }
 
 fn amount(value: f64, tokens: bool) -> String {
@@ -435,31 +401,6 @@ fn axis_amount(value: f64, tokens: bool) -> String {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ChartView {
-    width: f64,
-    height: f64,
-}
-
-fn chart_view(window: &AppWindow) -> ChartView {
-    let geometry = window.global::<ChartGeometry>();
-    ChartView {
-        width: f64::from(geometry.get_view_width()),
-        height: f64::from(geometry.get_view_height()),
-    }
-}
-
-fn point_x(index: usize, count: usize, view: ChartView) -> f64 {
-    if count < 2 {
-        return 0.0;
-    }
-    index as f64 * view.width / (count - 1) as f64
-}
-
-fn level_y(value: f64, axis: &ChartAxis, view: ChartView) -> f64 {
-    view.height - value / axis.top * view.height
-}
-
 pub(crate) fn chart_layers(report: &UsageReport, tokens: bool, view: ChartView) -> Vec<ChartLayer> {
     let count = report.points.len();
     if count == 0 {
@@ -496,105 +437,6 @@ pub(crate) fn chart_layers(report: &UsageReport, tokens: bool, view: ChartView) 
             }
         })
         .collect()
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct PlotSize {
-    width: f64,
-    height: f64,
-    line: f64,
-}
-
-const AREA_OPACITY: f64 = 0.22;
-
-fn plot_image(size: PlotSize, view: ChartView, layers: &[ChartLayer]) -> slint::Image {
-    if size.width < 1.0 || size.height < 1.0 {
-        return slint::Image::default();
-    }
-    slint::Image::load_from_svg_data(plot_svg(size, view, layers).as_bytes())
-        .ok()
-        .and_then(|image| image.to_rgba8_premultiplied())
-        .map(slint::Image::from_rgba8_premultiplied)
-        .unwrap_or_default()
-}
-
-fn plot_svg(size: PlotSize, view: ChartView, layers: &[ChartLayer]) -> String {
-    let place = |x: f64, y: f64| {
-        (
-            size.line / 2.0 + x / view.width * (size.width - size.line),
-            size.line / 2.0 + y / view.height * (size.height - size.line),
-        )
-    };
-    let areas = layers.iter().map(|layer| {
-        format!(
-            r#"<path d="{}" fill="{}" fill-opacity="{AREA_OPACITY}"/>"#,
-            placed_commands(&layer.fill_commands, place),
-            hex(layer.colour)
-        )
-    });
-    let lines = layers.iter().map(|layer| {
-        format!(
-            r#"<path d="{}" fill="none" stroke="{}" stroke-width="{}"/>"#,
-            placed_commands(&layer.stroke_commands, place),
-            hex(layer.colour),
-            size.line
-        )
-    });
-    format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{1}" viewBox="0 0 {0} {1}">{2}</svg>"#,
-        size.width,
-        size.height,
-        areas.chain(lines).collect::<String>()
-    )
-}
-
-fn placed_commands(commands: &str, place: impl Fn(f64, f64) -> (f64, f64)) -> String {
-    commands
-        .split_whitespace()
-        .map(|token| {
-            let verb_end = token
-                .find(|character: char| !character.is_ascii_alphabetic())
-                .unwrap_or(token.len());
-            let (verb, point) = token.split_at(verb_end);
-            let parsed = point
-                .split_once(',')
-                .and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)));
-            match parsed {
-                Some((x, y)) => {
-                    let (x, y) = place(x, y);
-                    format!("{verb}{x:.2},{y:.2}")
-                }
-                None => token.to_string(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn hex(colour: slint::Color) -> String {
-    format!(
-        "#{:02x}{:02x}{:02x}",
-        colour.red(),
-        colour.green(),
-        colour.blue()
-    )
-}
-
-pub(crate) fn hover_index(share: f64, count: usize) -> i32 {
-    if count == 0 {
-        return -1;
-    }
-    if count == 1 {
-        return 0;
-    }
-    ((share * (count - 1) as f64).round() as i32).clamp(0, count as i32 - 1)
-}
-
-fn point_share(index: usize, count: usize) -> f32 {
-    if count < 2 {
-        return 0.0;
-    }
-    (index as f64 / (count - 1) as f64) as f32
 }
 
 #[derive(Default)]
@@ -639,7 +481,7 @@ pub(crate) fn chart_tip(report: &UsageReport, index: i32, tokens: bool) -> Optio
     })
 }
 
-fn stamp(start: NaiveDateTime, period: UsagePeriod) -> String {
+pub(crate) fn stamp(start: NaiveDateTime, period: UsagePeriod) -> String {
     match period {
         UsagePeriod::Hours24 => start.format("%b %-d %H:%M").to_string(),
         _ => start.format("%b %-d").to_string(),
@@ -733,7 +575,7 @@ fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
     .collect()
 }
 
-fn usd(dollars: f64) -> String {
+pub(crate) fn usd(dollars: f64) -> String {
     let rounded = round_to_cents(dollars);
     let sign = if rounded.negative { "-" } else { "" };
     format!("{sign}${}.{:02}", thousands(rounded.whole), rounded.cents)

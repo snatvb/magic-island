@@ -1,0 +1,425 @@
+import { Theme, Spinner, SegmentedChoice, SectionHeader, LinkText } from "@kit/common.slint";
+import { Dropdown } from "@kit/dropdown.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+import { CompareState, CompareBar, CompareChip, CompareEditRow, CompareLine } from "compare_state.slint";
+
+component Chip inherits Rectangle {
+    in property <CompareChip> chip;
+    callback removed();
+    height: 26px;
+    border-radius: 13px;
+    background: Theme.fill;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 6px;
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                y: 9px;
+                border-radius: 4px;
+                background: chip.colour;
+            }
+        }
+        Text {
+            text: chip.model;
+            color: Theme.label;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        if !chip.priced : Text {
+            text: "no price";
+            color: Theme.tertiary;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        remove := TouchArea {
+            width: 18px;
+            mouse-cursor: pointer;
+            clicked => {
+                root.removed();
+            }
+            Text {
+                text: "×";
+                color: Theme.secondary;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component EditRow inherits Rectangle {
+    in property <CompareEditRow> entry;
+    callback checked(bool);
+    callback only();
+    height: 28px;
+    HorizontalLayout {
+        spacing: 8px;
+        box := TouchArea {
+            width: 16px;
+            mouse-cursor: pointer;
+            clicked => {
+                root.checked(!entry.checked);
+            }
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                y: 7px;
+                border-radius: 3px;
+                border-width: 1px;
+                border-color: entry.checked ? Theme.blue : Theme.separator;
+                background: entry.checked ? Theme.blue : transparent;
+            }
+        }
+        Text {
+            text: entry.model;
+            color: Theme.label;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if !entry.priced : Text {
+            text: "no price";
+            color: Theme.tertiary;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        LinkText {
+            text: "only";
+            font-size: 12px;
+            vertical-alignment: center;
+            clicked => {
+                root.only();
+            }
+        }
+    }
+}
+
+component BarRow inherits Rectangle {
+    in property <CompareBar> bar;
+    height: 24px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: bar.label;
+            color: Theme.label;
+            font-size: 12px;
+            width: 160px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 12px;
+            y: 6px;
+            border-radius: 6px;
+            background: Theme.fill;
+            clip: true;
+            Rectangle {
+                width: bar.share * parent.width;
+                height: 100%;
+                border-radius: 6px;
+                background: bar.colour;
+                visible: bar.priced;
+            }
+        }
+        Text {
+            text: bar.amount;
+            color: Theme.label;
+            font-size: 12px;
+            width: 80px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: bar.diff;
+            color: Theme.secondary;
+            font-size: 12px;
+            width: 48px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if !bar.priced : Text {
+            text: "no price";
+            color: Theme.tertiary;
+            font-size: 11px;
+            width: 48px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component LegendRow inherits Rectangle {
+    in property <CompareLine> line;
+    height: 18px;
+    HorizontalLayout {
+        spacing: 6px;
+        Rectangle {
+            width: 10px;
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: 4px;
+                border-radius: 5px;
+                background: line.colour;
+            }
+        }
+        Text {
+            text: line.name;
+            color: Theme.secondary;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ComparePage inherits Rectangle {
+    property <length> margin: 20px;
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding: root.margin;
+        spacing: 0;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "Compare";
+                color: Theme.label;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            SegmentedChoice {
+                width: 170px;
+                options: ["24h", "7 d", "30 d"];
+                selected: CompareState.period;
+                chosen(index) => {
+                    CompareState.period-chosen(index);
+                }
+            }
+            Dropdown {
+                width: 220px;
+                options: CompareState.model-options;
+                selected: CompareState.model-index;
+                chosen(index) => {
+                    CompareState.model-chosen(index);
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Compare with";
+                color: Theme.secondary;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+            for chip[index] in CompareState.chips : Chip {
+                chip: chip;
+                removed => {
+                    CompareState.chip-removed(index);
+                }
+            }
+            LinkText {
+                text: "Edit…";
+                font-size: 13px;
+                vertical-alignment: center;
+                clicked => {
+                    CompareState.edit-toggled();
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if CompareState.loading : Rectangle {
+                width: 32px;
+                height: 32px;
+                Spinner {
+                    x: 8px;
+                    y: 8px;
+                }
+            }
+        }
+        Rectangle { height: 16px; }
+        scroll := ScrollView {
+            vertical-scrollbar-policy: ScrollBarPolicy.always-on;
+            content-height: content-col.preferred-height;
+            content-width: scroll.visible-width;
+            content-col := VerticalLayout {
+                x: 0px;
+                width: scroll.visible-width - root.margin;
+                alignment: start;
+                spacing: 14px;
+                if CompareState.loading : Rectangle {
+                    height: 120px;
+                }
+                if !CompareState.loading && CompareState.empty != "" : Text {
+                    text: CompareState.empty;
+                    color: Theme.secondary;
+                    font-size: 14px;
+                }
+                if !CompareState.loading && CompareState.empty == "" : Rectangle {
+                    height: body.preferred-height;
+                    body := VerticalLayout {
+                        width: content-col.width;
+                        alignment: start;
+                        spacing: 14px;
+                        SectionHeader { text: "Total"; }
+                        for bar in CompareState.bars : BarRow {
+                            bar: bar;
+                        }
+                        Text {
+                            text: CompareState.note;
+                            color: Theme.tertiary;
+                            font-size: 11px;
+                        }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
+                        SectionHeader { text: CompareState.chart-title; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ChartAxisLabels {
+                                width: 40px;
+                                height: 150px;
+                                plot-height: 150px;
+                                ticks: CompareState.ticks;
+                            }
+                            for-chart := UsageChart {
+                                horizontal-stretch: 1;
+                                height: 150px;
+                                layers: CompareState.layers;
+                                ticks: CompareState.ticks;
+                                tip-title: CompareState.tip-title;
+                                tip-rows: CompareState.tip-rows;
+                                tip-total: CompareState.tip-total;
+                                hovered: CompareState.hovered;
+                                marker-share: CompareState.marker-share;
+                                bands: [];
+                                band-opacity: 1;
+                                left-room: 0px;
+                                hovered-at(x) => {
+                                    CompareState.hovered-at(x);
+                                }
+                                hover-ended => {
+                                    CompareState.hover-ended();
+                                }
+                                draw-plot(width, height, line, layers) => {
+                                    return CompareState.draw-plot(width, height, line, layers);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle { width: 40px; }
+                            x-axis := Rectangle {
+                                horizontal-stretch: 1;
+                                height: 14px;
+                                Text {
+                                    x: 0px;
+                                    text: CompareState.x-left;
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                }
+                                Text {
+                                    x: clamp(CompareState.x-middle-share * x-axis.width - self.preferred-width / 2, 0px, x-axis.width - self.preferred-width);
+                                    text: CompareState.x-middle;
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                }
+                                Text {
+                                    x: x-axis.width - self.preferred-width;
+                                    text: CompareState.x-right;
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                }
+                            }
+                        }
+                        for line in CompareState.lines : LegendRow {
+                            line: line;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if CompareState.editing : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: Theme.ground.with-alpha(0.6);
+        edit-card := Rectangle {
+            width: min(420px, parent.width - 40px);
+            height: min(parent.height - 40px, edit-col.preferred-height + 20px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.separator;
+            background: Theme.card;
+            edit-col := VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                LineEdit {
+                    text <=> CompareState.search;
+                    edited => {
+                        CompareState.search-changed();
+                    }
+                    placeholder-text: "Search";
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    LinkText {
+                        text: "All";
+                        clicked => {
+                            CompareState.edit-all();
+                        }
+                    }
+                    LinkText {
+                        text: "None";
+                        clicked => {
+                            CompareState.edit-none();
+                        }
+                    }
+                    LinkText {
+                        text: "Used by me";
+                        clicked => {
+                            CompareState.edit-used();
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    LinkText {
+                        text: "Done";
+                        clicked => {
+                            CompareState.edit-toggled();
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.usage-separator; }
+                edit-scroll := ScrollView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    content-height: edit-rows.preferred-height;
+                    content-width: edit-scroll.visible-width;
+                    edit-rows := VerticalLayout {
+                        width: edit-scroll.visible-width;
+                        alignment: start;
+                        spacing: 2px;
+                        for row[index] in CompareState.edit-rows : EditRow {
+                            entry: row;
+                            checked(on) => {
+                                CompareState.edit-checked(index, on);
+                            }
+                            only => {
+                                CompareState.edit-only(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

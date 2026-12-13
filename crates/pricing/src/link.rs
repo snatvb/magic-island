@@ -133,6 +133,19 @@ impl PriceTable {
         self.models.keys().cloned().collect()
     }
 
+    pub fn priced_models(&self) -> Vec<String> {
+        let mut ids: std::collections::BTreeSet<String> = self.models.keys().cloned().collect();
+        ids.extend(self.overrides.keys().cloned());
+        ids.into_iter()
+            .filter(|id| {
+                matches!(
+                    self.lookup(id, &TokenUsage::default()),
+                    super::PriceLookup::Priced { .. }
+                )
+            })
+            .collect()
+    }
+
     pub fn base_price(&self, model_id: &str) -> Option<ModelPrice> {
         self.resolve(model_id).base().cloned()
     }

@@ -290,23 +290,11 @@ pub fn refresh_based_options(rows: &mut [PriceRow], table: &PriceTable, resolvin
 }
 
 fn offered_models(
-    rows: &[PriceRow],
-    table: &PriceTable,
+    _rows: &[PriceRow],
+    _table: &PriceTable,
     resolving: &PriceTable,
 ) -> BTreeSet<String> {
-    let mut offered: BTreeSet<String> = table.builtin_models().into_iter().collect();
-    for row in rows {
-        if row.model == SYNTHETIC {
-            continue;
-        }
-        if matches!(
-            resolving.lookup(&row.model, &TokenUsage::default()),
-            PriceLookup::Priced { .. }
-        ) {
-            offered.insert(row.model.clone());
-        }
-    }
-    offered
+    resolving.priced_models().into_iter().collect()
 }
 
 fn options_for(own: &str, target: Option<&str>, offered: &BTreeSet<String>) -> Vec<String> {

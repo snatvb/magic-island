@@ -4,46 +4,8 @@ import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { UsageStatus } from "usage_status.slint";
+import { BreakdownList } from "usage_breakdown.slint";
 export { ChartGeometry } from "usage_chart.slint";
-
-component Cell inherits Rectangle {
-    in property <string> value;
-    Text {
-        width: 100%;
-        text: root.value;
-        color: Theme.label;
-        font-size: 13px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-    }
-}
-
-component EntryLine inherits HorizontalLayout {
-    in property <UsageEntry> entry;
-    spacing: 8px;
-    Rectangle {
-        width: 10px;
-        Rectangle {
-            width: 10px;
-            height: 10px;
-            y: 4px;
-            border-radius: 5px;
-            background: entry.colour;
-            visible: entry.dotted;
-        }
-    }
-    Text {
-        text: entry.leading;
-        color: Theme.label;
-        font-size: 13px;
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    Cell { width: 88px; value: entry.amount; }
-    Cell { width: 52px; value: entry.share; }
-    Cell { width: 72px; value: entry.tokens; }
-}
 
 component TotalsRow inherits Rectangle {
     in property <[UsageEntry]> rows;
@@ -194,6 +156,7 @@ export component UsagePage inherits Rectangle {
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
+    callback compare-chosen(string, int);
 
     Timer {
         interval: 1300ms;
@@ -465,14 +428,13 @@ export component UsagePage inherits Rectangle {
                                 horizontal-alignment: right;
                             }
                         }
-                        for row in UsageState.breakdown : Rectangle {
-                            height: entry-line.preferred-height;
-                            opacity: root.dim-opacity;
-                            animate opacity { duration: 300ms; }
-                            entry-line := EntryLine {
-                                width: parent.width;
-                                height: parent.height;
-                                entry: row;
+                        BreakdownList {
+                            rows: UsageState.breakdown;
+                            by-model: UsageState.breakdown-choice == 0;
+                            period: UsageState.period;
+                            dim: root.dim-opacity;
+                            compare(model, period) => {
+                                root.compare-chosen(model, period);
                             }
                         }
                     }

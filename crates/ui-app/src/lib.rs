@@ -5,8 +5,10 @@ extern crate magic_island_log;
 
 mod about;
 pub mod app_window;
+pub mod chart;
 #[cfg(test)]
 mod color_picker;
+pub mod compare_window;
 #[cfg(test)]
 mod dropdown;
 #[cfg(test)]

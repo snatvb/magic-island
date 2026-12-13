@@ -1,0 +1,77 @@
+import { Theme } from "@kit/common.slint";
+import { UsageEntry } from "usage_state.slint";
+
+component Cell inherits Rectangle {
+    in property <string> value;
+    Text {
+        width: 100%;
+        text: root.value;
+        color: Theme.label;
+        font-size: 13px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component EntryLine inherits HorizontalLayout {
+    in property <UsageEntry> entry;
+    spacing: 8px;
+    Rectangle {
+        width: 10px;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            y: 4px;
+            border-radius: 5px;
+            background: entry.colour;
+            visible: entry.dotted;
+        }
+    }
+    Text {
+        text: entry.leading;
+        color: Theme.label;
+        font-size: 13px;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Cell { width: 88px; value: entry.amount; }
+    Cell { width: 52px; value: entry.share; }
+    Cell { width: 72px; value: entry.tokens; }
+}
+
+export component BreakdownList inherits VerticalLayout {
+    in property <[UsageEntry]> rows;
+    in property <bool> by-model;
+    in property <int> period;
+    in property <float> dim;
+    callback compare(string, int);
+    spacing: 14px;
+    for row in root.rows : Rectangle {
+        height: entry-line.preferred-height;
+        opacity: root.dim;
+        animate opacity { duration: 300ms; }
+        entry-line := EntryLine {
+            width: parent.width;
+            height: parent.height;
+            entry: row;
+        }
+        if root.by-model : Text {
+            visible: compare-touch.has-hover;
+            text: "Compare →";
+            color: Theme.blue;
+            font-size: 12px;
+            x: parent.width - self.preferred-width;
+            y: (parent.height - self.preferred-height) / 2;
+        }
+        compare-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            enabled: root.by-model;
+            clicked => {
+                root.compare(row.leading, root.period);
+            }
+        }
+    }
+}
