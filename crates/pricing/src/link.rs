@@ -142,8 +142,9 @@ impl PriceTable {
         seen: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> BTreeSet<String> {
         let mut offered: BTreeSet<String> = self.models.keys().cloned().collect();
-        for id in seen {
-            let id = id.as_ref();
+        let seen: Vec<String> = seen.into_iter().map(|id| id.as_ref().to_string()).collect();
+        for id in seen.iter().chain(self.overrides.keys()) {
+            let id = id.as_str();
             if id == SYNTHETIC {
                 continue;
             }

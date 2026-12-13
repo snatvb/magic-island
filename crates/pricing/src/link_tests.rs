@@ -56,6 +56,14 @@ fn offered_models_lists_builtin_and_seen_ids_that_resolve_to_a_price() {
             .collect::<Vec<String>>(),
         ["custom", "follows", "paid", "paid-20261101"]
     );
+    assert_eq!(
+        table
+            .offered_models(Vec::<String>::new())
+            .into_iter()
+            .collect::<Vec<String>>(),
+        ["custom", "follows", "paid"],
+        "a saved price is offered even when its model was not seen"
+    );
 }
 
 #[test]
