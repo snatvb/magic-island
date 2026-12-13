@@ -104,3 +104,25 @@ fn the_searchable_dropdown_filters_and_maps_choices_back() {
         "reopening clears the search, so apple is the first row again"
     );
 }
+
+#[test]
+fn a_search_that_matches_nothing_keeps_the_popup_open_with_one_line() {
+    let probe = probe();
+    let choices = recorded_choices(&probe);
+
+    let popup = open_popup(&probe);
+    type_text(popup.window(), "haiфыв");
+    assert!(
+        probe.get_open(),
+        "the popup stays open when the search matches nothing"
+    );
+    tap(popup.window(), FIRST_ROW_CENTRE);
+    assert!(
+        probe.get_open(),
+        "the No-results line keeps the popup open one row below the search field"
+    );
+    assert!(
+        choices.borrow().is_empty(),
+        "the No-results line is not a row"
+    );
+}

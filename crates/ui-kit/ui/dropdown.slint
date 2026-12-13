@@ -2,11 +2,65 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "common.slint";
 import { AppFont } from "font.slint";
 
+component DropdownRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> preview-font: false;
+    in property <length> row-height: 28px;
+    callback chosen();
+
+    height: root.row-height;
+    width: 100%;
+    clip: true;
+    border-radius: 6px;
+    background: row-touch.pressed
+        ? Theme.separator
+        : row-touch.has-hover
+            ? Theme.fill
+            : transparent;
+    animate background { duration: Theme.press-time; easing: ease-out; }
+
+    Text {
+        x: 8px;
+        width: parent.width - 36px;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? Theme.label : Theme.secondary;
+        font-size: 13px;
+        font-family: root.preview-font ? root.label : AppFont.family;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.selected : Path {
+        x: parent.width - 18px;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: Theme.label;
+        stroke-width: 1.5px;
+        fill: transparent;
+        MoveTo { x: 1; y: 5; }
+        LineTo { x: 4; y: 8; }
+        LineTo { x: 9; y: 2; }
+    }
+
+    row-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.chosen();
+        }
+    }
+}
+
 export component Dropdown inherits Rectangle {
     in property <[string]> options;
     in property <int> selected;
     in property <bool> preview-fonts: false;
     in property <bool> searchable: false;
+    in property <string> no-results-text: "No results";
     callback chosen(int);
 
     out property <string> shown-text: root.selected >= 0 && root.selected < root.options.length ? root.options[root.selected] : "";
@@ -93,7 +147,12 @@ export component Dropdown inherits Rectangle {
         x: 0;
         y: root.height + 4px;
         width: max(200px, root.width);
-        height: root.searchable ? min(matched-rows.preferred-height + root.list-top + 4px, root.popup-height) : root.popup-height;
+        private property <bool> no-matches: root.searchable && !root.query.is-empty
+            && matched-rows.preferred-height == 0px;
+        height: root.searchable
+            ? min((no-matches ? root.row-height : matched-rows.preferred-height)
+                + root.list-top + 4px, root.popup-height)
+            : root.popup-height;
         close-policy: close-on-click-outside;
         forward-focus: keys;
 
@@ -164,58 +223,54 @@ export component Dropdown inherits Rectangle {
                 }
 
                 list := ListView {
+                    visible: !root.searchable;
                     x: 4px;
                     y: root.list-top;
                     width: parent.width - 8px;
                     height: parent.height - root.list-top - 4px;
                     content-y <=> root.list-y;
 
-                    for option[index] in root.options : Rectangle {
-                        height: root.matches(option) ? root.row-height : 0px;
-                        clip: true;
-                        width: list.width;
-                        border-radius: 6px;
-                        background: row-touch.pressed
-                            ? Theme.separator
-                            : row-touch.has-hover
-                                ? Theme.fill
-                                : transparent;
-                        animate background { duration: Theme.press-time; easing: ease-out; }
-
-                        Text {
-                            x: 8px;
-                            width: parent.width - 36px;
-                            height: parent.height;
-                            text: option;
-                            color: index == root.selected ? Theme.label : Theme.secondary;
-                            font-size: 13px;
-                            font-family: root.preview-fonts && index > 0 ? option : AppFont.family;
-                            vertical-alignment: center;
-                            overflow: elide;
+                    for option[index] in root.options : DropdownRow {
+                        row-height: root.matches(option) ? root.row-height : 0px;
+                        label: option;
+                        selected: index == root.selected;
+                        preview-font: root.preview-fonts && index > 0;
+                        chosen => {
+                            root.pick(index);
                         }
+                    }
+                }
 
-                        if index == root.selected : Path {
-                            x: parent.width - 18px;
-                            y: (parent.height - 10px) / 2;
-                            width: 10px;
-                            height: 10px;
-                            viewbox-width: 10;
-                            viewbox-height: 10;
-                            stroke: Theme.label;
-                            stroke-width: 1.5px;
-                            fill: transparent;
-                            MoveTo { x: 1; y: 5; }
-                            LineTo { x: 4; y: 8; }
-                            LineTo { x: 9; y: 2; }
-                        }
+                search-list := Flickable {
+                    visible: root.searchable;
+                    x: 4px;
+                    y: root.list-top;
+                    width: parent.width - 8px;
+                    height: parent.height - root.list-top - 4px;
 
-                        row-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
+                    VerticalLayout {
+                        for option[index] in root.options : DropdownRow {
+                            row-height: root.matches(option) ? root.row-height : 0px;
+                            label: option;
+                            selected: index == root.selected;
+                            preview-font: root.preview-fonts && index > 0;
+                            chosen => {
                                 root.pick(index);
                             }
                         }
                     }
+                }
+
+                if popup.no-matches : Text {
+                    x: 12px;
+                    y: root.list-top;
+                    width: parent.width - 44px;
+                    height: root.row-height;
+                    text: root.no-results-text;
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
         }
