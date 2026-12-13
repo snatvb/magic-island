@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use magic_island_island::compare::CompareReport;
+use magic_island_pricing::provider_group;
 use slint::{ComponentHandle, SharedString};
 
 use super::model;
@@ -24,7 +25,7 @@ const CUMULATIVE: &str = "Cumulative";
 pub(super) fn render(window: &AppWindow, report: &CompareReport) {
     state(window).set_note(SharedString::from(NOTE));
     let colours = colours(window, report);
-    state(window).set_chip_rows(model(chip_rows(report, &colours)));
+    set_chip_rows(window, report, &colours);
     state(window).set_bars(model(bars(report, &colours)));
     state(window).set_layers(model(chart_layers(report, chart_view(window), &colours)));
     state(window).set_ticks(model(chart_ticks(&chart_axis(chart_peak(report)), usd)));
@@ -42,7 +43,7 @@ pub(super) fn render(window: &AppWindow, report: &CompareReport) {
     state(window).set_empty(SharedString::from(empty(report)));
 }
 
-fn colours(window: &AppWindow, report: &CompareReport) -> Colours {
+pub(super) fn colours(window: &AppWindow, report: &CompareReport) -> Colours {
     let theme = window.global::<Theme>();
     let base = [
         theme.get_blue(),
@@ -63,7 +64,7 @@ fn colours(window: &AppWindow, report: &CompareReport) -> Colours {
     }
 }
 
-struct Colours {
+pub(super) struct Colours {
     actual: slint::Color,
     models: Vec<slint::Color>,
 }
@@ -84,7 +85,6 @@ fn chips(report: &CompareReport, colours: &Colours) -> Vec<CompareChip> {
 const CHIP_BASE_WIDTH: f64 = 46.0;
 const CHIP_CHAR_WIDTH: f64 = 7.0;
 const CHIP_NO_PRICE_WIDTH: f64 = 52.0;
-const CHIP_ROW_CAPACITY: f64 = 400.0;
 
 fn chip_width(chip: &CompareChip) -> f64 {
     CHIP_BASE_WIDTH
@@ -96,8 +96,13 @@ fn chip_width(chip: &CompareChip) -> f64 {
         }
 }
 
-fn chip_rows(report: &CompareReport, colours: &Colours) -> Vec<CompareChipRow> {
-    chunk_by_width(&chips(report, colours), chip_width, CHIP_ROW_CAPACITY)
+pub(super) fn set_chip_rows(window: &AppWindow, report: &CompareReport, colours: &Colours) {
+    let capacity = f64::from(state(window).get_chip_area_width());
+    state(window).set_chip_rows(model(chip_rows(report, colours, capacity)));
+}
+
+fn chip_rows(report: &CompareReport, colours: &Colours, capacity: f64) -> Vec<CompareChipRow> {
+    chunk_by_width(&chips(report, colours), chip_width, capacity)
         .into_iter()
         .map(|chips| CompareChipRow {
             chips: model(chips),
@@ -266,24 +271,54 @@ fn tip_row(name: &str, amount: String) -> ChartTipRow {
     }
 }
 
-pub(super) fn edit_rows(
-    prices: &magic_island_pricing::PriceTable,
-    search: &str,
-    against: &[String],
-    saved: &[String],
-    seen: Vec<String>,
-) -> Vec<CompareEditRow> {
-    let offered = prices.offered_models(seen.iter().map(String::as_str));
-    let mut ids: BTreeSet<String> = offered.clone();
-    ids.extend(against.iter().cloned());
-    ids.extend(saved.iter().cloned());
-    let needle = search.to_lowercase();
-    ids.into_iter()
+const ALL_GROUP: &str = "All";
+
+pub(super) struct EditQuery<'a> {
+    pub(super) prices: &'a magic_island_pricing::PriceTable,
+    pub(super) search: &'a str,
+    pub(super) group: Option<&'a str>,
+    pub(super) against: &'a [String],
+    pub(super) saved: &'a [String],
+    pub(super) seen: &'a [String],
+}
+
+impl<'a> EditQuery<'a> {
+    fn offered_ids(&self) -> BTreeSet<String> {
+        let mut ids: BTreeSet<String> = self
+            .prices
+            .offered_models(self.seen.iter().map(String::as_str));
+        ids.extend(self.against.iter().cloned());
+        ids.extend(self.saved.iter().cloned());
+        ids
+    }
+}
+
+pub(super) fn provider_groups(query: &EditQuery) -> Vec<SharedString> {
+    let groups: BTreeSet<String> = query
+        .offered_ids()
+        .iter()
+        .map(|id| provider_group(query.prices, id))
+        .collect();
+    let mut result = vec![SharedString::from(ALL_GROUP)];
+    result.extend(groups.into_iter().map(SharedString::from));
+    result
+}
+
+pub(super) fn edit_rows(query: &EditQuery) -> Vec<CompareEditRow> {
+    let needle = query.search.to_lowercase();
+    query
+        .offered_ids()
+        .into_iter()
         .filter(|id| needle.is_empty() || id.to_lowercase().contains(&needle))
+        .filter(|id| {
+            query
+                .group
+                .is_none_or(|group| provider_group(query.prices, id) == group)
+        })
         .map(|id| CompareEditRow {
             model: SharedString::from(id.as_str()),
-            checked: against.contains(&id),
-            priced: prices.has_price(&id),
+            checked: query.against.contains(&id),
+            priced: query.prices.has_price(&id),
         })
         .collect()
 }

@@ -371,3 +371,60 @@ fn the_edit_list_offers_a_seen_model_priced_by_its_family() {
         "the Prices dropdown offers it, Edit… does not"
     );
 }
+
+#[test]
+fn the_edit_panel_closes_and_leaves_the_set_untouched() {
+    let harness = Harness::new(Some(vec!["a".to_string()]));
+    harness.panel.toggle_edit(&harness.window);
+    let state = harness.window.global::<CompareState>();
+    assert!(state.get_editing(), "Edit… opens the panel");
+    harness.panel.toggle_edit(&harness.window);
+    assert!(!state.get_editing(), "Done closes the panel");
+    assert_eq!(
+        harness.handle.lock().unwrap().against,
+        vec!["a".to_string()],
+        "closing does not change the set"
+    );
+    harness.panel.toggle_edit(&harness.window);
+    assert!(state.get_editing(), "Edit… opens it again");
+}
+
+#[test]
+fn a_provider_group_filters_rows_and_combines_with_search() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness.panel.toggle_edit(&harness.window);
+    let state = harness.window.global::<CompareState>();
+    let groups = state.get_provider_groups();
+    let claude = (0..groups.row_count())
+        .position(|index| groups.row_data(index).expect("a group") == "claude")
+        .expect("the built-in table has a claude group");
+    harness
+        .panel
+        .choose_provider_group(&harness.window, claude as i32);
+    let table = PriceTable::embedded();
+    let rows = state.get_edit_rows();
+    assert!(rows.row_count() > 0);
+    for index in 0..rows.row_count() {
+        let row = rows.row_data(index).expect("a row");
+        assert_eq!(
+            magic_island_pricing::provider_group(&table, &row.model),
+            "claude",
+            "{}",
+            row.model
+        );
+    }
+    state.set_search("opus".into());
+    harness.panel.refresh_search(&harness.window);
+    let rows = state.get_edit_rows();
+    assert!(rows.row_count() > 0, "opus is in the claude group");
+    for index in 0..rows.row_count() {
+        let row = rows.row_data(index).expect("a row");
+        assert!(row.model.to_lowercase().contains("opus"), "{}", row.model);
+        assert_eq!(
+            magic_island_pricing::provider_group(&table, &row.model),
+            "claude",
+            "{}",
+            row.model
+        );
+    }
+}

@@ -15,6 +15,7 @@ use crate::usage_window::PERIODS;
 use crate::{AppPage, AppWindow, CompareState};
 use magic_island_protocol::DataEvent;
 
+mod edit;
 mod view;
 
 fn state(window: &AppWindow) -> CompareState<'_> {
@@ -174,6 +175,18 @@ impl ComparePanel {
                 for_search.refresh_search(&window);
             }
         });
+        let for_group = Rc::clone(self);
+        state(window).on_provider_group_chosen(move |index| {
+            if let Some(window) = for_group.window() {
+                for_group.choose_provider_group(&window, index);
+            }
+        });
+        let for_chip_area = Rc::clone(self);
+        state(window).on_chip_area_resized(move || {
+            if let Some(window) = for_chip_area.window() {
+                for_chip_area.rechunk_chips(&window);
+            }
+        });
         let for_hover = Rc::clone(self);
         state(window).on_hovered_at(move |x| {
             let Some(window) = for_hover.window() else {
@@ -261,106 +274,12 @@ impl ComparePanel {
         self.commit(window, against);
     }
 
-    fn toggle_edit(&self, window: &AppWindow) {
-        let editing = !state(window).get_editing();
-        state(window).set_editing(editing);
-        if editing {
-            self.refresh_edit(window);
+    fn rechunk_chips(&self, window: &AppWindow) {
+        let report = self.handle.lock().unwrap().report.clone();
+        if let Some(report) = report {
+            let colours = view::colours(window, &report);
+            view::set_chip_rows(window, &report, &colours);
         }
-    }
-
-    fn set_checked(&self, window: &AppWindow, index: i32, on: bool) {
-        let Some(model) = self.edit_model(window, index) else {
-            return;
-        };
-        let against = {
-            let mut shared = self.handle.lock().unwrap();
-            if on {
-                if !shared.against.contains(&model) {
-                    shared.against.push(model);
-                }
-            } else {
-                shared.against.retain(|x| *x != model);
-            }
-            shared.against.clone()
-        };
-        self.commit(window, against);
-    }
-
-    fn only(&self, window: &AppWindow, index: i32) {
-        let Some(model) = self.edit_model(window, index) else {
-            return;
-        };
-        self.commit(window, vec![model]);
-    }
-
-    fn edit_all(&self, window: &AppWindow) {
-        let against = {
-            let shared = self.handle.lock().unwrap();
-            shared
-                .prices
-                .offered_models(seen_models(shared.report.as_ref()))
-                .into_iter()
-                .collect()
-        };
-        self.commit(window, against);
-    }
-
-    fn edit_none(&self, window: &AppWindow) {
-        self.commit(window, Vec::new());
-    }
-
-    fn edit_used(&self, window: &AppWindow) {
-        let against = {
-            let shared = self.handle.lock().unwrap();
-            shared
-                .report
-                .as_ref()
-                .map(|report| report.used_recently.clone())
-                .unwrap_or_default()
-        };
-        self.commit(window, against);
-    }
-
-    fn refresh_search(&self, window: &AppWindow) {
-        let search = state(window).get_search().to_string();
-        self.handle.lock().unwrap().search = search;
-        self.refresh_edit(window);
-    }
-
-    fn edit_model(&self, window: &AppWindow, index: i32) -> Option<String> {
-        let row = state(window)
-            .get_edit_rows()
-            .row_data(usize::try_from(index).ok()?)?;
-        Some(row.model.to_string())
-    }
-
-    fn commit(&self, window: &AppWindow, against: Vec<String>) {
-        {
-            let mut shared = self.handle.lock().unwrap();
-            shared.against = against.clone();
-            shared.saved = Some(against.clone());
-        }
-        self.settings.borrow_mut().compare_against = Some(against.clone());
-        if let Some(path) = self.settings_file.as_deref() {
-            let _ = magic_island_store::save_compare_against(path, &against);
-        }
-        self.refresh_edit(window);
-        self.request(window);
-    }
-
-    fn refresh_edit(&self, window: &AppWindow) {
-        let rows = {
-            let shared = self.handle.lock().unwrap();
-            view::edit_rows(
-                &shared.prices,
-                &shared.search,
-                &shared.against,
-                shared.saved.as_deref().unwrap_or_default(),
-                seen_models(shared.report.as_ref()),
-            )
-        };
-        state(window).set_edit_rows(model(rows));
     }
 
     fn hover(&self, window: &AppWindow, share: f64) {

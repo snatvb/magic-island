@@ -203,6 +203,18 @@ pub fn format_price(value: f64) -> String {
         .to_string()
 }
 
+pub fn provider_group(table: &PriceTable, model_id: &str) -> String {
+    match model_id.split_once('/') {
+        Some((head, _)) => head.to_string(),
+        None => table
+            .builtin_file(model_id)
+            .map(str::to_string)
+            .unwrap_or_else(|| OTHER_GROUP.to_string()),
+    }
+}
+
+pub const OTHER_GROUP: &str = "other";
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PriceLookup {
     Priced {
@@ -239,6 +251,7 @@ pub struct PriceTable {
     families: BTreeMap<String, String>,
     free: Vec<String>,
     overrides: BTreeMap<String, PriceOverride>,
+    origin: BTreeMap<String, String>,
 }
 
 enum Resolved<'a> {
@@ -261,7 +274,12 @@ impl PriceTable {
             families: file.families,
             free: file.free,
             overrides: BTreeMap::new(),
+            origin: BTreeMap::new(),
         })
+    }
+
+    pub fn builtin_file(&self, model_id: &str) -> Option<&str> {
+        self.origin.get(model_id).map(String::as_str)
     }
 
     pub fn set_overrides(&mut self, overrides: BTreeMap<String, PriceOverride>) {

@@ -323,3 +323,19 @@ fn cost_of_tokens_reads_the_built_in_table_only() {
         );
     }
 }
+
+#[test]
+fn provider_group_takes_the_slash_head_then_the_price_file_then_other() {
+    let table = PriceTable::embedded();
+    let cases = [
+        ("opencode/claude-haiku-5-5", "opencode"),
+        ("openrouter/meta/x", "openrouter"),
+        ("basalt-pc/qwen4-35b-a3b", "basalt-pc"),
+        ("claude-opus-5-5", "claude"),
+        ("gpt-6.2-sol", "openai"),
+        ("mystery-model", "other"),
+    ];
+    for (id, group) in cases {
+        assert_eq!(provider_group(&table, id), group, "{id}");
+    }
+}

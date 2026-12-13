@@ -186,9 +186,10 @@ pub mod curve {
     pub fn outline(run: &[(f64, f64)], view: ChartView) -> Outline {
         let (x, y) = run[0];
         if run.len() == 1 {
-            let centre = x.clamp(LONE_POINT_HALF_WIDTH, view.width - LONE_POINT_HALF_WIDTH);
-            let left = centre - LONE_POINT_HALF_WIDTH;
-            let right = centre + LONE_POINT_HALF_WIDTH;
+            let half = LONE_POINT_HALF_WIDTH.min(view.width / 2.0);
+            let centre = x.clamp(half, view.width - half);
+            let left = centre - half;
+            let right = centre + half;
             return Outline {
                 commands: format!("M{left:.1},{y:.1} L{right:.1},{y:.1}"),
                 left,
@@ -241,5 +242,33 @@ pub mod curve {
         tangents[0] = (3.0 * secant(0) - tangents[1]) / 2.0;
         tangents[last] = (3.0 * secant(last - 1) - tangents[last - 1]) / 2.0;
         tangents
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ChartView, curve};
+
+    #[test]
+    fn a_lone_point_never_panics_and_spans_a_narrow_view() {
+        let cases = [
+            (0.0, 0.0, 0.0),
+            (4.0, 0.0, 4.0),
+            (8.0, 0.0, 8.0),
+            (15.0, 0.0, 15.0),
+            (16.0, 0.0, 16.0),
+            (100.0, 42.0, 58.0),
+        ];
+        for (width, left, right) in cases {
+            let outline = curve::outline(
+                &[(width / 2.0, 10.0)],
+                ChartView {
+                    width,
+                    height: 150.0,
+                },
+            );
+            assert_eq!(outline.left, left, "width {width}");
+            assert_eq!(outline.right, right, "width {width}");
+        }
     }
 }

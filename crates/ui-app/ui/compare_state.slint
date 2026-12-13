@@ -59,7 +59,10 @@ export global CompareState {
     in property <[string]> model-options;
     in property <bool> editing: false;
     in property <[CompareEditRow]> edit-rows;
+    in property <[string]> provider-groups;
+    in-out property <int> provider-group-index: 0;
     in property <string> empty;
+    in property <float> chip-area-width: 400;
     callback period-chosen(int);
     callback model-chosen(int);
     callback chip-removed(string);
@@ -70,7 +73,9 @@ export global CompareState {
     callback edit-none();
     callback edit-used();
     callback search-changed();
+    callback provider-group-chosen(int);
     callback hovered-at(float);
     callback hover-ended();
+    callback chip-area-resized();
     pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
 }
