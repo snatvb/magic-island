@@ -1,4 +1,5 @@
 mod agents;
+mod compare;
 mod limits;
 mod loop_files;
 mod reports;
@@ -286,6 +287,7 @@ pub(super) fn spawn_loop(
                 let _ = snapshots.send(snapshot);
             },
             |_| {},
+            |_| {},
         );
     });
     (events, snapshots_rx, handle)
@@ -344,6 +346,7 @@ fn spawned_source(root: &TempRoot, instant: &str) -> (Sender<DataEvent>, Receive
         move |snapshot| {
             let _ = snapshots.send(snapshot);
         },
+        |_| {},
         |_| {},
     )
     .expect("the data thread starts");
@@ -1196,6 +1199,7 @@ fn the_data_thread_is_named_data() {
             let _ = snapshots.send(snapshot);
         },
         |_| {},
+        |_| {},
     )
     .expect("the data thread starts");
 
@@ -1253,6 +1257,7 @@ fn a_usage_request_answers_with_a_report_for_that_period() {
             move |report| {
                 let _ = reports.send(report);
             },
+            |_| {},
         )
     });
 
@@ -1291,6 +1296,7 @@ fn a_period_switch_while_one_is_in_flight_delivers_only_the_latest() {
             move |report| {
                 let _ = reports.send(report);
             },
+            |_| {},
         )
     });
 
@@ -1330,6 +1336,7 @@ pub(super) fn spawn_usage_loop(
             move |report| {
                 let _ = reports.send(report);
             },
+            |_| {},
         )
     });
     (events, reports_rx, snapshots_rx, handle)
@@ -1577,6 +1584,7 @@ fn maintenance_keeps_a_session_inside_the_seven_days() {
             },
             |_| {},
             |_| {},
+            |_| {},
         )
     });
 
@@ -1610,6 +1618,7 @@ fn spawn_loop_counting(
             move |snapshot| {
                 let _ = snapshots.send(snapshot);
             },
+            |_| {},
             |_| {},
         )
     });

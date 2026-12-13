@@ -17,9 +17,12 @@ use chrono::NaiveDate;
 use chrono::{DateTime, TimeZone, Utc};
 
 use magic_island_domain::agent::{Agent, AgentError, AgentSpec};
+use magic_island_domain::compare::CompareQuery;
 use magic_island_domain::limits::LimitWindow;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::{Provider, Session};
+use magic_island_island::buckets::usage_buckets;
+use magic_island_island::compare::{CompareReport, compare_report, used_recently};
 use magic_island_island::usage::{UsageReport, usage_report};
 #[cfg(test)]
 use magic_island_ledger::LedgerDay;
@@ -248,6 +251,55 @@ impl<Tz: TimeZone> DataSource<Tz> {
             );
         }
         report.complete &= !report.ledger.recounting;
+        report
+    }
+
+    pub fn compare_report(&self, query: &CompareQuery) -> CompareReport {
+        let now = (self.clock)();
+        let empty = Ledger::new(self.prices.tiers(), Vec::new());
+        let ledger = self.ledger.as_ref().unwrap_or(&empty);
+        let memory = Memory {
+            since: self
+                .memory_since
+                .unwrap_or_else(|| self.memory_window_start()),
+            whole: self.memory_whole(),
+        };
+        let dates = self.provisional_dates(ledger, memory, now);
+        let merged = self.with_provisional_days(ledger, &dates);
+        let sessions: Vec<&Session> = self.sessions().collect();
+        let buckets = usage_buckets(
+            query.period,
+            &sessions,
+            &merged,
+            &self.prices,
+            memory,
+            now,
+            &self.tz,
+        );
+        let month = usage_buckets(
+            UsagePeriod::Days30,
+            &sessions,
+            &merged,
+            &self.prices,
+            memory,
+            now,
+            &self.tz,
+        );
+        let recently = used_recently(&month, &self.prices);
+        let mut report = compare_report(buckets, &self.prices, query, &recently, &self.tz);
+        if let Some(stored) = self.ledger.as_ref() {
+            let progress = ledger_progress(
+                LedgerFacts {
+                    ledger: stored,
+                    provisional: &dates,
+                    memory_since: memory.since,
+                    loading: self.backfill_running,
+                },
+                query.period.window(now, &self.tz),
+                &self.tz,
+            );
+            report.complete &= !progress.recounting;
+        }
         report
     }
 }

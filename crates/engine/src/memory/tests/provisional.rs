@@ -386,6 +386,7 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
             move |report| {
                 let _ = reports.send(report);
             },
+            |_| {},
         );
     });
     events

@@ -9,6 +9,7 @@ use notify::Watcher;
 use magic_island_domain::agent::{ChangeFilter, ChangeKind, WatchSpec};
 use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
+use magic_island_island::compare::CompareReport;
 use magic_island_island::usage::UsageReport;
 
 use super::*;
@@ -158,6 +159,7 @@ fn run_data_thread<Tz>(
     timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot),
     on_usage: impl FnMut(UsageReport),
+    on_compare: impl FnMut(CompareReport),
 ) where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
@@ -171,6 +173,7 @@ fn run_data_thread<Tz>(
         move |source| watches.refresh(source),
         on_snapshot,
         on_usage,
+        on_compare,
     );
 }
 
@@ -179,6 +182,7 @@ pub fn spawn_data_thread_with<Tz>(
     timings: LoopTimings,
     on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
     on_usage: impl FnMut(UsageReport) + Send + 'static,
+    on_compare: impl FnMut(CompareReport) + Send + 'static,
 ) -> io::Result<Sender<DataEvent>>
 where
     Tz: TimeZone + Send + 'static,
@@ -196,6 +200,7 @@ where
                 timings,
                 on_snapshot,
                 on_usage,
+                on_compare,
             );
         })?;
     Ok(sender)
@@ -205,12 +210,19 @@ pub fn spawn_data_thread<Tz>(
     source: DataSource<Tz>,
     on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
     on_usage: impl FnMut(UsageReport) + Send + 'static,
+    on_compare: impl FnMut(CompareReport) + Send + 'static,
 ) -> io::Result<Sender<DataEvent>>
 where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
 {
-    spawn_data_thread_with(source, LoopTimings::default(), on_snapshot, on_usage)
+    spawn_data_thread_with(
+        source,
+        LoopTimings::default(),
+        on_snapshot,
+        on_usage,
+        on_compare,
+    )
 }
 
 #[cfg(test)]

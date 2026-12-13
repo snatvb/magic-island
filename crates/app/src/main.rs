@@ -143,6 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 usage_window::deliver(&usage_for_data, report);
             });
         },
+        move |_compare| {},
     )?;
 
     let island_link = IslandLink {
