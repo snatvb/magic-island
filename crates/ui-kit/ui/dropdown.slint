@@ -91,11 +91,18 @@ export component Dropdown inherits Rectangle {
 
     popup := PopupWindow {
         x: 0;
-        y: root.height;
+        y: root.height + 4px;
         width: max(200px, root.width);
-        height: root.popup-height;
+        height: root.searchable ? min(matched-rows.preferred-height + root.list-top + 4px, root.popup-height) : root.popup-height;
         close-policy: close-on-click-outside;
         forward-focus: keys;
+
+        matched-rows := VerticalLayout {
+            visible: false;
+            for option in root.searchable ? root.options : [] : Rectangle {
+                height: root.matches(option) ? root.row-height : 0px;
+            }
+        }
 
         keys := FocusScope {
             width: 100%;
