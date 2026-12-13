@@ -6,15 +6,21 @@ export component Dropdown inherits Rectangle {
     in property <[string]> options;
     in property <int> selected;
     in property <bool> preview-fonts: false;
+    in property <bool> searchable: false;
     callback chosen(int);
 
     out property <string> shown-text: root.selected >= 0 && root.selected < root.options.length ? root.options[root.selected] : "";
     out property <bool> open: popup.is-open;
     out property <int> first-visible-row: round(-root.list-y / root.row-height);
 
+    private property <string> query: "";
+    private property <string> search-text: "";
+    private property <int> focus-request: 0;
     private property <length> row-height: 28px;
-    private property <length> popup-height: min(root.options.length * root.row-height + 8px, 280px);
-    private property <length> list-height: root.popup-height - 8px;
+    private property <length> search-height: root.searchable ? 36px : 0px;
+    private property <length> list-top: 4px + root.search-height;
+    private property <length> popup-height: min(root.options.length * root.row-height + 8px + root.search-height, 280px);
+    private property <length> list-height: root.popup-height - root.list-top - 4px;
     private property <length> max-scroll: max(0px, root.options.length * root.row-height - root.list-height);
     private property <length> list-y: 0px;
 
@@ -27,9 +33,20 @@ export component Dropdown inherits Rectangle {
             : Theme.fill;
     animate background { duration: Theme.press-time; easing: ease-out; }
 
+    function matches(option: string) -> bool {
+        root.query.is-empty
+            || option.to-lowercase().replace-all(root.query, "").character-count
+                != option.to-lowercase().character-count
+    }
+
     function show-popup() {
-        root.list-y = -min(max(0px, root.selected * root.row-height), root.max-scroll);
+        root.search-text = "";
+        root.query = "";
+        root.list-y = root.searchable
+            ? 0px
+            : -min(max(0px, root.selected * root.row-height), root.max-scroll);
         popup.show();
+        root.focus-request += 1;
     }
 
     function pick(index: int) {
@@ -81,6 +98,9 @@ export component Dropdown inherits Rectangle {
         forward-focus: keys;
 
         keys := FocusScope {
+            width: 100%;
+            height: 100%;
+
             key-pressed(event) => {
                 if event.text == Key.Escape {
                     popup.close();
@@ -90,20 +110,62 @@ export component Dropdown inherits Rectangle {
             }
 
             Rectangle {
+                width: 100%;
+                height: 100%;
                 background: Theme.card;
                 border-radius: 10px;
                 border-width: 1px;
                 border-color: Theme.separator;
 
-                list := ListView {
+                search := Rectangle {
+                    visible: root.searchable;
                     x: 4px;
                     y: 4px;
                     width: parent.width - 8px;
-                    height: parent.height - 8px;
+                    height: 28px;
+                    border-radius: 6px;
+                    background: search-input.has-focus ? Theme.separator : Theme.fill;
+                    property <int> mirror: root.focus-request;
+                    changed mirror => {
+                        if root.searchable {
+                            search-input.focus();
+                        }
+                    }
+
+                    search-input := TextInput {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        font-size: 13px;
+                        color: Theme.label;
+                        vertical-alignment: center;
+                        text <=> root.search-text;
+                        edited => {
+                            root.query = root.search-text.to-lowercase();
+                        }
+                    }
+
+                    if search-input.text.is-empty : Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: "Search";
+                        color: Theme.tertiary;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                list := ListView {
+                    x: 4px;
+                    y: root.list-top;
+                    width: parent.width - 8px;
+                    height: parent.height - root.list-top - 4px;
                     content-y <=> root.list-y;
 
                     for option[index] in root.options : Rectangle {
-                        height: root.row-height;
+                        height: root.matches(option) ? root.row-height : 0px;
+                        clip: true;
                         width: list.width;
                         border-radius: 6px;
                         background: row-touch.pressed
@@ -159,6 +221,7 @@ export component DropdownProbe inherits Window {
     background: Theme.ground;
     in property <[string]> options;
     in property <int> selected;
+    in property <bool> searchable: false;
     callback chosen(int);
     out property <bool> open: dropdown.open;
     out property <string> shown-text: dropdown.shown-text;
@@ -170,6 +233,7 @@ export component DropdownProbe inherits Window {
         width: 240px;
         options: root.options;
         selected: root.selected;
+        searchable: root.searchable;
         chosen(index) => {
             root.chosen(index);
         }
