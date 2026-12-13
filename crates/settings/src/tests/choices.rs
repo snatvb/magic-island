@@ -315,8 +315,8 @@ fn every_outer_ring_choice_round_trips_as_a_lowercase_word() {
 }
 
 #[test]
-fn the_time_mark_defaults_to_on_and_round_trips_as_a_lowercase_word() {
-    assert_eq!(Settings::default().time_mark, TimeMark::On);
+fn the_time_mark_defaults_to_tint_and_round_trips_as_a_lowercase_word() {
+    assert_eq!(Settings::default().time_mark, TimeMark::Tint);
     for (word, mark) in [
         ("off", TimeMark::Off),
         ("tint", TimeMark::Tint),
@@ -333,11 +333,11 @@ fn the_time_mark_defaults_to_on_and_round_trips_as_a_lowercase_word() {
 }
 
 #[test]
-fn an_off_time_mark_survives_the_file_and_an_unknown_word_reads_on() {
+fn an_off_time_mark_survives_the_file_and_an_unknown_word_reads_tint() {
     let saved = Settings::from_toml("session_filters = []\ntime_mark = \"off\"\n").unwrap();
     assert_eq!(saved.time_mark, TimeMark::Off);
     let broken = Settings::from_toml("session_filters = []\ntime_mark = \"banana\"\n").unwrap();
-    assert_eq!(broken.time_mark, TimeMark::On);
+    assert_eq!(broken.time_mark, TimeMark::Tint);
 }
 
 #[test]
