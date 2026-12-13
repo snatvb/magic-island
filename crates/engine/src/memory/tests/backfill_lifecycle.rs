@@ -41,10 +41,10 @@ fn a_dead_backfill_does_not_keep_the_loop_polling() {
             memory_since: memory_floor(now, &Utc),
         });
     source.backfill_running = true;
-    let (events, _snapshots, handle) = spawn_loop(source, LoopTimings::default());
-    std::thread::sleep(Duration::from_millis(300));
+    let (events, _snapshots, handle, time) = spawn_loop(source, LoopTimings::default());
+    time.run_in_steps(Duration::from_millis(300), BACKFILL_POLL);
     let before = calls.load(Ordering::SeqCst);
-    std::thread::sleep(Duration::from_secs(2));
+    time.run_in_steps(Duration::from_secs(2), BACKFILL_POLL);
     let wakes = calls.load(Ordering::SeqCst) - before;
     drop(events);
     handle.join().expect("the loop ends");
@@ -70,7 +70,7 @@ fn idle_maintenance_does_not_rewrite_the_ledger() {
     let _ = fs::remove_file(&path);
     for _ in 0..5 {
         source.maintain_ledger();
-        source.start_ledger_backfill();
+        source.start_ledger_backfill(Instant::now());
     }
     assert!(
         !path.exists(),
@@ -142,11 +142,11 @@ fn two_starts_run_one_backfill() {
     source.cold_scan().expect("the scan succeeds");
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
-    source.start_ledger_backfill();
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
+    source.start_ledger_backfill(Instant::now());
     receive_thread_backfill(&mut source, &rx);
     assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     assert!(!source.backfill_running, "a second backfill started");
     assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
 }
@@ -174,7 +174,7 @@ fn finishing_a_backfill_reports_whether_it_stored_a_new_day() {
 fn backfill_stop_noted(source: &mut DataSource<Utc>) -> bool {
     let deadline = Instant::now() + Duration::from_secs(1);
     while Instant::now() < deadline {
-        if source.note_backfill_stopped() {
+        if source.note_backfill_stopped(Instant::now()) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -212,23 +212,30 @@ fn a_finished_backfill_thread_stops_the_polling_and_waits_an_hour() {
     );
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     assert!(
         rx.recv_timeout(Duration::from_millis(300)).is_err() && !source.backfill_running,
         "a backfill restarted before the hour"
     );
     source.backfill_running = true;
-    source.backfill_join = Some(std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_millis(400));
+    let (release, gate) = mpsc::channel::<()>();
+    source.backfill_join = Some(std::thread::spawn(move || {
+        let _ = gate.recv();
     }));
     assert!(
-        !source.note_backfill_stopped(),
+        !source.note_backfill_stopped(Instant::now()),
         "a live thread counted as dead"
     );
-    let (events, _snapshots, handle) = spawn_loop(source, LoopTimings::default());
-    std::thread::sleep(Duration::from_millis(900));
+    let (events, _snapshots, handle, time) = spawn_loop(source, LoopTimings::default());
+    time.run_in_steps(Duration::from_millis(400), BACKFILL_POLL);
+    drop(release);
+    time.keep_pace_until(BACKFILL_POLL, || {
+        time.waits()
+            .last()
+            .is_some_and(|wait| *wait > BACKFILL_POLL)
+    });
     let before = calls.load(Ordering::SeqCst);
-    std::thread::sleep(Duration::from_secs(2));
+    time.run_in_steps(Duration::from_secs(2), BACKFILL_POLL);
     let wakes = calls.load(Ordering::SeqCst) - before;
     drop(events);
     handle.join().expect("the loop ends");
@@ -260,7 +267,7 @@ fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
             memory_since: memory_floor(now, &Utc),
         });
     source.cold_scan().expect("the scan succeeds");
-    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    let (events, reports_rx, _snapshots, handle, time) = spawn_usage_loop(source);
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days7))
         .unwrap();
@@ -281,13 +288,11 @@ fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
     assert!(!second.complete);
 
     drop(release);
-    let third = reports_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the stored day brings a second monthly report");
+    let third = time.keep_pace_until_received(&reports_rx, BACKFILL_POLL);
     assert_eq!(third.period, UsagePeriod::Days30);
     assert!(third.complete, "the stored day completes the month");
     assert!(within(third.usd, 4.0), "{}", third.usd);
-    expect_no_report(&reports_rx, Duration::from_millis(500));
+    expect_no_report_for(&reports_rx, &time, Duration::from_millis(500));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -317,14 +322,14 @@ fn a_day_is_saved_before_the_backfill_ends_and_is_not_planned_again() {
     source.cold_scan().expect("the scan succeeds");
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     let first = rx.recv_timeout(Duration::from_secs(5)).expect("a backfill");
     let BackfillMessage::Day { date, .. } = &first else {
         panic!("the first message is not a day: {first:?}");
     };
     let saved_date = *date;
     assert_eq!(saved_date, missing[1], "the newest day comes first");
-    source.receive_backfill(first);
+    source.receive_backfill(first, Instant::now());
     let saved = Ledger::from_json(&fs::read_to_string(&path).expect("the day is saved"))
         .expect("the saved ledger parses");
     assert!(
@@ -369,11 +374,14 @@ fn a_day_counted_before_a_recount_is_ignored_and_its_end_does_not_hold_the_next_
     let generation = source.backfill_generation;
     source.recount_ledger();
     let (start, end) = day_bounds(far_day(), &Utc);
-    source.receive_backfill(BackfillMessage::Day {
-        generation,
-        date: far_day(),
-        day: LedgerDay::empty(start, end),
-    });
+    source.receive_backfill(
+        BackfillMessage::Day {
+            generation,
+            date: far_day(),
+            day: LedgerDay::empty(start, end),
+        },
+        Instant::now(),
+    );
     assert!(
         !source
             .ledger
@@ -381,12 +389,15 @@ fn a_day_counted_before_a_recount_is_ignored_and_its_end_does_not_hold_the_next_
             .is_some_and(|ledger| ledger.contains_day(far_day(), &Utc)),
         "a day counted before the recount was stored"
     );
-    source.receive_backfill(BackfillMessage::Done {
-        generation,
-        outcome: BackfillOutcome::Finished,
-    });
+    source.receive_backfill(
+        BackfillMessage::Done {
+            generation,
+            outcome: BackfillOutcome::Finished,
+        },
+        Instant::now(),
+    );
     assert!(!source.backfill_running);
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     assert!(
         source.backfill_running,
         "the backfill waited for the retry after a recount"
@@ -504,7 +515,7 @@ fn a_backfill_end_that_stores_no_day_redelivers_the_report_that_moved_on() {
         });
     let mut source = source;
     source.cold_scan().expect("the scan succeeds");
-    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    let (events, reports_rx, _snapshots, handle, time) = spawn_usage_loop(source);
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
@@ -516,9 +527,7 @@ fn a_backfill_end_that_stores_no_day_redelivers_the_report_that_moved_on() {
         "the missing day makes the report incomplete"
     );
     seconds.store((now + TimeDelta::days(1)).timestamp(), Ordering::SeqCst);
-    let second = reports_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the stalled backfill's end brings the moved report");
+    let second = time.keep_pace_until_received(&reports_rx, BACKFILL_POLL);
     assert!(!second.complete);
     assert_ne!(second, first);
     drop(events);

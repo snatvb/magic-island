@@ -74,7 +74,11 @@ pub fn render_last_window_to_buffer(width: u32, height: u32) -> Vec<slint::Rgb8P
     buffer
 }
 
-pub fn finish_animations() {
-    crate::offscreen::set_virtual_time(crate::offscreen::now() + Duration::from_secs(1));
+pub fn advance_time(by: Duration) {
+    crate::offscreen::set_virtual_time(crate::offscreen::now() + by);
     slint::platform::update_timers_and_animations();
+}
+
+pub fn finish_animations() {
+    advance_time(Duration::from_secs(1));
 }

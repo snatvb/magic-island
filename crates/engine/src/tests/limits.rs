@@ -130,7 +130,8 @@ fn replacing_limits_with_an_empty_list_empties_the_snapshot() {
 fn a_limits_event_delivers_a_ring() {
     let root = TempRoot::new("loop-limits");
     let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
-    let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) =
+        spawn_loop(root.source(clock), loop_timings(50, 10_000));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(initial.rings, LimitRings::default());
 
@@ -140,6 +141,7 @@ fn a_limits_event_delivers_a_ring() {
             windows: vec![five_hour_used(60.0)],
         })
         .unwrap();
+    time.run_for(Duration::from_millis(50));
 
     let updated = next_snapshot(&snapshots, Duration::from_secs(2));
     let fuller = updated.rings.fuller.as_ref().expect("fuller ring");
@@ -160,7 +162,8 @@ fn a_limits_event_delivers_a_ring() {
 fn two_limits_events_in_one_window_keep_only_the_last() {
     let root = TempRoot::new("loop-limits-batch");
     let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
-    let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(600, 10_000));
+    let (events, snapshots, handle, time) =
+        spawn_loop(root.source(clock), loop_timings(600, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
     events
@@ -175,10 +178,12 @@ fn two_limits_events_in_one_window_keep_only_the_last() {
             windows: vec![five_hour_used(70.0)],
         })
         .unwrap();
+    time.run_for(Duration::from_millis(600));
 
     let batched = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(ring_used(&batched).unwrap_or_default(), 70.0));
-    expect_no_snapshot(&snapshots, Duration::from_millis(500));
+    time.run_for(Duration::from_millis(500));
+    expect_no_snapshot(&snapshots, &time);
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -190,7 +195,7 @@ fn a_file_event_and_a_limits_event_in_one_window_share_one_snapshot() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(600, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(600, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
     let file = root.path.join("p/s1.jsonl");
@@ -205,11 +210,13 @@ fn a_file_event_and_a_limits_event_in_one_window_share_one_snapshot() {
             windows: vec![five_hour_used(60.0)],
         })
         .unwrap();
+    time.run_for(Duration::from_millis(600));
 
     let batched = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(batched.today_usd, 4.0), "{:?}", batched.today_usd);
     assert!(within(ring_used(&batched).unwrap_or_default(), 60.0));
-    expect_no_snapshot(&snapshots, Duration::from_millis(500));
+    time.run_for(Duration::from_millis(500));
+    expect_no_snapshot(&snapshots, &time);
     drop(events);
     handle.join().expect("the loop thread ends");
 }

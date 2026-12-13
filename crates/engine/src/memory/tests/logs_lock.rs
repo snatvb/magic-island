@@ -118,7 +118,7 @@ fn the_backfill_counts_a_filtered_folders_money() {
     source.cold_scan().expect("the scan succeeds");
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     receive_thread_backfill(&mut source, &rx);
     let month = source.snapshot().month_usd;
     assert!(

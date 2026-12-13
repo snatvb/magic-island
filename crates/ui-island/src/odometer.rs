@@ -168,8 +168,7 @@ mod tests {
     const SETTLED: Duration = Duration::from_millis(560);
 
     fn settle(probe: &OdometerProbe) {
-        std::thread::sleep(SETTLED);
-        slint::platform::update_timers_and_animations();
+        magic_island_ui_kit::test_platform::advance_time(SETTLED);
         render(probe);
     }
 
@@ -304,8 +303,7 @@ mod tests {
         let before = cell_region(&probe, 2);
         assert!(before.iter().any(|value| *value > 0));
         model.update("998");
-        std::thread::sleep(MID_FRAME);
-        slint::platform::update_timers_and_animations();
+        magic_island_ui_kit::test_platform::advance_time(MID_FRAME);
         let rolling = cell_region(&probe, 2);
         settle(&probe);
         let landed = cell_region(&probe, 2);
@@ -324,8 +322,7 @@ mod tests {
         let second = cell_region(&probe, 1);
         assert!(first.iter().any(|value| *value > 0));
         model.update("998");
-        std::thread::sleep(MID_FRAME);
-        slint::platform::update_timers_and_animations();
+        magic_island_ui_kit::test_platform::advance_time(MID_FRAME);
         assert_eq!(cell_region(&probe, 0), first);
         assert_eq!(cell_region(&probe, 1), second);
         settle(&probe);
@@ -341,8 +338,7 @@ mod tests {
         probe.set_glyphs(model.glyphs());
         let first = cell_region(&probe, 2);
         assert!(first.iter().any(|value| *value > 0));
-        std::thread::sleep(SETTLED);
-        slint::platform::update_timers_and_animations();
+        magic_island_ui_kit::test_platform::advance_time(SETTLED);
         assert_eq!(cell_region(&probe, 2), first);
     }
 

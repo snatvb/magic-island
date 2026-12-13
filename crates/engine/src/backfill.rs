@@ -315,16 +315,22 @@ pub(super) fn land_backfill_days_from<Tz: TimeZone>(
 ) -> bool {
     let mut added = false;
     for (date, day) in days {
-        added |= source.receive_backfill(BackfillMessage::Day {
-            generation,
-            date,
-            day,
-        });
+        added |= source.receive_backfill(
+            BackfillMessage::Day {
+                generation,
+                date,
+                day,
+            },
+            std::time::Instant::now(),
+        );
     }
-    source.receive_backfill(BackfillMessage::Done {
-        generation,
-        outcome: BackfillOutcome::Finished,
-    });
+    source.receive_backfill(
+        BackfillMessage::Done {
+            generation,
+            outcome: BackfillOutcome::Finished,
+        },
+        std::time::Instant::now(),
+    );
     added
 }
 
@@ -339,7 +345,7 @@ pub(super) fn receive_thread_backfill<Tz: TimeZone>(
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("a backfill");
         let done = message.is_done();
-        added |= source.receive_backfill(message);
+        added |= source.receive_backfill(message, std::time::Instant::now());
         if done {
             return added;
         }

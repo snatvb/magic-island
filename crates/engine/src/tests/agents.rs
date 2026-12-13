@@ -5,7 +5,6 @@ use magic_island_domain::agent::{
 };
 use magic_island_domain::session::Session;
 use std::sync::Mutex;
-use std::thread;
 
 type Calls = Arc<Mutex<Vec<(Provider, Vec<PathBuf>)>>>;
 
@@ -137,7 +136,7 @@ fn a_change_reads_only_the_agent_of_its_provider_once_per_batch() {
         fake(Provider::Claude, false, true, &calls),
         fake(Provider::OpenCode, true, true, &calls),
     ]);
-    let (events, _snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, _snapshots, handle, _time) = spawn_loop(source, loop_timings(20, 60_000));
     events
         .send(DataEvent::Changed {
             provider: Provider::Claude,
@@ -168,7 +167,7 @@ fn a_refresh_reads_every_agent_without_paths() {
         fake(Provider::Claude, false, true, &calls),
         fake(Provider::OpenCode, true, true, &calls),
     ]);
-    let (events, _snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, _snapshots, handle, _time) = spawn_loop(source, loop_timings(20, 60_000));
     events.send(DataEvent::Refresh).unwrap();
     drop(events);
     handle.join().expect("the loop thread ends");
@@ -188,14 +187,14 @@ fn a_changed_polling_agent_is_not_read_by_the_timer_while_nothing_runs() {
         fake(Provider::Claude, false, true, &calls),
         fake(Provider::OpenCode, true, false, &calls),
     ]);
-    let (events, _snapshots, handle) = spawn_loop(source, poll_timings(10));
+    let (events, _snapshots, handle, time) = spawn_loop(source, poll_timings(10));
     events
         .send(DataEvent::Changed {
             provider: Provider::Claude,
             paths: vec![PathBuf::from("a.jsonl")],
         })
         .unwrap();
-    thread::sleep(Duration::from_millis(100));
+    time.run_in_steps(Duration::from_millis(100), Duration::from_millis(10));
     let seen = recorded(&calls);
     drop(events);
     handle.join().expect("the loop thread ends");

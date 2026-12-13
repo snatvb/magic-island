@@ -169,6 +169,7 @@ fn run_data_thread<Tz>(
     run_loop(
         source,
         events,
+        RealTime,
         timings,
         move |source| watches.refresh(source),
         on_snapshot,

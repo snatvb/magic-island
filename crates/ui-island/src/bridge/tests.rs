@@ -922,8 +922,7 @@ const REST_ISLAND_WIDTH: f32 = 207.0;
 const REST_SPEED_SLOT: f32 = 58.0;
 
 fn settle_island() {
-    std::thread::sleep(SETTLE);
-    slint::platform::update_timers_and_animations();
+    magic_island_ui_kit::test_platform::advance_time(SETTLE);
     magic_island_ui_kit::test_platform::render_last_window(ISLAND_W, ISLAND_H);
 }
 
@@ -992,8 +991,7 @@ fn the_collapsed_amount_rolls_its_changed_digit_and_holds_its_width() {
     let width_before = island.get_island_width();
     assert!(right_before.iter().any(|byte| *byte > 0));
     odometers.show_collapsed(&island, &amount_view("9998"));
-    std::thread::sleep(MID_ROLL);
-    slint::platform::update_timers_and_animations();
+    magic_island_ui_kit::test_platform::advance_time(MID_ROLL);
     let rolling = amount_cell(&island, 3);
     let width_mid = island.get_island_width();
     settle_island();
@@ -1076,8 +1074,7 @@ fn a_row_keeps_its_odometer_across_snapshots_and_a_new_row_shows_without_rolling
         RowOptions::default(),
     ));
     odometers.show_expanded(&island, &again);
-    std::thread::sleep(MID_ROLL);
-    slint::platform::update_timers_and_animations();
+    magic_island_ui_kit::test_platform::advance_time(MID_ROLL);
     let band_rolling = row_cost_band(&island, 0);
     let extra_rolling = row_cost_band(&island, 1);
     settle_island();

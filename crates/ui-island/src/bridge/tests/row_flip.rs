@@ -95,8 +95,7 @@ fn hover_row_at(island: &IslandWindow, y: f32) {
 }
 
 fn mid_roll() {
-    std::thread::sleep(MID_ROLL);
-    slint::platform::update_timers_and_animations();
+    magic_island_ui_kit::test_platform::advance_time(MID_ROLL);
 }
 
 #[test]

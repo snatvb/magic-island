@@ -329,17 +329,10 @@ fn retiered_ledger_file(root: &TempRoot) -> PathBuf {
 #[cfg(unix)]
 fn saved_with_current_tiers(path: &Path) -> bool {
     let tiers = PriceTable::embedded().tiers();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
-        let saved = fs::read_to_string(path)
-            .ok()
-            .and_then(|text| Ledger::from_json(&text).ok());
-        if saved.is_some_and(|ledger| ledger.fits(&tiers, &[])) {
-            return true;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    false
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| Ledger::from_json(&text).ok())
+        .is_some_and(|ledger| ledger.fits(&tiers, &[]))
 }
 
 #[cfg(unix)]
@@ -373,14 +366,18 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
 
     let (events, receiver) = std::sync::mpsc::channel();
     let (reports, reports_rx) = std::sync::mpsc::channel();
+    let time = crate::loop_time::ManualTime::new();
+    let loop_time = time.clone();
+    let timings = LoopTimings {
+        idle_rebuild: std::time::Duration::from_millis(100),
+        ..LoopTimings::default()
+    };
     let handle = std::thread::spawn(move || {
         run_loop(
             source,
             receiver,
-            LoopTimings {
-                idle_rebuild: std::time::Duration::from_millis(100),
-                ..LoopTimings::default()
-            },
+            loop_time,
+            timings,
             |_| {},
             |_| {},
             move |report| {
@@ -392,6 +389,7 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
+    time.run_for(timings.batch);
     let first = reports_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the first report arrives");
@@ -401,10 +399,9 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
     );
 
     set_mode(&near, 0o644);
-    assert!(
-        saved_with_current_tiers(&ledger_path),
-        "maintenance settles the recount and saves the ledger"
-    );
+    time.keep_pace_until(timings.idle_rebuild, || {
+        saved_with_current_tiers(&ledger_path)
+    });
     let settled = reports_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("the settled recount reaches the open window");
