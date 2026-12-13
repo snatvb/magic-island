@@ -31,6 +31,20 @@ fn builtin_models_lists_the_exact_table_ids_sorted() {
 }
 
 #[test]
+fn priced_models_lists_table_and_saved_ids_that_resolve_to_a_price() {
+    let mut table = PriceTable::from_json(
+        r#"{"models":{"paid":{"input":1.0,"output":2.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{},"free":["<synthetic>"]}"#,
+    )
+    .expect("valid price table");
+    let mut overrides = flat("custom", 3.0);
+    overrides.extend(linked("follows", "paid"));
+    overrides.extend(linked("broken", "missing"));
+    overrides.extend(linked("loop", "loop"));
+    table.set_overrides(overrides);
+    assert_eq!(table.priced_models(), ["custom", "follows", "paid"]);
+}
+
+#[test]
 fn a_linked_model_looks_up_as_an_override() {
     let mut table = PriceTable::embedded();
     table.set_overrides(linked("a", "claude-opus-5-5"));
