@@ -232,7 +232,7 @@ export component ComparePage inherits Rectangle {
                     for chip[chip-in-row] in row.chips : Chip {
                         chip: chip;
                         removed => {
-                            CompareState.chip-removed(index, chip-in-row);
+                            CompareState.chip-removed(chip.model);
                         }
                     }
                     if index == CompareState.chip-rows.length - 1 : LinkText {
@@ -268,15 +268,15 @@ export component ComparePage inherits Rectangle {
                 width: scroll.visible-width - root.margin;
                 alignment: start;
                 spacing: 14px;
-                if CompareState.loading : Rectangle {
+                if CompareState.loading && !CompareState.report-shown : Rectangle {
                     height: 120px;
                 }
-                if !CompareState.loading && CompareState.empty != "" : Text {
+                if CompareState.empty != "" : Text {
                     text: CompareState.empty;
                     color: Theme.secondary;
                     font-size: 14px;
                 }
-                if !CompareState.loading && CompareState.empty == "" : Rectangle {
+                if CompareState.empty == "" && CompareState.report-shown : Rectangle {
                     height: body.preferred-height;
                     body := VerticalLayout {
                         width: content-col.width;

@@ -39,7 +39,7 @@ export global CompareState {
     in-out property <int> model-index: 0;
     in-out property <string> search;
     in property <bool> loading: true;
-    in property <string> total;
+    in property <bool> report-shown: false;
     in property <[CompareChipRow]> chip-rows;
     in property <[CompareBar]> bars;
     in property <string> note;
@@ -62,7 +62,7 @@ export global CompareState {
     in property <string> empty;
     callback period-chosen(int);
     callback model-chosen(int);
-    callback chip-removed(int, int);
+    callback chip-removed(string);
     callback edit-toggled();
     callback edit-checked(int, bool);
     callback edit-only(int);

@@ -124,11 +124,11 @@ impl ComparePanel {
             for_model.choose_model(&window, index);
         });
         let for_chip = Rc::clone(self);
-        state(window).on_chip_removed(move |row, chip| {
+        state(window).on_chip_removed(move |model| {
             let Some(window) = for_chip.window() else {
                 return;
             };
-            for_chip.remove_chip(&window, row, chip);
+            for_chip.remove_chip(&window, &model);
         });
         let for_edit = Rc::clone(self);
         state(window).on_edit_toggled(move || {
@@ -252,27 +252,13 @@ impl ComparePanel {
         self.request(window);
     }
 
-    fn remove_chip(&self, window: &AppWindow, row: i32, chip: i32) {
-        let Some(chip) = usize::try_from(chip).ok() else {
-            return;
-        };
-        let index = chip + self.flat_chip_index(window, row);
+    fn remove_chip(&self, window: &AppWindow, model: &str) {
         let against = {
             let mut shared = self.handle.lock().unwrap();
-            if index < shared.against.len() {
-                shared.against.remove(index);
-            }
+            shared.against.retain(|x| x != model);
             shared.against.clone()
         };
         self.commit(window, against);
-    }
-
-    fn flat_chip_index(&self, window: &AppWindow, row: i32) -> usize {
-        let rows = state(window).get_chip_rows();
-        (0..row.max(0))
-            .filter_map(|r| rows.row_data(usize::try_from(r).ok()?))
-            .map(|row| row.chips.row_count())
-            .sum()
     }
 
     fn toggle_edit(&self, window: &AppWindow) {
@@ -311,7 +297,11 @@ impl ComparePanel {
     fn edit_all(&self, window: &AppWindow) {
         let against = {
             let shared = self.handle.lock().unwrap();
-            shared.prices.priced_models()
+            shared
+                .prices
+                .offered_models(seen_models(shared.report.as_ref()))
+                .into_iter()
+                .collect()
         };
         self.commit(window, against);
     }
@@ -351,6 +341,7 @@ impl ComparePanel {
             shared.against = against.clone();
             shared.saved = Some(against.clone());
         }
+        self.settings.borrow_mut().compare_against = Some(against.clone());
         if let Some(path) = self.settings_file.as_deref() {
             let _ = magic_island_store::save_compare_against(path, &against);
         }
@@ -366,6 +357,7 @@ impl ComparePanel {
                 &shared.search,
                 &shared.against,
                 shared.saved.as_deref().unwrap_or_default(),
+                seen_models(shared.report.as_ref()),
             )
         };
         state(window).set_edit_rows(model(rows));
@@ -429,10 +421,38 @@ pub fn deliver(handle: &CompareHandle, report: CompareReport) {
     if model_gone {
         shared.model = None;
         state(&window).set_model_index(0);
+        let query = CompareQuery {
+            period: report.query.period,
+            model: None,
+            against: shared.against.clone(),
+        };
+        drop(shared);
+        send_query(handle, &window, query);
+        return;
     }
+    let model_index = shared
+        .model
+        .as_deref()
+        .and_then(|model| shared.used.iter().position(|id| id == model))
+        .map_or(0, |position| position + 1);
+    state(&window).set_model_index(i32::try_from(model_index).unwrap_or_default());
     state(&window).set_loading(false);
     state(&window).set_hovered(false);
+    state(&window).set_report_shown(true);
     view::render(&window, &report);
+}
+
+fn seen_models(report: Option<&CompareReport>) -> Vec<String> {
+    report
+        .map(|report| {
+            report
+                .used
+                .iter()
+                .map(|(id, _)| id.clone())
+                .chain(report.used_recently.iter().cloned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn price_table(settings: &Settings) -> PriceTable {

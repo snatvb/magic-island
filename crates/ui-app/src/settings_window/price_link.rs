@@ -135,7 +135,7 @@ impl SettingsPanel {
     pub(super) fn refresh_options(&self) {
         let sources = self.row_sources();
         let mut rows = self.rows.borrow_mut();
-        refresh_based_options(&mut rows, &self.table, &sources.resolving);
+        refresh_based_options(&mut rows, &sources.resolving);
         let count = rows.len();
         drop(rows);
         for index in 0..count {
@@ -167,7 +167,7 @@ impl SettingsPanel {
                 row.tier_threshold = tier_threshold;
             }
         }
-        refresh_based_options(&mut rows, &self.table, &sources.resolving);
+        refresh_based_options(&mut rows, &sources.resolving);
         let count = rows.len();
         drop(rows);
         for index in 0..count {

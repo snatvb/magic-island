@@ -31,9 +31,9 @@ fn builtin_models_lists_the_exact_table_ids_sorted() {
 }
 
 #[test]
-fn priced_models_lists_table_and_saved_ids_that_resolve_to_a_price() {
+fn offered_models_lists_builtin_and_seen_ids_that_resolve_to_a_price() {
     let mut table = PriceTable::from_json(
-        r#"{"models":{"paid":{"input":1.0,"output":2.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{},"free":["<synthetic>"]}"#,
+        r#"{"models":{"paid":{"input":1.0,"output":2.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{"paid":"paid"},"free":["<synthetic>"]}"#,
     )
     .expect("valid price table");
     let mut overrides = flat("custom", 3.0);
@@ -41,7 +41,21 @@ fn priced_models_lists_table_and_saved_ids_that_resolve_to_a_price() {
     overrides.extend(linked("broken", "missing"));
     overrides.extend(linked("loop", "loop"));
     table.set_overrides(overrides);
-    assert_eq!(table.priced_models(), ["custom", "follows", "paid"]);
+    let seen = [
+        "custom",
+        "follows",
+        "broken",
+        "loop",
+        "paid-20261101",
+        "<synthetic>",
+    ];
+    assert_eq!(
+        table
+            .offered_models(seen)
+            .into_iter()
+            .collect::<Vec<String>>(),
+        ["custom", "follows", "paid", "paid-20261101"]
+    );
 }
 
 #[test]

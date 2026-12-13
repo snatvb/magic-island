@@ -152,6 +152,8 @@ pub const MAX_PRICE: f64 = 10_000.0;
 
 pub const DEFAULT_TIER_THRESHOLD: u64 = 200_000;
 
+pub const SYNTHETIC: &str = "<synthetic>";
+
 pub fn parse_threshold(text: &str) -> Result<u64, PriceInputError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {

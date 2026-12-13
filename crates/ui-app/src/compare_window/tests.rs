@@ -93,6 +93,10 @@ fn model(id: &str, usd: Option<f64>, diff: Option<i64>) -> CompareModel {
     }
 }
 
+fn used(ids: &[(&str, f64)]) -> Vec<(String, f64)> {
+    ids.iter().map(|(id, usd)| (id.to_string(), *usd)).collect()
+}
+
 #[test]
 fn the_view_maps_a_report_to_bars_chips_and_a_total() {
     let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
@@ -103,18 +107,17 @@ fn the_view_maps_a_report_to_bars_chips_and_a_total() {
         report.models = vec![model("a", Some(60.0), Some(-40)), model("b", None, None)];
     });
     let state = harness.window.global::<CompareState>();
-    assert_eq!(state.get_total().to_string(), "≥$100.00");
     assert_eq!(state.get_empty().to_string(), "");
     let bars = state.get_bars();
     assert_eq!(bars.row_count(), 3);
     let actual = bars.row_data(0).expect("the actual bar");
     assert_eq!(actual.label.to_string(), "Actual");
-    assert_eq!(actual.amount.to_string(), "$100.00");
+    assert_eq!(actual.amount.to_string(), "≥$100.00");
     assert_eq!(actual.diff.to_string(), "");
     assert!(actual.priced);
     let as_a = bars.row_data(1).expect("the as-a bar");
     assert_eq!(as_a.label.to_string(), "as a");
-    assert_eq!(as_a.amount.to_string(), "$60.00");
+    assert_eq!(as_a.amount.to_string(), "≥$60.00");
     assert_eq!(as_a.diff.to_string(), "−40%");
     assert!(as_a.priced);
     let as_b = bars.row_data(2).expect("the as-b bar");
@@ -141,7 +144,7 @@ fn set_actions_change_the_set_save_it_and_request_once() {
     let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
     harness.sent();
 
-    harness.panel.remove_chip(&harness.window, 0, 0);
+    harness.panel.remove_chip(&harness.window, "a");
     assert_eq!(
         harness.handle.lock().unwrap().against,
         vec!["b".to_string()]
@@ -161,7 +164,10 @@ fn set_actions_change_the_set_save_it_and_request_once() {
     harness.panel.edit_all(&harness.window);
     assert_eq!(
         harness.handle.lock().unwrap().against,
-        PriceTable::embedded().priced_models()
+        PriceTable::embedded()
+            .offered_models(Vec::<String>::new())
+            .into_iter()
+            .collect::<Vec<String>>()
     );
     assert_eq!(harness.sent().len(), 1);
 }
@@ -257,4 +263,111 @@ fn compare_from_usage_opens_the_page_with_the_model_and_period() {
     let last = sent.last().expect("a request was sent");
     assert_eq!(last.model.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(last.period, UsagePeriod::Days7);
+}
+
+#[test]
+fn compare_from_usage_shows_the_model_in_the_dropdown() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness.window.invoke_compare_from_usage("b".into(), 1);
+    harness.deliver(|report| {
+        report.used = used(&[("a", 10.0), ("b", 5.0)]);
+    });
+    assert_eq!(harness.handle.lock().unwrap().model.as_deref(), Some("b"));
+    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 2);
+}
+
+#[test]
+fn the_dropdown_follows_the_model_after_reorder() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness.deliver(|report| {
+        report.used = used(&[("a", 10.0), ("b", 5.0)]);
+    });
+    harness.panel.choose_model(&harness.window, 2);
+    harness.deliver(|report| {
+        report.used = used(&[("a", 10.0), ("b", 5.0)]);
+    });
+    harness
+        .window
+        .global::<CompareState>()
+        .invoke_period_chosen(0);
+    harness.deliver(|report| {
+        report.used = used(&[("b", 10.0), ("a", 5.0)]);
+    });
+    assert_eq!(harness.handle.lock().unwrap().model.as_deref(), Some("b"));
+    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 1);
+}
+
+#[test]
+fn a_gone_model_requests_all_models() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness.deliver(|report| {
+        report.used = used(&[("a", 10.0), ("b", 5.0)]);
+    });
+    harness.panel.choose_model(&harness.window, 2);
+    harness.deliver(|report| {
+        report.used = used(&[("a", 10.0), ("b", 5.0)]);
+    });
+    harness
+        .window
+        .global::<CompareState>()
+        .invoke_period_chosen(0);
+    harness.sent();
+    harness.deliver(|report| {
+        report.used = used(&[("a", 10.0)]);
+        report.actual_usd = 0.0;
+    });
+    assert_eq!(harness.handle.lock().unwrap().model, None);
+    let shown = harness.handle.lock().unwrap().report.clone().unwrap();
+    let sent = harness.sent();
+    assert!(
+        shown.query.model.is_none() || sent.iter().any(|q| q.model.is_none()),
+        "label says All models, shown report is for {:?}, sent {:?}",
+        shown.query.model,
+        sent
+    );
+}
+
+#[test]
+fn a_second_chip_click_before_the_report_removes_the_clicked_model() {
+    let ids = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+    let harness = Harness::new(Some(ids));
+    harness.deliver(|report| {
+        report.used = used(&[("a", 1.0)]);
+        report.models = vec![
+            model("a", Some(1.0), None),
+            model("b", Some(1.0), None),
+            model("c", Some(1.0), None),
+        ];
+    });
+    harness.panel.remove_chip(&harness.window, "a");
+    harness.panel.remove_chip(&harness.window, "b");
+    assert_eq!(
+        harness.handle.lock().unwrap().against,
+        vec!["c".to_string()]
+    );
+}
+
+#[test]
+fn reopening_the_page_keeps_the_saved_set() {
+    let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
+    harness.panel.edit_none(&harness.window);
+    assert_eq!(harness.saved_set(), Some(Vec::new()));
+    harness.panel.open(&harness.window);
+    assert_eq!(harness.handle.lock().unwrap().against, Vec::<String>::new());
+}
+
+#[test]
+fn the_edit_list_offers_a_seen_model_priced_by_its_family() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness.deliver(|report| {
+        report.used = used(&[("claude-opus-5-5-20261101", 1.0)]);
+    });
+    harness.panel.toggle_edit(&harness.window);
+    let rows = harness.window.global::<CompareState>().get_edit_rows();
+    assert!(
+        (0..rows.row_count()).any(|index| {
+            rows.row_data(index).expect("a row").model == "claude-opus-5-5-20261101"
+        }),
+        "the Prices dropdown offers it, Edit… does not"
+    );
 }

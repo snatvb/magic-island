@@ -22,10 +22,6 @@ const ACTUAL: &str = "Actual";
 const CUMULATIVE: &str = "Cumulative";
 
 pub(super) fn render(window: &AppWindow, report: &CompareReport) {
-    let prefix = if report.complete { "" } else { "≥" };
-    state(window).set_total(SharedString::from(
-        format!("{prefix}{}", usd(report.actual_usd)).as_str(),
-    ));
     state(window).set_note(SharedString::from(NOTE));
     let colours = colours(window, report);
     state(window).set_chip_rows(model(chip_rows(report, &colours)));
@@ -150,11 +146,13 @@ where
 }
 
 fn bars(report: &CompareReport, colours: &Colours) -> Vec<CompareBar> {
+    let prefix = if report.complete { "" } else { "≥" };
     let scale = bar_scale(report);
     let share = |value: f64| if scale > 0.0 { value / scale } else { 0.0 };
+    let amount = |value: f64| SharedString::from(format!("{prefix}{}", usd(value)).as_str());
     let mut bars = vec![CompareBar {
         label: SharedString::from(ACTUAL),
-        amount: SharedString::from(usd(report.actual_usd).as_str()),
+        amount: amount(report.actual_usd),
         diff: SharedString::default(),
         share: share(report.actual_usd) as f32,
         colour: colours.actual,
@@ -167,7 +165,7 @@ fn bars(report: &CompareReport, colours: &Colours) -> Vec<CompareBar> {
             .enumerate()
             .map(|(index, model)| CompareBar {
                 label: SharedString::from(format!("as {}", model.model).as_str()),
-                amount: SharedString::from(model.usd.map_or_else(String::new, usd).as_str()),
+                amount: model.usd.map_or_else(SharedString::default, amount),
                 diff: SharedString::from(diff_text(model.diff_percent).as_str()),
                 share: model.usd.map_or(0.0, share) as f32,
                 colour: colours.models[index],
@@ -273,9 +271,10 @@ pub(super) fn edit_rows(
     search: &str,
     against: &[String],
     saved: &[String],
+    seen: Vec<String>,
 ) -> Vec<CompareEditRow> {
-    let priced: BTreeSet<String> = prices.priced_models().into_iter().collect();
-    let mut ids: BTreeSet<String> = priced.clone();
+    let offered = prices.offered_models(seen.iter().map(String::as_str));
+    let mut ids: BTreeSet<String> = offered.clone();
     ids.extend(against.iter().cloned());
     ids.extend(saved.iter().cloned());
     let needle = search.to_lowercase();
@@ -284,7 +283,7 @@ pub(super) fn edit_rows(
         .map(|id| CompareEditRow {
             model: SharedString::from(id.as_str()),
             checked: against.contains(&id),
-            priced: priced.contains(&id),
+            priced: prices.has_price(&id),
         })
         .collect()
 }
