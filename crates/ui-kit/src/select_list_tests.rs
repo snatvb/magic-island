@@ -41,10 +41,7 @@ fn tap(window: &slint::Window, (x, y): (f32, f32)) {
 }
 
 fn row_centre_in_popup(index: usize) -> (f32, f32) {
-    (
-        POPUP_CENTRE_X,
-        FIRST_ROW_CENTRE_Y + ROW_STEP * index as f32,
-    )
+    (POPUP_CENTRE_X, FIRST_ROW_CENTRE_Y + ROW_STEP * index as f32)
 }
 
 fn recorded_choices(probe: &SelectListProbe) -> Rc<RefCell<Vec<i32>>> {

@@ -52,5 +52,8 @@ fn a_click_outside_closes_the_popover() {
     assert!(probe.get_open(), "the button did not open the popover");
 
     tap(probe.window(), OUTSIDE_POINT);
-    assert!(!probe.get_open(), "a click outside did not close the popover");
+    assert!(
+        !probe.get_open(),
+        "a click outside did not close the popover"
+    );
 }

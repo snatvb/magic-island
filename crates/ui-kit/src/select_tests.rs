@@ -34,7 +34,9 @@ fn tap(window: &slint::Window, (x, y): (f32, f32)) {
     slint::platform::update_timers_and_animations();
 }
 
-fn open_popup(probe: &SelectProbe) -> Rc<slint::platform::software_renderer::MinimalSoftwareWindow> {
+fn open_popup(
+    probe: &SelectProbe,
+) -> Rc<slint::platform::software_renderer::MinimalSoftwareWindow> {
     tap(probe.window(), CONTROL_CENTRE);
     last_window().expect("the opened popup has its own window")
 }
