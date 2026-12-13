@@ -1,6 +1,7 @@
 import { Theme, SegmentedChoice, LinkText } from "@kit/common.slint";
-import { Dropdown } from "@kit/dropdown.slint";
-import { IosInput, IosSwitch, PriceColumn } from "settings_prices.slint";
+import { Select, SelectRows, SelectItem } from "@kit/select.slint";
+import { TextField } from "@kit/text_field.slint";
+import { IosSwitch, PriceColumn } from "settings_prices.slint";
 
 export enum PriceSource {
     built-in,
@@ -166,12 +167,33 @@ export component PriceRow inherits VerticalLayout {
             spacing: 10px;
             HorizontalLayout {
                 spacing: 8px;
-                Dropdown {
+                target-sel := Select {
                     width: 240px;
-                    options: root.view.target-options;
-                    selected: root.view.target-selected;
-                    chosen(idx) => {
-                        root.target-chosen(idx);
+                    value-view << Text {
+                        text: root.view.target-text;
+                        color: Theme.label;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    rows := SelectRows {
+                        for t[i] in root.view.target-options : SelectItem {
+                            selected: i == root.view.target-selected;
+                            clicked => {
+                                root.target-chosen(i);
+                                target-sel.close();
+                            }
+                            Text {
+                                x: 8px;
+                                width: parent.width - 36px;
+                                height: parent.height;
+                                text: t;
+                                color: i == root.view.target-selected ? Theme.label : Theme.secondary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
                     }
                 }
                 Text {
@@ -279,7 +301,7 @@ export component PriceRow inherits VerticalLayout {
                             font-size: 12px;
                             vertical-alignment: center;
                         }
-                        IosInput {
+                        TextField {
                             width: 112px;
                             value: root.view.tier-threshold;
                             edited(text) => {

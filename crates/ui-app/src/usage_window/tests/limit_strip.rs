@@ -1,3 +1,4 @@
+use super::pixel_parity::{ReusedScreen, assert_same_pixels, full_render_scrolled};
 use super::*;
 use crate::UsageLimit;
 use magic_island_settings::{

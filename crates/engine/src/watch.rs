@@ -9,6 +9,7 @@ use notify::Watcher;
 use magic_island_domain::agent::{ChangeFilter, ChangeKind, WatchSpec};
 use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
+use magic_island_island::compare::CompareReport;
 use magic_island_island::usage::UsageReport;
 
 use super::*;
@@ -151,67 +152,81 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 }
 
-fn run_data_thread<Tz>(
+fn run_data_thread<Tz, M, S, U, C>(
     mut source: DataSource<Tz>,
     events: Receiver<DataEvent>,
     watcher_events: Sender<DataEvent>,
     timings: LoopTimings,
-    on_snapshot: impl FnMut(IslandSnapshot),
-    on_usage: impl FnMut(UsageReport),
+    outputs: Outputs<M, S, U, C>,
 ) where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
+    M: FnMut(&mut DataSource<Tz>),
+    S: FnMut(IslandSnapshot),
+    U: FnMut(UsageReport),
+    C: FnMut(CompareReport),
 {
     let mut watches = Watches::new(source.watch_specs(), watcher_events);
     log_line!("{}", cold_scan_message(&source.cold_scan()));
+    let Outputs {
+        mut on_maintenance,
+        on_snapshot,
+        on_usage,
+        on_compare,
+    } = outputs;
     run_loop(
         source,
         events,
         RealTime,
         timings,
-        move |source| watches.refresh(source),
-        on_snapshot,
-        on_usage,
+        Outputs {
+            on_maintenance: move |source: &mut DataSource<Tz>| {
+                watches.refresh(&mut *source);
+                on_maintenance(source);
+            },
+            on_snapshot,
+            on_usage,
+            on_compare,
+        },
     );
 }
 
-pub fn spawn_data_thread_with<Tz>(
+pub fn spawn_data_thread_with<Tz, M, S, U, C>(
     source: DataSource<Tz>,
     timings: LoopTimings,
-    on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
-    on_usage: impl FnMut(UsageReport) + Send + 'static,
+    outputs: Outputs<M, S, U, C>,
 ) -> io::Result<Sender<DataEvent>>
 where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
+    M: FnMut(&mut DataSource<Tz>) + Send + 'static,
+    S: FnMut(IslandSnapshot) + Send + 'static,
+    U: FnMut(UsageReport) + Send + 'static,
+    C: FnMut(CompareReport) + Send + 'static,
 {
     let (sender, receiver) = mpsc::channel();
     let watcher_events = sender.clone();
     std::thread::Builder::new()
         .name("data".to_string())
         .spawn(move || {
-            run_data_thread(
-                source,
-                receiver,
-                watcher_events,
-                timings,
-                on_snapshot,
-                on_usage,
-            );
+            run_data_thread(source, receiver, watcher_events, timings, outputs);
         })?;
     Ok(sender)
 }
 
-pub fn spawn_data_thread<Tz>(
+pub fn spawn_data_thread<Tz, M, S, U, C>(
     source: DataSource<Tz>,
-    on_snapshot: impl FnMut(IslandSnapshot) + Send + 'static,
-    on_usage: impl FnMut(UsageReport) + Send + 'static,
+    outputs: Outputs<M, S, U, C>,
 ) -> io::Result<Sender<DataEvent>>
 where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
+    M: FnMut(&mut DataSource<Tz>) + Send + 'static,
+    S: FnMut(IslandSnapshot) + Send + 'static,
+    U: FnMut(UsageReport) + Send + 'static,
+    C: FnMut(CompareReport) + Send + 'static,
 {
-    spawn_data_thread_with(source, LoopTimings::default(), on_snapshot, on_usage)
+    spawn_data_thread_with(source, LoopTimings::default(), outputs)
 }
 
 #[cfg(test)]

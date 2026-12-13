@@ -10,6 +10,8 @@ use magic_island_pricing::PriceTable;
 use magic_island_pricing::model_name::short_model;
 use magic_island_settings::SpeedWindows;
 
+pub mod buckets;
+pub mod compare;
 #[cfg(test)]
 mod fixtures;
 pub mod limit_alerts;

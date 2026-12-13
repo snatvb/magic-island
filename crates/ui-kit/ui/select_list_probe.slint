@@ -1,0 +1,37 @@
+import { Theme } from "common.slint";
+import { Select } from "select.slint";
+import { SelectList } from "select_list.slint";
+
+export component SelectListProbe inherits Window {
+    width: 320px;
+    height: 360px;
+    background: Theme.ground;
+    in property <[string]> options;
+    in property <int> selected;
+    callback chosen(int);
+    out property <bool> open: sel.open;
+    sel := Select {
+        x: 40px;
+        y: 20px;
+        width: 240px;
+        value-view << Text {
+            text: root.selected >= 0 && root.selected < root.options.length
+                ? root.options[root.selected]
+                : "";
+            color: Theme.label;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        list := SelectList {
+            options: root.options;
+            selected: root.selected;
+            preview-fonts: true;
+            focus-tick: sel.open-tick;
+            chosen(index) => {
+                root.chosen(index);
+                sel.close();
+            }
+        }
+    }
+}

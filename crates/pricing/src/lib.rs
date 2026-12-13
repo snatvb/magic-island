@@ -152,6 +152,8 @@ pub const MAX_PRICE: f64 = 10_000.0;
 
 pub const DEFAULT_TIER_THRESHOLD: u64 = 200_000;
 
+pub const SYNTHETIC: &str = "<synthetic>";
+
 pub fn parse_threshold(text: &str) -> Result<u64, PriceInputError> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -201,6 +203,18 @@ pub fn format_price(value: f64) -> String {
         .to_string()
 }
 
+pub fn provider_group(table: &PriceTable, model_id: &str) -> String {
+    match model_id.split_once('/') {
+        Some((head, _)) => head.to_string(),
+        None => table
+            .builtin_file(model_id)
+            .map(str::to_string)
+            .unwrap_or_else(|| OTHER_GROUP.to_string()),
+    }
+}
+
+pub const OTHER_GROUP: &str = "other";
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PriceLookup {
     Priced {
@@ -237,6 +251,7 @@ pub struct PriceTable {
     families: BTreeMap<String, String>,
     free: Vec<String>,
     overrides: BTreeMap<String, PriceOverride>,
+    origin: BTreeMap<String, String>,
 }
 
 enum Resolved<'a> {
@@ -259,7 +274,12 @@ impl PriceTable {
             families: file.families,
             free: file.free,
             overrides: BTreeMap::new(),
+            origin: BTreeMap::new(),
         })
+    }
+
+    pub fn builtin_file(&self, model_id: &str) -> Option<&str> {
+        self.origin.get(model_id).map(String::as_str)
     }
 
     pub fn set_overrides(&mut self, overrides: BTreeMap<String, PriceOverride>) {
@@ -314,6 +334,21 @@ impl PriceTable {
             Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
             _ => None,
         }
+    }
+
+    pub fn cost_as(
+        &self,
+        model_id: &str,
+        tokens: &TokenUsage,
+        speed: Speed,
+        long_context: bool,
+    ) -> Option<f64> {
+        self.resolve(model_id).cost(tokens, speed, long_context)
+    }
+
+    pub fn has_price(&self, model_id: &str) -> bool {
+        self.cost_as(model_id, &TokenUsage::default(), Speed::Standard, false)
+            .is_some()
     }
 
     pub fn cost_of_row(
@@ -424,6 +459,8 @@ fn cost_of_entry(entry: &Entry, usage: &TokenUsage, speed: Speed, long_context: 
     entry.base.tier_price(long_context).subtotal(usage) * fast
 }
 
+#[cfg(test)]
+mod cost_as_tests;
 #[cfg(test)]
 mod link_grid_tests;
 #[cfg(test)]

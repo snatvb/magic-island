@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollArea } from "@kit/scroll_area.slint";
 import { Theme, LinkText } from "@kit/common.slint";
 import { UpdateButton } from "@kit/island_update.slint";
 
@@ -108,11 +108,11 @@ export component AboutPage inherits Rectangle {
     callback install-update();
     callback check-update();
 
-    scroll := ScrollView {
+    scroll := ScrollArea {
         width: 100%;
         height: 100%;
         VerticalLayout {
-            width: scroll.visible-width;
+            width: scroll.width - scroll.gutter;
             alignment: start;
             padding-top: 40px;
             padding-bottom: 24px;

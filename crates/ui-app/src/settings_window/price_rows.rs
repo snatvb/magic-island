@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use magic_island_pricing::{ModelPrice, PriceLookup, PriceOverride, PriceTable, TokenUsage};
+use magic_island_pricing::{
+    ModelPrice, PriceLookup, PriceOverride, PriceTable, SYNTHETIC, TokenUsage,
+};
 use slint::{ModelRc, SharedString, VecModel};
 
 use super::FIELDS;
@@ -11,7 +13,6 @@ use super::price_format::{
 };
 use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
 
-const SYNTHETIC: &str = "<synthetic>";
 const NO_PRICE: &str = "—";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,7 +92,7 @@ pub fn price_rows_with_snapshot(
         .map(|model| build_row(model, overrides.get(model), &context))
         .collect();
     rows.sort_by_key(|row| !row.unpriced);
-    refresh_based_options(&mut rows, table, &resolving);
+    refresh_based_options(&mut rows, &resolving);
     rows
 }
 
@@ -282,31 +283,11 @@ pub(super) fn new_model_row(
     Ok(row)
 }
 
-pub fn refresh_based_options(rows: &mut [PriceRow], table: &PriceTable, resolving: &PriceTable) {
-    let offered = offered_models(rows, table, resolving);
+pub fn refresh_based_options(rows: &mut [PriceRow], resolving: &PriceTable) {
+    let offered = resolving.offered_models(rows.iter().map(|row| row.model.as_str()));
     for row in rows.iter_mut() {
         row.based_options = options_for(&row.model, row.source.origin(), &offered);
     }
-}
-
-fn offered_models(
-    rows: &[PriceRow],
-    table: &PriceTable,
-    resolving: &PriceTable,
-) -> BTreeSet<String> {
-    let mut offered: BTreeSet<String> = table.builtin_models().into_iter().collect();
-    for row in rows {
-        if row.model == SYNTHETIC {
-            continue;
-        }
-        if matches!(
-            resolving.lookup(&row.model, &TokenUsage::default()),
-            PriceLookup::Priced { .. }
-        ) {
-            offered.insert(row.model.clone());
-        }
-    }
-    offered
 }
 
 fn options_for(own: &str, target: Option<&str>, offered: &BTreeSet<String>) -> Vec<String> {

@@ -300,6 +300,17 @@ pub fn with_price_changes(
     toml::to_string(&table).ok()
 }
 
+pub fn with_compare_against(text: &str, against: &[String]) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    let models: Vec<toml::Value> = against
+        .iter()
+        .map(|model| toml::Value::String(model.clone()))
+        .collect();
+    table.insert("compare_against".to_string(), toml::Value::Array(models));
+    toml::to_string(&table).ok()
+}
+
 fn price_fields(price: &ModelPrice) -> [(&'static str, f64); 5] {
     [
         ("input", price.input),

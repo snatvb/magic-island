@@ -1,0 +1,67 @@
+import { ChartLayer, ChartTick, ChartTipRow } from "usage_state.slint";
+
+export struct CompareBar {
+    label: string,
+    amount: string,
+    diff: string,
+    share: float,
+    colour: color,
+    priced: bool,
+}
+
+export struct CompareEditRow {
+    model: string,
+    checked: bool,
+    priced: bool,
+}
+
+export struct CompareLine {
+    name: string,
+    colour: color,
+}
+
+export struct CompareLineRow {
+    lines: [CompareLine],
+}
+
+export global CompareState {
+    in-out property <int> period: 2;
+    in-out property <int> model-index: 0;
+    in property <string> compare-count;
+    in-out property <string> search;
+    in property <bool> loading: true;
+    in property <bool> report-shown: false;
+    in property <[CompareBar]> bars;
+    in property <string> note;
+    in property <[ChartLayer]> layers;
+    in property <[ChartTick]> ticks;
+    in property <string> chart-title;
+    in property <string> x-left;
+    in property <string> x-middle;
+    in property <float> x-middle-share: 0.5;
+    in property <string> x-right;
+    in property <[CompareLineRow]> legend-rows;
+    in property <bool> hovered;
+    in property <float> marker-share;
+    in property <string> tip-title;
+    in property <[ChartTipRow]> tip-rows;
+    in property <[string]> model-options;
+    in property <bool> editing: false;
+    in property <[CompareEditRow]> edit-rows;
+    in property <[string]> provider-groups;
+    in-out property <int> provider-group-index: 0;
+    in property <string> empty;
+    callback period-chosen(int);
+    callback model-chosen(int);
+    callback edit-toggled();
+    callback edit-checked(int, bool);
+    callback edit-only(int);
+    callback edit-all();
+    callback edit-none();
+    callback edit-used();
+    callback search-changed();
+    callback provider-group-chosen(int);
+    callback hovered-at(float);
+    callback hover-ended();
+    pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
+}

@@ -17,8 +17,17 @@ pub mod update_hub;
 pub mod window;
 
 #[cfg(test)]
+slint::include_modules!();
+
+#[cfg(test)]
 mod icons_tests;
 #[cfg(test)]
 mod limit_text_tests;
 #[cfg(test)]
+mod popover_tests;
+#[cfg(test)]
 mod ring_tests;
+#[cfg(test)]
+mod select_list_tests;
+#[cfg(test)]
+mod select_tests;

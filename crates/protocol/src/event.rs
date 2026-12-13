@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
+use magic_island_domain::compare::CompareQuery;
 use magic_island_domain::limits::LimitWindow;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
@@ -23,4 +24,5 @@ pub enum DataEvent {
     Prices(BTreeMap<String, PriceOverride>),
     ViewChanged,
     UsageRequested(UsagePeriod),
+    CompareRequested(CompareQuery),
 }

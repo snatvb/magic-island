@@ -1,6 +1,7 @@
 import { Palette } from "std-widgets.slint";
-import { Theme } from "@kit/common.slint";
+import { Theme, WindowFrame } from "@kit/common.slint";
 import { UsagePage } from "usage.slint";
+import { ComparePage } from "compare.slint";
 import { SettingsPage } from "settings.slint";
 import { PricesPage } from "prices.slint";
 import { AboutPage, AboutLink, UpdateState } from "about.slint";
@@ -12,6 +13,7 @@ import { SettingsState } from "settings_state.slint";
 
 export enum AppPage {
     usage,
+    compare,
     settings,
     prices,
     appearance,
@@ -70,8 +72,10 @@ export component AppWindow inherits Window {
 
     in-out property <AppPage> page: AppPage.usage;
     callback page-chosen(AppPage);
+    callback compare-from-usage(string, int);
     out property <[SidebarEntry]> sidebar: [
         { label: "Usage", page: AppPage.usage },
+        { label: "Compare", page: AppPage.compare },
         { label: "Settings", page: AppPage.settings },
         { label: "Prices", page: AppPage.prices },
         { label: "Appearance", page: AppPage.appearance },
@@ -141,6 +145,11 @@ export component AppWindow inherits Window {
 
     init => {
         Palette.color-scheme = ColorScheme.dark;
+        WindowFrame.width = root.width;
+    }
+
+    changed width => {
+        WindowFrame.width = root.width;
     }
 
     public function choose-page(index: int) {
@@ -174,6 +183,16 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-width;
         height: root.height;
         visible: root.page == AppPage.usage;
+        compare-chosen(model, period) => {
+            root.compare-from-usage(model, period);
+        }
+    }
+    compare-page := ComparePage {
+        x: root.sidebar-width;
+        y: 0px;
+        width: root.width - root.sidebar-width;
+        height: root.height;
+        visible: root.page == AppPage.compare;
     }
     settings-page := SettingsPage {
         x: root.sidebar-width;

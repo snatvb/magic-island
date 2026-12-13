@@ -1,7 +1,11 @@
+use std::collections::BTreeSet;
+
 use serde::de::Error as _;
 use serde::{Deserialize, Serialize, ser::SerializeMap};
 
-use super::{ModelPrice, PriceTable, Resolved, Speed, TokenUsage, cost_of_entry};
+use super::{
+    ModelPrice, PriceLookup, PriceTable, Resolved, SYNTHETIC, Speed, TokenUsage, cost_of_entry,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PriceOverride {
@@ -131,6 +135,27 @@ impl PriceTable {
 
     pub fn builtin_models(&self) -> Vec<String> {
         self.models.keys().cloned().collect()
+    }
+
+    pub fn offered_models(
+        &self,
+        seen: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> BTreeSet<String> {
+        let mut offered: BTreeSet<String> = self.models.keys().cloned().collect();
+        let seen: Vec<String> = seen.into_iter().map(|id| id.as_ref().to_string()).collect();
+        for id in seen.iter().chain(self.overrides.keys()) {
+            let id = id.as_str();
+            if id == SYNTHETIC {
+                continue;
+            }
+            if matches!(
+                self.lookup(id, &TokenUsage::default()),
+                PriceLookup::Priced { .. }
+            ) {
+                offered.insert(id.to_string());
+            }
+        }
+        offered
     }
 
     pub fn base_price(&self, model_id: &str) -> Option<ModelPrice> {

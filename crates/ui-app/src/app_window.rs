@@ -12,6 +12,7 @@ pub use crate::AppPage as Page;
 use crate::AppWindow;
 use crate::Theme;
 use crate::about;
+use crate::compare_window::ComparePanel;
 use crate::settings_window::SettingsPanel;
 use crate::usage_window::{UsagePanel, new_usage_window};
 use magic_island_protocol::BackfillUrgency;
@@ -22,9 +23,19 @@ pub static NORMAL_WINDOW: AtomicBool = AtomicBool::new(false);
 
 mod input_log;
 
+pub struct AppWindowParts {
+    pub usage: Rc<UsagePanel>,
+    pub compare: Rc<ComparePanel>,
+    pub settings: Rc<SettingsPanel>,
+    pub log_file: Option<PathBuf>,
+    pub updates: UpdateHub,
+    pub policy: Rc<dyn Fn(ActivationPolicy)>,
+}
+
 pub struct AppWindowSlot {
     window: Rc<RefCell<Option<AppWindow>>>,
     usage: Rc<UsagePanel>,
+    compare: Rc<ComparePanel>,
     settings: Rc<SettingsPanel>,
     log_file: Option<PathBuf>,
     updates: UpdateHub,
@@ -33,20 +44,15 @@ pub struct AppWindowSlot {
 }
 
 impl AppWindowSlot {
-    pub fn new(
-        usage: Rc<UsagePanel>,
-        settings: Rc<SettingsPanel>,
-        log_file: Option<PathBuf>,
-        updates: UpdateHub,
-        policy: Rc<dyn Fn(ActivationPolicy)>,
-    ) -> AppWindowSlot {
+    pub fn new(parts: AppWindowParts) -> AppWindowSlot {
         AppWindowSlot {
             window: Rc::new(RefCell::new(None)),
-            usage,
-            settings,
-            log_file,
-            updates,
-            policy,
+            usage: parts.usage,
+            compare: parts.compare,
+            settings: parts.settings,
+            log_file: parts.log_file,
+            updates: parts.updates,
+            policy: parts.policy,
             backfill_urgency: BackfillUrgency::default(),
         }
     }
@@ -78,7 +84,7 @@ impl AppWindowSlot {
         note_page(&self.backfill_urgency, Some(page));
         (self.policy)(ActivationPolicy::for_window(true));
         show_in_front(window);
-        became_visible(window, page, &self.usage, &self.settings);
+        became_visible(window, page, &self.usage, &self.compare, &self.settings);
     }
 
     pub fn opener(self: &Rc<Self>, page: Page) -> Rc<dyn Fn()> {
@@ -98,6 +104,7 @@ impl AppWindowSlot {
             }
         };
         self.usage.attach(&window);
+        self.compare.attach(&window);
         self.settings.attach(&window);
         self.settings.apply_font_to_window(&window);
         let theme = window.global::<Theme>();
@@ -118,6 +125,7 @@ impl AppWindowSlot {
     fn wire_page_chosen(&self, window: &AppWindow) {
         let weak = window.as_weak();
         let usage = Rc::clone(&self.usage);
+        let compare = Rc::clone(&self.compare);
         let settings = Rc::clone(&self.settings);
         let urgency = self.backfill_urgency.clone();
         window.on_page_chosen(move |page| {
@@ -126,7 +134,7 @@ impl AppWindowSlot {
                 return;
             };
             note_page(&urgency, Some(page));
-            became_visible(&window, page, &usage, &settings);
+            became_visible(&window, page, &usage, &compare, &settings);
         });
     }
 
@@ -157,9 +165,16 @@ fn note_page(urgency: &BackfillUrgency, page: Option<Page>) {
     urgency.set(usage_shown(page));
 }
 
-fn became_visible(window: &AppWindow, page: Page, usage: &UsagePanel, settings: &SettingsPanel) {
+fn became_visible(
+    window: &AppWindow,
+    page: Page,
+    usage: &UsagePanel,
+    compare: &ComparePanel,
+    settings: &SettingsPanel,
+) {
     match page {
         Page::Usage => usage.open(window),
+        Page::Compare => compare.open(window),
         Page::Settings | Page::Prices | Page::Labs => settings.open(),
         Page::Appearance | Page::About => {}
     }

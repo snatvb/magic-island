@@ -2706,6 +2706,7 @@ dependencies = [
  "magic-island-shared",
  "magic-island-update",
  "slint",
+ "slint-build",
 ]
 
 [[package]]

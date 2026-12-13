@@ -4,7 +4,7 @@
 extern crate magic_island_log;
 
 use magic_island_ui_app::app_window::NORMAL_WINDOW;
-use magic_island_ui_app::{app_window, main_menu, settings_window, usage_window};
+use magic_island_ui_app::{app_window, compare_window, main_menu, settings_window, usage_window};
 use magic_island_ui_island::control::IslandLink;
 use magic_island_ui_island::*;
 use magic_island_ui_kit::{palette, platform, update_hub};
@@ -16,7 +16,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use app_window::{AppWindowSlot, Page};
+use app_window::{AppWindowParts, AppWindowSlot, Page};
 use chrono::Local;
 use hover_driver::HoverDriver;
 use magic_island_engine::DataSource;
@@ -122,26 +122,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage_handle = usage_window::usage_handle();
     let usage_panel = usage_window::UsagePanel::new(usage_handle.clone());
     let usage_for_data = usage_handle.clone();
+    let compare_handle = compare_window::compare_handle();
+    let compare_panel = compare_window::ComparePanel::new(
+        compare_handle.clone(),
+        settings.clone(),
+        magic_island_store::settings_file(&options),
+    );
+    let compare_for_data = compare_handle.clone();
     let backfill_urgency = source.backfill_urgency();
     let data_events = magic_island_engine::spawn_data_thread(
         source,
-        move |snapshot| {
-            if let Ok(mut guard) = latest_for_data.lock() {
-                *guard = Some(snapshot.clone());
-            }
-            pending_for_data.store(true, Ordering::Relaxed);
-            let weak = weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) = weak.upgrade() {
-                    window.invoke_snapshot_arrived();
+        magic_island_engine::Outputs {
+            on_maintenance: |_source: &mut DataSource<Local>| {},
+            on_snapshot: move |snapshot: IslandSnapshot| {
+                if let Ok(mut guard) = latest_for_data.lock() {
+                    *guard = Some(snapshot.clone());
                 }
-            });
-        },
-        move |report| {
-            let usage_for_data = usage_for_data.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                usage_window::deliver(&usage_for_data, report);
-            });
+                pending_for_data.store(true, Ordering::Relaxed);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.invoke_snapshot_arrived();
+                    }
+                });
+            },
+            on_usage: move |report| {
+                let usage_for_data = usage_for_data.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    usage_window::deliver(&usage_for_data, report);
+                });
+            },
+            on_compare: move |report| {
+                let compare_for_data = compare_for_data.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    compare_window::deliver(&compare_for_data, report);
+                });
+            },
         },
     )?;
 
@@ -274,6 +290,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         update::attach_tray(&updates, island_tray);
     }
     usage_panel.attach_sender(data_events.clone());
+    compare_panel.attach_sender(data_events.clone());
     if real_limits_running {
         usage_panel.attach_wake(wake_sender.clone());
     }
@@ -283,13 +300,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     update::attach_island(&updates, &island);
     let app_windows = Rc::new(
-        AppWindowSlot::new(
-            Rc::clone(&usage_panel),
-            Rc::clone(&settings_panel),
-            log_path(&options),
+        AppWindowSlot::new(AppWindowParts {
+            usage: Rc::clone(&usage_panel),
+            compare: Rc::clone(&compare_panel),
+            settings: Rc::clone(&settings_panel),
+            log_file: log_path(&options),
             updates,
-            Rc::new(platform::set_activation_policy),
-        )
+            policy: Rc::new(platform::set_activation_policy),
+        })
         .with_backfill_urgency(backfill_urgency),
     );
     let open_settings = app_windows.opener(Page::Settings);

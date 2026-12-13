@@ -4,9 +4,9 @@ use super::{PriceFile, PriceTable};
 
 impl PriceTable {
     pub fn embedded() -> PriceTable {
-        let claude = parse_file(include_str!("../prices/claude.json"), "prices/claude.json");
-        let openai = parse_file(include_str!("../prices/openai.json"), "prices/openai.json");
-        merge(claude, openai)
+        let claude = parse_file(include_str!("../prices/claude.json"), "claude");
+        let openai = parse_file(include_str!("../prices/openai.json"), "openai");
+        merge(claude, "claude", openai, "openai")
     }
 }
 
@@ -14,7 +14,14 @@ fn parse_file(json: &str, name: &str) -> PriceFile {
     serde_json::from_str(json).unwrap_or_else(|error| panic!("{name} must be valid: {error}"))
 }
 
-fn merge(mut base: PriceFile, extra: PriceFile) -> PriceTable {
+fn merge(mut base: PriceFile, base_name: &str, extra: PriceFile, extra_name: &str) -> PriceTable {
+    let mut origin = BTreeMap::new();
+    for model in base.models.keys() {
+        origin.insert(model.clone(), base_name.to_string());
+    }
+    for model in extra.models.keys() {
+        origin.insert(model.clone(), extra_name.to_string());
+    }
     extend_unique("model", &mut base.models, extra.models);
     extend_unique("family", &mut base.families, extra.families);
     for model in extra.free {
@@ -29,6 +36,7 @@ fn merge(mut base: PriceFile, extra: PriceFile) -> PriceTable {
         families: base.families,
         free: base.free,
         overrides: BTreeMap::new(),
+        origin,
     }
 }
 

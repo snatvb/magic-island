@@ -1,0 +1,60 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "common.slint";
+import { AppFont } from "font.slint";
+import { SelectItem } from "select.slint";
+
+export global SelectListState {
+    in-out property <int> first-visible-row: 0;
+}
+
+export component SelectList inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    in property <bool> preview-fonts: false;
+    in property <int> focus-tick: 0;
+    callback chosen(int);
+    property <bool> pending: true;
+    property <length> scroll-y: 0px;
+    preferred-height: root.options.length * 28px;
+    vertical-stretch: 1;
+    function scroll-to-selected() {
+        root.scroll-y = -max(0px, min(root.selected * 28px, list.content-height - list.height));
+    }
+    function scroll-if-ready() {
+        if root.pending && list.content-height > list.height {
+            root.scroll-to-selected();
+            root.pending = false;
+        }
+    }
+    changed scroll-y => {
+        SelectListState.first-visible-row = round(-root.scroll-y / 28px);
+    }
+    changed focus-tick => {
+        root.scroll-if-ready();
+    }
+    list := ListView {
+        width: 100%;
+        height: 100%;
+        content-y <=> root.scroll-y;
+        changed content-height => {
+            root.scroll-if-ready();
+        }
+        for option[index] in root.options : SelectItem {
+            selected: index == root.selected;
+            clicked => {
+                root.chosen(index);
+            }
+            Text {
+                x: 8px;
+                width: parent.width - 36px;
+                height: parent.height;
+                text: option;
+                color: index == root.selected ? Theme.label : Theme.secondary;
+                font-size: 13px;
+                font-family: root.preview-fonts && index > 0 ? option : AppFont.family;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

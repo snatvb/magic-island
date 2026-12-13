@@ -1,5 +1,5 @@
-import { SegmentedChoice } from "@kit/common.slint";
-import { Dropdown } from "@kit/dropdown.slint";
+import { SegmentedChoice, Theme } from "@kit/common.slint";
+import { Select, SelectRows, SelectItem } from "@kit/select.slint";
 import { SettingsState } from "settings_state.slint";
 
 export component ChoiceSlot inherits Rectangle {
@@ -33,12 +33,35 @@ export component ChoiceDropdown inherits Rectangle {
     for choice in SettingsState.choices : Rectangle {
         width: root.width;
         height: root.height;
-        if choice.key == root.key : Dropdown {
+        if choice.key == root.key : choice-sel := Select {
             width: 100%;
-            selected: choice.selected;
-            options: choice.options;
-            chosen(index) => {
-                SettingsState.choice-changed(root.key, index);
+            value-view << Text {
+                text: choice.selected >= 0 && choice.selected < choice.options.length
+                    ? choice.options[choice.selected]
+                    : "";
+                color: Theme.label;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            rows := SelectRows {
+                for o[i] in choice.options : SelectItem {
+                    selected: i == choice.selected;
+                    clicked => {
+                        SettingsState.choice-changed(root.key, i);
+                        choice-sel.close();
+                    }
+                    Text {
+                        x: 8px;
+                        width: parent.width - 36px;
+                        height: parent.height;
+                        text: o;
+                        color: i == choice.selected ? Theme.label : Theme.secondary;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
             }
         }
     }

@@ -5,10 +5,12 @@ use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
 
+use magic_island_domain::compare::CompareQuery;
 use magic_island_domain::limits::LimitWindow;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
+use magic_island_island::compare::CompareReport;
 use magic_island_island::usage::UsageReport;
 use magic_island_pricing::PriceOverride;
 use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow};
@@ -90,6 +92,12 @@ fn remember_usage(latest: &mut Option<UsagePeriod>, event: &DataEvent) {
     }
 }
 
+fn remember_compare(latest: &mut Option<CompareQuery>, event: &DataEvent) {
+    if let DataEvent::CompareRequested(query) = event {
+        *latest = Some(query.clone());
+    }
+}
+
 struct BackfillLanding {
     received: bool,
     finished: bool,
@@ -134,6 +142,15 @@ fn deliver_usage(
     on_usage(report);
 }
 
+fn deliver_compare(
+    report: CompareReport,
+    pending: &mut Option<CompareReport>,
+    on_compare: &mut impl FnMut(CompareReport),
+) {
+    *pending = (!report.complete).then(|| report.clone());
+    on_compare(report);
+}
+
 fn redeliver_incomplete_usage<Tz: TimeZone>(
     source: &mut DataSource<Tz>,
     pending: &mut Option<UsageReport>,
@@ -145,6 +162,20 @@ fn redeliver_incomplete_usage<Tz: TimeZone>(
     let report = source.usage_report(sent.period);
     if report != *sent {
         deliver_usage(report, pending, on_usage);
+    }
+}
+
+fn redeliver_incomplete_compare<Tz: TimeZone>(
+    source: &mut DataSource<Tz>,
+    pending: &mut Option<CompareReport>,
+    on_compare: &mut impl FnMut(CompareReport),
+) {
+    let Some(sent) = pending.as_ref() else {
+        return;
+    };
+    let report = source.compare_report(&sent.query);
+    if report != *sent {
+        deliver_compare(report, pending, on_compare);
     }
 }
 
@@ -262,18 +293,33 @@ fn polling<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSource<Tz>) ->
     some_present && (running_row || polled_session_running(source))
 }
 
-pub fn run_loop<Tz>(
+pub struct Outputs<M, S, U, C> {
+    pub on_maintenance: M,
+    pub on_snapshot: S,
+    pub on_usage: U,
+    pub on_compare: C,
+}
+
+pub fn run_loop<Tz, M, S, U, C>(
     mut source: DataSource<Tz>,
     events: Receiver<DataEvent>,
     time: impl LoopTime,
     timings: LoopTimings,
-    mut on_maintenance: impl FnMut(&mut DataSource<Tz>),
-    mut on_snapshot: impl FnMut(IslandSnapshot),
-    mut on_usage: impl FnMut(UsageReport),
+    outputs: Outputs<M, S, U, C>,
 ) where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
+    M: FnMut(&mut DataSource<Tz>),
+    S: FnMut(IslandSnapshot),
+    U: FnMut(UsageReport),
+    C: FnMut(CompareReport),
 {
+    let Outputs {
+        mut on_maintenance,
+        mut on_snapshot,
+        mut on_usage,
+        mut on_compare,
+    } = outputs;
     let mut last = source.snapshot();
     on_snapshot(last.clone());
     let mut last_maintenance = time.now();
@@ -282,6 +328,7 @@ pub fn run_loop<Tz>(
     source.attach_backfill_tx(backfill_tx);
     source.start_ledger_backfill(time.now());
     let mut pending_usage: Option<UsageReport> = None;
+    let mut pending_compare: Option<CompareReport> = None;
     loop {
         let is_polling = polling(&last, &source);
         let base = if is_polling {
@@ -345,6 +392,11 @@ pub fn run_loop<Tz>(
                 }
                 if landing.changes_usage() || maintained {
                     redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
+                    redeliver_incomplete_compare(
+                        &mut source,
+                        &mut pending_compare,
+                        &mut on_compare,
+                    );
                 }
                 continue;
             }
@@ -355,10 +407,12 @@ pub fn run_loop<Tz>(
         let mut latest_limits = BTreeMap::new();
         let mut latest_prices: Option<BTreeMap<String, PriceOverride>> = None;
         let mut usage_request: Option<UsagePeriod> = None;
+        let mut compare_request: Option<CompareQuery> = None;
         remember_change(&mut changes, &first);
         remember_limits(&mut latest_limits, &first);
         remember_prices(&mut latest_prices, &first);
         remember_usage(&mut usage_request, &first);
+        remember_compare(&mut compare_request, &first);
         let mut disconnected = false;
         loop {
             let now = time.now();
@@ -371,6 +425,7 @@ pub fn run_loop<Tz>(
                     remember_limits(&mut latest_limits, &event);
                     remember_prices(&mut latest_prices, &event);
                     remember_usage(&mut usage_request, &event);
+                    remember_compare(&mut compare_request, &event);
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -413,6 +468,12 @@ pub fn run_loop<Tz>(
             deliver_usage(report, &mut pending_usage, &mut on_usage);
         } else if landing.changes_usage() || maintained {
             redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
+        }
+        if let Some(query) = compare_request {
+            let report = source.compare_report(&query);
+            deliver_compare(report, &mut pending_compare, &mut on_compare);
+        } else if landing.changes_usage() || maintained {
+            redeliver_incomplete_compare(&mut source, &mut pending_compare, &mut on_compare);
         }
         let snapshot = source.snapshot();
         log_line!("{}", update_message(count, started.elapsed()));

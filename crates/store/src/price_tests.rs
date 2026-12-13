@@ -152,3 +152,26 @@ fn save_prices_refuses_a_half_typed_file_without_touching_it() {
         tmp_files(&dir.path)
     );
 }
+
+#[test]
+fn save_compare_against_writes_the_key_and_keeps_other_keys() {
+    let dir = TempDir::new("save-compare");
+    let file = dir.write("settings.toml", "show_speed = true\n");
+    save_compare_against(&file, &["a".to_string(), "b".to_string()]).unwrap();
+    let settings = read_back(&file);
+    assert_eq!(
+        settings.compare_against,
+        Some(vec!["a".to_string(), "b".to_string()])
+    );
+    assert!(settings.show_speed);
+}
+
+#[test]
+fn save_compare_against_on_a_missing_file_writes_defaults_plus_the_key() {
+    let dir = TempDir::new("save-compare-new");
+    let file = dir.path.join("settings.toml");
+    save_compare_against(&file, &["a".to_string()]).unwrap();
+    let settings = read_back(&file);
+    assert_eq!(settings.compare_against, Some(vec!["a".to_string()]));
+    assert_eq!(settings.position, Position::default());
+}

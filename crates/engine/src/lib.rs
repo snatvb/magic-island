@@ -4,6 +4,7 @@ extern crate magic_island_log;
 pub mod sources;
 mod t3_source;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -12,19 +13,20 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-use chrono::NaiveDate;
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
 use magic_island_domain::agent::{Agent, AgentError, AgentSpec};
+use magic_island_domain::compare::CompareQuery;
 use magic_island_domain::limits::LimitWindow;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::{Provider, Session};
+use magic_island_island::buckets::{BucketScope, usage_buckets};
+use magic_island_island::compare::{CompareReport, compare_report, used_recently};
 use magic_island_island::usage::{UsageReport, usage_report};
 #[cfg(test)]
 use magic_island_ledger::LedgerDay;
 use magic_island_ledger::Memory;
-use magic_island_ledger::{Ledger, LedgerFacts, ledger_progress};
+use magic_island_ledger::{Ledger, LedgerFacts, LedgerProgress, ledger_progress};
 use magic_island_pricing::{PriceOverride, PriceTable};
 use magic_island_protocol::{BackfillUrgency, Clock, DataEvent, SpeedWindowSwitches};
 
@@ -218,6 +220,56 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     pub fn usage_report(&self, period: UsagePeriod) -> UsageReport {
+        let input = self.report_input();
+        let mut report = usage_report(
+            self.sessions(),
+            &input.merged,
+            &self.prices,
+            input.memory,
+            period,
+            input.now,
+            &self.tz,
+        );
+        let progress = self.ledger_progress(&input, period);
+        report.complete = complete_with(progress.as_ref(), report.complete);
+        report.ledger = progress.unwrap_or_default();
+        report
+    }
+
+    pub fn compare_report(&self, query: &CompareQuery) -> CompareReport {
+        let input = self.report_input();
+        let scope = BucketScope {
+            sessions: self.sessions().collect(),
+            ledger: &input.merged,
+            prices: &self.prices,
+            memory: input.memory,
+            now: input.now,
+            tz: &self.tz,
+        };
+        let buckets = usage_buckets(&scope, query.period);
+        let recently = if query.period == UsagePeriod::Days30 {
+            used_recently(&buckets, &self.prices)
+        } else {
+            used_recently(&usage_buckets(&scope, UsagePeriod::Days30), &self.prices)
+        };
+        let mut report = compare_report(buckets, &self.prices, query, &recently, &self.tz);
+        report.complete = complete_with(
+            self.ledger_progress(&input, query.period).as_ref(),
+            report.complete,
+        );
+        report
+    }
+}
+
+struct ReportInput<'a> {
+    now: DateTime<Utc>,
+    memory: Memory,
+    dates: Vec<NaiveDate>,
+    merged: Cow<'a, Ledger>,
+}
+
+impl<Tz: TimeZone> DataSource<Tz> {
+    fn report_input(&self) -> ReportInput<'_> {
         let now = (self.clock)();
         let empty = Ledger::new(self.prices.tiers(), Vec::new());
         let ledger = self.ledger.as_ref().unwrap_or(&empty);
@@ -228,30 +280,39 @@ impl<Tz: TimeZone> DataSource<Tz> {
             whole: self.memory_whole(),
         };
         let dates = self.provisional_dates(ledger, memory, now);
-        let mut report = usage_report(
-            self.sessions(),
-            &self.with_provisional_days(ledger, &dates),
-            &self.prices,
-            memory,
-            period,
+        let merged = match self.ledger.as_ref() {
+            Some(stored) => self.with_provisional_days(stored, &dates),
+            None => Cow::Owned(self.with_provisional_days(ledger, &dates).into_owned()),
+        };
+        ReportInput {
             now,
-            &self.tz,
-        );
-        if let Some(stored) = self.ledger.as_ref() {
-            report.ledger = ledger_progress(
-                LedgerFacts {
-                    ledger: stored,
-                    provisional: &dates,
-                    memory_since: memory.since,
-                    loading: self.backfill_running,
-                },
-                period.window(now, &self.tz),
-                &self.tz,
-            );
+            memory,
+            dates,
+            merged,
         }
-        report.complete &= !report.ledger.recounting;
-        report
     }
+
+    fn ledger_progress(
+        &self,
+        input: &ReportInput<'_>,
+        period: UsagePeriod,
+    ) -> Option<LedgerProgress> {
+        let stored = self.ledger.as_ref()?;
+        Some(ledger_progress(
+            LedgerFacts {
+                ledger: stored,
+                provisional: &input.dates,
+                memory_since: input.memory.since,
+                loading: self.backfill_running,
+            },
+            period.window(input.now, &self.tz),
+            &self.tz,
+        ))
+    }
+}
+
+fn complete_with(progress: Option<&LedgerProgress>, complete: bool) -> bool {
+    complete && !progress.is_some_and(|progress| progress.recounting)
 }
 
 fn drop_returned(ledger: &mut Ledger, present: &BTreeSet<Provider>) -> bool {

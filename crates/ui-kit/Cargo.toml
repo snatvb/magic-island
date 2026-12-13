@@ -21,3 +21,6 @@ test-platform = ["slint/unstable-fontique-012"]
 
 [dev-dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["unstable-fontique-012"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
