@@ -247,8 +247,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
             tz: &self.tz,
         };
         let buckets = usage_buckets(&scope, query.period);
-        let month = usage_buckets(&scope, UsagePeriod::Days30);
-        let recently = used_recently(&month, &self.prices);
+        let recently = if query.period == UsagePeriod::Days30 {
+            used_recently(&buckets, &self.prices)
+        } else {
+            used_recently(&usage_buckets(&scope, UsagePeriod::Days30), &self.prices)
+        };
         let mut report = compare_report(buckets, &self.prices, query, &recently, &self.tz);
         report.complete = complete_with(
             self.ledger_progress(&input, query.period).as_ref(),
