@@ -327,7 +327,7 @@ fn stored_ledger(prices: &PriceTable, date: NaiveDate, rows: Vec<LedgerRow>) -> 
 fn actual_equals_usage_report_across_periods() {
     let prices = compare_prices();
     let now = utc("2026-12-02T12:00:00Z");
-    let memory = holding("2026-11-01T00:00:00Z", true);
+    let memory = holding("2026-11-30T00:00:00Z", true);
     let ledger = stored_ledger(
         &prices,
         naive(2026, 12, 1),
@@ -367,6 +367,7 @@ fn actual_equals_usage_report_across_periods() {
             all.actual_usd,
             usage.usd
         );
+        assert_eq!(all.complete, usage.complete, "{period:?} complete");
         let opus = compare_report(
             usage_buckets(&scope, period),
             &prices,
