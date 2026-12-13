@@ -1,5 +1,5 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, RefreshIcon } from "@kit/common.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollArea } from "@kit/scroll_area.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
@@ -244,14 +244,10 @@ export component UsagePage inherits Rectangle {
             padding-right: root.margin;
         }
         Rectangle { height: 16px; }
-        scroll := ScrollView {
-            vertical-scrollbar-policy: ScrollBarPolicy.always-on;
+        scroll := ScrollArea {
             content-y: -UsageState.scroll-y;
-            content-height: content-col.preferred-height;
-            content-width: scroll.visible-width;
             content-col := VerticalLayout {
-                x: 0px;
-                width: scroll.visible-width - root.margin;
+                width: parent.width - root.margin;
                 alignment: start;
                 spacing: 14px;
                 body := Rectangle {

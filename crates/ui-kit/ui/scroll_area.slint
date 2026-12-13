@@ -1,0 +1,52 @@
+import { Theme } from "common.slint";
+
+export component ScrollArea inherits Rectangle {
+    in-out property <length> content-y <=> flick.content-y;
+    out property <length> content-height: inner.preferred-height;
+    out property <length> gutter: 10px;
+    private property <bool> scrolls: inner.preferred-height > root.height;
+    private property <bool> bar-shown: false;
+    vertical-stretch: 1;
+    preferred-height: 100%;
+    preferred-width: 100%;
+    changed content-y => {
+        root.bar-shown = root.content-y < 0px;
+        if root.bar-shown {
+            hide-bar.restart();
+        }
+    }
+    hide-bar := Timer {
+        interval: 900ms;
+        running: root.bar-shown;
+        triggered => {
+            root.bar-shown = false;
+        }
+    }
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        mouse-drag-pan-enabled: false;
+        inner := VerticalLayout {
+            width: parent.width - (root.scrolls ? root.gutter : 0px);
+            @children
+        }
+    }
+    if root.scrolls : Rectangle {
+        opacity: root.bar-shown ? 1 : 0;
+        x: parent.width - 5px;
+        y: 4px;
+        width: 3px;
+        height: parent.height - 8px;
+        thumb := Rectangle {
+            width: 100%;
+            height: max(
+                parent.height * (root.height / max(flick.content-height, 1px)),
+                16px
+            );
+            y: (parent.height - self.height)
+                * ((-flick.content-y) / max(flick.content-height - root.height, 1px));
+            border-radius: 1.5px;
+            background: Theme.tertiary;
+        }
+    }
+}

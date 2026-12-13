@@ -2,7 +2,7 @@ import { Theme, Spinner, SegmentedChoice, SectionHeader, LinkText } from "@kit/c
 import { Popover, Align } from "@kit/popover.slint";
 import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
-import { ScrollView } from "std-widgets.slint";
+import { ScrollArea } from "@kit/scroll_area.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { CompareState } from "compare_state.slint";
 import { BarRow, EditRow, LegendRow } from "compare_rows.slint";
@@ -218,13 +218,9 @@ export component ComparePage inherits Rectangle {
             }
         }
         Rectangle { height: 16px; }
-        scroll := ScrollView {
-            vertical-scrollbar-policy: ScrollBarPolicy.always-on;
-            content-height: content-col.preferred-height;
-            content-width: scroll.visible-width;
+        scroll := ScrollArea {
             content-col := VerticalLayout {
-                x: 0px;
-                width: scroll.visible-width - root.margin;
+                width: parent.width - root.margin;
                 alignment: start;
                 spacing: 14px;
                 if CompareState.loading && !CompareState.report-shown : Rectangle {
