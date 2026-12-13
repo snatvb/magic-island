@@ -1,4 +1,4 @@
-use crate::{AboutProbe, AppPage, AppWindow, DropdownProbe, SegmentedProbe, SwitchProbe};
+use crate::{AboutProbe, AppPage, AppWindow, SegmentedProbe, SelectProbe, SwitchProbe};
 use magic_island_ui_kit::test_platform::last_window;
 use slint::ComponentHandle;
 use slint::Rgb8Pixel;
@@ -422,9 +422,9 @@ fn a_held_update_button_loses_the_press_colour_when_it_is_disabled() {
 const FIELD_SAMPLE: (u32, u32) = (255, 44);
 const FIELD_HELD: (f32, f32) = (255.0, 44.0);
 const FIELD_TAP: (f32, f32) = (160.0, 36.0);
-const POPUP_SIZE: Size = (240, 92);
-const ROW_SAMPLE_POINT: (u32, u32) = (214, 46);
-const ROW_HELD: (f32, f32) = (214.0, 46.0);
+const POPUP_SIZE: Size = (240, 128);
+const ROW_SAMPLE_POINT: (u32, u32) = (214, 54);
+const ROW_HELD: (f32, f32) = (214.0, 54.0);
 
 fn options(count: usize) -> slint::ModelRc<slint::SharedString> {
     let labels: Vec<slint::SharedString> = (0..count)
@@ -433,17 +433,17 @@ fn options(count: usize) -> slint::ModelRc<slint::SharedString> {
     slint::ModelRc::new(slint::VecModel::from(labels))
 }
 
-fn dropdown_probe() -> DropdownProbe {
+fn select_probe() -> SelectProbe {
     magic_island_ui_kit::test_platform::install();
-    let probe = DropdownProbe::new().expect("the dropdown probe on the software platform");
+    let probe = SelectProbe::new().expect("the select probe on the software platform");
     probe.set_options(options(3));
     probe.set_selected(0);
     probe
 }
 
 #[test]
-fn the_closed_dropdown_field_walks_fill_separator_pressed_and_back() {
-    let probe = dropdown_probe();
+fn the_closed_select_field_walks_fill_separator_pressed_and_back() {
+    let probe = select_probe();
     assert_pixel(&painted((320, 360)), (320, 360), FIELD_SAMPLE, FILL);
 
     move_to(probe.window(), FIELD_HELD);
@@ -458,8 +458,8 @@ fn the_closed_dropdown_field_walks_fill_separator_pressed_and_back() {
 }
 
 #[test]
-fn a_dropdown_row_fills_on_hover_and_darkens_on_press() {
-    let probe = dropdown_probe();
+fn a_select_row_fills_on_hover_and_darkens_on_press() {
+    let probe = select_probe();
     tap(probe.window(), FIELD_TAP);
     assert!(probe.get_open(), "the popup did not open");
     let popup = last_window().expect("the popup is its own window");

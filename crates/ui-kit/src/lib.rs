@@ -20,8 +20,6 @@ pub mod window;
 slint::include_modules!();
 
 #[cfg(test)]
-mod dropdown_tests;
-#[cfg(test)]
 mod icons_tests;
 #[cfg(test)]
 mod limit_text_tests;

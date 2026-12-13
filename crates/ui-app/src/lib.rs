@@ -10,8 +10,6 @@ pub mod chart;
 mod color_picker;
 pub mod compare_window;
 #[cfg(test)]
-mod dropdown;
-#[cfg(test)]
 mod font_tests;
 #[cfg(test)]
 mod island_link_tests;

@@ -63,6 +63,30 @@ fn recorded_choices(probe: &SelectProbe) -> Rc<RefCell<Vec<i32>>> {
 }
 
 #[test]
+fn the_closed_control_shows_the_selected_option() {
+    let probe = probe();
+    probe.set_selected(1);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(probe.get_shown_text(), "banana");
+
+    probe.set_selected(2);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(probe.get_shown_text(), "cherry");
+}
+
+#[test]
+fn a_click_outside_closes_the_popup_without_choosing() {
+    let probe = probe();
+    let choices = recorded_choices(&probe);
+    open_popup(&probe);
+    assert!(probe.get_open(), "the control did not open the popup");
+
+    tap(probe.window(), (300.0, 340.0));
+    assert!(!probe.get_open(), "a click outside did not close the popup");
+    assert!(choices.borrow().is_empty(), "a click outside chose a row");
+}
+
+#[test]
 fn the_searchable_select_filters_and_maps_choices_back() {
     let probe = probe();
     let choices = recorded_choices(&probe);
