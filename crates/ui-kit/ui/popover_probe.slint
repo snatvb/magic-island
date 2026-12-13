@@ -1,0 +1,52 @@
+import { Theme } from "common.slint";
+import { Popover } from "popover.slint";
+
+export component PopoverProbe inherits Window {
+    width: 320px;
+    height: 360px;
+    background: Theme.ground;
+    out property <bool> open: popover.open;
+    button := Rectangle {
+        x: 40px;
+        y: 20px;
+        width: 120px;
+        height: 32px;
+        border-radius: 8px;
+        background: Theme.fill;
+        Text {
+            x: 12px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: "Menu";
+            color: Theme.label;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                popover.toggle();
+            }
+        }
+    }
+    popover := Popover {
+        x: button.x;
+        y: button.y;
+        width: button.width;
+        height: button.height;
+        popup-width: 200px;
+        VerticalLayout {
+            for i in 5 : Rectangle {
+                height: 28px;
+                Text {
+                    x: 8px;
+                    height: parent.height;
+                    text: "row " + i;
+                    color: Theme.label;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
