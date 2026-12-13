@@ -11,6 +11,13 @@ pub(super) fn cust(input: f64, output: f64, cr: f64, w5: f64, w1: f64) -> PriceO
     }
 }
 
+pub(super) fn cust_unset() -> PriceOverride {
+    PriceOverride::Custom {
+        price: ModelPrice::default(),
+        based_on: None,
+    }
+}
+
 pub(super) fn custb(price: ModelPrice, based: &str) -> PriceOverride {
     PriceOverride::Custom {
         price,

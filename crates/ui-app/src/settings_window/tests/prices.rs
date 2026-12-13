@@ -32,7 +32,7 @@ fn an_unknown_model_is_marked_and_starts_from_zero() {
     assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
     assert!(rows[0].unpriced);
     assert_eq!(rows[0].source, Source::BuiltIn);
-    assert_eq!(rows[0].fields, ["0"; FIELDS]);
+    assert_eq!(rows[0].fields, [""; FIELDS]);
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_model_the_agent_prices_itself_says_so_and_stays_with_the_priced_rows() {
     assert_eq!(models, ["claude-opus-5-5", "gateway/qwen3.8-flash-next"]);
     assert_eq!(rows[1].builtin, "Priced by the agent that ran it");
     assert!(!rows[1].unpriced);
-    assert_eq!(rows[1].fields, ["0"; FIELDS]);
+    assert_eq!(rows[1].fields, [""; FIELDS]);
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn a_model_added_by_hand_starts_switched_on_at_zero() {
     assert_eq!(row.model, "openrouter/qwen3.8");
     assert_eq!(row.source, Source::Custom { origin: None });
     assert!(row.unpriced);
-    assert_eq!(row.fields, ["0"; FIELDS]);
+    assert_eq!(row.fields, [""; FIELDS]);
     assert_eq!(row.builtin, "Not in the built-in table, counted as $0");
 }
 
@@ -219,12 +219,19 @@ fn a_switched_off_own_price_is_removed() {
 }
 
 #[test]
-fn a_switched_on_row_counts_empty_fields_as_zero() {
+fn a_switched_on_row_counts_empty_output_as_zero_and_empty_cache_as_unset() {
     let rows = [row_with("m", true, ["3", "", "", "", ""])];
     let collected = collect_changes(&rows, &BTreeMap::new(), &PriceTable::embedded());
     assert_eq!(
         collected.changes["m"],
-        Some(price(3.0, 0.0, 0.0, 0.0, 0.0).into())
+        Some(
+            ModelPrice {
+                input: 3.0,
+                output: 0.0,
+                ..Default::default()
+            }
+            .into()
+        )
     );
 }
 
@@ -291,7 +298,14 @@ fn a_bad_field_keeps_the_last_saved_price_and_names_the_field() {
     assert_eq!(collected.changes.keys().collect::<Vec<_>>(), vec!["a"]);
     assert_eq!(
         collected.changes["a"],
-        Some(price(1.0, 2.0, 0.0, 0.0, 0.0).into())
+        Some(
+            ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                ..Default::default()
+            }
+            .into()
+        )
     );
     assert_eq!(
         collected.errors,

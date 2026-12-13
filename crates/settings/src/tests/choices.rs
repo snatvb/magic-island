@@ -210,7 +210,11 @@ fn with_choice_index_keeps_the_keys_and_tables_this_version_does_not_know() {
     assert!(settings.show_speed);
     assert_eq!(
         settings.prices["hand-model"],
-        price(0.5, 0.0, 0.0, 0.0, 0.0).into()
+        ModelPrice {
+            input: 0.5,
+            ..Default::default()
+        }
+        .into()
     );
 }
 

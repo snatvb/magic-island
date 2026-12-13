@@ -11,7 +11,13 @@ where
     );
 }
 
-fn custom(input: f64, output: f64, cache_read: f64, w5m: f64, w1h: f64) -> PriceOverride {
+fn custom(
+    input: f64,
+    output: f64,
+    cache_read: Option<f64>,
+    w5m: Option<f64>,
+    w1h: Option<f64>,
+) -> PriceOverride {
     ModelPrice {
         input,
         output,
@@ -36,7 +42,7 @@ fn tom_states() -> Vec<TomlState> {
         TomlState {
             name: "custom",
             entry: "[prices.\"m\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 0.5\ncache_write_1h = 1.0\n",
-            loaded: Some(custom(1.0, 2.0, 0.1, 0.5, 1.0)),
+            loaded: Some(custom(1.0, 2.0, Some(0.1), Some(0.5), Some(1.0))),
             written_has: &["input = 1", "output = 2", "cache_read = 0.1"],
             written_lacks: &["based_on", "same_as", "long_context"],
         },
@@ -99,7 +105,7 @@ fn tom_states() -> Vec<TomlState> {
         TomlState {
             name: "unknown-keys",
             entry: "[prices.\"m\"]\ninput = 1.0\noutput = 0.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\nbatch_discount = 0.5\n",
-            loaded: Some(custom(1.0, 0.0, 0.0, 0.0, 0.0)),
+            loaded: Some(custom(1.0, 0.0, None, None, None)),
             written_has: &["batch_discount = 0.5", "input = 1"],
             written_lacks: &["same_as"],
         },
@@ -168,7 +174,10 @@ fn the_toml_grid_switches_an_entry_between_states() {
     let linked = "[prices.\"m\"]\nsame_as = \"x\"\n";
     let to_custom = with_price_changes(
         linked,
-        &BTreeMap::from([("m".to_string(), Some(custom(1.0, 2.0, 0.0, 0.0, 0.0)))]),
+        &BTreeMap::from([(
+            "m".to_string(),
+            Some(custom(1.0, 2.0, Some(0.0), Some(0.0), Some(0.0))),
+        )]),
     )
     .unwrap();
     check(
@@ -184,7 +193,7 @@ fn the_toml_grid_switches_an_entry_between_states() {
     let back = Settings::from_toml(&to_custom).unwrap();
     check(
         "linked to custom: reload",
-        Some(custom(1.0, 2.0, 0.0, 0.0, 0.0)),
+        Some(custom(1.0, 2.0, Some(0.0), Some(0.0), Some(0.0))),
         back.prices.get("m").cloned(),
     );
 
@@ -232,7 +241,7 @@ fn the_toml_grid_loads_an_old_file_without_origin() {
             price: ModelPrice {
                 input: 1.0,
                 output: 2.0,
-                cache_read: 0.1,
+                cache_read: Some(0.1),
                 ..ModelPrice::default()
             },
             based_on: None,

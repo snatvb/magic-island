@@ -57,7 +57,7 @@ fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
         .expect("the opus row");
     assert!(!opus.long_context);
     assert_eq!(opus.tier_threshold, "200000");
-    assert_eq!(opus.tier_fields, ["0"; FIELDS]);
+    assert_eq!(opus.tier_fields, [""; FIELDS]);
     assert_eq!(
         row_view(
             opus,
@@ -251,7 +251,7 @@ fn switching_long_context_on_saves_the_tier_with_the_default_threshold() {
         .as_deref()
         .expect("the tier is on disk");
     assert_eq!(tier.above_prompt_tokens, DEFAULT_TIER_THRESHOLD);
-    assert_eq!(tier.price, price(0.0, 0.0, 0.0, 0.0, 0.0));
+    assert_eq!(tier.price, ModelPrice::default());
     assert!(panel.views.row_data(index).unwrap().long_context);
 }
 
@@ -276,7 +276,7 @@ fn editing_the_tier_fields_saves_the_typed_threshold_and_prices() {
         .expect("the typed tier is on disk");
     assert_eq!(tier.above_prompt_tokens, 150_000);
     assert_eq!(tier.price.input, 3.0);
-    assert_eq!(tier.price.cache_write_1h, 6.0);
+    assert_eq!(tier.price.cache_write_1h, Some(6.0));
     assert_eq!(panel.status.borrow().0, "✓ Saved");
 }
 
@@ -298,7 +298,12 @@ fn switching_long_context_off_removes_the_tier_from_the_file() {
     );
     assert_eq!(
         prices_on_disk(&path)["gateway/team-model"],
-        price(1.0, 2.0, 0.0, 0.0, 0.0).into()
+        ModelPrice {
+            input: 1.0,
+            output: 2.0,
+            ..Default::default()
+        }
+        .into()
     );
 }
 

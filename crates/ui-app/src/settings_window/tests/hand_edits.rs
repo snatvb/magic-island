@@ -59,7 +59,7 @@ fn an_untouched_price_is_never_rounded_by_an_autosave() {
     assert!(on_disk.contains_key("claude-opus-5"));
     assert_eq!(
         on_disk["gemini-cheap"].as_custom().unwrap().cache_read,
-        0.01875,
+        Some(0.01875),
         "an untouched row was rewritten from its 4-decimal text"
     );
 }
@@ -216,7 +216,7 @@ fn an_untouched_field_of_an_edited_row_keeps_its_fifth_decimal() {
     assert_eq!(on_disk["gemini-cheap"].as_custom().unwrap().input, 0.08);
     assert_eq!(
         on_disk["gemini-cheap"].as_custom().unwrap().cache_read,
-        0.01875,
+        Some(0.01875),
         "only Input was edited; Cache read was rewritten from its 4-decimal text"
     );
 }
@@ -227,7 +227,7 @@ fn merged_price_keeps_an_unchanged_field_at_the_exact_base_value() {
     let fields = price_texts(&base);
     assert_ne!(fields[2], "0.01875", "the displayed text is rounded");
     let merged = merged_price(&fields, Some(&base)).unwrap();
-    assert_eq!(merged.cache_read, 0.01875);
+    assert_eq!(merged.cache_read, Some(0.01875));
     assert_eq!(merged, base);
 }
 

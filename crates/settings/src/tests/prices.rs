@@ -13,6 +13,59 @@ fn flat(value: f64) -> ModelPrice {
 }
 
 #[test]
+fn the_cache_zero_migration_runs_once_and_only_touches_zeros() {
+    let rows = [
+        (
+            "old file with forced zeros",
+            "[prices.\"m\"]\ninput = 1.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
+            ModelPrice {
+                input: 1.0,
+                ..Default::default()
+            },
+        ),
+        (
+            "a marked file keeps an explicit zero as free",
+            "cache_zero_migrated = true\n[prices.\"m\"]\ninput = 1.0\ncache_read = 0.0\ncache_write_5m = 0.0\n",
+            ModelPrice {
+                input: 1.0,
+                cache_read: Some(0.0),
+                cache_write_5m: Some(0.0),
+                ..Default::default()
+            },
+        ),
+        (
+            "a non-zero cache rate is untouched",
+            "[prices.\"m\"]\ninput = 1.0\ncache_read = 0.5\ncache_write_5m = 1.25\n",
+            ModelPrice {
+                input: 1.0,
+                cache_read: Some(0.5),
+                cache_write_5m: Some(1.25),
+                ..Default::default()
+            },
+        ),
+    ];
+    let old_text = rows[0].1;
+    for (name, text, expected) in rows {
+        let settings = Settings::from_toml(text).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            settings.prices["m"].as_custom().unwrap(),
+            &expected,
+            "{name}"
+        );
+        assert!(settings.cache_zero_migrated, "{name}: gains the marker");
+    }
+    let old = Settings::from_toml(old_text).unwrap();
+    let written = old.to_toml();
+    assert!(
+        written.contains("cache_zero_migrated = true"),
+        "MARKER: {written}"
+    );
+    assert!(!written.contains("cache_read ="), "NOCACHE: {written}");
+    let reloaded = Settings::from_toml(&written).unwrap();
+    assert_eq!(reloaded.prices["m"], old.prices["m"]);
+}
+
+#[test]
 fn with_price_changes_on_empty_text_writes_the_price() {
     let text = with_price_changes("", &one_change()).expect("empty text is valid");
     let settings = Settings::from_toml(&text).unwrap();
@@ -56,11 +109,21 @@ fn with_price_changes_keeps_models_and_values_it_was_not_asked_about() {
     let settings = Settings::from_toml(&text).unwrap();
     assert_eq!(
         settings.prices["hand-model"],
-        price(0.01875, 2.0, 0.1, 0.0, 0.0).into()
+        ModelPrice {
+            input: 0.01875,
+            output: 2.0,
+            cache_read: Some(0.1),
+            ..Default::default()
+        }
+        .into()
     );
     assert_eq!(
         settings.prices["<synthetic>"],
-        price(1.0, 0.0, 0.0, 0.0, 0.0).into()
+        ModelPrice {
+            input: 1.0,
+            ..Default::default()
+        }
+        .into()
     );
     assert_eq!(
         settings.prices["my-model"],
@@ -221,7 +284,12 @@ fn a_custom_copy_with_based_on_round_trips() {
     assert_eq!(
         settings.prices["local/qwen"],
         PriceOverride::Custom {
-            price: price(0.06, 0.36, 0.005, 0.0, 0.0),
+            price: ModelPrice {
+                input: 0.06,
+                output: 0.36,
+                cache_read: Some(0.005),
+                ..Default::default()
+            },
             based_on: Some("claude-haiku-5-5".to_string()),
         }
     );
@@ -253,7 +321,12 @@ fn an_old_file_loads_as_a_custom_price_without_origin() {
     assert_eq!(
         settings.prices["my-model"],
         PriceOverride::Custom {
-            price: price(1.0, 2.0, 0.1, 0.0, 0.0),
+            price: ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                cache_read: Some(0.1),
+                ..Default::default()
+            },
             based_on: None,
         }
     );
@@ -349,7 +422,7 @@ fn based_on_without_numbers_loads_an_all_zero_custom_price() {
     assert_eq!(
         settings.prices["m"],
         PriceOverride::Custom {
-            price: price(0.0, 0.0, 0.0, 0.0, 0.0),
+            price: ModelPrice::default(),
             based_on: Some("x".to_string()),
         }
     );

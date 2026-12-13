@@ -10,6 +10,40 @@ pub(super) fn migrate(table: &mut Table) {
     migrate_pill_speed_window(table);
     migrate_period_word_in_share_rings(table);
     migrate_ring_colors(table);
+    migrate_cache_zero(table);
+}
+
+const CACHE_KEYS: [&str; 3] = ["cache_read", "cache_write_5m", "cache_write_1h"];
+
+pub(super) fn migrate_cache_zero(table: &mut Table) {
+    if table.contains_key("cache_zero_migrated") {
+        return;
+    }
+    if let Some(Value::Table(prices)) = table.get_mut("prices") {
+        for entry in prices.iter_mut().map(|(_, value)| value) {
+            if let Value::Table(price) = entry {
+                drop_zero_cache(price);
+                if let Some(Value::Table(tier)) = price.get_mut("long_context") {
+                    drop_zero_cache(tier);
+                }
+            }
+        }
+    }
+    table.insert("cache_zero_migrated".to_string(), Value::Boolean(true));
+}
+
+fn drop_zero_cache(table: &mut Table) {
+    for key in CACHE_KEYS {
+        match table.get(key) {
+            Some(Value::Float(value)) if *value == 0.0 => {
+                table.remove(key);
+            }
+            Some(Value::Integer(value)) if *value == 0 => {
+                table.remove(key);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn migrate_ring_colors(table: &mut Table) {

@@ -42,10 +42,10 @@ fn threshold_message(error: PriceInputError) -> String {
     }
 }
 
-fn to_model_price(values: [f64; FIELDS]) -> ModelPrice {
+fn to_model_price(values: [Option<f64>; FIELDS]) -> ModelPrice {
     ModelPrice {
-        input: values[0],
-        output: values[1],
+        input: values[0].unwrap_or(0.0),
+        output: values[1].unwrap_or(0.0),
         cache_read: values[2],
         cache_write_5m: values[3],
         cache_write_1h: values[4],
@@ -53,22 +53,26 @@ fn to_model_price(values: [f64; FIELDS]) -> ModelPrice {
     }
 }
 
+const CACHE_FIRST: usize = 2;
+
 fn merge_fields(
     fields: &[String; FIELDS],
     base: Option<&ModelPrice>,
     mut bad: impl FnMut(usize, PriceInputError) -> f64,
-) -> [f64; FIELDS] {
+) -> [Option<f64>; FIELDS] {
     let base_texts = base.map(price_texts);
     let base_values = base.map(price_values);
-    let mut values = [0.0; FIELDS];
+    let mut values = [None; FIELDS];
     for (field, text) in fields.iter().enumerate() {
         let same_as_base = base_texts
             .as_ref()
             .is_some_and(|texts| texts[field] == *text);
         values[field] = if same_as_base {
-            base_values.map(|kept| kept[field]).unwrap_or(0.0)
+            base_values.and_then(|kept| kept[field])
+        } else if field >= CACHE_FIRST && text.trim().is_empty() {
+            None
         } else {
-            parse_price_input(text).unwrap_or_else(|error| bad(field, error))
+            Some(parse_price_input(text).unwrap_or_else(|error| bad(field, error)))
         };
     }
     values
@@ -94,7 +98,7 @@ pub(super) fn merged_price(
 fn merged_or_base(fields: &[String; FIELDS], base: Option<&ModelPrice>) -> ModelPrice {
     let base_values = base.map(price_values);
     let values = merge_fields(fields, base, |field, _| {
-        base_values.map(|kept| kept[field]).unwrap_or(0.0)
+        base_values.and_then(|kept| kept[field]).unwrap_or(0.0)
     });
     to_model_price(values)
 }
@@ -172,7 +176,9 @@ fn collect_custom(
             };
             match row_price(row, merge_base.as_ref()) {
                 Ok(parsed) => {
-                    let all_zero = price_values(&parsed).iter().all(|value| *value == 0.0);
+                    let all_zero = price_values(&parsed)
+                        .iter()
+                        .all(|value| value.is_none_or(|value| value == 0.0));
                     let intended = PriceOverride::Custom {
                         price: parsed,
                         based_on: origin.clone(),

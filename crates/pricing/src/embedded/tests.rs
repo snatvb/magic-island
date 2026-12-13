@@ -41,6 +41,30 @@ fn assert_unknown(table: &PriceTable, case: &Case) {
 }
 
 #[test]
+fn every_shipped_model_and_tier_sets_all_three_cache_rates() {
+    let table = PriceTable::embedded();
+    for model in table.builtin_models() {
+        let PriceLookup::Priced { price, .. } = table.builtin_lookup(&model) else {
+            panic!("{model}: a built-in model must be priced");
+        };
+        assert!(price.cache_read.is_some(), "{model}: cache_read");
+        assert!(price.cache_write_5m.is_some(), "{model}: cache_write_5m");
+        assert!(price.cache_write_1h.is_some(), "{model}: cache_write_1h");
+        if let Some(tier) = table.builtin_tier(&model) {
+            assert!(tier.price.cache_read.is_some(), "{model}: tier cache_read");
+            assert!(
+                tier.price.cache_write_5m.is_some(),
+                "{model}: tier cache_write_5m"
+            );
+            assert!(
+                tier.price.cache_write_1h.is_some(),
+                "{model}: tier cache_write_1h"
+            );
+        }
+    }
+}
+
+#[test]
 fn embedded_openai_prices() {
     let table = PriceTable::embedded();
     let cases = [

@@ -1719,9 +1719,9 @@ fn qwen_price(input: f64) -> BTreeMap<String, PriceOverride> {
     let price = ModelPrice {
         input,
         output: 0.0,
-        cache_read: 0.0,
-        cache_write_5m: 0.0,
-        cache_write_1h: 0.0,
+        cache_read: Some(0.0),
+        cache_write_5m: Some(0.0),
+        cache_write_1h: Some(0.0),
         long_context: None,
     };
     BTreeMap::from([("qwen3.8-flash-next".to_string(), price.into())])

@@ -124,10 +124,10 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.source("m", PriceSource::BuiltIn);
                 case.source("m", PriceSource::Custom);
-                case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
+                case.expect_disk("m", &cust_unset());
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_tag("m", "custom");
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
             },
         },
         Cell {
@@ -137,10 +137,10 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.source("m", PriceSource::BuiltIn);
                 case.source("m", PriceSource::Custom);
-                case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
+                case.expect_disk("m", &cust_unset());
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_tag("m", "custom");
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
             },
         },
         Cell {
@@ -160,7 +160,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("x", 0, "9");
-                case.expect_fields("m", ["9", "2", "0", "0", "0"]);
+                case.expect_fields("m", ["9", "2", "", "", ""]);
                 case.expect_line("m", "Same as x: $9 input · $2 output");
                 case.expect_disk("m", &lnk("x"));
                 case.expect_events(1);
@@ -175,7 +175,7 @@ pub(super) fn cells() -> Vec<Cell> {
                 case.settle();
                 case.expect_disk_gone("x");
                 case.expect_disk("m", &lnk("x"));
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
                 case.expect_line("m", "Same as x: no price found, counted as $0");
                 case.expect_tag("m", "= x");
                 case.expect_tone("m", TagTone::Warn);
@@ -322,7 +322,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.expect_line("m", "Same as <synthetic>: Free");
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
                 case.expect_tag("m", "= <synthetic>");
                 case.expect_tone("m", TagTone::Link);
             },
@@ -354,8 +354,8 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m", "b", "c"],
             run: |case| {
                 case.edit("c", 0, "9");
-                case.expect_fields("b", ["9", "2", "0", "0", "0"]);
-                case.expect_fields("m", ["9", "2", "0", "0", "0"]);
+                case.expect_fields("b", ["9", "2", "", "", ""]);
+                case.expect_fields("m", ["9", "2", "", "", ""]);
                 case.expect_line("m", "Same as b: $9 input · $2 output");
             },
         },
@@ -365,7 +365,17 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.edit("m", 0, "2");
-                case.expect_disk("m", &custb(price(2.0, 0.0, 0.0, 0.0, 0.0), "gone"));
+                case.expect_disk(
+                    "m",
+                    &custb(
+                        ModelPrice {
+                            input: 2.0,
+                            output: 0.0,
+                            ..Default::default()
+                        },
+                        "gone",
+                    ),
+                );
                 case.expect(
                     "gone appended",
                     Some("gone".to_string()),
@@ -379,7 +389,7 @@ pub(super) fn cells() -> Vec<Cell> {
             file: "[prices.\"m\"]\nsame_as = \"x\"\n[prices.\"x\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n\n[prices.\"x\".long_context]\nabove_prompt_tokens = 50000\ninput = 3.0\noutput = 6.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
             models: &["m"],
             run: |case| {
-                case.expect_fields("m", ["1", "2", "0", "0", "0"]);
+                case.expect_fields("m", ["1", "2", "", "", ""]);
                 case.expect("tier on", true, case.row("m").long_context);
                 case.expect(
                     "tier threshold",

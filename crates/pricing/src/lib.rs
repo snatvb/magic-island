@@ -17,9 +17,12 @@ const PER_MILLION: f64 = 1_000_000.0;
 pub struct ModelPrice {
     pub input: f64,
     pub output: f64,
-    pub cache_read: f64,
-    pub cache_write_5m: f64,
-    pub cache_write_1h: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_5m: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_1h: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub long_context: Option<Box<Tier>>,
 }
@@ -82,12 +85,16 @@ impl CacheReads {
 }
 
 impl ModelPrice {
+    fn cache_rate(&self, rate: Option<f64>) -> f64 {
+        rate.unwrap_or(self.input)
+    }
+
     fn subtotal(&self, usage: &TokenUsage) -> f64 {
         (self.input * usage.input as f64
             + self.output * usage.output as f64
-            + self.cache_read * usage.cache_read as f64
-            + self.cache_write_5m * usage.cache_write_5m as f64
-            + self.cache_write_1h * usage.cache_write_1h as f64)
+            + self.cache_rate(self.cache_read) * usage.cache_read as f64
+            + self.cache_rate(self.cache_write_5m) * usage.cache_write_5m as f64
+            + self.cache_rate(self.cache_write_1h) * usage.cache_write_1h as f64)
             / PER_MILLION
     }
 

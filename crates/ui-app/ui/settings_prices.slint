@@ -33,6 +33,7 @@ export component IosSwitch inherits Rectangle {
 export component PriceColumn inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
+    in property <string> placeholder;
     callback edited(string);
     spacing: 4px;
     alignment: start;
@@ -46,6 +47,7 @@ export component PriceColumn inherits VerticalLayout {
     }
     TextField {
         value: root.value;
+        placeholder: root.placeholder;
         edited(text) => {
             root.edited(text);
         }

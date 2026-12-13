@@ -68,7 +68,14 @@ fn a_file_written_before_the_share_period_key_still_reads_its_period() {
         settings.position.monitor,
         Some("\\\\.\\DISPLAY2".to_string())
     );
-    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0).into());
+    assert_eq!(
+        settings.prices["m"],
+        ModelPrice {
+            input: 1.0,
+            ..Default::default()
+        }
+        .into()
+    );
     for (word, period) in [
         ("today", SharePeriod::Today),
         ("week", SharePeriod::Week),

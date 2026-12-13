@@ -113,7 +113,7 @@ fn built_in_parts(model: &str, priced_by_agent: bool, context: &RowContext<'_>) 
     };
     let fields = match &lookup {
         PriceLookup::Priced { price, .. } => price_texts(price),
-        _ => ["0"; FIELDS].map(str::to_string),
+        _ => [""; FIELDS].map(str::to_string),
     };
     let builtin_tier = context.table.builtin_tier(model);
     let (tier_threshold, tier_fields) = builtin_tier
@@ -160,7 +160,7 @@ fn linked_parts(target: &str, context: &RowContext<'_>) -> Parts {
     let fields = base
         .as_ref()
         .map(price_texts)
-        .unwrap_or_else(|| ["0"; FIELDS].map(str::to_string));
+        .unwrap_or_else(|| [""; FIELDS].map(str::to_string));
     let (long_context, tier_threshold, tier_fields) = match base
         .as_ref()
         .and_then(|price| price.long_context.as_deref())
