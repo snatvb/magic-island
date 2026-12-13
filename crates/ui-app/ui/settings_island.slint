@@ -1,0 +1,224 @@
+import { Theme, SegmentedChoice } from "@kit/common.slint";
+import { ChoiceSlot, ChoiceDropdown } from "settings_choice.slint";
+
+export component IslandSettingsCard inherits Rectangle {
+    in property <int> show-speed;
+    in property <[string]> show-speed-options;
+    out property <length> outer-control-x: for-outer.absolute-position.x;
+    out property <length> outer-control-width: for-outer.width;
+    out property <length> speed-mode-control-x: for-speed-mode.absolute-position.x;
+    out property <length> speed-mode-control-width: for-speed-mode.width;
+    out property <length> island-window-control-x: for-island-window.absolute-position.x;
+    out property <length> island-window-control-width: for-island-window.width;
+    callback show-speed-changed(int);
+    background: Theme.card;
+    border-radius: 10px;
+    clip: true;
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Period of the island total and the session list";
+                color: Theme.label;
+                font-size: 14px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            ChoiceDropdown {
+                width: 240px;
+                key: "period";
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Limits from";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            ChoiceSlot {
+                width: 280px;
+                key: "limits_from";
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Show the limit rings in the collapsed island";
+                color: Theme.label;
+                font-size: 14px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            ChoiceSlot {
+                width: 280px;
+                key: "limit_ring";
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Outer ring";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            for-outer := ChoiceSlot {
+                width: 280px;
+                key: "outer_ring";
+            }
+        }
+        Text {
+            text: "Fuller: one ring for whichever limit is closer to running out.";
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Time mark";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            ChoiceSlot {
+                width: 180px;
+                key: "time_mark";
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Tokens per second";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            SegmentedChoice {
+                width: 120px;
+                selected: root.show-speed;
+                options: root.show-speed-options;
+                chosen(index) => {
+                    root.show-speed-changed(index);
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Island speed";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            for-speed-mode := ChoiceSlot {
+                width: 280px;
+                key: "island_speed_mode";
+            }
+        }
+        Text {
+            text: "Throughput: all agents' output per second. Combined: the sum of each running agent's speed.";
+            color: Theme.secondary;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-left: 0px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Island window";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            for-island-window := ChoiceSlot {
+                width: 280px;
+                key: "island_speed_window";
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Row window";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            ChoiceSlot {
+                width: 280px;
+                key: "row_speed_window";
+            }
+        }
+    }
+}

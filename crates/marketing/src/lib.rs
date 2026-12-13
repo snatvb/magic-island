@@ -3,7 +3,7 @@ use std::path::Path;
 
 use slint::platform::software_renderer::RepaintBufferType;
 
-use magic_island_ui::offscreen;
+use magic_island_ui_kit::offscreen;
 
 mod backdrop;
 mod canvas;

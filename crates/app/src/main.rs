@@ -3,8 +3,11 @@
 #[macro_use]
 extern crate magic_island_log;
 
-use magic_island_ui::app_window::NORMAL_WINDOW;
-use magic_island_ui::*;
+use magic_island_ui_app::app_window::NORMAL_WINDOW;
+use magic_island_ui_app::{app_window, main_menu, settings_window, usage_window};
+use magic_island_ui_island::control::IslandLink;
+use magic_island_ui_island::*;
+use magic_island_ui_kit::{palette, platform, update_hub};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -64,7 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let speed_switches = source.speed_switches();
     let island = IslandWindow::new()?;
     font::apply_saved(&island, loaded.settings.font.as_deref());
-    ring_palette::apply(&island, &ring_palette::for_settings(&loaded.settings));
+    ring_palette::apply(&island, &palette::for_settings(&loaded.settings));
     let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;
@@ -142,18 +145,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
+    let island_link = IslandLink {
+        island: island.as_weak(),
+        placed: placed.clone(),
+        switches: switches.clone(),
+        odometers: odometers.clone(),
+        clock: magic_island_engine::sources::clock_from_options(&options),
+        latest: latest.clone(),
+    };
     let settings_panel = settings_window::SettingsPanel::new(
-        island.as_weak(),
-        placed.clone(),
+        Rc::new(island_link),
         settings.clone(),
         magic_island_store::settings_file(&options),
         data_events.clone(),
         latest.clone(),
-        settings_window::ShareRingsHandle {
-            switches: switches.clone(),
-            clock: magic_island_engine::sources::clock_from_options(&options),
-            odometers: odometers.clone(),
-        },
+        switches.speed.clone(),
     );
 
     let apply_island = island.as_weak();
@@ -255,8 +261,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let updates = update::UpdateHub::new();
-    let _update_timer = update::start_ticks(&updates, settings.clone());
+    let updates = update_hub::UpdateHub::new();
+    let _update_timer = update_hub::start_ticks(&updates, settings.clone());
     let island_tray = if options.no_tray {
         None
     } else {
@@ -265,7 +271,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(island_tray) = &island_tray {
         island_tray.set_can_refresh(real_limits_running);
         island_tray.set_autostart(tray::read_autostart());
-        updates.attach_tray(island_tray);
+        update::attach_tray(&updates, island_tray);
     }
     usage_panel.attach_sender(data_events.clone());
     if real_limits_running {
@@ -275,7 +281,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.on_refresh(move || {
         refresh_panel.refresh();
     });
-    updates.attach_island(&island);
+    update::attach_island(&updates, &island);
     let app_windows = Rc::new(
         AppWindowSlot::new(
             Rc::clone(&usage_panel),

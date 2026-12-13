@@ -1,0 +1,308 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, SectionHeader, SegmentedChoice, LimitInk, LinkText } from "@kit/common.slint";
+import { SettingsState } from "settings_state.slint";
+import { ColorPicker } from "@kit/color_picker.slint";
+import { Dropdown } from "@kit/dropdown.slint";
+import { LimitPreview } from "limit_preview.slint";
+import { LimitsInPanelCard } from "settings_limits.slint";
+
+component RingColorRow inherits VerticalLayout {
+    in property <int> slot;
+    in property <string> label;
+    in-out property <color> color;
+    in property <string> hex;
+    in property <bool> shaded: true;
+    in property <bool> resettable;
+    callback reset();
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.label;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        if root.resettable : LinkText {
+            text: "Reset";
+            font-size: 14px;
+            vertical-alignment: center;
+            clicked => {
+                SettingsState.ring-open = -1;
+                root.reset();
+            }
+        }
+        Rectangle {
+            width: 36px;
+            height: 24px;
+            border-radius: 12px;
+            clip: true;
+            opacity: swatch-touch.pressed ? Theme.pressed-opacity : swatch-touch.has-hover ? Theme.hover-opacity : 1;
+            animate opacity { duration: Theme.press-time; easing: ease-out; }
+            Rectangle {
+                x: 0px;
+                width: parent.width / 2;
+                height: 100%;
+                background: root.color;
+            }
+            Rectangle {
+                x: parent.width / 2;
+                width: parent.width / 2;
+                height: 100%;
+                background: root.shaded ? root.color.mix(Theme.ground, LimitInk.deep-shade) : root.color;
+            }
+            swatch-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    SettingsState.ring-open = SettingsState.ring-open == root.slot ? -1 : root.slot;
+                }
+            }
+        }
+    }
+    if SettingsState.ring-open == root.slot : HorizontalLayout {
+        alignment: end;
+        ColorPicker {
+            color <=> root.color;
+            hex: root.hex;
+            swatches: SettingsState.ring-swatches;
+            edited(picked) => {
+                SettingsState.ring-edited(root.slot, picked);
+            }
+            hex-entered(text) => {
+                SettingsState.ring-hex-entered(root.slot, text);
+            }
+        }
+    }
+}
+
+export component AppearancePage inherits Rectangle {
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        VerticalLayout {
+            width: scroll.visible-width;
+            alignment: start;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 24px;
+            Text {
+                text: "Appearance";
+                color: Theme.label;
+                font-size: 26px;
+                font-weight: 700;
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "ISLAND";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Island size";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 420px;
+                            selected: SettingsState.island-size;
+                            options: SettingsState.island-size-options;
+                            chosen(index) => {
+                                SettingsState.island-size-changed(index);
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "FONT";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Font";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        Dropdown {
+                            width: 240px;
+                            options: SettingsState.font-options;
+                            selected: SettingsState.font-index;
+                            preview-fonts: true;
+                            chosen(index) => {
+                                SettingsState.font-index = index;
+                                SettingsState.font-chosen(index);
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "LIMITS IN PANEL";
+                }
+            }
+            Rectangle { height: 6px; }
+            LimitsInPanelCard { }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "LIMIT COLOURS";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    LimitPreview { }
+                    Rectangle {
+                        height: 1px;
+                        Rectangle {
+                            x: -16px;
+                            width: parent.width + 32px;
+                            height: 100%;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Style";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 240px;
+                            dimmed: false;
+                            selected: SettingsState.ring-style;
+                            options: SettingsState.ring-style-options;
+                            chosen(index) => {
+                                SettingsState.ring-open = -1;
+                                SettingsState.ring-style-chosen(index);
+                            }
+                        }
+                    }
+                    if SettingsState.ring-custom : VerticalLayout {
+                        spacing: 12px;
+                        RingColorRow {
+                            slot: 0;
+                            label: "On pace";
+                            color <=> SettingsState.limit-on-pace;
+                            hex: SettingsState.limit-on-pace-hex;
+                        }
+                        RingColorRow {
+                            slot: 1;
+                            label: "Little left";
+                            color <=> SettingsState.limit-little-left;
+                            hex: SettingsState.limit-little-left-hex;
+                        }
+                        RingColorRow {
+                            slot: 2;
+                            label: "Over pace";
+                            color <=> SettingsState.limit-over-pace;
+                            hex: SettingsState.limit-over-pace-hex;
+                        }
+                        RingColorRow {
+                            slot: 3;
+                            label: "Almost out";
+                            color <=> SettingsState.limit-almost-out;
+                            hex: SettingsState.limit-almost-out-hex;
+                        }
+                        if SettingsState.limit-colors-changed : HorizontalLayout {
+                            alignment: end;
+                            LinkText {
+                                text: "Reset colours";
+                                font-size: 14px;
+                                clicked => {
+                                    SettingsState.ring-open = -1;
+                                    SettingsState.limit-colors-reset();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "OVERRUN";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    RingColorRow {
+                        slot: 4;
+                        label: "Stripes";
+                        shaded: false;
+                        color <=> SettingsState.limit-overrun;
+                        hex: SettingsState.limit-overrun-hex;
+                        resettable: SettingsState.overrun-changed;
+                        reset => {
+                            SettingsState.overrun-reset();
+                        }
+                    }
+                    Text {
+                        text: "Spending ahead of time on a limit bar. Kept with every style.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

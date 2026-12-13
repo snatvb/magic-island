@@ -1,0 +1,483 @@
+import { Theme, Spinner, SegmentedChoice, SectionHeader, RefreshIcon } from "@kit/common.slint";
+import { ScrollView } from "std-widgets.slint";
+import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
+import { LimitStrip } from "usage_limits.slint";
+import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+import { UsageStatus } from "usage_status.slint";
+export { ChartGeometry } from "usage_chart.slint";
+
+component Cell inherits Rectangle {
+    in property <string> value;
+    Text {
+        width: 100%;
+        text: root.value;
+        color: Theme.label;
+        font-size: 13px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component EntryLine inherits HorizontalLayout {
+    in property <UsageEntry> entry;
+    spacing: 8px;
+    Rectangle {
+        width: 10px;
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            y: 4px;
+            border-radius: 5px;
+            background: entry.colour;
+            visible: entry.dotted;
+        }
+    }
+    Text {
+        text: entry.leading;
+        color: Theme.label;
+        font-size: 13px;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Cell { width: 88px; value: entry.amount; }
+    Cell { width: 52px; value: entry.share; }
+    Cell { width: 72px; value: entry.tokens; }
+}
+
+component TotalsRow inherits Rectangle {
+    in property <[UsageEntry]> rows;
+    property <length> row-height: 36px;
+    property <int> columns: root.width >= 630px ? 6 : 3;
+    property <length> column-width: root.width / root.columns;
+    height: Math.ceil(root.rows.length / root.columns) * root.row-height;
+    for entry[index] in root.rows : VerticalLayout {
+        x: Math.mod(index, root.columns) * root.column-width;
+        y: Math.floor(index / root.columns) * root.row-height;
+        width: root.column-width;
+        height: root.row-height;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: entry.leading;
+            color: Theme.secondary;
+            font-size: 11px;
+        }
+        Text {
+            text: entry.amount;
+            color: Theme.label;
+            font-size: 14px;
+        }
+    }
+}
+
+component UsageAgentRow inherits Rectangle {
+    in property <UsageAgent> agent;
+    height: rows.preferred-height;
+    rows := VerticalLayout {
+        x: 18px;
+        width: parent.width - 18px;
+        alignment: start;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: agent.name;
+                color: Theme.label;
+                font-size: 13px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: agent.amount;
+                color: Theme.label;
+                font-size: 13px;
+                horizontal-alignment: right;
+            }
+        }
+        Text {
+            text: agent.secondary;
+            color: Theme.secondary;
+            font-size: 11px;
+            horizontal-stretch: 1;
+        }
+    }
+    Rectangle {
+        x: 0px;
+        y: 4px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: agent.colour;
+    }
+}
+
+
+component TypeStrip inherits Rectangle {
+    in property <[UsageType]> types;
+    height: 10px;
+    border-radius: 5px;
+    clip: true;
+    background: Theme.fill;
+    for kind in root.types : Rectangle {
+        x: Math.round(kind.start * root.width / 1px) * 1px;
+        width: Math.round((kind.start + kind.fraction) * root.width / 1px) * 1px - self.x;
+        background: kind.colour;
+    }
+}
+
+component TypeLegend inherits Rectangle {
+    in property <[UsageType]> types;
+    property <length> row-height: 20px;
+    property <int> columns: max(1, min(root.types.length, Math.floor(root.width / 168px)));
+    property <length> column-width: root.width / root.columns;
+    height: Math.ceil(root.types.length / root.columns) * root.row-height;
+    for kind[index] in root.types : HorizontalLayout {
+        x: Math.mod(index, root.columns) * root.column-width;
+        y: Math.floor(index / root.columns) * root.row-height;
+        width: root.column-width;
+        height: root.row-height;
+        spacing: 6px;
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 2px;
+                background: kind.colour;
+            }
+        }
+        Text {
+            text: kind.label;
+            color: Theme.secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: kind.amount;
+            color: Theme.label;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+export component UsagePage inherits Rectangle {
+    property <length> margin: 20px;
+    out property <length> chart-x: for-chart.absolute-position.x;
+    out property <length> chart-y: for-chart.absolute-position.y;
+    out property <length> chart-width: for-chart.width;
+    out property <length> line-x: for-chart.line-x;
+    out property <length> card-x: for-chart.card-x;
+    out property <length> card-y: for-chart.card-y;
+    out property <length> card-width: for-chart.card-width;
+    out property <length> card-height: for-chart.card-height;
+    out property <length> content-x: content-col.absolute-position.x;
+    out property <length> content-right: content-col.absolute-position.x + content-col.width;
+    out property <length> scroll-right: scroll.absolute-position.x + scroll.width;
+    out property <length> scrolled-by: -scroll.content-y;
+    out property <length> period-switch-right: period-switch.absolute-position.x + period-switch.width;
+    out property <length> refresh-x: refresh-button.absolute-position.x;
+    out property <length> refresh-y: refresh-button.absolute-position.y;
+    out property <length> refresh-width: refresh-button.width;
+    out property <length> refresh-height: refresh-button.height;
+    out property <length> refresh-right: refresh-button.absolute-position.x + refresh-button.width;
+    out property <MouseCursor> refresh-cursor: refresh-touch.mouse-cursor;
+    out property <length> types-x: type-strip.absolute-position.x;
+    out property <length> types-y: type-strip.absolute-position.y;
+    out property <length> types-width: type-strip.width;
+    out property <length> legend-y: legend.absolute-position.y;
+    out property <length> totals-x: totals-row.absolute-position.x;
+    out property <length> totals-y: totals-row.absolute-position.y;
+    out property <length> totals-width: totals-row.width;
+    out property <length> totals-height: totals-row.height;
+    property <bool> pulse-high;
+    property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
+    property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
+
+    Timer {
+        interval: 1300ms;
+        running: UsageState.breathing;
+        triggered => {
+            root.pulse-high = !root.pulse-high;
+        }
+    }
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding-top: root.margin;
+        padding-bottom: root.margin;
+        padding-left: root.margin;
+        spacing: 0;
+        HorizontalLayout {
+            padding-right: root.margin;
+            spacing: 12px;
+            Text {
+                text: "Usage / All agents";
+                color: Theme.label;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            period-switch := SegmentedChoice {
+                width: 170px;
+                options: ["24h", "7 d", "30 d"];
+                selected: UsageState.period;
+                chosen(index) => {
+                    UsageState.period-chosen(index);
+                }
+            }
+            refresh-button := Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: refresh-touch.pressed
+                    ? Theme.pressed
+                    : refresh-touch.has-hover
+                        ? Theme.separator
+                        : Theme.fill;
+                animate background { duration: Theme.press-time; easing: ease-out; }
+                RefreshIcon {
+                    width: 14px;
+                    height: 14px;
+                    ink: Theme.secondary;
+                }
+                refresh-touch := TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        UsageState.refresh();
+                    }
+                }
+            }
+        }
+        Rectangle { height: 18px; }
+        HorizontalLayout {
+            padding-right: root.margin;
+            spacing: 12px;
+            SegmentedChoice {
+                width: 180px;
+                options: ["Cost", "Tokens"];
+                selected: UsageState.tab;
+                chosen(t) => {
+                    UsageState.tab-chosen(t);
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if UsageState.loading : Rectangle {
+                width: 32px;
+                height: 32px;
+                Spinner {
+                    x: 8px;
+                    y: 8px;
+                }
+            }
+        }
+        Rectangle { height: 20px; }
+        LimitStrip {
+            padding-right: root.margin;
+        }
+        Rectangle { height: 16px; }
+        scroll := ScrollView {
+            vertical-scrollbar-policy: ScrollBarPolicy.always-on;
+            content-y: -UsageState.scroll-y;
+            content-height: content-col.preferred-height;
+            content-width: scroll.visible-width;
+            content-col := VerticalLayout {
+                x: 0px;
+                width: scroll.visible-width - root.margin;
+                alignment: start;
+                spacing: 14px;
+                body := Rectangle {
+                    visible: !UsageState.loading;
+                    height: body.visible ? body-content.preferred-height : 0px;
+                    body-content := VerticalLayout {
+                        width: content-col.width;
+                        alignment: start;
+                        spacing: 14px;
+                        HorizontalLayout {
+                            spacing: 20px;
+                            VerticalLayout {
+                                width: 220px;
+                                alignment: start;
+                                spacing: 6px;
+                                Text {
+                                    text: UsageState.total;
+                                    color: Theme.label;
+                                    font-size: 30px;
+                                    font-weight: 700;
+                                    opacity: root.live-opacity;
+                                    animate opacity { duration: 1300ms; easing: ease-in-out; }
+                                }
+                                if UsageState.status-text != "" || UsageState.note != "" || UsageState.progress-shown : UsageStatus { }
+                                Text {
+                                    text: UsageState.period-caption;
+                                    color: Theme.secondary;
+                                    font-size: 12px;
+                                }
+                                Rectangle { height: 6px; }
+                                for row in UsageState.agents : UsageAgentRow {
+                                    agent: row;
+                                    opacity: root.dim-opacity;
+                                    animate opacity { duration: 300ms; }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: start;
+                                spacing: 6px;
+                                Text {
+                                    text: UsageState.chart-title;
+                                    color: Theme.secondary;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                }
+                                Rectangle { height: 4px; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ChartAxisLabels {
+                                        width: 40px;
+                                        height: 150px;
+                                        plot-height: 150px;
+                                        ticks: UsageState.ticks;
+                                    }
+                                    for-chart := UsageChart {
+                                        horizontal-stretch: 1;
+                                        height: 150px;
+                                        layers: UsageState.layers;
+                                        ticks: UsageState.ticks;
+                                        tip-title: UsageState.tip-title;
+                                        tip-rows: UsageState.tip-rows;
+                                        tip-total: UsageState.tip-total;
+                                        hovered: UsageState.hovered;
+                                        marker-share: UsageState.marker-share;
+                                        bands: UsageState.pending-bands;
+                                        band-opacity: root.live-opacity;
+                                        left-room: self.absolute-position.x - content-col.absolute-position.x;
+                                        hovered-at(x) => {
+                                            UsageState.hovered-at(x);
+                                        }
+                                        hover-ended => {
+                                            UsageState.hover-ended();
+                                        }
+                                        draw-plot(width, height, line, layers) => {
+                                            return UsageState.draw-plot(width, height, line, layers);
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle { width: 40px; }
+                                    x-axis := Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 14px;
+                                        Text {
+                                            x: 0px;
+                                            text: UsageState.x-left;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                        }
+                                        Text {
+                                            x: clamp(UsageState.x-middle-share * x-axis.width - self.preferred-width / 2, 0px, x-axis.width - self.preferred-width);
+                                            text: UsageState.x-middle;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                        }
+                                        Text {
+                                            x: x-axis.width - self.preferred-width;
+                                            text: UsageState.x-right;
+                                            color: Theme.tertiary;
+                                            font-size: 11px;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
+                        SectionHeader { text: "Totals"; }
+                        totals-row := TotalsRow {
+                            rows: UsageState.totals;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
+                        }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
+                        SectionHeader { text: UsageState.types-title; }
+                        type-strip := TypeStrip {
+                            types: UsageState.types;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
+                        }
+                        legend := TypeLegend {
+                            types: UsageState.types;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
+                        }
+                        Rectangle { height: 1px; background: Theme.usage-separator; }
+                        HorizontalLayout {
+                            Text {
+                                text: "Breakdown";
+                                color: Theme.secondary;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            SegmentedChoice {
+                                width: 150px;
+                                options: ["Model", "Day"];
+                                selected: UsageState.breakdown-choice;
+                                chosen(choice) => {
+                                    UsageState.breakdown-chosen(choice);
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle { width: 10px; }
+                            Text {
+                                text: UsageState.breakdown-choice == 0 ? "Model" : "Day";
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                width: 88px;
+                                text: UsageState.amount-header;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                width: 52px;
+                                text: "Share";
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                width: 72px;
+                                text: UsageState.last-header;
+                                color: Theme.tertiary;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        for row in UsageState.breakdown : Rectangle {
+                            height: entry-line.preferred-height;
+                            opacity: root.dim-opacity;
+                            animate opacity { duration: 300ms; }
+                            entry-line := EntryLine {
+                                width: parent.width;
+                                height: parent.height;
+                                entry: row;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

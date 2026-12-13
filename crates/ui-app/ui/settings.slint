@@ -1,0 +1,256 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, SectionHeader, LinkText } from "@kit/common.slint";
+import { LimitAlertsCard } from "settings_alerts.slint";
+import { IslandSettingsCard } from "settings_island.slint";
+import { ChoiceSlot } from "settings_choice.slint";
+import { SettingsState } from "settings_state.slint";
+import { IosSwitch } from "settings_prices.slint";
+export { PriceRowView, PriceSource, TagTone } from "price_row.slint";
+
+export component SettingsPage inherits Rectangle {
+    out property <length> period-control-x: for-period.absolute-position.x;
+    out property <length> period-control-width: for-period.width;
+    out property <length> outer-control-x: island-card.outer-control-x;
+    out property <length> outer-control-width: island-card.outer-control-width;
+    out property <length> speed-mode-control-x: island-card.speed-mode-control-x;
+    out property <length> speed-mode-control-width: island-card.speed-mode-control-width;
+    out property <length> island-window-control-x: island-card.island-window-control-x;
+    out property <length> island-window-control-width: island-card.island-window-control-width;
+    out property <MouseCursor> period-segment-cursor: for-period.segment-cursor;
+    out property <MouseCursor> reset-cursor: reset-link.cursor;
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+        FocusScope {
+            width: scroll.visible-width;
+            height: page.preferred-height;
+        }
+        page := VerticalLayout {
+            width: scroll.visible-width;
+            alignment: start;
+            padding-left: 24px;
+            padding-right: 24px;
+            padding-top: 16px;
+            padding-bottom: 24px;
+            Text {
+                text: "Settings";
+                color: Theme.label;
+                font-size: 26px;
+                font-weight: 700;
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "ISLAND";
+                }
+            }
+            Rectangle { height: 6px; }
+            island-card := IslandSettingsCard {
+                show-speed: SettingsState.show-speed;
+                show-speed-options: SettingsState.show-speed-options;
+                show-speed-changed(index) => {
+                    SettingsState.show-speed-changed(index);
+                }
+            }
+            Rectangle { height: 24px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "PANEL";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Rings in the expanded panel";
+                            color: Theme.label;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        ChoiceSlot {
+                            width: 240px;
+                            key: "share_rings";
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 0px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Rings period";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        for-period := ChoiceSlot {
+                            width: 240px;
+                            key: "share_period";
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Count cache reads";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        ChoiceSlot {
+                            width: 240px;
+                            key: "ring_cache_reads";
+                        }
+                    }
+                    Text {
+                        text: "Tokens: input + output + cache writes, plus cache reads when counted.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Rectangle { height: 24px; }
+            VerticalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "LIMIT ALERTS";
+                }
+            }
+            Rectangle { height: 6px; }
+            LimitAlertsCard { }
+            Rectangle { height: 24px; }
+            VerticalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "ISLAND POSITION";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    Text {
+                        text: "To move the island, hold " + SettingsState.drag-keys + " and drag it. It snaps to the corners and edges.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    if SettingsState.menu-bar-available : VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Place the island in the menu bar";
+                                color: Theme.label;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                            IosSwitch {
+                                checked: SettingsState.menu-bar-on;
+                                toggled(on) => {
+                                    SettingsState.menu-bar-toggled(on);
+                                }
+                            }
+                        }
+                        Text {
+                            text: "Around the camera on a screen with a notch; at the top center of the main screen otherwise.";
+                            color: Theme.secondary;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if SettingsState.menu-bar-available : Rectangle {
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Put the island back at the top center of the main monitor";
+                            color: Theme.label;
+                            font-size: 14px;
+                        }
+                        reset-link := LinkText {
+                            text: "Reset";
+                            font-size: 14px;
+                            font-weight: 600;
+                            clicked => {
+                                SettingsState.reset-position();
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 24px; }
+            VerticalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "UPDATES";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Check GitHub for a newer release";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        ChoiceSlot {
+                            width: 240px;
+                            key: "check_updates";
+                        }
+                    }
+                    Text {
+                        text: "Checked at start, then at the chosen interval. Only the public release list is read.";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
