@@ -126,6 +126,19 @@ impl UsagePanel {
             state(&window).set_breakdown_choice(choice);
             for_breakdown.render_current(&window);
         });
+        let for_search = Rc::clone(self);
+        state(window).on_breakdown_search_changed(move || {
+            if let Some(window) = for_search.window() {
+                for_search.refresh_breakdown(&window);
+            }
+        });
+        let for_agent = Rc::clone(self);
+        state(window).on_breakdown_agent_chosen(move |index| {
+            if let Some(window) = for_agent.window() {
+                state(&window).set_breakdown_agent_index(index);
+                for_agent.refresh_breakdown(&window);
+            }
+        });
         let for_hover = Rc::clone(self);
         state(window).on_hovered_at(move |x| {
             let Some(window) = for_hover.window() else {
@@ -170,6 +183,13 @@ impl UsagePanel {
         let report = self.handle.lock().unwrap().report.clone();
         if let Some(report) = report {
             render(window, &report);
+        }
+    }
+
+    fn refresh_breakdown(&self, window: &AppWindow) {
+        let report = self.handle.lock().unwrap().report.clone();
+        if let Some(report) = report {
+            breakdown::show(window, &report);
         }
     }
 
@@ -258,11 +278,7 @@ fn render(window: &AppWindow, report: &UsageReport) {
     state(window).set_x_right(SharedString::from(labels.2.as_str()));
     state(window).set_totals(model(totals_rows(report)));
     state(window).set_types(model(type_rows(report, tokens, &colours)));
-    state(window).set_breakdown(model(breakdown::breakdown_rows(
-        report,
-        state(window).get_breakdown_choice() == 0,
-        tokens,
-    )));
+    breakdown::show(window, report);
 }
 
 pub(crate) fn period_index(period: UsagePeriod) -> i32 {
@@ -596,3 +612,6 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod breakdown_tests;
