@@ -125,6 +125,10 @@ impl Resolution<'_> {
 }
 
 impl PriceTable {
+    pub fn priced_by_user(&self, model_id: &str) -> bool {
+        self.resolve(model_id).chosen_by_user()
+    }
+
     pub fn builtin_models(&self) -> Vec<String> {
         self.models.keys().cloned().collect()
     }
@@ -144,16 +148,15 @@ impl PriceTable {
                 Resolution::unlinked(Resolved::Override { price })
             }
             Some(PriceOverride::Linked { model }) => {
-                if chain.contains(&model.as_str()) {
-                    return Resolution::unlinked(Resolved::Miss);
-                }
-                chain.push(model);
-                match self.resolve_target(model, chain).resolved {
-                    Resolved::Miss => Resolution::unlinked(Resolved::Miss),
-                    resolved => Resolution {
-                        resolved,
-                        linked: true,
-                    },
+                let resolved = if chain.contains(&model.as_str()) {
+                    Resolved::Miss
+                } else {
+                    chain.push(model);
+                    self.resolve_target(model, chain).resolved
+                };
+                Resolution {
+                    resolved,
+                    linked: true,
                 }
             }
             None => Resolution::unlinked(self.resolve_table(model_id)),

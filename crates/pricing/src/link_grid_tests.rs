@@ -157,28 +157,8 @@ fn expected_row_cost(
     tokens: &TokenUsage,
     speed: Speed,
     long_context: bool,
-    reported: f64,
 ) -> f64 {
-    match table.lookup(x, tokens) {
-        PriceLookup::Unknown => reported,
-        _ => table.cost_of_row(x, tokens, tokens, speed, long_context, 0.0),
-    }
-}
-
-fn expected_report_cost(
-    table: &PriceTable,
-    x: &str,
-    u: &TokenUsage,
-    speed: Speed,
-    reported: Option<f64>,
-) -> Option<f64> {
-    match table.lookup(x, u) {
-        PriceLookup::Unknown => match reported {
-            Some(value) if value > 0.0 => Some(value),
-            _ => None,
-        },
-        _ => table.cost_usd(x, u, speed),
-    }
+    table.cost_of_row(x, tokens, tokens, speed, long_context, 0.0)
 }
 
 pub(super) fn check<T>(row: &str, expected: T, actual: T)
@@ -227,14 +207,7 @@ fn the_cost_grid_matches_the_link_rules() {
         for (long_context, reported, unreported, cell) in row_cells {
             check(
                 &format!("{name}: cost_of_row {cell}"),
-                expected_row_cost(
-                    &table,
-                    x,
-                    &u_above(),
-                    Speed::Standard,
-                    long_context,
-                    reported,
-                ),
+                expected_row_cost(&table, x, &u_above(), Speed::Standard, long_context),
                 table.cost_of_row(
                     "m",
                     &u_above(),
@@ -253,7 +226,7 @@ fn the_cost_grid_matches_the_link_rules() {
         ] {
             check(
                 &format!("{name}: cost_with_report {cell}"),
-                expected_report_cost(&table, x, &u_above(), Speed::Standard, reported),
+                table.cost_usd(x, &u_above(), Speed::Standard),
                 table.cost_with_report("m", &u_above(), Speed::Standard, reported),
             );
         }

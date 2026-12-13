@@ -9,7 +9,7 @@ use magic_island_domain::period::{Period, UsagePeriod, hour_start, local_hour_fl
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::Memory;
 use magic_island_ledger::{Ledger, LedgerProgress, LedgerRow, row_cost, summarize_day};
-use magic_island_pricing::{PriceLookup, PriceSource, PriceTable, TokenUsage};
+use magic_island_pricing::{PriceTable, TokenUsage};
 
 const HOURS: i64 = 24;
 
@@ -106,13 +106,7 @@ impl Totals {
             self.tokens.output += row.tokens.output;
             self.tokens.cache_write += row.tokens.cache_write_5m + row.tokens.cache_write_1h;
             self.tokens.cache_read += row.tokens.cache_read;
-            let overridden = matches!(
-                prices.lookup(&row.model, &TokenUsage::default()),
-                PriceLookup::Priced {
-                    source: PriceSource::Override,
-                    ..
-                }
-            );
+            let overridden = prices.priced_by_user(&row.model);
             let priced = if overridden {
                 &row.tokens
             } else {
