@@ -326,6 +326,11 @@ impl PriceTable {
         self.resolve(model_id).cost(tokens, speed, long_context)
     }
 
+    pub fn has_price(&self, model_id: &str) -> bool {
+        self.cost_as(model_id, &TokenUsage::default(), Speed::Standard, false)
+            .is_some()
+    }
+
     pub fn cost_of_row(
         &self,
         model_id: &str,

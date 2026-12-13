@@ -159,3 +159,32 @@ fn cost_as_resolves_like_the_prices_page() {
         );
     }
 }
+
+type HasPriceCase = (
+    &'static str,
+    Vec<(String, PriceOverride)>,
+    &'static str,
+    bool,
+);
+
+#[test]
+fn has_price_asks_whether_a_model_resolves() {
+    let cases: Vec<HasPriceCase> = vec![
+        ("builtin", vec![], "claude-opus-5-5", true),
+        ("family match", vec![], "claude-opus-5-5-preview", true),
+        ("unknown", vec![], "no-such-model", false),
+        ("free", vec![], "<synthetic>", true),
+        ("custom override", vec![custom("my", 2.0)], "my", true),
+        (
+            "link cycle is unpriced",
+            vec![linked("a", "b"), linked("b", "a")],
+            "a",
+            false,
+        ),
+    ];
+    for (name, overrides, model, expected) in cases {
+        let mut table = PriceTable::embedded();
+        table.set_overrides(overrides.into_iter().collect());
+        assert_eq!(table.has_price(model), expected, "{name}");
+    }
+}
