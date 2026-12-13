@@ -1,5 +1,6 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, LinkText } from "@kit/common.slint";
-import { Dropdown } from "@kit/dropdown.slint";
+import { Popover, Align } from "@kit/popover.slint";
+import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
 import { ScrollView } from "std-widgets.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
@@ -47,15 +48,43 @@ export component ComparePage inherits Rectangle {
                 text: "Compare";
                 vertical-alignment: center;
             }
-            model-dd := Dropdown {
+            model-sel := Select {
                 property <length> chrome: 42px;
                 width: min(260px, model-measure.preferred-width + chrome);
-                options: CompareState.model-options;
-                selected: CompareState.model-index;
-                searchable: true;
-                chosen(index) => {
-                    CompareState.model-chosen(index);
+                value-view << model-label := Text {
+                    text: CompareState.model-index >= 0
+                        && CompareState.model-index < CompareState.model-options.length
+                        ? CompareState.model-options[CompareState.model-index]
+                        : "";
+                    color: Theme.label;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
                 }
+                search := SelectSearch {
+                    focus-tick: model-sel.open-tick;
+                }
+                model-rows := SelectRows {
+                    for m[i] in CompareState.model-options : SelectItem {
+                        selected: i == CompareState.model-index;
+                        shown: search.matches(m);
+                        clicked => {
+                            CompareState.model-chosen(i);
+                            model-sel.close();
+                        }
+                        Text {
+                            x: 8px;
+                            width: parent.width - 36px;
+                            height: parent.height;
+                            text: m;
+                            color: i == CompareState.model-index ? Theme.label : Theme.secondary;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+                if model-rows.is-empty : SelectEmpty { }
             }
             Text {
                 text: "with";
@@ -76,6 +105,113 @@ export component ComparePage inherits Rectangle {
                 vertical-alignment: center;
                 clicked => {
                     CompareState.edit-toggled();
+                }
+            }
+            edit-menu := Popover {
+                width: 0px;
+                align: Align.end;
+                popup-width: 420px;
+                popup-max-height: 460px;
+                VerticalLayout {
+                    spacing: 8px;
+                    padding: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        height: 32px;
+                        TextField {
+                            horizontal-stretch: 1;
+                            value: CompareState.search;
+                            placeholder: "Search";
+                            edited(text) => {
+                                CompareState.search = text;
+                                CompareState.search-changed();
+                            }
+                        }
+                        Text {
+                            text: "Provider:";
+                            color: Theme.secondary;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        provider-sel := Select {
+                            width: 140px;
+                            value-view << Text {
+                                text: CompareState.provider-group-index >= 0
+                                    && CompareState.provider-group-index
+                                        < CompareState.provider-groups.length
+                                    ? CompareState.provider-groups[CompareState.provider-group-index]
+                                    : "";
+                                color: Theme.label;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            provider-rows := SelectRows {
+                                for g[i] in CompareState.provider-groups : SelectItem {
+                                    selected: i == CompareState.provider-group-index;
+                                    clicked => {
+                                        CompareState.provider-group-chosen(i);
+                                        provider-sel.close();
+                                    }
+                                    Text {
+                                        x: 8px;
+                                        width: parent.width - 36px;
+                                        height: parent.height;
+                                        text: g;
+                                        color: i == CompareState.provider-group-index
+                                            ? Theme.label
+                                            : Theme.secondary;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        height: 24px;
+                        LinkText {
+                            text: "All";
+                            clicked => {
+                                CompareState.edit-all();
+                            }
+                        }
+                        LinkText {
+                            text: "None";
+                            clicked => {
+                                CompareState.edit-none();
+                            }
+                        }
+                        LinkText {
+                            text: "Used by me";
+                            clicked => {
+                                CompareState.edit-used();
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        LinkText {
+                            text: "Done";
+                            clicked => {
+                                CompareState.edit-toggled();
+                            }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.usage-separator; }
+                    edit-rows := SelectRows {
+                        for row[index] in CompareState.edit-rows : SelectItem {
+                            EditRow {
+                                entry: row;
+                                checked(on) => {
+                                    CompareState.edit-checked(index, on);
+                                }
+                                only => {
+                                    CompareState.edit-only(index);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -192,130 +328,22 @@ export component ComparePage inherits Rectangle {
     }
     model-measure := Text {
         visible: false;
-        text: model-dd.shown-text;
+        text: model-label.text;
         font-size: 13px;
         font-weight: 600;
     }
-    if CompareState.editing : Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 100%;
-        height: 100%;
-        background: Theme.ground.with-alpha(0.6);
-        property <length> anchor-y: edit-link.absolute-position.y + edit-link.height + 8px - root.absolute-position.y;
-        backdrop := TouchArea {
-            clicked => {
-                CompareState.edit-toggled();
-            }
+    property <bool> editing-mirror: CompareState.editing;
+    property <bool> menu-open-mirror: edit-menu.open;
+    changed editing-mirror => {
+        if editing-mirror {
+            edit-menu.show();
+        } else {
+            edit-menu.close();
         }
-        edit-card := Rectangle {
-            forward-focus: keys;
-            width: min(420px, parent.width - 16px);
-            height: max(160px, min(edit-col.preferred-height, parent.height - parent.anchor-y - 8px));
-            x: clamp(edit-link.absolute-position.x + edit-link.width - self.width - root.absolute-position.x, 8px, parent.width - self.width - 8px);
-            y: parent.anchor-y;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.separator;
-            background: Theme.card;
-            clip: true;
-            absorb := TouchArea {
-                width: 100%;
-                height: 100%;
-            }
-            keys := FocusScope {
-                width: 100%;
-                height: 100%;
-                capture-key-pressed(event) => {
-                    if event.text == Key.Escape {
-                        CompareState.edit-toggled();
-                        return accept;
-                    }
-                    return reject;
-                }
-                edit-col := VerticalLayout {
-                    alignment: start;
-                    padding: 10px;
-                    spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        height: 32px;
-                        TextField {
-                            horizontal-stretch: 1;
-                            value: CompareState.search;
-                            placeholder: "Search";
-                            edited(text) => {
-                                CompareState.search = text;
-                                CompareState.search-changed();
-                            }
-                        }
-                        Text {
-                            text: "Provider:";
-                            color: Theme.secondary;
-                            font-size: 12px;
-                            vertical-alignment: center;
-                        }
-                        Dropdown {
-                            width: 140px;
-                            options: CompareState.provider-groups;
-                            selected: CompareState.provider-group-index;
-                            chosen(index) => {
-                                CompareState.provider-group-chosen(index);
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        height: 24px;
-                        LinkText {
-                            text: "All";
-                            clicked => {
-                                CompareState.edit-all();
-                            }
-                        }
-                        LinkText {
-                            text: "None";
-                            clicked => {
-                                CompareState.edit-none();
-                            }
-                        }
-                        LinkText {
-                            text: "Used by me";
-                            clicked => {
-                                CompareState.edit-used();
-                            }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        LinkText {
-                            text: "Done";
-                            clicked => {
-                                CompareState.edit-toggled();
-                            }
-                        }
-                    }
-                    Rectangle { height: 1px; background: Theme.usage-separator; }
-                    edit-scroll := ScrollView {
-                        vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
-                        height: 240px;
-                        content-height: edit-rows.preferred-height;
-                        content-width: edit-scroll.visible-width;
-                        edit-rows := VerticalLayout {
-                            width: edit-scroll.visible-width - root.margin;
-                            alignment: start;
-                            spacing: 2px;
-                            for row[index] in CompareState.edit-rows : EditRow {
-                                entry: row;
-                                checked(on) => {
-                                    CompareState.edit-checked(index, on);
-                                }
-                                only => {
-                                    CompareState.edit-only(index);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    }
+    changed menu-open-mirror => {
+        if !menu-open-mirror && CompareState.editing {
+            CompareState.edit-toggled();
         }
     }
 }

@@ -5,8 +5,11 @@ export component EditRow inherits Rectangle {
     in property <CompareEditRow> entry;
     callback checked(bool);
     callback only();
+    width: 100%;
     height: 28px;
     HorizontalLayout {
+        width: 100%;
+        height: 100%;
         spacing: 8px;
         box := TouchArea {
             width: 16px;
