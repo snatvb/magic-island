@@ -11,6 +11,7 @@ component ChartCard inherits Rectangle {
     in property <string> title;
     in property <[ChartTipRow]> rows;
     in property <string> total;
+    in property <bool> total-shown: true;
     width: max(160px, card-rows.preferred-width);
     height: card-rows.preferred-height;
     border-radius: 8px;
@@ -35,6 +36,13 @@ component ChartCard inherits Rectangle {
                     height: 12px;
                 }
             }
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                y: (parent.height - 8px) / 2;
+                border-radius: 4px;
+                background: row.colour;
+            }
             Text {
                 text: row.name;
                 color: Theme.label;
@@ -49,11 +57,11 @@ component ChartCard inherits Rectangle {
                 horizontal-alignment: right;
             }
         }
-        Rectangle {
+        if root.total-shown : Rectangle {
             height: 1px;
             background: Theme.usage-separator;
         }
-        HorizontalLayout {
+        if root.total-shown : HorizontalLayout {
             spacing: 6px;
             Text {
                 text: "Total";
@@ -78,6 +86,7 @@ export component UsageChart inherits Rectangle {
     in property <string> tip-title;
     in property <[ChartTipRow]> tip-rows;
     in property <string> tip-total;
+    in property <bool> total-shown: true;
     in property <bool> hovered;
     in property <float> marker-share;
     in property <[ChartBand]> bands;
@@ -127,6 +136,7 @@ export component UsageChart inherits Rectangle {
         title: root.tip-title;
         rows: root.tip-rows;
         total: root.tip-total;
+        total-shown: root.total-shown;
         x: root.line-x + root.card-gap + self.width <= root.width ? root.line-x + root.card-gap : clamp(root.line-x - root.card-gap - self.width, -root.left-room, max(-root.left-room, root.width - self.width));
         y: max(0px, Math.round((root.height - self.height) / 2 / 1px) * 1px);
     }

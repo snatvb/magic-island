@@ -10,9 +10,7 @@ use magic_island_island::usage::{ProviderUsage, UsagePoint, UsageReport};
 use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{
-    AppWindow, ChartLayer, ChartTick, ChartTipRow, UsageAgent, UsageEntry, UsageState, UsageType,
-};
+use crate::{AppWindow, ChartLayer, ChartTick, UsageAgent, UsageEntry, UsageState, UsageType};
 use magic_island_protocol::DataEvent;
 
 use crate::chart::{
@@ -29,6 +27,9 @@ mod palette;
 use palette::{Palette, palette};
 
 mod progress;
+
+mod tip;
+pub(crate) use tip::chart_tip;
 
 fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
@@ -317,7 +318,7 @@ fn value(usage: &ProviderUsage, tokens: bool) -> f64 {
     }
 }
 
-fn provider_value(point: &UsagePoint, provider: Provider, tokens: bool) -> Option<f64> {
+pub(crate) fn provider_value(point: &UsagePoint, provider: Provider, tokens: bool) -> Option<f64> {
     let providers = point.providers.as_ref()?;
     Some(
         providers
@@ -355,14 +356,6 @@ pub(crate) fn chart_axis(report: &UsageReport, tokens: bool) -> ChartAxis {
 
 pub(crate) fn chart_ticks(axis: &ChartAxis, tokens: bool) -> Vec<ChartTick> {
     ticks_with(axis, |level| axis_amount(level, tokens))
-}
-
-fn amount(value: f64, tokens: bool) -> String {
-    if tokens {
-        token_count(value.max(0.0).round() as u64)
-    } else {
-        usd(value)
-    }
 }
 
 const TOKEN_UNITS: [(u64, char); 3] = [(1_000, 'k'), (1_000_000, 'M'), (1_000_000_000, 'B')];
@@ -437,48 +430,6 @@ pub(crate) fn chart_layers(report: &UsageReport, tokens: bool, view: ChartView) 
             }
         })
         .collect()
-}
-
-#[derive(Default)]
-pub(crate) struct ChartTip {
-    title: String,
-    rows: Vec<ChartTipRow>,
-    total: String,
-}
-
-const UNKNOWN_AMOUNT: &str = "—";
-
-pub(crate) fn chart_tip(report: &UsageReport, index: i32, tokens: bool) -> Option<ChartTip> {
-    let point = report.points.get(usize::try_from(index).ok()?)?;
-    let values: Vec<(Provider, Option<f64>)> = report
-        .providers
-        .iter()
-        .map(|share| {
-            (
-                share.provider,
-                provider_value(point, share.provider, tokens),
-            )
-        })
-        .collect();
-    let shown = |value: Option<f64>| {
-        value.map_or_else(|| UNKNOWN_AMOUNT.to_string(), |value| amount(value, tokens))
-    };
-    let total = point
-        .providers
-        .is_some()
-        .then(|| values.iter().filter_map(|(_, value)| *value).sum());
-    Some(ChartTip {
-        title: stamp(point.start_local, report.period),
-        rows: values
-            .iter()
-            .map(|(provider, value)| ChartTipRow {
-                provider: SharedString::from(provider.key()),
-                name: SharedString::from(provider.name()),
-                amount: SharedString::from(shown(*value).as_str()),
-            })
-            .collect(),
-        total: shown(total),
-    })
 }
 
 pub(crate) fn stamp(start: NaiveDateTime, period: UsagePeriod) -> String {

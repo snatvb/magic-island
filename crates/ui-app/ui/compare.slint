@@ -52,6 +52,7 @@ export component ComparePage inherits Rectangle {
                 width: min(260px, model-measure.preferred-width + chrome);
                 options: CompareState.model-options;
                 selected: CompareState.model-index;
+                searchable: true;
                 chosen(index) => {
                     CompareState.model-chosen(index);
                 }
@@ -131,7 +132,7 @@ export component ComparePage inherits Rectangle {
                                 ticks: CompareState.ticks;
                                 tip-title: CompareState.tip-title;
                                 tip-rows: CompareState.tip-rows;
-                                tip-total: CompareState.tip-total;
+                                total-shown: false;
                                 hovered: CompareState.hovered;
                                 marker-share: CompareState.marker-share;
                                 bands: [];

@@ -55,7 +55,7 @@ impl Harness {
             complete: true,
             used: Vec::new(),
             used_recently: Vec::new(),
-            actual_usd: 0.0,
+            actual_usd: Some(0.0),
             models: Vec::new(),
             cumulative: Vec::new(),
         };
@@ -103,7 +103,7 @@ fn the_view_maps_a_report_to_bars_and_a_total() {
     let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
     harness.deliver(|report| {
         report.complete = false;
-        report.actual_usd = 100.0;
+        report.actual_usd = Some(100.0);
         report.used = vec![("a".to_string(), 100.0)];
         report.models = vec![model("a", Some(60.0), Some(-40)), model("b", None, None)];
     });
@@ -129,6 +129,15 @@ fn the_view_maps_a_report_to_bars_and_a_total() {
     assert_eq!(options.row_count(), 1);
     assert_eq!(options.row_data(0).expect("a").to_string(), "a");
     assert_eq!(state.get_compare_count().to_string(), "2 models");
+
+    harness.deliver(|report| {
+        report.actual_usd = None;
+        report.used = vec![("a".to_string(), 100.0)];
+        report.models = vec![model("a", Some(60.0), None)];
+    });
+    let actual = state.get_bars().row_data(0).expect("the actual bar");
+    assert!(!actual.priced, "an unpriced model reads as no price");
+    assert_eq!(actual.amount.to_string(), "");
 }
 
 #[test]
@@ -237,7 +246,7 @@ fn a_stale_report_is_ignored() {
             complete: true,
             used: vec![],
             used_recently: vec![],
-            actual_usd: 5.0,
+            actual_usd: Some(5.0),
             models: vec![],
             cumulative: vec![],
         },
@@ -311,7 +320,7 @@ fn a_gone_model_shows_the_reports_model_without_re_requesting() {
     harness.deliver(|report| {
         report.used = used(&[("a", 10.0)]);
         report.built_for = Some("a".to_string());
-        report.actual_usd = 0.0;
+        report.actual_usd = Some(0.0);
     });
     assert_eq!(
         harness.handle.lock().unwrap().model.as_deref(),

@@ -88,15 +88,11 @@ fn check(
     prices: &PriceTable,
     buckets: Buckets,
     query: &CompareQuery,
-    expected_actual: f64,
+    expected_actual: Option<f64>,
     expected_models: Vec<(Option<f64>, Option<i64>)>,
 ) {
     let report = compare_report(buckets, prices, query, &[], &tz(0));
-    assert!(
-        within(report.actual_usd, expected_actual),
-        "actual {} != {expected_actual}",
-        report.actual_usd
-    );
+    assert_eq!(report.actual_usd, expected_actual, "actual");
     assert_eq!(report.models.len(), expected_models.len());
     for (model, (usd, diff)) in report.models.iter().zip(&expected_models) {
         assert_eq!(model.usd, *usd, "{} usd", model.model);
@@ -116,7 +112,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
             row(SONNET, usage(2_000_000, 0, 0, 0, 0), false, Speed::Standard),
         ]),
         &query(week, Some(OPUS), &[SONNET]),
-        4.0,
+        Some(4.0),
         vec![(Some(1.0), Some(-75))],
     );
 
@@ -129,7 +125,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
             Speed::Standard,
         )]),
         &query(week, None, &["no-such-model"]),
-        4.0,
+        Some(4.0),
         vec![(None, None)],
     );
 
@@ -142,7 +138,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
             Speed::Standard,
         )]),
         &query(week, None, &["<synthetic>"]),
-        4.0,
+        Some(4.0),
         vec![(Some(0.0), Some(-100))],
     );
 
@@ -155,7 +151,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
             Speed::Standard,
         )]),
         &query(week, None, &[HAIKU]),
-        0.0,
+        Some(0.0),
         vec![(Some(0.0), None)],
     );
 
@@ -168,7 +164,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
             Speed::Fast,
         )]),
         &query(week, None, &[OPUS]),
-        8.0,
+        Some(8.0),
         vec![(Some(8.0), Some(0))],
     );
 
@@ -176,7 +172,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
         &prices,
         day(vec![reported_row(OPUS, usage(1_000_000, 0, 0, 0, 0), 9.0)]),
         &query(week, None, &[SONNET]),
-        9.0,
+        Some(9.0),
         vec![(Some(1.0), Some(-89))],
     );
 
@@ -184,7 +180,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
         &prices,
         day(vec![reported_row(OPUS, usage(1_000_000, 0, 0, 0, 0), 6.0)]),
         &query(week, Some(OPUS), &[OPUS]),
-        6.0,
+        Some(6.0),
         vec![(Some(4.0), Some(-33))],
     );
 
@@ -213,7 +209,7 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
             Speed::Standard,
         )]),
         &query(week, None, &["tiered"]),
-        4.0,
+        Some(4.0),
         vec![(Some(3.0), Some(-25))],
     );
 }
@@ -243,12 +239,41 @@ fn the_report_is_built_for_the_chosen_model_or_the_top_cost_used_one() {
             Some(expected),
             "chosen {chosen:?}"
         );
-        assert!(
-            within(report.actual_usd, actual),
-            "chosen {chosen:?}: {} != {actual}",
-            report.actual_usd
-        );
+        assert_eq!(report.actual_usd, Some(actual), "chosen {chosen:?}");
     }
+}
+
+#[test]
+fn an_unpriced_chosen_model_has_no_actual_and_no_diffs() {
+    let prices = compare_prices();
+    let report = compare_report(
+        day(vec![row(
+            "mystery",
+            usage(1_000_000, 0, 0, 0, 0),
+            false,
+            Speed::Standard,
+        )]),
+        &prices,
+        &query(UsagePeriod::Days7, Some("mystery"), &[SONNET]),
+        &[],
+        &tz(0),
+    );
+    assert_eq!(report.built_for.as_deref(), Some("mystery"));
+    assert_eq!(report.actual_usd, None, "an unpriced model has no actual");
+    assert!(
+        report.cumulative.iter().all(|point| point.actual.is_none()),
+        "the chart draws no Actual line"
+    );
+    assert_eq!(
+        report.cumulative[0].models,
+        vec![Some(1.0)],
+        "the model amount stays"
+    );
+    assert_eq!(report.models[0].usd, Some(1.0));
+    assert_eq!(
+        report.models[0].diff_percent, None,
+        "there is nothing to compare against"
+    );
 }
 
 #[test]
@@ -401,11 +426,10 @@ fn actual_equals_usage_report_across_periods() {
             .filter(|share| share.label == OPUS)
             .map(|share| share.usd)
             .sum();
+        let actual = all.actual_usd.expect("a priced model has an actual");
         assert!(
-            within(all.actual_usd, opus_usage),
-            "{period:?}: {} vs {}",
-            all.actual_usd,
-            opus_usage
+            within(actual, opus_usage),
+            "{period:?}: {actual} vs {opus_usage}"
         );
         assert_eq!(all.complete, usage.complete, "{period:?} complete");
         let opus = compare_report(
@@ -421,11 +445,10 @@ fn actual_equals_usage_report_across_periods() {
             .filter(|share| share.label == OPUS)
             .map(|share| share.usd)
             .sum();
+        let actual = opus.actual_usd.expect("a priced model has an actual");
         assert!(
-            within(opus.actual_usd, opus_usage),
-            "{period:?}: {} vs {}",
-            opus.actual_usd,
-            opus_usage
+            within(actual, opus_usage),
+            "{period:?}: {actual} vs {opus_usage}"
         );
     }
 
@@ -457,10 +480,10 @@ fn actual_equals_usage_report_across_periods() {
         &tz(0),
     );
     assert_eq!(all.built_for.as_deref(), Some(OPUS));
+    let actual = all.actual_usd.expect("a priced model has an actual");
     assert!(
-        within(all.actual_usd, usage.usd),
-        "Hours24: {} vs {}",
-        all.actual_usd,
+        within(actual, usage.usd),
+        "Hours24: {actual} vs {}",
         usage.usd
     );
 }

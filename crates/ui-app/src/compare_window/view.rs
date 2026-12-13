@@ -18,6 +18,7 @@ use crate::{
 const NOTE: &str = "Estimate: another model would spend a different number of tokens.";
 const NO_ROWS: &str = "No usage in this period.";
 const NO_MODELS: &str = "Pick models to compare with Edit….";
+const NO_PRICE: &str = "no price";
 const ACTUAL: &str = "Actual";
 const CUMULATIVE: &str = "Cumulative";
 
@@ -114,11 +115,11 @@ fn bars(report: &CompareReport, colours: &Colours) -> Vec<CompareBar> {
     let amount = |value: f64| SharedString::from(format!("{prefix}{}", usd(value)).as_str());
     let mut bars = vec![CompareBar {
         label: SharedString::from(ACTUAL),
-        amount: amount(report.actual_usd),
+        amount: report.actual_usd.map_or_else(SharedString::default, amount),
         diff: SharedString::default(),
-        share: share(report.actual_usd) as f32,
+        share: report.actual_usd.map_or(0.0, share) as f32,
         colour: colours.actual,
-        priced: true,
+        priced: report.actual_usd.is_some(),
     }];
     bars.extend(
         report
@@ -200,11 +201,17 @@ fn x_labels(report: &CompareReport) -> (String, String, String) {
 pub(super) fn tip(
     report: &CompareReport,
     index: i32,
-) -> Option<(String, Vec<ChartTipRow>, String)> {
+    colours: &Colours,
+) -> Option<(String, Vec<ChartTipRow>)> {
     let point = report.cumulative.get(usize::try_from(index).ok()?)?;
     let mut rows = Vec::new();
-    if let Some(actual) = point.actual {
-        rows.push(tip_row(ACTUAL, usd(actual)));
+    match report.actual_usd {
+        None => rows.push(tip_row(ACTUAL, NO_PRICE.to_string(), colours.actual)),
+        Some(_) => {
+            if let Some(actual) = point.actual {
+                rows.push(tip_row(ACTUAL, usd(actual), colours.actual));
+            }
+        }
     }
     for (index, model) in report.models.iter().enumerate() {
         if model.usd.is_none() {
@@ -216,20 +223,21 @@ pub(super) fn tip(
             .copied()
             .flatten()
             .map_or_else(|| "—".to_string(), usd);
-        rows.push(tip_row(&format!("as {}", model.model), amount));
+        rows.push(tip_row(
+            &format!("as {}", model.model),
+            amount,
+            colours.models[index],
+        ));
     }
-    Some((
-        stamp(point.start_local, report.query.period),
-        rows,
-        point.actual.map_or_else(|| "—".to_string(), usd),
-    ))
+    Some((stamp(point.start_local, report.query.period), rows))
 }
 
-fn tip_row(name: &str, amount: String) -> ChartTipRow {
+fn tip_row(name: &str, amount: String, colour: slint::Color) -> ChartTipRow {
     ChartTipRow {
         provider: SharedString::default(),
         name: SharedString::from(name),
         amount: SharedString::from(amount.as_str()),
+        colour,
     }
 }
 
@@ -299,7 +307,7 @@ fn bar_scale(report: &CompareReport) -> f64 {
         .models
         .iter()
         .filter_map(|model| model.usd)
-        .fold(report.actual_usd, f64::max)
+        .fold(report.actual_usd.unwrap_or(0.0), f64::max)
         .max(0.0)
 }
 
@@ -323,17 +331,19 @@ fn chart_layers(report: &CompareReport, view: ChartView, colours: &Colours) -> V
     }
     let axis = chart_axis(chart_peak(report));
     let mut layers = Vec::new();
-    let actual: Vec<Option<(f64, f64)>> = report
-        .cumulative
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            point
-                .actual
-                .map(|level| (point_x(index, count, view), level_y(level, &axis, view)))
-        })
-        .collect();
-    layers.push(layer(&actual, view, colours.actual));
+    if report.actual_usd.is_some() {
+        let actual: Vec<Option<(f64, f64)>> = report
+            .cumulative
+            .iter()
+            .enumerate()
+            .map(|(index, point)| {
+                point
+                    .actual
+                    .map(|level| (point_x(index, count, view), level_y(level, &axis, view)))
+            })
+            .collect();
+        layers.push(layer(&actual, view, colours.actual));
+    }
     for (index, model) in report.models.iter().enumerate() {
         if model.usd.is_none() {
             continue;

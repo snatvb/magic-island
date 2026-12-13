@@ -259,13 +259,13 @@ impl ComparePanel {
         };
         let count = report.cumulative.len();
         let index = hover_index(share, count);
-        let tip = view::tip(report, index);
+        let colours = view::colours(window, report);
+        let tip = view::tip(report, index, &colours);
         state(window).set_hovered(tip.is_some());
         state(window).set_marker_share(point_share(index.max(0) as usize, count));
-        let (title, rows, total) = tip.unwrap_or_default();
+        let (title, rows) = tip.unwrap_or_default();
         state(window).set_tip_title(SharedString::from(title.as_str()));
         state(window).set_tip_rows(model(rows));
-        state(window).set_tip_total(SharedString::from(total.as_str()));
     }
 }
 

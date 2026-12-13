@@ -30,7 +30,7 @@ pub struct CompareReport {
     pub complete: bool,
     pub used: Vec<(String, f64)>,
     pub used_recently: Vec<String>,
-    pub actual_usd: f64,
+    pub actual_usd: Option<f64>,
     pub models: Vec<CompareModel>,
     pub cumulative: Vec<ComparePoint>,
 }
@@ -49,6 +49,7 @@ pub fn compare_report<Tz: TimeZone>(
         .filter(|model| used.iter().any(|(id, _)| id == model))
         .or_else(|| used.first().map(|(id, _)| id.clone()));
     let priced: Vec<bool> = query.against.iter().map(|x| prices.has_price(x)).collect();
+    let actual_priced = built_for.as_ref().is_none_or(|id| prices.has_price(id));
     let mut totals = BucketTotals {
         actual_usd: 0.0,
         model: built_for.clone(),
@@ -71,24 +72,25 @@ pub fn compare_report<Tz: TimeZone>(
         cumulative.push(ComparePoint {
             start,
             start_local,
-            actual: bucket.is_some().then_some(running_actual),
+            actual: (actual_priced && bucket.is_some()).then_some(running_actual),
             models: (0..query.against.len())
                 .map(|i| (bucket.is_some() && priced[i]).then_some(running_models[i]))
                 .collect(),
         });
     }
+    let actual_usd = actual_priced.then_some(totals.actual_usd);
     CompareReport {
         query: query.clone(),
         built_for,
         complete,
         used,
         used_recently: used_recently.to_vec(),
-        actual_usd: totals.actual_usd,
+        actual_usd,
         models: query
             .against
             .iter()
             .enumerate()
-            .map(|(i, x)| compare_model(x, priced[i], running_models[i], totals.actual_usd))
+            .map(|(i, x)| compare_model(x, priced[i], running_models[i], actual_usd))
             .collect(),
         cumulative,
     }
@@ -153,11 +155,11 @@ impl BucketTotals {
     }
 }
 
-fn compare_model(x: &str, priced: bool, usd: f64, actual_usd: f64) -> CompareModel {
+fn compare_model(x: &str, priced: bool, usd: f64, actual: Option<f64>) -> CompareModel {
     let usd = priced.then_some(usd);
-    let diff_percent = match usd {
-        Some(usd) if actual_usd > 0.0 => {
-            Some(((usd - actual_usd) / actual_usd * 100.0).round() as i64)
+    let diff_percent = match (usd, actual) {
+        (Some(usd), Some(actual)) if actual > 0.0 => {
+            Some(((usd - actual) / actual * 100.0).round() as i64)
         }
         _ => None,
     };

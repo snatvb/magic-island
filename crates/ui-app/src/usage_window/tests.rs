@@ -1,4 +1,4 @@
-use super::*;
+use super::{tip::ChartTip, *};
 use limit_strip::limit_groups;
 
 mod limit_strip;
