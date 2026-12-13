@@ -121,10 +121,16 @@ fn the_view_maps_a_report_to_bars_chips_and_a_total() {
     assert_eq!(as_b.label.to_string(), "as b");
     assert_eq!(as_b.amount.to_string(), "");
     assert!(!as_b.priced);
-    let chips = state.get_chips();
+    let chip_rows = state.get_chip_rows();
+    assert_eq!(chip_rows.row_count(), 1);
+    let chips = chip_rows.row_data(0).expect("a chip row").chips;
     assert_eq!(chips.row_count(), 2);
-    assert!(chips.row_data(0).expect("chip a").priced);
-    assert!(!chips.row_data(1).expect("chip b").priced);
+    let chip_a = chips.row_data(0).expect("chip a");
+    assert!(chip_a.priced);
+    let chip_b = chips.row_data(1).expect("chip b");
+    assert!(!chip_b.priced);
+    assert_eq!(as_a.colour, chip_a.colour, "bar colour must match its chip");
+    assert_eq!(as_b.colour, chip_b.colour, "bar colour must match its chip");
     let options = state.get_model_options();
     assert_eq!(options.row_data(0).expect("all").to_string(), "All models");
     assert_eq!(options.row_data(1).expect("a").to_string(), "a");
@@ -135,7 +141,7 @@ fn set_actions_change_the_set_save_it_and_request_once() {
     let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
     harness.sent();
 
-    harness.panel.remove_chip(&harness.window, 0);
+    harness.panel.remove_chip(&harness.window, 0, 0);
     assert_eq!(
         harness.handle.lock().unwrap().against,
         vec!["b".to_string()]

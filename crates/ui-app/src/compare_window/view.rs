@@ -10,7 +10,8 @@ use crate::chart::{
 };
 use crate::usage_window::{stamp, usd};
 use crate::{
-    AppWindow, ChartLayer, ChartTipRow, CompareBar, CompareChip, CompareEditRow, CompareLine, Theme,
+    AppWindow, ChartLayer, ChartTipRow, CompareBar, CompareChip, CompareChipRow, CompareEditRow,
+    CompareLine, CompareLineRow, Theme,
 };
 
 const NOTE: &str = "Estimate: another model would spend a different number of tokens.";
@@ -27,8 +28,8 @@ pub(super) fn render(window: &AppWindow, report: &CompareReport) {
     ));
     state(window).set_note(SharedString::from(NOTE));
     let colours = colours(window, report);
-    state(window).set_chips(model(chips(report, &colours)));
-    state(window).set_bars(model(bars(report)));
+    state(window).set_chip_rows(model(chip_rows(report, &colours)));
+    state(window).set_bars(model(bars(report, &colours)));
     state(window).set_layers(model(chart_layers(report, chart_view(window), &colours)));
     state(window).set_ticks(model(chart_ticks(&chart_axis(chart_peak(report)), usd)));
     state(window).set_chart_title(SharedString::from(CUMULATIVE));
@@ -40,7 +41,7 @@ pub(super) fn render(window: &AppWindow, report: &CompareReport) {
         report.cumulative.len(),
     ));
     state(window).set_x_right(SharedString::from(labels.2.as_str()));
-    state(window).set_lines(model(lines(report, &colours)));
+    state(window).set_legend_rows(model(legend_rows(report, &colours)));
     state(window).set_model_options(model(model_options(report)));
     state(window).set_empty(SharedString::from(empty(report)));
 }
@@ -84,7 +85,71 @@ fn chips(report: &CompareReport, colours: &Colours) -> Vec<CompareChip> {
         .collect()
 }
 
-fn bars(report: &CompareReport) -> Vec<CompareBar> {
+const CHIP_BASE_WIDTH: f64 = 46.0;
+const CHIP_CHAR_WIDTH: f64 = 7.0;
+const CHIP_NO_PRICE_WIDTH: f64 = 52.0;
+const CHIP_ROW_CAPACITY: f64 = 400.0;
+
+fn chip_width(chip: &CompareChip) -> f64 {
+    CHIP_BASE_WIDTH
+        + CHIP_CHAR_WIDTH * chip.model.len() as f64
+        + if chip.priced {
+            0.0
+        } else {
+            CHIP_NO_PRICE_WIDTH
+        }
+}
+
+fn chip_rows(report: &CompareReport, colours: &Colours) -> Vec<CompareChipRow> {
+    chunk_by_width(&chips(report, colours), chip_width, CHIP_ROW_CAPACITY)
+        .into_iter()
+        .map(|chips| CompareChipRow {
+            chips: model(chips),
+        })
+        .collect()
+}
+
+const LINE_BASE_WIDTH: f64 = 18.0;
+const LINE_CHAR_WIDTH: f64 = 6.2;
+const LINE_ROW_CAPACITY: f64 = 760.0;
+
+fn line_width(line: &CompareLine) -> f64 {
+    LINE_BASE_WIDTH + LINE_CHAR_WIDTH * line.name.len() as f64
+}
+
+fn legend_rows(report: &CompareReport, colours: &Colours) -> Vec<CompareLineRow> {
+    chunk_by_width(&lines(report, colours), line_width, LINE_ROW_CAPACITY)
+        .into_iter()
+        .map(|lines| CompareLineRow {
+            lines: model(lines),
+        })
+        .collect()
+}
+
+fn chunk_by_width<T, F>(items: &[T], width: F, capacity: f64) -> Vec<Vec<T>>
+where
+    T: Clone,
+    F: Fn(&T) -> f64,
+{
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut used = 0.0;
+    for item in items.iter().cloned() {
+        let item_width = width(&item);
+        if !row.is_empty() && used + item_width > capacity {
+            rows.push(std::mem::take(&mut row));
+            used = 0.0;
+        }
+        row.push(item);
+        used += item_width;
+    }
+    if !row.is_empty() {
+        rows.push(row);
+    }
+    rows
+}
+
+fn bars(report: &CompareReport, colours: &Colours) -> Vec<CompareBar> {
     let scale = bar_scale(report);
     let share = |value: f64| if scale > 0.0 { value / scale } else { 0.0 };
     let mut bars = vec![CompareBar {
@@ -92,17 +157,23 @@ fn bars(report: &CompareReport) -> Vec<CompareBar> {
         amount: SharedString::from(usd(report.actual_usd).as_str()),
         diff: SharedString::default(),
         share: share(report.actual_usd) as f32,
-        colour: slint::Color::from_rgb_u8(0x98, 0x98, 0x9f),
+        colour: colours.actual,
         priced: true,
     }];
-    bars.extend(report.models.iter().map(|model| CompareBar {
-        label: SharedString::from(format!("as {}", model.model).as_str()),
-        amount: SharedString::from(model.usd.map_or_else(String::new, usd).as_str()),
-        diff: SharedString::from(diff_text(model.diff_percent).as_str()),
-        share: model.usd.map_or(0.0, share) as f32,
-        colour: slint::Color::default(),
-        priced: model.usd.is_some(),
-    }));
+    bars.extend(
+        report
+            .models
+            .iter()
+            .enumerate()
+            .map(|(index, model)| CompareBar {
+                label: SharedString::from(format!("as {}", model.model).as_str()),
+                amount: SharedString::from(model.usd.map_or_else(String::new, usd).as_str()),
+                diff: SharedString::from(diff_text(model.diff_percent).as_str()),
+                share: model.usd.map_or(0.0, share) as f32,
+                colour: colours.models[index],
+                priced: model.usd.is_some(),
+            }),
+    );
     bars
 }
 
@@ -290,19 +361,13 @@ fn chart_layers(report: &CompareReport, view: ChartView, colours: &Colours) -> V
 }
 
 fn layer(placed: &[Option<(f64, f64)>], view: ChartView, colour: slint::Color) -> ChartLayer {
-    let mut fill = Vec::new();
     let mut stroke = Vec::new();
     for run in placed.split(Option::is_none).filter(|run| !run.is_empty()) {
         let run: Vec<(f64, f64)> = run.iter().flatten().copied().collect();
-        let outline = outline(&run, view);
-        fill.push(format!(
-            "{} L{:.1},{:.1} L{:.1},{:.1} Z",
-            outline.commands, outline.right, view.height, outline.left, view.height
-        ));
-        stroke.push(outline.commands);
+        stroke.push(outline(&run, view).commands);
     }
     ChartLayer {
-        fill_commands: SharedString::from(fill.join(" ").as_str()),
+        fill_commands: SharedString::default(),
         stroke_commands: SharedString::from(stroke.join(" ").as_str()),
         colour,
     }

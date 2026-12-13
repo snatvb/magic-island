@@ -8,6 +8,7 @@ component Chip inherits Rectangle {
     in property <CompareChip> chip;
     callback removed();
     height: 26px;
+    horizontal-stretch: 0;
     border-radius: 13px;
     background: Theme.fill;
     HorizontalLayout {
@@ -74,6 +75,15 @@ component EditRow inherits Rectangle {
                 border-width: 1px;
                 border-color: entry.checked ? Theme.blue : Theme.separator;
                 background: entry.checked ? Theme.blue : transparent;
+                if entry.checked : Path {
+                    width: 14px;
+                    height: 14px;
+                    viewbox-width: 14;
+                    viewbox-height: 14;
+                    stroke: Theme.label;
+                    stroke-width: 2px;
+                    commands: "M3.5 7.5 L6 10 L10.5 4.5";
+                }
             }
         }
         Text {
@@ -121,6 +131,7 @@ component BarRow inherits Rectangle {
             background: Theme.fill;
             clip: true;
             Rectangle {
+                x: 0px;
                 width: bar.share * parent.width;
                 height: 100%;
                 border-radius: 6px;
@@ -129,7 +140,7 @@ component BarRow inherits Rectangle {
             }
         }
         Text {
-            text: bar.amount;
+            text: bar.priced ? bar.amount : "no price";
             color: Theme.label;
             font-size: 12px;
             width: 80px;
@@ -142,13 +153,6 @@ component BarRow inherits Rectangle {
             font-size: 12px;
             width: 48px;
             horizontal-alignment: right;
-            vertical-alignment: center;
-        }
-        if !bar.priced : Text {
-            text: "no price";
-            color: Theme.tertiary;
-            font-size: 11px;
-            width: 48px;
             vertical-alignment: center;
         }
     }
@@ -221,18 +225,27 @@ export component ComparePage inherits Rectangle {
                 font-size: 13px;
                 vertical-alignment: center;
             }
-            for chip[index] in CompareState.chips : Chip {
-                chip: chip;
-                removed => {
-                    CompareState.chip-removed(index);
-                }
-            }
-            LinkText {
-                text: "Edit…";
-                font-size: 13px;
-                vertical-alignment: center;
-                clicked => {
-                    CompareState.edit-toggled();
+            VerticalLayout {
+                spacing: 6px;
+                for row[index] in CompareState.chip-rows : HorizontalLayout {
+                    spacing: 8px;
+                    for chip[chip-in-row] in row.chips : Chip {
+                        chip: chip;
+                        removed => {
+                            CompareState.chip-removed(index, chip-in-row);
+                        }
+                    }
+                    if index == CompareState.chip-rows.length - 1 : LinkText {
+                        text: "Edit…";
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        clicked => {
+                            CompareState.edit-toggled();
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
                 }
             }
             Rectangle { horizontal-stretch: 1; }
@@ -338,8 +351,15 @@ export component ComparePage inherits Rectangle {
                                 }
                             }
                         }
-                        for line in CompareState.lines : LegendRow {
-                            line: line;
+                        for row in CompareState.legend-rows : HorizontalLayout {
+                            spacing: 14px;
+                            for line in row.lines : LegendRow {
+                                line: line;
+                                horizontal-stretch: 0;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
                         }
                     }
                 }
@@ -402,6 +422,7 @@ export component ComparePage inherits Rectangle {
                 Rectangle { height: 1px; background: Theme.usage-separator; }
                 edit-scroll := ScrollView {
                     vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+                    height: 240px;
                     content-height: edit-rows.preferred-height;
                     content-width: edit-scroll.visible-width;
                     edit-rows := VerticalLayout {

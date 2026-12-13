@@ -124,11 +124,11 @@ impl ComparePanel {
             for_model.choose_model(&window, index);
         });
         let for_chip = Rc::clone(self);
-        state(window).on_chip_removed(move |index| {
+        state(window).on_chip_removed(move |row, chip| {
             let Some(window) = for_chip.window() else {
                 return;
             };
-            for_chip.remove_chip(&window, index);
+            for_chip.remove_chip(&window, row, chip);
         });
         let for_edit = Rc::clone(self);
         state(window).on_edit_toggled(move || {
@@ -252,10 +252,11 @@ impl ComparePanel {
         self.request(window);
     }
 
-    fn remove_chip(&self, window: &AppWindow, index: i32) {
-        let Ok(index) = usize::try_from(index) else {
+    fn remove_chip(&self, window: &AppWindow, row: i32, chip: i32) {
+        let Some(chip) = usize::try_from(chip).ok() else {
             return;
         };
+        let index = chip + self.flat_chip_index(window, row);
         let against = {
             let mut shared = self.handle.lock().unwrap();
             if index < shared.against.len() {
@@ -264,6 +265,14 @@ impl ComparePanel {
             shared.against.clone()
         };
         self.commit(window, against);
+    }
+
+    fn flat_chip_index(&self, window: &AppWindow, row: i32) -> usize {
+        let rows = state(window).get_chip_rows();
+        (0..row.max(0))
+            .filter_map(|r| rows.row_data(usize::try_from(r).ok()?))
+            .map(|row| row.chips.row_count())
+            .sum()
     }
 
     fn toggle_edit(&self, window: &AppWindow) {
