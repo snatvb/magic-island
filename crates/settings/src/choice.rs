@@ -268,8 +268,8 @@ impl Choice for ShareWindow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TimeMark {
     Off,
-    Tint,
     #[default]
+    Tint,
     On,
 }
 

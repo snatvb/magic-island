@@ -75,7 +75,7 @@ fn sample() -> Settings {
         limits_from: LimitsFrom::MostSpent,
         outer_ring: OuterRing::FiveHour,
         share_window: ShareWindow::Off,
-        time_mark: TimeMark::On,
+        time_mark: TimeMark::Tint,
         show_speed: false,
         drag_hint_seen: false,
         island_speed_mode: IslandSpeedMode::Throughput,

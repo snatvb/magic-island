@@ -9,7 +9,7 @@ limit_ring = "both"
 limits_from = "most_spent"
 outer_ring = "five_hour"
 share_window = "off"
-time_mark = "on"
+time_mark = "tint"
 show_speed = false
 drag_hint_seen = false
 island_speed_mode = "throughput"
@@ -44,7 +44,7 @@ fn literal_defaults() -> Settings {
         limits_from: LimitsFrom::MostSpent,
         outer_ring: OuterRing::FiveHour,
         share_window: ShareWindow::Off,
-        time_mark: TimeMark::On,
+        time_mark: TimeMark::Tint,
         show_speed: false,
         drag_hint_seen: false,
         island_speed_mode: IslandSpeedMode::Throughput,
