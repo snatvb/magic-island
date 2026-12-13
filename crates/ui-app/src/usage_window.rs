@@ -28,6 +28,8 @@ use palette::{Palette, palette};
 
 mod progress;
 
+mod breakdown;
+
 mod tip;
 pub(crate) use tip::chart_tip;
 
@@ -256,7 +258,7 @@ fn render(window: &AppWindow, report: &UsageReport) {
     state(window).set_x_right(SharedString::from(labels.2.as_str()));
     state(window).set_totals(model(totals_rows(report)));
     state(window).set_types(model(type_rows(report, tokens, &colours)));
-    state(window).set_breakdown(model(breakdown_rows(
+    state(window).set_breakdown(model(breakdown::breakdown_rows(
         report,
         state(window).get_breakdown_choice() == 0,
         tokens,
@@ -588,48 +590,6 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
             start: begins as f32,
             fraction: share(part) as f32,
             colour: palette.types[index],
-        })
-        .collect()
-}
-
-fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<UsageEntry> {
-    if by_model {
-        return report
-            .models
-            .iter()
-            .map(|share| {
-                let money = usd(share.usd);
-                let count = token_count(share.processed_tokens);
-                let share_text = percent(if tokens {
-                    share_value(share.processed_tokens, report.processed_tokens)
-                } else {
-                    share.share_percent
-                });
-                entry(
-                    &share.label,
-                    if tokens { &count } else { &money },
-                    &share_text,
-                    if tokens { &money } else { &count },
-                    magic_island_ui_kit::agent_colour::of(share.provider),
-                    true,
-                )
-            })
-            .collect();
-    }
-    report
-        .breakdown
-        .iter()
-        .map(|day| {
-            let money = usd(day.usd);
-            let count = token_count(day.processed_tokens);
-            entry(
-                &stamp(day.start_local, report.period),
-                if tokens { &count } else { &money },
-                "",
-                if tokens { &money } else { &count },
-                slint::Color::from_rgb_u8(0, 0, 0),
-                false,
-            )
         })
         .collect()
 }
