@@ -31,12 +31,14 @@ use magic_island_protocol::{BackfillUrgency, Clock, DataEvent, SpeedWindowSwitch
 mod backfill;
 use backfill::BackfillMessage;
 mod event_loop;
+mod loop_time;
 mod memory;
 mod provisional;
 mod snapshot;
 mod t3;
 mod watch;
 pub use event_loop::*;
+pub use loop_time::{LoopTime, RealTime};
 use t3::*;
 pub use watch::*;
 

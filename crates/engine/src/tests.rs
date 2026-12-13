@@ -3,6 +3,7 @@ mod limits;
 mod loop_files;
 mod reports;
 use super::*;
+use crate::loop_time::ManualTime;
 use crate::t3_source::read_links;
 use chrono::Days;
 use chrono::TimeDelta;
@@ -31,7 +32,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -273,13 +274,17 @@ pub(super) fn spawn_loop(
     Sender<DataEvent>,
     Receiver<IslandSnapshot>,
     thread::JoinHandle<()>,
+    ManualTime,
 ) {
     let (events, receiver) = mpsc::channel();
     let (snapshots, snapshots_rx) = mpsc::channel();
+    let time = ManualTime::new();
+    let loop_time = time.clone();
     let handle = thread::spawn(move || {
         run_loop(
             source,
             receiver,
+            loop_time,
             timings,
             |_| {},
             move |snapshot| {
@@ -288,20 +293,61 @@ pub(super) fn spawn_loop(
             |_| {},
         );
     });
-    (events, snapshots_rx, handle)
+    (events, snapshots_rx, handle, time)
 }
 
 fn next_snapshot(rx: &Receiver<IslandSnapshot>, wait: Duration) -> IslandSnapshot {
     rx.recv_timeout(wait).expect("a snapshot arrives")
 }
 
-fn expect_no_snapshot(rx: &Receiver<IslandSnapshot>, wait: Duration) {
-    match rx.recv_timeout(wait) {
-        Err(RecvTimeoutError::Timeout) => {}
+fn expect_no_snapshot(rx: &Receiver<IslandSnapshot>, time: &ManualTime) {
+    time.settle();
+    match rx.try_recv() {
+        Err(TryRecvError::Empty) => {}
         Ok(snapshot) => panic!("expected no snapshot, got {snapshot:?}"),
-        Err(RecvTimeoutError::Disconnected) => {
+        Err(TryRecvError::Disconnected) => {
             panic!("expected no snapshot, the loop returned")
         }
+    }
+}
+
+fn snapshot_at_the_wake(
+    time: &ManualTime,
+    snapshots: &Receiver<IslandSnapshot>,
+    wake: Duration,
+    why: &str,
+) -> IslandSnapshot {
+    let just_before = wake - Duration::from_millis(1);
+    time.run_for(just_before);
+    expect_no_snapshot(snapshots, time);
+    time.run_for(Duration::from_millis(2));
+    snapshots
+        .try_recv()
+        .unwrap_or_else(|_| panic!("no snapshot right after the {wake:?} wake: {why}"))
+}
+
+fn expect_quiet_for(time: &ManualTime, snapshots: &Receiver<IslandSnapshot>, span: Duration) {
+    time.run_in_steps(span, Duration::from_millis(500));
+    expect_no_snapshot(snapshots, time);
+}
+
+fn snapshot_within(
+    time: &ManualTime,
+    rx: &Receiver<IslandSnapshot>,
+    span: Duration,
+    step: Duration,
+    wanted: impl Fn(&IslandSnapshot) -> bool,
+) -> Option<Duration> {
+    let mut passed = Duration::ZERO;
+    loop {
+        if rx.try_iter().any(|snapshot| wanted(&snapshot)) {
+            return Some(passed);
+        }
+        if passed >= span {
+            return None;
+        }
+        time.run_for(step);
+        passed += step;
     }
 }
 
@@ -584,11 +630,13 @@ fn ingest_changed_reads_a_main_file_before_its_subagent() {
 fn the_loop_delivers_the_initial_snapshot_and_returns_when_the_sender_drops() {
     let root = TempRoot::new("loop-initial");
     let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
-    let (events, snapshots, handle) = spawn_loop(root.source(clock), loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) =
+        spawn_loop(root.source(clock), loop_timings(50, 10_000));
 
     let initial = next_snapshot(&snapshots, Duration::from_millis(300));
     assert!(within(initial.today_usd, 0.0));
-    expect_no_snapshot(&snapshots, Duration::from_millis(300));
+    time.run_for(Duration::from_millis(300));
+    expect_no_snapshot(&snapshots, &time);
 
     drop(events);
     let started = Instant::now();
@@ -607,7 +655,7 @@ fn the_loop_delivers_an_appended_line_after_an_event() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 10_000));
     assert!(within(
         next_snapshot(&snapshots, Duration::from_secs(2)).today_usd,
         0.0
@@ -619,6 +667,7 @@ fn the_loop_delivers_an_appended_line_after_an_event() {
         &opus_line("2026-11-25T10:04:00.000Z", "msg_a", "end_turn"),
     );
     events.send(changed(vec![file])).unwrap();
+    time.run_for(Duration::from_millis(50));
 
     let updated = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
@@ -639,7 +688,7 @@ fn events_in_one_window_become_a_single_snapshot() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(1_000, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(1_000, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
     for (index, name) in ["a", "b", "c"].iter().enumerate() {
@@ -653,12 +702,14 @@ fn events_in_one_window_become_a_single_snapshot() {
             ),
         );
         events.send(changed(vec![file])).unwrap();
-        thread::sleep(Duration::from_millis(50));
+        time.run_for(Duration::from_millis(50));
     }
+    time.run_for(Duration::from_millis(1_000));
 
     let batched = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(batched.today_usd, 12.0), "{:?}", batched.today_usd);
-    expect_no_snapshot(&snapshots, Duration::from_millis(500));
+    time.run_for(Duration::from_millis(500));
+    expect_no_snapshot(&snapshots, &time);
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -670,7 +721,7 @@ fn events_in_separate_windows_become_separate_snapshots() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
     let file = root.path.join("p/s1.jsonl");
@@ -679,12 +730,13 @@ fn events_in_separate_windows_become_separate_snapshots() {
         &opus_line("2026-11-25T10:01:00.000Z", "msg_a", "end_turn"),
     );
     events.send(changed(vec![file.clone()])).unwrap();
-    thread::sleep(Duration::from_millis(600));
+    time.run_for(Duration::from_millis(600));
     append_line(
         &file,
         &opus_line("2026-11-25T10:03:00.000Z", "msg_b", "end_turn"),
     );
     events.send(changed(vec![file])).unwrap();
+    time.run_for(Duration::from_millis(50));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(first.today_usd, 4.0), "{:?}", first.today_usd);
@@ -706,14 +758,15 @@ fn an_event_for_a_file_without_new_lines_delivers_nothing() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 10_000));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(initial.today_usd, 4.0));
 
     events
         .send(changed(vec![root.path.join("p/s1.jsonl")]))
         .unwrap();
-    expect_no_snapshot(&snapshots, Duration::from_millis(400));
+    time.run_for(Duration::from_millis(400));
+    expect_no_snapshot(&snapshots, &time);
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -725,7 +778,7 @@ fn an_event_for_a_missing_path_does_not_stop_the_next_update() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
     events
@@ -737,6 +790,7 @@ fn an_event_for_a_missing_path_does_not_stop_the_next_update() {
         &opus_line("2026-11-25T10:02:00.000Z", "msg_a", "end_turn"),
     );
     events.send(changed(vec![file])).unwrap();
+    time.run_for(Duration::from_millis(50));
 
     let updated = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
@@ -756,7 +810,7 @@ fn a_clock_move_closes_a_running_turn_without_events() {
     let (seconds, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 50));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 50));
 
     let running = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(
@@ -765,6 +819,7 @@ fn a_clock_move_closes_a_running_turn_without_events() {
     );
 
     seconds.store(utc("2026-11-25T10:20:00Z").timestamp(), Ordering::SeqCst);
+    time.run_for(Duration::from_millis(50));
     let settled = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(settled.rows[0].running_since, None);
     drop(events);
@@ -792,22 +847,20 @@ fn a_running_session_takes_the_island_speed_out_within_five_seconds_of_its_minut
     speed.set_shown(true);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(first.live_tokens_per_second, Some(20.0));
 
     seconds.store(utc("2026-12-04T12:01:21Z").timestamp(), Ordering::SeqCst);
-    let started = Instant::now();
-    let faded = next_snapshot(&snapshots, Duration::from_secs(12));
-    let waited = started.elapsed();
-    assert_eq!(faded.live_tokens_per_second, None);
-    assert!(
-        waited < Duration::from_secs(6),
-        "the speed sat on the island {waited:?} after its minute ran out: while a live \
-         speed is published the loop must wake at least every five seconds"
+    let faded = snapshot_at_the_wake(
+        &time,
+        &snapshots,
+        Duration::from_secs(5),
+        "while a live speed is published the loop must wake at least every five seconds",
     );
-    expect_no_snapshot(&snapshots, Duration::from_secs(6));
+    assert_eq!(faded.live_tokens_per_second, None);
+    expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -833,7 +886,7 @@ fn a_fifteen_second_island_window_takes_the_speed_out_within_twenty_seconds_of_t
     speed.set_shown(true);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(
@@ -843,19 +896,17 @@ fn a_fifteen_second_island_window_takes_the_speed_out_within_twenty_seconds_of_t
     );
 
     seconds.store(utc("2026-12-04T12:00:40Z").timestamp(), Ordering::SeqCst);
-    let started = Instant::now();
-    let faded = next_snapshot(&snapshots, Duration::from_secs(12));
-    let waited = started.elapsed();
+    let faded = snapshot_at_the_wake(
+        &time,
+        &snapshots,
+        Duration::from_secs(5),
+        "while a live speed is published the loop must wake at least every five seconds",
+    );
     assert_eq!(
         faded.live_tokens_per_second, None,
         "20 s after the last answer a 15 s window has nothing left to show"
     );
-    assert!(
-        waited < Duration::from_secs(6),
-        "the speed sat on the island {waited:?} after its 15 s window ran out: while a live \
-         speed is published the loop must wake at least every five seconds"
-    );
-    expect_no_snapshot(&snapshots, Duration::from_secs(6));
+    expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -881,7 +932,7 @@ fn a_five_second_island_window_takes_the_speed_out_within_eight_seconds_of_the_o
     speed.set_shown(true);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(
@@ -891,19 +942,17 @@ fn a_five_second_island_window_takes_the_speed_out_within_eight_seconds_of_the_o
     );
 
     seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
-    let started = Instant::now();
-    let faded = next_snapshot(&snapshots, Duration::from_secs(9));
-    let waited = started.elapsed();
+    let faded = snapshot_at_the_wake(
+        &time,
+        &snapshots,
+        Duration::from_millis(2_500),
+        "while a live speed is published the loop must wake at least every half window",
+    );
     assert_eq!(
         faded.live_tokens_per_second, None,
         "6 s after the last answer a 5 s window has nothing left to show"
     );
-    assert!(
-        waited < Duration::from_secs(4),
-        "the speed sat on the island {waited:?} after its 5 s window ran out: while a live \
-         speed is published the loop must wake at least every half window"
-    );
-    expect_no_snapshot(&snapshots, Duration::from_secs(6));
+    expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -932,7 +981,7 @@ fn a_fifteen_second_island_window_wakes_the_loop_and_combined_keeps_the_run_spee
         .set(&ISLAND_SPEED_MODE, IslandSpeedMode::Combined);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(
@@ -943,9 +992,12 @@ fn a_fifteen_second_island_window_wakes_the_loop_and_combined_keeps_the_run_spee
     assert_eq!(first.rows[0].tokens_per_second, Some(60.0));
 
     seconds.store(utc("2026-12-04T12:00:36Z").timestamp(), Ordering::SeqCst);
-    let started = Instant::now();
-    let faded = next_snapshot(&snapshots, Duration::from_secs(12));
-    let waited = started.elapsed();
+    let faded = snapshot_at_the_wake(
+        &time,
+        &snapshots,
+        Duration::from_secs(5),
+        "while a speed is published the loop must wake at the island-window pace",
+    );
     assert_eq!(
         faded.combined,
         Some(60.0),
@@ -956,12 +1008,7 @@ fn a_fifteen_second_island_window_wakes_the_loop_and_combined_keeps_the_run_spee
         Some(60.0),
         "the row window must keep the row speed after the island window has faded"
     );
-    assert!(
-        waited < Duration::from_secs(6),
-        "the next snapshot came {waited:?} after the island window ran out: while a speed is \
-         published the loop must wake at the island-window pace"
-    );
-    expect_no_snapshot(&snapshots, Duration::from_secs(6));
+    expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -990,16 +1037,19 @@ fn a_five_second_island_window_takes_the_throughput_out_and_combined_keeps_the_r
         .set(&ISLAND_SPEED_MODE, IslandSpeedMode::Combined);
     let mut source = root.source(clock).with_speed_switches(speed);
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(first.combined, Some(60.0));
     assert_eq!(first.live_tokens_per_second, Some(36.0));
 
     seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
-    let started = Instant::now();
-    let faded = next_snapshot(&snapshots, Duration::from_secs(12));
-    let waited = started.elapsed();
+    let faded = snapshot_at_the_wake(
+        &time,
+        &snapshots,
+        Duration::from_millis(2_500),
+        "the loop must wake at half the island window",
+    );
     assert_eq!(
         faded.combined,
         Some(60.0),
@@ -1014,12 +1064,7 @@ fn a_five_second_island_window_takes_the_throughput_out_and_combined_keeps_the_r
         Some(60.0),
         "only the row window may keep a row speed, and it does"
     );
-    assert!(
-        waited < Duration::from_secs(4),
-        "the throughput sat on the island {waited:?} after its 5 s island window ran out: \
-         the loop must wake at half the island window"
-    );
-    expect_no_snapshot(&snapshots, Duration::from_secs(6));
+    expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1045,20 +1090,17 @@ fn a_speed_window_change_wakes_the_loop_before_the_idle_rebuild() {
     speed.set_shown(true);
     let mut source = root.source(clock).with_speed_switches(speed.clone());
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(first.live_tokens_per_second, None);
 
     speed.choices().set(&ISLAND_SPEED_WINDOW, SpeedWindow::M1);
     events.send(DataEvent::ViewChanged).unwrap();
-    let started = Instant::now();
-    let lit = next_snapshot(&snapshots, Duration::from_secs(12));
-    let waited = started.elapsed();
-    assert!(
-        waited < Duration::from_secs(6),
-        "the panel change reached the island only after {waited:?}: a settings change \
-         must wake the loop instead of waiting for the idle rebuild"
+    time.run_for(Duration::from_millis(20));
+    let lit = snapshots.try_recv().expect(
+        "the panel change must reach the island once its batch ends: a settings change \
+         must wake the loop instead of waiting for the idle rebuild",
     );
     assert_eq!(
         lit.live_tokens_per_second,
@@ -1090,13 +1132,13 @@ fn a_speed_switch_off_gives_the_loop_no_speed_wakeups() {
         .source(clock)
         .with_speed_switches(SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M5));
     source.cold_scan().expect("the cold scan");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
 
     let first = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(first.live_tokens_per_second, Some(36.0));
 
     seconds.store(utc("2026-12-04T12:00:26Z").timestamp(), Ordering::SeqCst);
-    expect_no_snapshot(&snapshots, Duration::from_secs(6));
+    expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1139,11 +1181,12 @@ fn timeouts_do_not_re_deliver_an_unchanged_snapshot() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 20));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 20));
 
     let initial = next_snapshot(&snapshots, Duration::from_millis(300));
     assert!(within(initial.today_usd, 4.0));
-    expect_no_snapshot(&snapshots, Duration::from_millis(300));
+    time.run_in_steps(Duration::from_millis(300), Duration::from_millis(20));
+    expect_no_snapshot(&snapshots, &time);
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1154,7 +1197,7 @@ fn a_sender_dropped_during_a_batch_still_delivers_that_batch() {
     root.write("p/s1.jsonl", &prompt("2026-11-25T10:00:00.000Z"), None);
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let source = root.source(clock);
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(500, 10_000));
+    let (events, snapshots, handle, _time) = spawn_loop(source, loop_timings(500, 10_000));
     assert!(within(
         next_snapshot(&snapshots, Duration::from_secs(2)).today_usd,
         0.0
@@ -1243,10 +1286,13 @@ fn a_usage_request_answers_with_a_report_for_that_period() {
         .send(DataEvent::UsageRequested(UsagePeriod::Hours24))
         .unwrap();
     let (reports, reports_rx) = mpsc::channel();
+    let time = ManualTime::new();
+    let loop_time = time.clone();
     let handle = thread::spawn(move || {
         run_loop(
             root.source(clock),
             receiver,
+            loop_time,
             loop_timings(20, 10_000),
             |_| {},
             |_| {},
@@ -1255,6 +1301,7 @@ fn a_usage_request_answers_with_a_report_for_that_period() {
             },
         )
     });
+    time.run_for(Duration::from_millis(20));
 
     let report = reports_rx
         .recv_timeout(Duration::from_secs(5))
@@ -1281,10 +1328,13 @@ fn a_period_switch_while_one_is_in_flight_delivers_only_the_latest() {
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
     let (reports, reports_rx) = mpsc::channel();
+    let time = ManualTime::new();
+    let loop_time = time.clone();
     let handle = thread::spawn(move || {
         run_loop(
             root.source(clock),
             receiver,
+            loop_time,
             loop_timings(20, 10_000),
             |_| {},
             |_| {},
@@ -1293,14 +1343,16 @@ fn a_period_switch_while_one_is_in_flight_delivers_only_the_latest() {
             },
         )
     });
+    time.run_for(Duration::from_millis(20));
 
     let report = reports_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("a report arrives");
     assert_eq!(report.period, UsagePeriod::Days30);
     assert_eq!(report.points.len(), 30);
+    time.run_for(Duration::from_millis(500));
     assert!(
-        reports_rx.recv_timeout(Duration::from_millis(500)).is_err(),
+        reports_rx.try_recv().is_err(),
         "only the latest period must be answered"
     );
     drop(events);
@@ -1314,14 +1366,18 @@ pub(super) fn spawn_usage_loop(
     Receiver<UsageReport>,
     Receiver<IslandSnapshot>,
     thread::JoinHandle<()>,
+    ManualTime,
 ) {
     let (events, receiver) = mpsc::channel();
     let (reports, reports_rx) = mpsc::channel();
     let (snapshots, snapshots_rx) = mpsc::channel();
+    let time = ManualTime::new();
+    let loop_time = time.clone();
     let handle = thread::spawn(move || {
         run_loop(
             source,
             receiver,
+            loop_time,
             loop_timings(0, 10_000),
             |_| {},
             move |snapshot| {
@@ -1332,14 +1388,15 @@ pub(super) fn spawn_usage_loop(
             },
         )
     });
-    (events, reports_rx, snapshots_rx, handle)
+    (events, reports_rx, snapshots_rx, handle, time)
 }
 
-pub(super) fn expect_no_report(rx: &Receiver<UsageReport>, wait: Duration) {
-    match rx.recv_timeout(wait) {
-        Err(RecvTimeoutError::Timeout) => {}
+pub(super) fn expect_no_report_for(rx: &Receiver<UsageReport>, time: &ManualTime, span: Duration) {
+    time.run_in_steps(span, BACKFILL_POLL);
+    match rx.try_recv() {
+        Err(TryRecvError::Empty) => {}
         Ok(report) => panic!("expected no report, got {report:?}"),
-        Err(RecvTimeoutError::Disconnected) => {
+        Err(TryRecvError::Disconnected) => {
             panic!("expected no report, the loop returned")
         }
     }
@@ -1366,7 +1423,7 @@ pub(super) fn month_backfill_source(name: &str, skip: NaiveDate) -> (TempRoot, D
 #[test]
 fn an_incomplete_usage_report_is_recomputed_when_the_backfill_lands() {
     let (_root, source) = month_backfill_source("usage-backfill-follow", far_day());
-    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    let (events, reports_rx, _snapshots, handle, time) = spawn_usage_loop(source);
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
@@ -1383,15 +1440,13 @@ fn an_incomplete_usage_report_is_recomputed_when_the_backfill_lands() {
         .count();
     assert_eq!(unknown, 1);
 
-    let second = reports_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the stored day brings a second report");
+    let second = time.keep_pace_until_received(&reports_rx, BACKFILL_POLL);
     assert_eq!(second.period, UsagePeriod::Days30);
     assert!(second.complete, "the stored day completes the period");
     assert!(second.points.iter().all(|point| point.providers.is_some()));
     assert!(second.usd > first.usd, "{} vs {}", second.usd, first.usd);
     assert!(within(second.usd, 4.0), "{}", second.usd);
-    expect_no_report(&reports_rx, Duration::from_millis(500));
+    expect_no_report_for(&reports_rx, &time, Duration::from_millis(500));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1399,7 +1454,7 @@ fn an_incomplete_usage_report_is_recomputed_when_the_backfill_lands() {
 #[test]
 fn a_backfill_landing_between_file_events_redelivers_the_incomplete_report() {
     let (root, source) = month_backfill_source("usage-backfill-events", far_day());
-    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    let (events, reports_rx, _snapshots, handle, time) = spawn_usage_loop(source);
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
@@ -1410,24 +1465,22 @@ fn a_backfill_landing_between_file_events_redelivers_the_incomplete_report() {
     assert!(!first.complete, "2026-11-22 is not in the ledger yet");
 
     let far = root.path.join("p/far.jsonl");
-    let stream = events.clone();
-    let ticker = thread::spawn(move || {
-        for _ in 0..40 {
-            if stream.send(changed(vec![far.clone()])).is_err() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(10));
+    let streaming = Instant::now();
+    let second = loop {
+        if let Ok(report) = reports_rx.try_recv() {
+            break report;
         }
-    });
-
-    let second = reports_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the stored day brings a second report");
+        assert!(
+            streaming.elapsed() < Duration::from_secs(5),
+            "the stored day never brought a second report"
+        );
+        events.send(changed(vec![far.clone()])).unwrap();
+        time.settle();
+    };
     assert_eq!(second.period, UsagePeriod::Days30);
     assert!(second.complete, "the stored day completes the period");
     assert!(within(second.usd, 4.0), "{}", second.usd);
-    ticker.join().expect("the event stream ends");
-    expect_no_report(&reports_rx, Duration::from_millis(500));
+    expect_no_report_for(&reports_rx, &time, Duration::from_millis(500));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1448,7 +1501,7 @@ fn a_month_request_after_the_rebuild_landed_is_complete() {
         memory_since: memory_floor(now, &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
-    let (events, reports_rx, _snapshots, handle) = spawn_usage_loop(source);
+    let (events, reports_rx, _snapshots, handle, time) = spawn_usage_loop(source);
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Days30))
         .unwrap();
@@ -1457,7 +1510,7 @@ fn a_month_request_after_the_rebuild_landed_is_complete() {
         .recv_timeout(Duration::from_secs(5))
         .expect("the first report arrives");
     assert!(!first.complete, "the rebuild is still in flight");
-    let landed = next_complete_report(&reports_rx, Duration::from_secs(5));
+    let landed = next_complete_report(&reports_rx, &time);
     assert_eq!(landed.period, UsagePeriod::Days30);
     assert!(landed.complete, "the rebuild completes the month");
 
@@ -1486,7 +1539,7 @@ fn a_month_request_after_the_rebuild_landed_is_complete() {
         refreshed.complete,
         "a refresh after the rebuild is complete"
     );
-    expect_no_report(&reports_rx, Duration::from_millis(500));
+    expect_no_report_for(&reports_rx, &time, Duration::from_millis(500));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1494,7 +1547,7 @@ fn a_month_request_after_the_rebuild_landed_is_complete() {
 #[test]
 fn a_complete_usage_report_gets_no_follow_up_after_the_backfill_lands() {
     let (_root, source) = month_backfill_source("usage-backfill-complete", far_day());
-    let (events, reports_rx, snapshots, handle) = spawn_usage_loop(source);
+    let (events, reports_rx, snapshots, handle, time) = spawn_usage_loop(source);
     events
         .send(DataEvent::UsageRequested(UsagePeriod::Hours24))
         .unwrap();
@@ -1506,10 +1559,10 @@ fn a_complete_usage_report_gets_no_follow_up_after_the_backfill_lands() {
     assert!(report.complete);
     assert_eq!(report.points.len(), 24);
 
-    next_matching_snapshot(&snapshots, Duration::from_secs(5), |snapshot| {
+    next_matching_snapshot(&snapshots, &time, BACKFILL_POLL, |snapshot| {
         snapshot.month_usd.is_some_and(|usd| within(usd, 4.0))
     });
-    expect_no_report(&reports_rx, Duration::from_millis(500));
+    expect_no_report_for(&reports_rx, &time, Duration::from_millis(500));
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1567,10 +1620,13 @@ fn maintenance_keeps_a_session_inside_the_seven_days() {
     source.cold_scan().expect("scan succeeds");
     let (events, receiver) = mpsc::channel::<DataEvent>();
     let (left_over, left_over_rx) = mpsc::channel();
+    let time = ManualTime::new();
+    let loop_time = time.clone();
     let handle = thread::spawn(move || {
         run_loop(
             source,
             receiver,
+            loop_time,
             loop_timings(20, 50),
             move |source| {
                 let _ = left_over.send(source.sessions().count());
@@ -1580,6 +1636,7 @@ fn maintenance_keeps_a_session_inside_the_seven_days() {
         )
     });
 
+    time.run_for(Duration::from_millis(50));
     let first = left_over_rx
         .recv_timeout(Duration::from_secs(2))
         .expect("maintenance runs");
@@ -1596,13 +1653,17 @@ fn spawn_loop_counting(
     Sender<DataEvent>,
     Receiver<IslandSnapshot>,
     thread::JoinHandle<()>,
+    ManualTime,
 ) {
     let (events, receiver) = mpsc::channel();
     let (snapshots, snapshots_rx) = mpsc::channel();
+    let time = ManualTime::new();
+    let loop_time = time.clone();
     let handle = thread::spawn(move || {
         run_loop(
             source,
             receiver,
+            loop_time,
             timings,
             move |_| {
                 maintenance.fetch_add(1, Ordering::SeqCst);
@@ -1613,7 +1674,7 @@ fn spawn_loop_counting(
             |_| {},
         )
     });
-    (events, snapshots_rx, handle)
+    (events, snapshots_rx, handle, time)
 }
 
 fn maintenance_count(maintenance: &Arc<AtomicUsize>) -> usize {
@@ -1625,14 +1686,14 @@ fn maintenance_waits_for_the_idle_rebuild() {
     let root = TempRoot::new("maintenance-early");
     let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
     let maintenance = Arc::new(AtomicUsize::new(0));
-    let (events, snapshots, handle) = spawn_loop_counting(
+    let (events, snapshots, handle, time) = spawn_loop_counting(
         root.source(clock),
         loop_timings(50, 10_000),
         Arc::clone(&maintenance),
     );
     next_snapshot(&snapshots, Duration::from_secs(2));
 
-    thread::sleep(Duration::from_millis(300));
+    time.run_for(Duration::from_millis(9_999));
     assert_eq!(maintenance_count(&maintenance), 0);
     drop(events);
     handle.join().expect("the loop thread ends");
@@ -1643,14 +1704,14 @@ fn maintenance_runs_on_idle_timeouts() {
     let root = TempRoot::new("maintenance-timeouts");
     let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
     let maintenance = Arc::new(AtomicUsize::new(0));
-    let (events, snapshots, handle) = spawn_loop_counting(
+    let (events, snapshots, handle, time) = spawn_loop_counting(
         root.source(clock),
         loop_timings(50, 100),
         Arc::clone(&maintenance),
     );
     next_snapshot(&snapshots, Duration::from_secs(2));
 
-    thread::sleep(Duration::from_millis(1_100));
+    time.run_in_steps(Duration::from_millis(1_100), Duration::from_millis(100));
     assert!(
         maintenance_count(&maintenance) >= 2,
         "{}",
@@ -1667,7 +1728,7 @@ fn maintenance_runs_between_events_too() {
     let file = root.path.join("p/s1.jsonl");
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let maintenance = Arc::new(AtomicUsize::new(0));
-    let (events, snapshots, handle) = spawn_loop_counting(
+    let (events, snapshots, handle, time) = spawn_loop_counting(
         root.source(clock),
         loop_timings(20, 500),
         Arc::clone(&maintenance),
@@ -1676,9 +1737,8 @@ fn maintenance_runs_between_events_too() {
 
     for _ in 0..45 {
         events.send(changed(vec![file.clone()])).unwrap();
-        thread::sleep(Duration::from_millis(50));
+        time.run_for(Duration::from_millis(50));
     }
-    thread::sleep(Duration::from_millis(1_200));
     assert!(
         maintenance_count(&maintenance) >= 2,
         "{}",
@@ -1695,7 +1755,7 @@ fn maintenance_holds_back_while_events_keep_coming() {
     let file = root.path.join("p/s1.jsonl");
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let maintenance = Arc::new(AtomicUsize::new(0));
-    let (events, snapshots, handle) = spawn_loop_counting(
+    let (events, snapshots, handle, time) = spawn_loop_counting(
         root.source(clock),
         loop_timings(20, 2_000),
         Arc::clone(&maintenance),
@@ -1704,7 +1764,7 @@ fn maintenance_holds_back_while_events_keep_coming() {
 
     for _ in 0..3 {
         events.send(changed(vec![file.clone()])).unwrap();
-        thread::sleep(Duration::from_millis(50));
+        time.run_for(Duration::from_millis(50));
     }
     assert_eq!(maintenance_count(&maintenance), 0);
     drop(events);
@@ -1746,11 +1806,12 @@ fn a_prices_event_repries_a_session_model_in_the_snapshot() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 10_000));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(initial.today_usd, 0.0), "{:?}", initial.today_usd);
 
     events.send(DataEvent::Prices(qwen_price(1.0))).unwrap();
+    time.run_for(Duration::from_millis(50));
 
     let repriced = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(repriced.today_usd, 1.0), "{:?}", repriced.today_usd);
@@ -1765,15 +1826,17 @@ fn two_prices_events_in_one_window_keep_only_the_last() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(600, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(600, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
     events.send(DataEvent::Prices(qwen_price(1.0))).unwrap();
     events.send(DataEvent::Prices(qwen_price(2.0))).unwrap();
+    time.run_for(Duration::from_millis(600));
 
     let batched = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(batched.today_usd, 2.0), "{:?}", batched.today_usd);
-    expect_no_snapshot(&snapshots, Duration::from_millis(500));
+    time.run_for(Duration::from_millis(500));
+    expect_no_snapshot(&snapshots, &time);
     drop(events);
     handle.join().expect("the loop thread ends");
 }
@@ -1859,7 +1922,7 @@ fn an_opencode_change_event_brings_a_new_answer_into_the_snapshot() {
     let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 10_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 10_000));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(initial.rows.is_empty(), "{:?}", initial.rows);
 
@@ -1883,6 +1946,7 @@ fn an_opencode_change_event_brings_a_new_answer_into_the_snapshot() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(50));
 
     let updated = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(updated.rows.len(), 1, "{:?}", updated.rows);
@@ -1899,7 +1963,7 @@ fn the_maintenance_tick_reads_the_opencode_database_without_events() {
     let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 100));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 100));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(initial.rows.is_empty(), "{:?}", initial.rows);
 
@@ -1917,6 +1981,7 @@ fn the_maintenance_tick_reads_the_opencode_database_without_events() {
         "2026-11-25T10:03:00Z",
         "2026-11-25T10:03:30Z",
     );
+    time.run_for(Duration::from_millis(100));
 
     let updated = next_snapshot(&snapshots, Duration::from_secs(3));
     assert!(within(updated.today_usd, 4.0), "{:?}", updated.today_usd);
@@ -1940,7 +2005,7 @@ fn a_running_agent_pulls_a_new_opencode_answer_in_without_an_event() {
     let connection = magic_island_agent_opencode::fixtures::create_fixture_db(&db, true);
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+    let (events, snapshots, handle, time) = spawn_loop(source, poll_timings(50));
 
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(initial.rows.len(), 1, "{:?}", initial.rows);
@@ -1964,12 +2029,10 @@ fn a_running_agent_pulls_a_new_opencode_answer_in_without_an_event() {
         "2026-11-25T10:04:30Z",
     );
 
-    let updated = loop {
-        let snapshot = next_snapshot(&snapshots, Duration::from_secs(3));
-        if within(snapshot.today_usd, 8.0) {
-            break snapshot;
-        }
-    };
+    let updated =
+        next_matching_snapshot(&snapshots, &time, Duration::from_millis(50), |snapshot| {
+            within(snapshot.today_usd, 8.0)
+        });
     assert_eq!(updated.rows.len(), 2, "{:?}", updated.rows);
     assert!(within(updated.today_usd, 8.0), "{:?}", updated.today_usd);
     drop(events);
@@ -1997,7 +2060,7 @@ fn an_opencode_session_going_idle_shows_in_the_snapshot_without_an_event() {
     );
     let mut source = opencode_source(&root, &db, "2026-11-25T10:04:00Z");
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+    let (events, snapshots, handle, time) = spawn_loop(source, poll_timings(50));
 
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(initial.rows.len(), 1, "{:?}", initial.rows);
@@ -2013,7 +2076,7 @@ fn an_opencode_session_going_idle_shows_in_the_snapshot_without_an_event() {
         )
         .expect("the session goes idle");
 
-    let settled = next_snapshot(&snapshots, Duration::from_secs(3));
+    let settled = time.keep_pace_until_received(&snapshots, Duration::from_millis(50));
     assert_eq!(settled.rows[0].running_since, None, "{:?}", settled.rows);
     drop(events);
     handle.join().expect("the loop thread ends");
@@ -2052,7 +2115,7 @@ fn an_idle_island_never_reads_the_opencode_database() {
     );
     let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, poll_timings(50));
+    let (events, snapshots, handle, time) = spawn_loop(source, poll_timings(50));
 
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(initial.today_usd, 8.0), "{:?}", initial.today_usd);
@@ -2065,17 +2128,18 @@ fn an_idle_island_never_reads_the_opencode_database() {
     connection
         .execute_batch("begin exclusive")
         .expect("the write lock holds");
-    thread::sleep(Duration::from_millis(400));
+    let locked = Instant::now();
+    time.run_in_steps(Duration::from_millis(400), Duration::from_millis(50));
 
     let file = root.path.join("p/s1.jsonl");
     append_line(
         &file,
         &opus_line("2026-11-25T10:03:00.000Z", "msg_b", "end_turn"),
     );
-    let sent = Instant::now();
     events.send(changed(vec![file])).unwrap();
+    time.run_for(Duration::from_millis(20));
     let updated = next_snapshot(&snapshots, Duration::from_secs(3));
-    let took = sent.elapsed();
+    let took = locked.elapsed();
 
     connection
         .execute_batch("commit;")
@@ -2861,11 +2925,12 @@ fn the_maintenance_tick_reads_t3_links_made_after_the_start() {
     let fixture = linked_fixture("t3-maintenance");
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(50, 100));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(50, 100));
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(initial.rows.len(), 2, "{:?}", initial.rows);
 
     link_qwen_to_parent(&fixture.t3);
+    time.run_for(Duration::from_millis(100));
 
     assert_one_folded_row(&next_snapshot(&snapshots, Duration::from_secs(3)));
     drop(events);
@@ -2957,7 +3022,7 @@ fn a_new_child_folds_in_the_same_update_that_brings_it() {
     let (fixture, connection) = linked_source_without_the_child("t3-new-child");
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         1
@@ -2971,6 +3036,7 @@ fn a_new_child_folds_in_the_same_update_that_brings_it() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
 
     assert_one_folded_row(&next_snapshot(&snapshots, Duration::from_secs(2)));
     drop(events);
@@ -2982,7 +3048,7 @@ fn an_update_without_a_new_session_does_not_read_the_links() {
     let fixture = linked_fixture("t3-no-new-session");
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -2996,6 +3062,7 @@ fn an_update_without_a_new_session_does_not_read_the_links() {
     events
         .send(changed(vec![fixture.root.path.join("p/parent.jsonl")]))
         .unwrap();
+    time.run_for(Duration::from_millis(20));
 
     let after = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(after.rows.len(), 2, "{:?}", after.rows);
@@ -3020,7 +3087,7 @@ fn a_new_claude_child_from_files_folds_in_the_same_update() {
     let db = crate::t3_source::fixtures::create_t3_db(&fixture.t3);
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -3045,6 +3112,7 @@ fn a_new_claude_child_from_files_folds_in_the_same_update() {
     events
         .send(changed(vec![fixture.root.path.join("p/kid.jsonl")]))
         .unwrap();
+    time.run_for(Duration::from_millis(20));
 
     let after = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(after.rows.len(), 2, "{:?}", after.rows);
@@ -3080,7 +3148,7 @@ fn a_link_written_after_the_child_appeared_folds_on_the_childs_next_update() {
     let (fixture, connection) = linked_source_without_the_child("t3-late-link");
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         1
@@ -3092,6 +3160,7 @@ fn a_link_written_after_the_child_appeared_folds_on_the_childs_next_update() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -3105,6 +3174,7 @@ fn a_link_written_after_the_child_appeared_folds_on_the_childs_next_update() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
 
     let next = next_snapshot(&snapshots, Duration::from_secs(2));
     drop(events);
@@ -3152,14 +3222,12 @@ fn a_new_session_in_a_maintenance_update_reads_t3_once() {
     lock_exclusively(&t3);
     let one_read = one_locked_read(&fixture.t3);
     let maintenance = Arc::new(AtomicUsize::new(0));
-    let (events, snapshots, handle) =
+    let (events, snapshots, handle, time) =
         spawn_loop_counting(source, loop_timings(400, 300), Arc::clone(&maintenance));
     let _ = next_snapshot(&snapshots, Duration::from_secs(2));
-    let waited = Instant::now();
-    while maintenance_count(&maintenance) == 0 && waited.elapsed() < Duration::from_secs(5) {
-        std::thread::yield_now();
-    }
+    time.run_for(Duration::from_millis(300));
     let before = maintenance_count(&maintenance);
+    assert_eq!(before, 1, "the idle maintenance did not run");
 
     add_the_child(&connection);
     let sent = Instant::now();
@@ -3169,6 +3237,7 @@ fn a_new_session_in_a_maintenance_update_reads_t3_once() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(400));
     let _ = next_snapshot(&snapshots, Duration::from_secs(6));
     let took = sent.elapsed();
     let after = maintenance_count(&maintenance);
@@ -3178,7 +3247,7 @@ fn a_new_session_in_a_maintenance_update_reads_t3_once() {
     handle.join().expect("the loop thread ends");
     assert_eq!(after, before + 1);
     assert!(
-        took < Duration::from_millis(400) + one_read * 3 / 2,
+        took < one_read * 3 / 2,
         "two T3 reads in one update: {} ms, one read {} ms",
         took.as_millis(),
         one_read.as_millis()
@@ -3194,7 +3263,7 @@ fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
         link_wait: Duration::from_millis(200),
         ..loop_timings(20, 60_000)
     };
-    let (events, snapshots, handle) = spawn_loop(source, timings);
+    let (events, snapshots, handle, time) = spawn_loop(source, timings);
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         1
@@ -3206,11 +3275,12 @@ fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
     );
-    thread::sleep(Duration::from_millis(400));
+    time.run_for(Duration::from_millis(400));
 
     link_qwen_to_parent(&fixture.t3);
     second_child_answer(&connection);
@@ -3220,6 +3290,7 @@ fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
 
     let next = next_snapshot(&snapshots, Duration::from_secs(2));
     drop(events);
@@ -3251,6 +3322,7 @@ fn timed_parent_update(
     fixture: &LinkedFixture,
     events: &Sender<DataEvent>,
     snapshots: &Receiver<IslandSnapshot>,
+    time: &ManualTime,
     message: &str,
 ) -> Duration {
     append_line(
@@ -3261,6 +3333,7 @@ fn timed_parent_update(
     events
         .send(changed(vec![fixture.root.path.join("p/parent.jsonl")]))
         .unwrap();
+    time.run_for(Duration::from_millis(20));
     let _ = next_snapshot(snapshots, Duration::from_secs(6));
     sent.elapsed()
 }
@@ -3271,7 +3344,7 @@ fn a_late_link_folds_the_child_when_the_t3_file_already_exists() {
     let db = crate::t3_source::fixtures::create_t3_db(&fixture.t3);
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         1
@@ -3283,6 +3356,7 @@ fn a_late_link_folds_the_child_when_the_t3_file_already_exists() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
     assert_eq!(
         next_snapshot(&snapshots, Duration::from_secs(2)).rows.len(),
         2
@@ -3296,6 +3370,7 @@ fn a_late_link_folds_the_child_when_the_t3_file_already_exists() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
 
     let next = next_snapshot(&snapshots, Duration::from_secs(2));
     drop(events);
@@ -3310,7 +3385,7 @@ fn a_linked_child_stops_t3_reads_at_once() {
     link_qwen_to_parent_in(&t3);
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     let _ = next_snapshot(&snapshots, Duration::from_secs(2));
     add_the_child(&connection);
     events
@@ -3319,11 +3394,12 @@ fn a_linked_child_stops_t3_reads_at_once() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
     let folded = next_snapshot(&snapshots, Duration::from_secs(2));
     assert_eq!(folded.rows.len(), 1, "{:?}", rows_by_cost(&folded));
 
     lock_exclusively(&t3);
-    let next = timed_parent_update(&fixture, &events, &snapshots, "msg_after_link");
+    let next = timed_parent_update(&fixture, &events, &snapshots, &time, "msg_after_link");
     t3.execute_batch("rollback").unwrap();
     drop(events);
     handle.join().expect("the loop thread ends");
@@ -3336,7 +3412,7 @@ fn a_locked_t3_costs_one_busy_wait_not_one_per_update() {
     let t3 = rollback_journal_t3(&fixture.t3);
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
-    let (events, snapshots, handle) = spawn_loop(source, loop_timings(20, 60_000));
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 60_000));
     let _ = next_snapshot(&snapshots, Duration::from_secs(2));
     lock_exclusively(&t3);
 
@@ -3348,9 +3424,10 @@ fn a_locked_t3_costs_one_busy_wait_not_one_per_update() {
             paths: Vec::new(),
         })
         .unwrap();
+    time.run_for(Duration::from_millis(20));
     let _ = next_snapshot(&snapshots, Duration::from_secs(6));
     let first = appeared.elapsed();
-    let later = timed_parent_update(&fixture, &events, &snapshots, "msg_later");
+    let later = timed_parent_update(&fixture, &events, &snapshots, &time, "msg_later");
 
     t3.execute_batch("rollback").unwrap();
     drop(events);
@@ -3398,7 +3475,7 @@ fn run_checkpoint(connection: &rusqlite::Connection, sql: &str) {
 fn polls_until_today(source: &mut DataSource<Utc>, expected: f64, limit: usize) -> bool {
     let timings = poll_timings(50);
     for _ in 0..limit {
-        poll_agents(source, timings);
+        poll_agents(source, timings, &RealTime);
         if within(source.snapshot().today_usd, expected) {
             return true;
         }
@@ -3502,7 +3579,7 @@ fn a_commit_landing_during_an_opencode_read_is_picked_up_by_the_next_poll() {
         if committed < read_end {
             landed_inside_a_read += 1;
         }
-        poll_agents(&mut source, poll_timings(50));
+        poll_agents(&mut source, poll_timings(50), &RealTime);
         let week = source.snapshot().week_usd;
         if week < 4.0 * (attempt + 1) as f64 - 0.01 {
             missed.push((attempt, week));
@@ -3546,7 +3623,7 @@ fn a_late_t3_link_folds_on_a_poll_of_an_unchanged_opencode_database() {
         ms("2026-11-25T10:04:00Z"),
     );
     numbered_answer(&writer, "ses_kid", 0);
-    poll_agents(&mut source, timings);
+    poll_agents(&mut source, timings, &RealTime);
     assert_eq!(source.snapshot().rows.len(), 2);
     insert_link(
         &t3,
@@ -3564,7 +3641,7 @@ fn a_late_t3_link_folds_on_a_poll_of_an_unchanged_opencode_database() {
     );
     assert!(source.polls_unchanged());
 
-    poll_agents(&mut source, timings);
+    poll_agents(&mut source, timings, &RealTime);
 
     let snapshot = source.snapshot();
     assert_eq!(snapshot.rows.len(), 1, "{:?}", snapshot.rows);
@@ -3601,7 +3678,7 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
         idle_rebuild: Duration::from_secs(3_600),
         ..poll_timings(50)
     };
-    let (events, snapshots, handle) = spawn_loop(source, timings);
+    let (events, snapshots, handle, time) = spawn_loop(source, timings);
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(
         initial.rows.iter().any(|row| row.running_since.is_some()),
@@ -3610,20 +3687,19 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
     );
 
     seconds.store(utc("2026-11-25T10:20:00Z").timestamp(), Ordering::SeqCst);
-    expect_no_snapshot(&snapshots, Duration::from_millis(1_000));
+    time.run_in_steps(Duration::from_millis(1_000), Duration::from_millis(50));
+    expect_no_snapshot(&snapshots, &time);
 
     seconds.store(utc("2026-11-25T10:05:00Z").timestamp(), Ordering::SeqCst);
     numbered_answer(&writer, "s1", 0);
     let wanted = initial.today_usd + 4.0;
-    let started = Instant::now();
-    let mut read = None;
-    while read.is_none() && started.elapsed() < Duration::from_secs(4) {
-        if let Ok(snapshot) = snapshots.recv_timeout(Duration::from_millis(50))
-            && within(snapshot.today_usd, wanted)
-        {
-            read = Some(snapshot);
-        }
-    }
+    let read = snapshot_within(
+        &time,
+        &snapshots,
+        Duration::from_secs(4),
+        Duration::from_millis(50),
+        |snapshot| within(snapshot.today_usd, wanted),
+    );
     drop(events);
     handle.join().expect("the loop thread ends");
     assert!(
@@ -3665,7 +3741,7 @@ fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
         poll: Duration::from_millis(50),
         link_wait: Duration::from_millis(5_000),
     };
-    let (events, snapshots, handle) = spawn_loop(source, timings);
+    let (events, snapshots, handle, time) = spawn_loop(source, timings);
     let _ = next_snapshot(&snapshots, Duration::from_secs(2));
     insert_session(
         &writer,
@@ -3684,15 +3760,15 @@ fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
         at + 5,
         &answer_data(at, None, "claude-opus-5-5", 1_000, 0),
     );
-    let mut two_rows = false;
-    let read = Instant::now();
-    while read.elapsed() < Duration::from_secs(3) && !two_rows {
-        if let Ok(snapshot) = snapshots.recv_timeout(Duration::from_millis(20)) {
-            two_rows = snapshot.rows.len() == 2;
-        }
-    }
+    let two_rows = snapshot_within(
+        &time,
+        &snapshots,
+        Duration::from_secs(3),
+        Duration::from_millis(20),
+        |snapshot| snapshot.rows.len() == 2,
+    );
     assert!(
-        two_rows,
+        two_rows.is_some(),
         "the new OpenCode session never showed as its own row"
     );
     insert_link(
@@ -3709,15 +3785,13 @@ fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
         },
         "2026-11-25T10:04:00.000Z",
     );
-    let linked = Instant::now();
-    let mut folded = None;
-    while linked.elapsed() < Duration::from_secs(4) && folded.is_none() {
-        if let Ok(snapshot) = snapshots.recv_timeout(Duration::from_millis(20))
-            && snapshot.rows.len() == 1
-        {
-            folded = Some(linked.elapsed());
-        }
-    }
+    let folded = snapshot_within(
+        &time,
+        &snapshots,
+        Duration::from_secs(4),
+        Duration::from_millis(20),
+        |snapshot| snapshot.rows.len() == 1,
+    );
     drop(events);
     handle.join().expect("the loop thread ends");
     assert!(
@@ -3758,19 +3832,16 @@ pub(super) fn dated_session(day: &str, message_id: &str) -> String {
 
 pub(super) fn next_matching_snapshot(
     rx: &Receiver<IslandSnapshot>,
-    wait: Duration,
+    time: &ManualTime,
+    step: Duration,
     wanted: impl Fn(&IslandSnapshot) -> bool,
 ) -> IslandSnapshot {
-    let deadline = Instant::now() + wait;
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let snapshot = rx
-            .recv_timeout(remaining)
-            .expect("a matching snapshot arrives in time");
-        if wanted(&snapshot) {
-            return snapshot;
-        }
-    }
+    let mut matching = None;
+    time.keep_pace_until(step, || {
+        matching = rx.try_iter().find(|snapshot| wanted(snapshot));
+        matching.is_some()
+    });
+    matching.expect("keep_pace_until returns only once a snapshot matched")
 }
 
 pub(super) fn filled_ledger<Tz: TimeZone>(

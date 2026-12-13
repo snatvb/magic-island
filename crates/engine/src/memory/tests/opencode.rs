@@ -217,7 +217,7 @@ fn a_locked_opencode_db_during_the_backfill_is_retried_later() {
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
     source.backfill_retry = None;
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     let restarted = rx.recv_timeout(Duration::from_secs(5)).is_ok();
     let month = source.snapshot().month_usd;
     assert!(expected > 0.0);
@@ -236,7 +236,7 @@ fn the_backfill_reads_opencode_answers() {
     let mut source = month_with_opencode(&root, &db);
     let (tx, rx) = mpsc::channel();
     source.attach_backfill_tx(tx);
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(Instant::now());
     receive_thread_backfill(&mut source, &rx);
     let month = source.snapshot().month_usd;
     assert!(

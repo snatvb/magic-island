@@ -7,11 +7,14 @@ use magic_island_ledger::LedgerDay;
 fn land(source: &mut DataSource<Utc>, date: NaiveDate) {
     let (start, end) = day_bounds(date, &Utc);
     let generation = source.backfill_generation;
-    source.receive_backfill(BackfillMessage::Day {
-        generation,
-        date,
-        day: LedgerDay::empty(start, end),
-    });
+    source.receive_backfill(
+        BackfillMessage::Day {
+            generation,
+            date,
+            day: LedgerDay::empty(start, end),
+        },
+        Instant::now(),
+    );
 }
 
 #[test]
@@ -47,10 +50,13 @@ fn a_running_backfill_reports_its_progress_until_the_last_day_lands() {
 
     land(&mut source, last);
     let generation = source.backfill_generation;
-    source.receive_backfill(BackfillMessage::Done {
-        generation,
-        outcome: BackfillOutcome::Finished,
-    });
+    source.receive_backfill(
+        BackfillMessage::Done {
+            generation,
+            outcome: BackfillOutcome::Finished,
+        },
+        Instant::now(),
+    );
     let done = source.usage_report(UsagePeriod::Days30);
     assert_eq!(done.ledger.stored, 23);
     assert!(done.ledger.pending.is_empty());

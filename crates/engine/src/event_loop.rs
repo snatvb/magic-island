@@ -21,7 +21,7 @@ pub(super) fn log_agent_warning(agent: &mut dyn Agent) {
     }
 }
 
-const BACKFILL_POLL: Duration = Duration::from_millis(100);
+pub(crate) const BACKFILL_POLL: Duration = Duration::from_millis(100);
 const SPEED_REBUILD: Duration = Duration::from_secs(5);
 
 pub(super) fn speed_rebuild_interval(island_window: SpeedWindow) -> Duration {
@@ -102,7 +102,11 @@ impl BackfillLanding {
     }
 }
 
-fn land_backfill<Tz>(source: &mut DataSource<Tz>, rx: &Receiver<BackfillMessage>) -> BackfillLanding
+fn land_backfill<Tz>(
+    source: &mut DataSource<Tz>,
+    rx: &Receiver<BackfillMessage>,
+    now: Instant,
+) -> BackfillLanding
 where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
@@ -110,9 +114,9 @@ where
     let messages: Vec<BackfillMessage> = rx.try_iter().collect();
     let received = !messages.is_empty();
     let finished = messages.iter().any(BackfillMessage::is_done);
-    let days_added = source.receive_backfill_messages(messages);
+    let days_added = source.receive_backfill_messages(messages, now);
     if finished {
-        source.start_ledger_backfill();
+        source.start_ledger_backfill(now);
     }
     BackfillLanding {
         received,
@@ -162,7 +166,11 @@ fn read_batch<Tz: TimeZone>(source: &mut DataSource<Tz>, changes: &Changes) -> (
     (count, polled)
 }
 
-pub(super) fn poll_agents<Tz: TimeZone>(source: &mut DataSource<Tz>, timings: LoopTimings) -> bool {
+pub(super) fn poll_agents<Tz: TimeZone>(
+    source: &mut DataSource<Tz>,
+    timings: LoopTimings,
+    time: &impl LoopTime,
+) -> bool {
     let known = source.session_keys();
     let window = source.scan_window();
     let mut read = false;
@@ -174,7 +182,7 @@ pub(super) fn poll_agents<Tz: TimeZone>(source: &mut DataSource<Tz>, timings: Lo
         }
     }
     let fresh = source.sessions_beyond(&known);
-    let relink = source.awaits_links(fresh, Instant::now(), timings.link_wait);
+    let relink = source.awaits_links(fresh, time.now(), timings.link_wait);
     if relink {
         source.read_t3();
     }
@@ -186,20 +194,21 @@ fn maintenance_if_due<Tz>(
     on_maintenance: &mut impl FnMut(&mut DataSource<Tz>),
     last_maintenance: &mut Instant,
     timings: LoopTimings,
+    time: &impl LoopTime,
 ) -> bool
 where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
 {
-    if last_maintenance.elapsed() < timings.idle_rebuild {
+    if time.now().saturating_duration_since(*last_maintenance) < timings.idle_rebuild {
         return false;
     }
     source.maintain_ledger();
     source.read_all_agents();
     source.read_t3();
     on_maintenance(source);
-    source.start_ledger_backfill();
-    *last_maintenance = Instant::now();
+    source.start_ledger_backfill(time.now());
+    *last_maintenance = time.now();
     true
 }
 
@@ -256,6 +265,7 @@ fn polling<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSource<Tz>) ->
 pub fn run_loop<Tz>(
     mut source: DataSource<Tz>,
     events: Receiver<DataEvent>,
+    time: impl LoopTime,
     timings: LoopTimings,
     mut on_maintenance: impl FnMut(&mut DataSource<Tz>),
     mut on_snapshot: impl FnMut(IslandSnapshot),
@@ -266,18 +276,20 @@ pub fn run_loop<Tz>(
 {
     let mut last = source.snapshot();
     on_snapshot(last.clone());
-    let mut last_maintenance = Instant::now();
-    let mut last_poll = Instant::now();
+    let mut last_maintenance = time.now();
+    let mut last_poll = time.now();
     let (backfill_tx, backfill_rx) = mpsc::channel();
     source.attach_backfill_tx(backfill_tx);
-    source.start_ledger_backfill();
+    source.start_ledger_backfill(time.now());
     let mut pending_usage: Option<UsageReport> = None;
     loop {
         let is_polling = polling(&last, &source);
         let base = if is_polling {
-            timings
-                .idle_rebuild
-                .min(timings.poll.saturating_sub(last_poll.elapsed()))
+            timings.idle_rebuild.min(
+                timings
+                    .poll
+                    .saturating_sub(time.now().saturating_duration_since(last_poll)),
+            )
         } else {
             timings.idle_rebuild
         };
@@ -299,7 +311,7 @@ pub fn run_loop<Tz>(
         } else {
             timeout
         };
-        let first = match events.recv_timeout(timeout) {
+        let first = match time.recv(&events, timeout) {
             Ok(event) => event,
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {
@@ -308,19 +320,22 @@ pub fn run_loop<Tz>(
                     &mut on_maintenance,
                     &mut last_maintenance,
                     timings,
+                    &time,
                 );
                 let read = if maintained {
-                    last_poll = Instant::now();
+                    last_poll = time.now();
                     true
-                } else if is_polling && last_poll.elapsed() >= timings.poll {
-                    let polled = poll_agents(&mut source, timings);
-                    last_poll = Instant::now();
+                } else if is_polling
+                    && time.now().saturating_duration_since(last_poll) >= timings.poll
+                {
+                    let polled = poll_agents(&mut source, timings, &time);
+                    last_poll = time.now();
                     polled
                 } else {
                     false
                 };
-                let landing = land_backfill(&mut source, &backfill_rx);
-                let died = !landing.received && source.note_backfill_stopped();
+                let landing = land_backfill(&mut source, &backfill_rx, time.now());
+                let died = !landing.received && source.note_backfill_stopped(time.now());
                 if read || landing.received || died || speed_shown {
                     let snapshot = source.snapshot();
                     if snapshot != last {
@@ -335,7 +350,7 @@ pub fn run_loop<Tz>(
             }
         };
         let started = Instant::now();
-        let deadline = started + timings.batch;
+        let deadline = time.now() + timings.batch;
         let mut changes = Changes::default();
         let mut latest_limits = BTreeMap::new();
         let mut latest_prices: Option<BTreeMap<String, PriceOverride>> = None;
@@ -346,11 +361,11 @@ pub fn run_loop<Tz>(
         remember_usage(&mut usage_request, &first);
         let mut disconnected = false;
         loop {
-            let now = Instant::now();
+            let now = time.now();
             if now >= deadline {
                 break;
             }
-            match events.recv_timeout(deadline - now) {
+            match time.recv(&events, deadline - now) {
                 Ok(event) => {
                     remember_change(&mut changes, &event);
                     remember_limits(&mut latest_limits, &event);
@@ -364,33 +379,34 @@ pub fn run_loop<Tz>(
                 }
             }
         }
-        source.resume_urgent_backfill();
+        source.resume_urgent_backfill(time.now());
         for (provider, windows) in latest_limits {
             source.set_limits(provider, windows);
         }
         if let Some(overrides) = latest_prices {
             source.set_price_overrides(overrides);
-            source.start_ledger_backfill();
+            source.start_ledger_backfill(time.now());
         }
-        let landing = land_backfill(&mut source, &backfill_rx);
+        let landing = land_backfill(&mut source, &backfill_rx, time.now());
         let known = source.session_keys();
         let (count, polled) = read_batch(&mut source, &changes);
         if polled {
-            last_poll = Instant::now();
+            last_poll = time.now();
         }
         let fresh = source.sessions_beyond(&known);
-        let relink = source.awaits_links(fresh, Instant::now(), timings.link_wait);
+        let relink = source.awaits_links(fresh, time.now(), timings.link_wait);
         let maintained = maintenance_if_due(
             &mut source,
             &mut on_maintenance,
             &mut last_maintenance,
             timings,
+            &time,
         );
         if relink && !maintained {
             source.read_t3();
         }
         if maintained {
-            last_poll = Instant::now();
+            last_poll = time.now();
         }
         if let Some(period) = usage_request {
             let report = source.usage_report(period);

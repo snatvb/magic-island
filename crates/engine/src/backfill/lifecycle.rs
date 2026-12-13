@@ -16,7 +16,7 @@ use crate::DataSource;
 use magic_island_protocol::BackfillUrgency;
 
 impl<Tz: TimeZone> DataSource<Tz> {
-    pub fn receive_backfill(&mut self, message: BackfillMessage) -> bool {
+    pub fn receive_backfill(&mut self, message: BackfillMessage, now: Instant) -> bool {
         match message {
             BackfillMessage::Day {
                 generation,
@@ -27,26 +27,30 @@ impl<Tz: TimeZone> DataSource<Tz> {
                     && self.remember_ledger_days(vec![(date, day)])
             }
             BackfillMessage::Done { generation, .. } => {
-                self.end_backfill(generation);
+                self.end_backfill(generation, now);
                 false
             }
         }
     }
 
-    pub fn receive_backfill_messages(&mut self, messages: Vec<BackfillMessage>) -> bool {
+    pub fn receive_backfill_messages(
+        &mut self,
+        messages: Vec<BackfillMessage>,
+        now: Instant,
+    ) -> bool {
         let mut added = false;
         for message in messages {
-            added |= self.receive_backfill(message);
+            added |= self.receive_backfill(message, now);
         }
         added
     }
 
-    fn end_backfill(&mut self, generation: u64) {
+    fn end_backfill(&mut self, generation: u64, now: Instant) {
         self.backfill_running = false;
         self.backfill_join = None;
         self.backfill_cancel = None;
-        self.backfill_retry = (generation == self.backfill_generation)
-            .then(|| Instant::now() + LEDGER_BACKFILL_RETRY);
+        self.backfill_retry =
+            (generation == self.backfill_generation).then(|| now + LEDGER_BACKFILL_RETRY);
     }
 
     fn backfill_job(&self, dates: &[NaiveDate]) -> BackfillJob<Tz> {
@@ -81,11 +85,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.backfill_urgency.clone()
     }
 
-    fn waiting_to_retry(&self) -> bool {
-        self.backfill_retry.is_some_and(|at| Instant::now() < at)
+    fn waiting_to_retry(&self, now: Instant) -> bool {
+        self.backfill_retry.is_some_and(|at| now < at)
     }
 
-    pub fn resume_urgent_backfill(&mut self)
+    pub fn resume_urgent_backfill(&mut self, now: Instant)
     where
         Tz: Send + 'static,
         Tz::Offset: Send,
@@ -93,18 +97,18 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let urgent = self.backfill_urgency.urgent();
         let raised = urgent && !self.backfill_urgent_seen;
         self.backfill_urgent_seen = urgent;
-        if raised && !self.backfill_running && self.waiting_to_retry() {
+        if raised && !self.backfill_running && self.waiting_to_retry(now) {
             self.backfill_retry = None;
-            self.start_ledger_backfill();
+            self.start_ledger_backfill(now);
         }
     }
 
-    pub fn start_ledger_backfill(&mut self)
+    pub fn start_ledger_backfill(&mut self, now: Instant)
     where
         Tz: Send + 'static,
         Tz::Offset: Send,
     {
-        if self.backfill_running || self.waiting_to_retry() {
+        if self.backfill_running || self.waiting_to_retry(now) {
             return;
         }
         let Some(sender) = self.backfill_tx.clone() else {
@@ -116,11 +120,11 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let Some(memory_since) = self.memory_since else {
             return;
         };
-        let now = (self.clock)();
-        let floor = memory_floor(now, &self.tz);
-        let running_turns = self.running_turns(now);
+        let clock_now = (self.clock)();
+        let floor = memory_floor(clock_now, &self.tz);
+        let running_turns = self.running_turns(clock_now);
         let plan = ledger_sync_plan(
-            now,
+            clock_now,
             &self.tz,
             ledger,
             memory_since,
@@ -151,7 +155,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.backfill_join = Some(join);
     }
 
-    pub fn note_backfill_stopped(&mut self) -> bool {
+    pub fn note_backfill_stopped(&mut self, now: Instant) -> bool {
         let dead = self.backfill_running
             && self
                 .backfill_join
@@ -161,10 +165,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
             return false;
         }
         self.backfill_join = None;
-        self.receive_backfill(BackfillMessage::Done {
-            generation: self.backfill_generation,
-            outcome: BackfillOutcome::Stalled,
-        });
+        self.receive_backfill(
+            BackfillMessage::Done {
+                generation: self.backfill_generation,
+                outcome: BackfillOutcome::Stalled,
+            },
+            now,
+        );
         true
     }
 
@@ -195,7 +202,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             set_urgent: Box::new(|_| {}),
         };
         run_backfill(job, &mut control, &mut |message| {
-            self.receive_backfill(message);
+            self.receive_backfill(message, Instant::now());
         });
         self.backfill_retry = retry;
     }

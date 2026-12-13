@@ -36,9 +36,9 @@ fn the_backfill_thread_fills_the_month_and_writes_the_ledger_file() {
         idle_rebuild: Duration::from_millis(50),
         ..LoopTimings::default()
     };
-    let (events, snapshots, handle) = spawn_loop(source, timings);
+    let (events, snapshots, handle, time) = spawn_loop(source, timings);
 
-    let month = next_matching_snapshot(&snapshots, Duration::from_secs(5), |snapshot| {
+    let month = next_matching_snapshot(&snapshots, &time, BACKFILL_POLL, |snapshot| {
         snapshot.month_usd.is_some_and(|usd| usd > 0.0)
     });
     assert!(
