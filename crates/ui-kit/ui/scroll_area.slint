@@ -32,6 +32,7 @@ export component ScrollArea inherits Rectangle {
         height: 100%;
         mouse-drag-pan-enabled: false;
         inner := VerticalLayout {
+            x: 0px;
             width: parent.width - (root.scrolls ? root.gutter : 0px);
             @children
         }
