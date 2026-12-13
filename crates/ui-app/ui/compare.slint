@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { IosInput } from "settings_prices.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { CompareState } from "compare_state.slint";
-import { BarRow, Chip, EditRow, FilterChip, LegendRow } from "compare_rows.slint";
+import { BarRow, EditRow, LegendRow } from "compare_rows.slint";
 
 export component ComparePage inherits Rectangle {
     property <length> margin: 20px;
@@ -31,14 +31,6 @@ export component ComparePage inherits Rectangle {
                     CompareState.period-chosen(index);
                 }
             }
-            Dropdown {
-                width: 220px;
-                options: CompareState.model-options;
-                selected: CompareState.model-index;
-                chosen(index) => {
-                    CompareState.model-chosen(index);
-                }
-            }
             if CompareState.loading : Rectangle {
                 width: 32px;
                 height: 32px;
@@ -49,31 +41,41 @@ export component ComparePage inherits Rectangle {
             }
         }
         Rectangle { height: 14px; }
-        SectionHeader { text: "Compare with"; }
-        Rectangle { height: 6px; }
-        chip-flow := VerticalLayout {
-            width: 100%;
-            spacing: 6px;
-            for row[index] in CompareState.chip-rows : HorizontalLayout {
-                spacing: 8px;
-                for chip[chip-in-row] in row.chips : Chip {
-                    chip: chip;
-                    removed => {
-                        CompareState.chip-removed(chip.model);
-                    }
-                }
-                if index == CompareState.chip-rows.length - 1 : LinkText {
-                    text: "Edit…";
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    clicked => {
-                        CompareState.edit-toggled();
-                    }
+        HorizontalLayout {
+            spacing: 8px;
+            SectionHeader {
+                text: "Compare";
+                vertical-alignment: center;
+            }
+            model-dd := Dropdown {
+                property <length> chrome: 42px;
+                width: min(260px, model-measure.preferred-width + chrome);
+                options: CompareState.model-options;
+                selected: CompareState.model-index;
+                chosen(index) => {
+                    CompareState.model-chosen(index);
                 }
             }
-            changed width => {
-                CompareState.chip-area-width = self.width / 1phx;
-                CompareState.chip-area-resized();
+            Text {
+                text: "with";
+                color: Theme.secondary;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            Text {
+                text: CompareState.compare-count;
+                color: Theme.label;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            edit-link := LinkText {
+                text: "Edit…";
+                font-size: 13px;
+                vertical-alignment: center;
+                clicked => {
+                    CompareState.edit-toggled();
+                }
             }
         }
         Rectangle { height: 16px; }
@@ -187,13 +189,19 @@ export component ComparePage inherits Rectangle {
             }
         }
     }
+    model-measure := Text {
+        visible: false;
+        text: model-dd.shown-text;
+        font-size: 13px;
+        font-weight: 600;
+    }
     if CompareState.editing : Rectangle {
         x: 0px;
         y: 0px;
         width: 100%;
         height: 100%;
         background: Theme.ground.with-alpha(0.6);
-        property <length> anchor-y: chip-flow.absolute-position.y + chip-flow.height + 8px - root.absolute-position.y;
+        property <length> anchor-y: edit-link.absolute-position.y + edit-link.height + 8px - root.absolute-position.y;
         backdrop := TouchArea {
             clicked => {
                 CompareState.edit-toggled();
@@ -202,13 +210,14 @@ export component ComparePage inherits Rectangle {
         edit-card := Rectangle {
             forward-focus: keys;
             width: min(420px, parent.width - 16px);
-            height: max(160px, min(edit-col.preferred-height + 20px, parent.height - parent.anchor-y - 8px));
-            x: clamp(chip-flow.absolute-position.x + chip-flow.width - self.width - root.absolute-position.x, 8px, parent.width - self.width - 8px);
+            height: max(160px, min(edit-col.preferred-height, parent.height - parent.anchor-y - 8px));
+            x: clamp(edit-link.absolute-position.x + edit-link.width - self.width - root.absolute-position.x, 8px, parent.width - self.width - 8px);
             y: parent.anchor-y;
             border-radius: 10px;
             border-width: 1px;
             border-color: Theme.separator;
             background: Theme.card;
+            clip: true;
             absorb := TouchArea {
                 width: 100%;
                 height: 100%;
@@ -224,28 +233,39 @@ export component ComparePage inherits Rectangle {
                     return reject;
                 }
                 edit-col := VerticalLayout {
+                    alignment: start;
                     padding: 10px;
                     spacing: 8px;
-                    IosInput {
-                        value: CompareState.search;
-                        placeholder: "Search";
-                        edited(text) => {
-                            CompareState.search = text;
-                            CompareState.search-changed();
+                    HorizontalLayout {
+                        spacing: 8px;
+                        height: 32px;
+                        IosInput {
+                            horizontal-stretch: 1;
+                            value: CompareState.search;
+                            placeholder: "Search";
+                            edited(text) => {
+                                CompareState.search = text;
+                                CompareState.search-changed();
+                            }
                         }
-                    }
-                    if CompareState.provider-groups.length > 0 : HorizontalLayout {
-                        spacing: 6px;
-                        for group[index] in CompareState.provider-groups : FilterChip {
-                            label: group;
-                            selected: index == CompareState.provider-group-index;
-                            clicked => {
+                        Text {
+                            text: "Provider:";
+                            color: Theme.secondary;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                        Dropdown {
+                            width: 140px;
+                            options: CompareState.provider-groups;
+                            selected: CompareState.provider-group-index;
+                            chosen(index) => {
                                 CompareState.provider-group-chosen(index);
                             }
                         }
                     }
                     HorizontalLayout {
                         spacing: 12px;
+                        height: 24px;
                         LinkText {
                             text: "All";
                             clicked => {
@@ -279,7 +299,7 @@ export component ComparePage inherits Rectangle {
                         content-height: edit-rows.preferred-height;
                         content-width: edit-scroll.visible-width;
                         edit-rows := VerticalLayout {
-                            width: edit-scroll.visible-width;
+                            width: edit-scroll.visible-width - root.margin;
                             alignment: start;
                             spacing: 2px;
                             for row[index] in CompareState.edit-rows : EditRow {

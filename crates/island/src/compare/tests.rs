@@ -219,6 +219,39 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
 }
 
 #[test]
+fn the_report_is_built_for_the_chosen_model_or_the_top_cost_used_one() {
+    let prices = compare_prices();
+    let rows = [
+        (None, OPUS, 4.0),
+        (Some(SONNET), SONNET, 2.0),
+        (Some("no-such-model"), OPUS, 4.0),
+    ];
+    for (chosen, expected, actual) in rows {
+        let buckets = day(vec![
+            row(OPUS, usage(1_000_000, 0, 0, 0, 0), false, Speed::Standard),
+            row(SONNET, usage(2_000_000, 0, 0, 0, 0), false, Speed::Standard),
+        ]);
+        let report = compare_report(
+            buckets,
+            &prices,
+            &query(UsagePeriod::Days7, chosen, &[]),
+            &[],
+            &tz(0),
+        );
+        assert_eq!(
+            report.built_for.as_deref(),
+            Some(expected),
+            "chosen {chosen:?}"
+        );
+        assert!(
+            within(report.actual_usd, actual),
+            "chosen {chosen:?}: {} != {actual}",
+            report.actual_usd
+        );
+    }
+}
+
+#[test]
 fn used_and_used_recently_are_ordered_by_cost_desc_then_id() {
     let prices = compare_prices();
     let buckets = day(vec![
@@ -361,11 +394,18 @@ fn actual_equals_usage_report_across_periods() {
             &[],
             &tz(0),
         );
+        assert_eq!(all.built_for.as_deref(), Some(OPUS), "{period:?}");
+        let opus_usage: f64 = usage
+            .models
+            .iter()
+            .filter(|share| share.label == OPUS)
+            .map(|share| share.usd)
+            .sum();
         assert!(
-            within(all.actual_usd, usage.usd),
+            within(all.actual_usd, opus_usage),
             "{period:?}: {} vs {}",
             all.actual_usd,
-            usage.usd
+            opus_usage
         );
         assert_eq!(all.complete, usage.complete, "{period:?} complete");
         let opus = compare_report(
@@ -416,6 +456,7 @@ fn actual_equals_usage_report_across_periods() {
         &[],
         &tz(0),
     );
+    assert_eq!(all.built_for.as_deref(), Some(OPUS));
     assert!(
         within(all.actual_usd, usage.usd),
         "Hours24: {} vs {}",

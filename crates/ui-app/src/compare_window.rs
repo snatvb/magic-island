@@ -124,13 +124,6 @@ impl ComparePanel {
             };
             for_model.choose_model(&window, index);
         });
-        let for_chip = Rc::clone(self);
-        state(window).on_chip_removed(move |model| {
-            let Some(window) = for_chip.window() else {
-                return;
-            };
-            for_chip.remove_chip(&window, &model);
-        });
         let for_edit = Rc::clone(self);
         state(window).on_edit_toggled(move || {
             if let Some(window) = for_edit.window() {
@@ -179,12 +172,6 @@ impl ComparePanel {
         state(window).on_provider_group_chosen(move |index| {
             if let Some(window) = for_group.window() {
                 for_group.choose_provider_group(&window, index);
-            }
-        });
-        let for_chip_area = Rc::clone(self);
-        state(window).on_chip_area_resized(move || {
-            if let Some(window) = for_chip_area.window() {
-                for_chip_area.rechunk_chips(&window);
             }
         });
         let for_hover = Rc::clone(self);
@@ -248,12 +235,12 @@ impl ComparePanel {
     fn choose_model(&self, window: &AppWindow, index: i32) {
         let model = {
             let shared = self.handle.lock().unwrap();
-            if index <= 0 {
+            if index < 0 {
                 None
             } else {
                 shared
                     .used
-                    .get(usize::try_from(index).unwrap_or(0) - 1)
+                    .get(usize::try_from(index).unwrap_or(0))
                     .cloned()
             }
         };
@@ -263,23 +250,6 @@ impl ComparePanel {
         }
         state(window).set_model_index(index);
         self.request(window);
-    }
-
-    fn remove_chip(&self, window: &AppWindow, model: &str) {
-        let against = {
-            let mut shared = self.handle.lock().unwrap();
-            shared.against.retain(|x| x != model);
-            shared.against.clone()
-        };
-        self.commit(window, against);
-    }
-
-    fn rechunk_chips(&self, window: &AppWindow) {
-        let report = self.handle.lock().unwrap().report.clone();
-        if let Some(report) = report {
-            let colours = view::colours(window, &report);
-            view::set_chip_rows(window, &report, &colours);
-        }
     }
 
     fn hover(&self, window: &AppWindow, share: f64) {
@@ -303,6 +273,9 @@ fn send_query(handle: &CompareHandle, window: &AppWindow, query: CompareQuery) {
     let mut shared = handle.lock().unwrap();
     state(window).set_loading(true);
     state(window).set_hovered(false);
+    state(window).set_compare_count(SharedString::from(
+        view::models_label(query.against.len()).as_str(),
+    ));
     shared.query = Some(query.clone());
     if let Some(sender) = shared.sender.as_ref() {
         let _ = sender.send(DataEvent::CompareRequested(query));
@@ -333,27 +306,12 @@ pub fn deliver(handle: &CompareHandle, report: CompareReport) {
     }
     shared.report = Some(report.clone());
     shared.used = report.used.iter().map(|(id, _)| id.clone()).collect();
-    let model_gone = shared
-        .model
-        .as_deref()
-        .is_some_and(|model| !shared.used.contains(&model.to_string()));
-    if model_gone {
-        shared.model = None;
-        state(&window).set_model_index(0);
-        let query = CompareQuery {
-            period: report.query.period,
-            model: None,
-            against: shared.against.clone(),
-        };
-        drop(shared);
-        send_query(handle, &window, query);
-        return;
-    }
+    shared.model = report.built_for.clone();
     let model_index = shared
         .model
         .as_deref()
         .and_then(|model| shared.used.iter().position(|id| id == model))
-        .map_or(0, |position| position + 1);
+        .map_or(0, |position| position);
     state(&window).set_model_index(i32::try_from(model_index).unwrap_or_default());
     state(&window).set_loading(false);
     state(&window).set_hovered(false);

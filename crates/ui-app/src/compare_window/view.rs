@@ -11,21 +11,19 @@ use crate::chart::{
 };
 use crate::usage_window::{stamp, usd};
 use crate::{
-    AppWindow, ChartLayer, ChartTipRow, CompareBar, CompareChip, CompareChipRow, CompareEditRow,
-    CompareLine, CompareLineRow, Theme,
+    AppWindow, ChartLayer, ChartTipRow, CompareBar, CompareEditRow, CompareLine, CompareLineRow,
+    Theme,
 };
 
 const NOTE: &str = "Estimate: another model would spend a different number of tokens.";
 const NO_ROWS: &str = "No usage in this period.";
 const NO_MODELS: &str = "Pick models to compare with Edit….";
-const ALL_MODELS: &str = "All models";
 const ACTUAL: &str = "Actual";
 const CUMULATIVE: &str = "Cumulative";
 
 pub(super) fn render(window: &AppWindow, report: &CompareReport) {
     state(window).set_note(SharedString::from(NOTE));
     let colours = colours(window, report);
-    set_chip_rows(window, report, &colours);
     state(window).set_bars(model(bars(report, &colours)));
     state(window).set_layers(model(chart_layers(report, chart_view(window), &colours)));
     state(window).set_ticks(model(chart_ticks(&chart_axis(chart_peak(report)), usd)));
@@ -67,47 +65,6 @@ pub(super) fn colours(window: &AppWindow, report: &CompareReport) -> Colours {
 pub(super) struct Colours {
     actual: slint::Color,
     models: Vec<slint::Color>,
-}
-
-fn chips(report: &CompareReport, colours: &Colours) -> Vec<CompareChip> {
-    report
-        .models
-        .iter()
-        .enumerate()
-        .map(|(index, model)| CompareChip {
-            model: SharedString::from(model.model.as_str()),
-            priced: model.usd.is_some(),
-            colour: colours.models[index],
-        })
-        .collect()
-}
-
-const CHIP_BASE_WIDTH: f64 = 46.0;
-const CHIP_CHAR_WIDTH: f64 = 7.0;
-const CHIP_NO_PRICE_WIDTH: f64 = 52.0;
-
-fn chip_width(chip: &CompareChip) -> f64 {
-    CHIP_BASE_WIDTH
-        + CHIP_CHAR_WIDTH * chip.model.len() as f64
-        + if chip.priced {
-            0.0
-        } else {
-            CHIP_NO_PRICE_WIDTH
-        }
-}
-
-pub(super) fn set_chip_rows(window: &AppWindow, report: &CompareReport, colours: &Colours) {
-    let capacity = f64::from(state(window).get_chip_area_width());
-    state(window).set_chip_rows(model(chip_rows(report, colours, capacity)));
-}
-
-fn chip_rows(report: &CompareReport, colours: &Colours, capacity: f64) -> Vec<CompareChipRow> {
-    chunk_by_width(&chips(report, colours), chip_width, capacity)
-        .into_iter()
-        .map(|chips| CompareChipRow {
-            chips: model(chips),
-        })
-        .collect()
 }
 
 const LINE_BASE_WIDTH: f64 = 18.0;
@@ -200,14 +157,19 @@ fn lines(report: &CompareReport, colours: &Colours) -> Vec<CompareLine> {
 }
 
 fn model_options(report: &CompareReport) -> Vec<SharedString> {
-    let mut options = vec![SharedString::from(ALL_MODELS)];
-    options.extend(
-        report
-            .used
-            .iter()
-            .map(|(id, _)| SharedString::from(id.as_str())),
-    );
-    options
+    report
+        .used
+        .iter()
+        .map(|(id, _)| SharedString::from(id.as_str()))
+        .collect()
+}
+
+pub(super) fn models_label(count: usize) -> String {
+    match count {
+        0 => "no models".to_string(),
+        1 => "1 model".to_string(),
+        count => format!("{count} models"),
+    }
 }
 
 fn empty(report: &CompareReport) -> &'static str {

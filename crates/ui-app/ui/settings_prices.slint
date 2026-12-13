@@ -28,7 +28,7 @@ export component IosInput inherits Rectangle {
             root.accepted(self.text);
         }
     }
-    if root.placeholder != "" && input.text == "" && !input.has-focus : Text {
+    if root.placeholder != "" && input.text == "" : Text {
         x: 10px;
         width: parent.width - 20px;
         font-size: 14px;

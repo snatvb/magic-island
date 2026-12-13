@@ -1,11 +1,5 @@
 import { ChartLayer, ChartTick, ChartTipRow } from "usage_state.slint";
 
-export struct CompareChip {
-    model: string,
-    priced: bool,
-    colour: color,
-}
-
 export struct CompareBar {
     label: string,
     amount: string,
@@ -26,10 +20,6 @@ export struct CompareLine {
     colour: color,
 }
 
-export struct CompareChipRow {
-    chips: [CompareChip],
-}
-
 export struct CompareLineRow {
     lines: [CompareLine],
 }
@@ -37,10 +27,10 @@ export struct CompareLineRow {
 export global CompareState {
     in-out property <int> period: 2;
     in-out property <int> model-index: 0;
+    in property <string> compare-count;
     in-out property <string> search;
     in property <bool> loading: true;
     in property <bool> report-shown: false;
-    in property <[CompareChipRow]> chip-rows;
     in property <[CompareBar]> bars;
     in property <string> note;
     in property <[ChartLayer]> layers;
@@ -62,10 +52,8 @@ export global CompareState {
     in property <[string]> provider-groups;
     in-out property <int> provider-group-index: 0;
     in property <string> empty;
-    in property <float> chip-area-width: 400;
     callback period-chosen(int);
     callback model-chosen(int);
-    callback chip-removed(string);
     callback edit-toggled();
     callback edit-checked(int, bool);
     callback edit-only(int);
@@ -76,6 +64,5 @@ export global CompareState {
     callback provider-group-chosen(int);
     callback hovered-at(float);
     callback hover-ended();
-    callback chip-area-resized();
     pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
 }

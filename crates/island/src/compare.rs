@@ -26,6 +26,7 @@ pub struct ComparePoint {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompareReport {
     pub query: CompareQuery,
+    pub built_for: Option<String>,
     pub complete: bool,
     pub used: Vec<(String, f64)>,
     pub used_recently: Vec<String>,
@@ -41,10 +42,16 @@ pub fn compare_report<Tz: TimeZone>(
     used_recently: &[String],
     tz: &Tz,
 ) -> CompareReport {
+    let used = ordered_by_cost(used_totals(&buckets, prices));
+    let built_for = query
+        .model
+        .clone()
+        .filter(|model| used.iter().any(|(id, _)| id == model))
+        .or_else(|| used.first().map(|(id, _)| id.clone()));
     let priced: Vec<bool> = query.against.iter().map(|x| prices.has_price(x)).collect();
     let mut totals = BucketTotals {
         actual_usd: 0.0,
-        used: BTreeMap::new(),
+        model: built_for.clone(),
     };
     let mut running_actual = 0.0;
     let mut running_models = vec![0.0; query.against.len()];
@@ -72,8 +79,9 @@ pub fn compare_report<Tz: TimeZone>(
     }
     CompareReport {
         query: query.clone(),
+        built_for,
         complete,
-        used: ordered_by_cost(totals.used),
+        used,
         used_recently: used_recently.to_vec(),
         actual_usd: totals.actual_usd,
         models: query
@@ -84,6 +92,18 @@ pub fn compare_report<Tz: TimeZone>(
             .collect(),
         cumulative,
     }
+}
+
+fn used_totals(buckets: &Buckets, prices: &PriceTable) -> BTreeMap<String, f64> {
+    let mut totals = BTreeMap::new();
+    for (_, rows) in buckets {
+        if let Some(rows) = rows {
+            for row in rows {
+                *totals.entry(row.model.clone()).or_default() += row_cost(prices, row);
+            }
+        }
+    }
+    totals
 }
 
 pub fn used_recently(buckets: &Buckets, prices: &PriceTable) -> Vec<String> {
@@ -105,7 +125,7 @@ pub fn used_recently(buckets: &Buckets, prices: &PriceTable) -> Vec<String> {
 
 struct BucketTotals {
     actual_usd: f64,
-    used: BTreeMap<String, f64>,
+    model: Option<String>,
 }
 
 impl BucketTotals {
@@ -119,8 +139,7 @@ impl BucketTotals {
         let mut bucket_models = vec![0.0; query.against.len()];
         for row in rows {
             let cost = row_cost(prices, row);
-            *self.used.entry(row.model.clone()).or_default() += cost;
-            if query.model.as_ref().is_none_or(|m| row.model == *m) {
+            if self.model.as_ref().is_none_or(|m| row.model == *m) {
                 self.actual_usd += cost;
                 bucket_actual += cost;
                 for (i, x) in query.against.iter().enumerate() {

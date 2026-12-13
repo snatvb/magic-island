@@ -51,6 +51,7 @@ impl Harness {
         let query = self.handle.lock().unwrap().query.clone().expect("a query");
         let mut report = CompareReport {
             query,
+            built_for: None,
             complete: true,
             used: Vec::new(),
             used_recently: Vec::new(),
@@ -98,7 +99,7 @@ fn used(ids: &[(&str, f64)]) -> Vec<(String, f64)> {
 }
 
 #[test]
-fn the_view_maps_a_report_to_bars_chips_and_a_total() {
+fn the_view_maps_a_report_to_bars_and_a_total() {
     let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
     harness.deliver(|report| {
         report.complete = false;
@@ -124,19 +125,10 @@ fn the_view_maps_a_report_to_bars_chips_and_a_total() {
     assert_eq!(as_b.label.to_string(), "as b");
     assert_eq!(as_b.amount.to_string(), "");
     assert!(!as_b.priced);
-    let chip_rows = state.get_chip_rows();
-    assert_eq!(chip_rows.row_count(), 1);
-    let chips = chip_rows.row_data(0).expect("a chip row").chips;
-    assert_eq!(chips.row_count(), 2);
-    let chip_a = chips.row_data(0).expect("chip a");
-    assert!(chip_a.priced);
-    let chip_b = chips.row_data(1).expect("chip b");
-    assert!(!chip_b.priced);
-    assert_eq!(as_a.colour, chip_a.colour, "bar colour must match its chip");
-    assert_eq!(as_b.colour, chip_b.colour, "bar colour must match its chip");
     let options = state.get_model_options();
-    assert_eq!(options.row_data(0).expect("all").to_string(), "All models");
-    assert_eq!(options.row_data(1).expect("a").to_string(), "a");
+    assert_eq!(options.row_count(), 1);
+    assert_eq!(options.row_data(0).expect("a").to_string(), "a");
+    assert_eq!(state.get_compare_count().to_string(), "2 models");
 }
 
 #[test]
@@ -144,7 +136,12 @@ fn set_actions_change_the_set_save_it_and_request_once() {
     let harness = Harness::new(Some(vec!["a".to_string(), "b".to_string()]));
     harness.sent();
 
-    harness.panel.remove_chip(&harness.window, "a");
+    harness.panel.toggle_edit(&harness.window);
+    let rows = harness.window.global::<CompareState>().get_edit_rows();
+    let index = (0..rows.row_count())
+        .find(|index| rows.row_data(*index).expect("a row").model == "a")
+        .expect("a row for a") as i32;
+    harness.panel.set_checked(&harness.window, index, false);
     assert_eq!(
         harness.handle.lock().unwrap().against,
         vec!["b".to_string()]
@@ -236,6 +233,7 @@ fn a_stale_report_is_ignored() {
         &harness.handle,
         CompareReport {
             query,
+            built_for: None,
             complete: true,
             used: vec![],
             used_recently: vec![],
@@ -271,9 +269,10 @@ fn compare_from_usage_shows_the_model_in_the_dropdown() {
     harness.window.invoke_compare_from_usage("b".into(), 1);
     harness.deliver(|report| {
         report.used = used(&[("a", 10.0), ("b", 5.0)]);
+        report.built_for = Some("b".to_string());
     });
     assert_eq!(harness.handle.lock().unwrap().model.as_deref(), Some("b"));
-    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 2);
+    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 1);
 }
 
 #[test]
@@ -281,10 +280,12 @@ fn the_dropdown_follows_the_model_after_reorder() {
     let harness = Harness::new(Some(Vec::new()));
     harness.deliver(|report| {
         report.used = used(&[("a", 10.0), ("b", 5.0)]);
+        report.built_for = Some("a".to_string());
     });
-    harness.panel.choose_model(&harness.window, 2);
+    harness.panel.choose_model(&harness.window, 1);
     harness.deliver(|report| {
         report.used = used(&[("a", 10.0), ("b", 5.0)]);
+        report.built_for = Some("b".to_string());
     });
     harness
         .window
@@ -292,58 +293,35 @@ fn the_dropdown_follows_the_model_after_reorder() {
         .invoke_period_chosen(0);
     harness.deliver(|report| {
         report.used = used(&[("b", 10.0), ("a", 5.0)]);
+        report.built_for = Some("b".to_string());
     });
     assert_eq!(harness.handle.lock().unwrap().model.as_deref(), Some("b"));
-    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 1);
+    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 0);
 }
 
 #[test]
-fn a_gone_model_requests_all_models() {
+fn a_gone_model_shows_the_reports_model_without_re_requesting() {
     let harness = Harness::new(Some(Vec::new()));
     harness.deliver(|report| {
         report.used = used(&[("a", 10.0), ("b", 5.0)]);
+        report.built_for = Some("a".to_string());
     });
-    harness.panel.choose_model(&harness.window, 2);
-    harness.deliver(|report| {
-        report.used = used(&[("a", 10.0), ("b", 5.0)]);
-    });
-    harness
-        .window
-        .global::<CompareState>()
-        .invoke_period_chosen(0);
+    harness.panel.choose_model(&harness.window, 1);
     harness.sent();
     harness.deliver(|report| {
         report.used = used(&[("a", 10.0)]);
+        report.built_for = Some("a".to_string());
         report.actual_usd = 0.0;
     });
-    assert_eq!(harness.handle.lock().unwrap().model, None);
-    let shown = harness.handle.lock().unwrap().report.clone().unwrap();
-    let sent = harness.sent();
-    assert!(
-        shown.query.model.is_none() || sent.iter().any(|q| q.model.is_none()),
-        "label says All models, shown report is for {:?}, sent {:?}",
-        shown.query.model,
-        sent
-    );
-}
-
-#[test]
-fn a_second_chip_click_before_the_report_removes_the_clicked_model() {
-    let ids = vec!["a".to_string(), "b".to_string(), "c".to_string()];
-    let harness = Harness::new(Some(ids));
-    harness.deliver(|report| {
-        report.used = used(&[("a", 1.0)]);
-        report.models = vec![
-            model("a", Some(1.0), None),
-            model("b", Some(1.0), None),
-            model("c", Some(1.0), None),
-        ];
-    });
-    harness.panel.remove_chip(&harness.window, "a");
-    harness.panel.remove_chip(&harness.window, "b");
     assert_eq!(
-        harness.handle.lock().unwrap().against,
-        vec!["c".to_string()]
+        harness.handle.lock().unwrap().model.as_deref(),
+        Some("a"),
+        "the dropdown shows the model the report was built for"
+    );
+    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 0);
+    assert!(
+        harness.sent().is_empty(),
+        "no round trip after a gone model"
     );
 }
 
