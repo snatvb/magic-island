@@ -226,7 +226,12 @@ fn the_dropdown_offers_the_priced_models_without_the_rows_own_or_none() {
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["m", "claude-sonnet-5-5", "qwen3.8-flash-next"],
+        &[
+            "m",
+            "claude-sonnet-5-5",
+            "qwen3.8-flash-next",
+            "claude-opus-5-5-20261101",
+        ],
     );
     panel.rebuild();
     let index = row_of(&panel, "m");
@@ -243,6 +248,10 @@ fn the_dropdown_offers_the_priced_models_without_the_rows_own_or_none() {
     assert!(!options.contains(&"None".to_string()), "None is offered");
     assert!(options.contains(&"claude-opus-5-5".to_string()));
     assert!(options.contains(&"claude-sonnet-5-5".to_string()));
+    assert!(
+        options.contains(&"claude-opus-5-5-20261101".to_string()),
+        "a seen row priced by its family is not offered"
+    );
     assert!(
         !options.contains(&"qwen3.8-flash-next".to_string()),
         "an unpriced row is offered"
