@@ -17,10 +17,8 @@ export component ScrollArea inherits Rectangle {
     preferred-height: 100%;
     preferred-width: 100%;
     changed content-y => {
-        root.bar-shown = root.content-y < 0px;
-        if root.bar-shown {
-            hide-bar.restart();
-        }
+        root.bar-shown = true;
+        hide-bar.restart();
     }
     hide-bar := Timer {
         interval: 900ms;
@@ -71,9 +69,11 @@ export component ScrollArea inherits Rectangle {
     }
     if root.scrolls : Rectangle {
         opacity: root.bar-shown || root.bar-held ? 1 : 0;
+        animate opacity { duration: 200ms; easing: ease-out; }
         x: parent.width - self.width - 2px;
         y: 4px;
         width: root.bar-held ? 6px : 3px;
+        animate width { duration: 150ms; easing: ease-out; }
         height: root.track-height;
         Rectangle {
             width: 100%;
