@@ -130,6 +130,7 @@ impl SettingsPanel {
     pub fn attach(self: &Rc<SettingsPanel>, window: &AppWindow) {
         *self.window.borrow_mut() = Some(window.as_weak());
         state(window).set_rows(ModelRc::from(self.views.clone()));
+        state(window).set_source_labels(segment_labels());
         let for_edit = Rc::clone(self);
         state(window).on_field_edited(move |row, field, text| {
             for_edit.edit(row, field, text.to_string());
@@ -140,7 +141,9 @@ impl SettingsPanel {
         });
         let for_source = Rc::clone(self);
         state(window).on_source_chosen(move |row, segment| {
-            for_source.choose_source(row, segment);
+            if let Some(source) = source_at(segment) {
+                for_source.choose_source(row, source);
+            }
         });
         let for_target = Rc::clone(self);
         state(window).on_target_chosen(move |row, index| {

@@ -38,6 +38,7 @@ export global SettingsState {
     callback alert-removed(int, int);
     callback alert-input-cancelled();
     in property <[PriceRowView]> rows;
+    in property <[string]> source-labels;
     in property <string> status;
     in property <bool> status-ok: true;
     in-out property <string> new-model;
@@ -67,7 +68,7 @@ export global SettingsState {
     out property <[color]> ring-swatches: [#30d158, #ffd60a, #ff9f0a, #ff453a, #bf5af2, #0a84ff, #66b5ff, #98989f, #ffffff];
     callback field-edited(int, int, string);
     callback row-clicked(int);
-    callback source-chosen(int, PriceSource);
+    callback source-chosen(int, int);
     callback target-chosen(int, int);
     callback customize-clicked(int);
     callback tier-toggled(int, bool);

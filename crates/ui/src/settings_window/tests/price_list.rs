@@ -239,3 +239,50 @@ fn custom_builtin_custom_starts_fresh_from_builtin_values() {
         price(4.0, 20.0, 0.2, 5.0, 8.0).into()
     );
 }
+
+#[test]
+fn each_segment_picks_one_source_in_the_shown_order() {
+    let labels: Vec<String> = segment_labels()
+        .iter()
+        .map(|label| label.to_string())
+        .collect();
+    assert_eq!(labels, ["Built-in", "Custom", "Same as"]);
+    let shown = [
+        PriceSource::BuiltIn,
+        PriceSource::Custom,
+        PriceSource::SameAs,
+    ];
+    for (segment, source) in (0..).zip(shown) {
+        assert_eq!(source_at(segment), Some(source), "segment {segment}");
+    }
+    assert_eq!(source_at(-1), None);
+    assert_eq!(source_at(3), None);
+}
+
+#[test]
+fn a_row_view_selects_the_segment_of_its_source() {
+    let overrides = BTreeMap::from([
+        ("own".to_string(), price(1.0, 2.0, 0.0, 0.0, 0.0).into()),
+        (
+            "follower".to_string(),
+            PriceOverride::Linked {
+                model: "claude-haiku-5-5".to_string(),
+            },
+        ),
+    ]);
+    let table = PriceTable::embedded();
+    let rows = price_rows(
+        &seen(&["claude-opus-5-5", "own", "follower"]),
+        &overrides,
+        &table,
+        &seen(&[]),
+    );
+    for (model, segment) in [("claude-opus-5-5", 0), ("own", 1), ("follower", 2)] {
+        let row = rows.iter().find(|row| row.model == model).expect("the row");
+        assert_eq!(
+            row_view(row, "", false, &table, &table).segment,
+            segment,
+            "{model}"
+        );
+    }
+}

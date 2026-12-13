@@ -86,6 +86,7 @@ export component PricesPage inherits Rectangle {
                         PriceRow {
                             view: row-view;
                             index: index;
+                            source-labels: SettingsState.source-labels;
                             row-clicked() => {
                                 SettingsState.row-clicked(index);
                             }

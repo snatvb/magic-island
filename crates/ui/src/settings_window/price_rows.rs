@@ -392,6 +392,33 @@ fn tag_and_tone(row: &PriceRow, broken: bool, table: &PriceTable) -> (String, Ta
     }
 }
 
+const SOURCE_SEGMENTS: [(ViewSource, &str); 3] = [
+    (ViewSource::BuiltIn, "Built-in"),
+    (ViewSource::Custom, "Custom"),
+    (ViewSource::SameAs, "Same as"),
+];
+
+pub(super) fn segment_labels() -> ModelRc<SharedString> {
+    let labels: Vec<SharedString> = SOURCE_SEGMENTS
+        .iter()
+        .map(|(_source, label)| SharedString::from(*label))
+        .collect();
+    ModelRc::from(Rc::new(VecModel::from(labels)))
+}
+
+pub(super) fn source_at(segment: i32) -> Option<ViewSource> {
+    let index = usize::try_from(segment).ok()?;
+    SOURCE_SEGMENTS.get(index).map(|(source, _label)| *source)
+}
+
+fn segment_of(source: ViewSource) -> i32 {
+    let index = SOURCE_SEGMENTS
+        .iter()
+        .position(|(candidate, _label)| *candidate == source)
+        .unwrap_or_default();
+    i32::try_from(index).unwrap_or_default()
+}
+
 fn view_source(source: &Source) -> ViewSource {
     match source {
         Source::BuiltIn => ViewSource::BuiltIn,
@@ -425,6 +452,7 @@ pub(super) fn row_view(
         model: row.model.as_str().into(),
         open,
         source: view_source(&row.source),
+        segment: segment_of(view_source(&row.source)),
         input_price: price_column(row, broken, 0).into(),
         output_price: price_column(row, broken, 1).into(),
         tag: tag.into(),
