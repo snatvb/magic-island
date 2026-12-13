@@ -1,4 +1,4 @@
-import { Theme } from "common.slint";
+import { Theme, WindowFrame } from "common.slint";
 
 export enum Align { start, end }
 
@@ -22,7 +22,10 @@ export component Popover inherits Rectangle {
     }
     popup := PopupWindow {
         y: root.height + 4px;
-        x: root.align == Align.end ? root.width - popup.width : 0px;
+        x: min(
+            root.align == Align.end ? root.width - popup.width : 0px,
+            WindowFrame.width - popup.width
+        );
         width: root.popup-width;
         height: min(card.preferred-height, root.popup-max-height);
         close-policy: close-on-click-outside;

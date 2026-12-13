@@ -51,6 +51,7 @@ export component ComparePage inherits Rectangle {
             model-sel := Select {
                 property <length> chrome: 42px;
                 width: min(260px, model-measure.preferred-width + chrome);
+                popup-width: 360px;
                 value-view << model-label := Text {
                     text: CompareState.model-index >= 0
                         && CompareState.model-index < CompareState.model-options.length
@@ -135,6 +136,7 @@ export component ComparePage inherits Rectangle {
                         }
                         provider-sel := Select {
                             width: 140px;
+                            popup-width: 160px;
                             value-view << Text {
                                 text: CompareState.provider-group-index >= 0
                                     && CompareState.provider-group-index

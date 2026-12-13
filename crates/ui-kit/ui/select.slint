@@ -7,6 +7,7 @@ export component Select inherits Rectangle {
     out property <bool> open: popover.open;
     out property <int> open-tick: 0;
     in property <bool> enabled: true;
+    in property <length> popup-width: max(root.width, 240px);
     public function show() {
         popover.show();
         root.open-tick += 1;
@@ -51,7 +52,7 @@ export component Select inherits Rectangle {
     popover := Popover {
         width: 100%;
         height: 100%;
-        popup-width: root.width;
+        popup-width: root.popup-width;
         @children
     }
 }
@@ -82,7 +83,7 @@ export component SelectRows inherits Rectangle {
     private property <bool> scrolls: inner.preferred-height > root.height;
     preferred-height: inner.preferred-height;
     vertical-stretch: 1;
-    Flickable {
+    flick := Flickable {
         width: 100%;
         height: 100%;
         inner := VerticalLayout {
@@ -95,8 +96,17 @@ export component SelectRows inherits Rectangle {
         y: 4px;
         width: 3px;
         height: parent.height - 8px;
-        border-radius: 1.5px;
-        background: Theme.tertiary;
+        thumb := Rectangle {
+            width: 100%;
+            height: max(
+                parent.height * (root.height / max(flick.content-height, 1px)),
+                16px
+            );
+            y: (parent.height - self.height)
+                * ((-flick.content-y) / max(flick.content-height - root.height, 1px));
+            border-radius: 1.5px;
+            background: Theme.tertiary;
+        }
     }
 }
 
@@ -106,7 +116,6 @@ export component SelectItem inherits Rectangle {
     callback clicked;
     height: root.shown ? 28px : 0px;
     visible: root.shown;
-    width: 100%;
     clip: true;
     border-radius: 6px;
     background: touch.pressed

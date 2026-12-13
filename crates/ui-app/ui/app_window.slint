@@ -1,5 +1,5 @@
 import { Palette } from "std-widgets.slint";
-import { Theme } from "@kit/common.slint";
+import { Theme, WindowFrame } from "@kit/common.slint";
 import { UsagePage } from "usage.slint";
 import { ComparePage } from "compare.slint";
 import { SettingsPage } from "settings.slint";
@@ -145,6 +145,11 @@ export component AppWindow inherits Window {
 
     init => {
         Palette.color-scheme = ColorScheme.dark;
+        WindowFrame.width = root.width;
+    }
+
+    changed width => {
+        WindowFrame.width = root.width;
     }
 
     public function choose-page(index: int) {
