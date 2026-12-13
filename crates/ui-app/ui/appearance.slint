@@ -2,7 +2,8 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, SegmentedChoice, LimitInk, LinkText } from "@kit/common.slint";
 import { SettingsState } from "settings_state.slint";
 import { ColorPicker } from "@kit/color_picker.slint";
-import { Dropdown } from "@kit/dropdown.slint";
+import { Select } from "@kit/select.slint";
+import { SelectList } from "@kit/select_list.slint";
 import { LimitPreview } from "limit_preview.slint";
 import { LimitsInPanelCard } from "settings_limits.slint";
 
@@ -156,14 +157,28 @@ export component AppearancePage inherits Rectangle {
                             font-size: 14px;
                             vertical-alignment: center;
                         }
-                        Dropdown {
+                        font-sel := Select {
                             width: 240px;
-                            options: SettingsState.font-options;
-                            selected: SettingsState.font-index;
-                            preview-fonts: true;
-                            chosen(index) => {
-                                SettingsState.font-index = index;
-                                SettingsState.font-chosen(index);
+                            value-view << Text {
+                                text: SettingsState.font-index >= 0
+                                    && SettingsState.font-index < SettingsState.font-options.length
+                                    ? SettingsState.font-options[SettingsState.font-index]
+                                    : "";
+                                color: Theme.label;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            list := SelectList {
+                                options: SettingsState.font-options;
+                                selected: SettingsState.font-index;
+                                preview-fonts: true;
+                                focus-tick: font-sel.open-tick;
+                                chosen(index) => {
+                                    SettingsState.font-index = index;
+                                    SettingsState.font-chosen(index);
+                                    font-sel.close();
+                                }
                             }
                         }
                     }
