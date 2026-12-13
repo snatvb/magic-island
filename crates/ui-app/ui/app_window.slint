@@ -72,7 +72,6 @@ export component AppWindow inherits Window {
 
     in-out property <AppPage> page: AppPage.usage;
     callback page-chosen(AppPage);
-    callback compare-from-usage(string, int);
     out property <[SidebarEntry]> sidebar: [
         { label: "Usage", page: AppPage.usage },
         { label: "Compare", page: AppPage.compare },
@@ -183,9 +182,6 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-width;
         height: root.height;
         visible: root.page == AppPage.usage;
-        compare-chosen(model, period) => {
-            root.compare-from-usage(model, period);
-        }
     }
     compare-page := ComparePage {
         x: root.sidebar-width;

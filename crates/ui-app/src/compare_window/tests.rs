@@ -1,4 +1,5 @@
 use super::*;
+use crate::AppPage;
 use crate::usage_window::new_usage_window;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_island::compare::{CompareModel, CompareQuery, CompareReport};
@@ -253,35 +254,6 @@ fn a_stale_report_is_ignored() {
     );
     assert!(harness.handle.lock().unwrap().report.is_none());
     assert!(harness.window.global::<CompareState>().get_loading());
-}
-
-#[test]
-fn compare_from_usage_opens_the_page_with_the_model_and_period() {
-    let harness = Harness::new(Some(Vec::new()));
-    harness
-        .window
-        .invoke_compare_from_usage("claude-opus-5-5".into(), 1);
-    assert_eq!(harness.window.get_page(), AppPage::Compare);
-    assert_eq!(
-        harness.handle.lock().unwrap().model.as_deref(),
-        Some("claude-opus-5-5")
-    );
-    let sent = harness.sent();
-    let last = sent.last().expect("a request was sent");
-    assert_eq!(last.model.as_deref(), Some("claude-opus-5-5"));
-    assert_eq!(last.period, UsagePeriod::Days7);
-}
-
-#[test]
-fn compare_from_usage_shows_the_model_in_the_dropdown() {
-    let harness = Harness::new(Some(Vec::new()));
-    harness.window.invoke_compare_from_usage("b".into(), 1);
-    harness.deliver(|report| {
-        report.used = used(&[("a", 10.0), ("b", 5.0)]);
-        report.built_for = Some("b".to_string());
-    });
-    assert_eq!(harness.handle.lock().unwrap().model.as_deref(), Some("b"));
-    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 1);
 }
 
 #[test]

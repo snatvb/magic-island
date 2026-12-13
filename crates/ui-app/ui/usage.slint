@@ -158,7 +158,6 @@ export component UsagePage inherits Rectangle {
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
-    callback compare-chosen(string, int);
 
     Timer {
         interval: 1300ms;
@@ -481,12 +480,7 @@ export component UsagePage inherits Rectangle {
                         }
                         BreakdownList {
                             rows: UsageState.breakdown;
-                            by-model: UsageState.breakdown-choice == 0;
-                            period: UsageState.period;
                             dim: root.dim-opacity;
-                            compare(model, period) => {
-                                root.compare-chosen(model, period);
-                            }
                         }
                         if UsageState.breakdown-empty : SelectEmpty { }
                     }
