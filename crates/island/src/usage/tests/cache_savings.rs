@@ -48,9 +48,9 @@ fn cache_savings_follows_the_override_price_of_a_model() {
         ModelPrice {
             input: 1.0,
             output: 2.0,
-            cache_read: 0.25,
-            cache_write_5m: 0.5,
-            cache_write_1h: 1.0,
+            cache_read: Some(0.25),
+            cache_write_5m: Some(0.5),
+            cache_write_1h: Some(1.0),
             long_context: None,
         }
         .into(),
@@ -140,7 +140,7 @@ fn cache_savings_of_agent_priced_reads_follow_a_routed_override() {
         format!("gateway/{QWEN}"),
         ModelPrice {
             input: 1.0,
-            cache_read: 0.25,
+            cache_read: Some(0.25),
             ..ModelPrice::default()
         }
         .into(),

@@ -284,10 +284,8 @@ mod tests {
             &magic_island_pricing::ModelPrice {
                 input: 1.0,
                 output: 2.0,
-                cache_read: 0.1,
-                cache_write_5m: 0.0,
-                cache_write_1h: 0.0,
-                long_context: None,
+                cache_read: Some(0.1),
+                ..Default::default()
             }
         );
     }

@@ -223,6 +223,12 @@ pub struct Settings {
         deserialize_with = "lenient_limit_alerts"
     )]
     pub limit_alerts: LimitAlerts,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cache_zero_migrated: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn deserialize_session_filters<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

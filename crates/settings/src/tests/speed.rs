@@ -306,7 +306,14 @@ fn the_speed_choice_survives_every_other_save() {
     for text in [moved, rings, ring, outer] {
         let back = Settings::from_toml(&text).expect("the file stays readable");
         assert!(back.show_speed, "{text}");
-        assert_eq!(back.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0).into());
+        assert_eq!(
+            back.prices["m"],
+            ModelPrice {
+                input: 1.0,
+                ..Default::default()
+            }
+            .into()
+        );
     }
 }
 

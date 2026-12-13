@@ -8,9 +8,9 @@ fn cost_by_type_adds_up_to_the_total_in_every_pricing_case() {
         ModelPrice {
             input: 1.0,
             output: 2.0,
-            cache_read: 0.25,
-            cache_write_5m: 0.5,
-            cache_write_1h: 1.0,
+            cache_read: Some(0.25),
+            cache_write_5m: Some(0.5),
+            cache_write_1h: Some(1.0),
             long_context: None,
         }
         .into(),

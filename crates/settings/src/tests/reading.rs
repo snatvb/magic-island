@@ -17,6 +17,7 @@ island_speed_window = "60s"
 row_speed_window = "5m"
 check_updates = "3h"
 update_channel = "stable"
+cache_zero_migrated = true
 
 [position.placement]
 mode = "snapped"

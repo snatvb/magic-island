@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::migrate::migrate_cache_zero;
 use magic_island_pricing::ModelPrice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +213,7 @@ pub fn choice_slot(key: &str) -> Option<usize> {
 pub fn with_position(text: &str, position: &Position) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     table.insert(
         "position".to_string(),
         toml::Value::try_from(position).ok()?,
@@ -222,6 +224,7 @@ pub fn with_position(text: &str, position: &Position) -> Option<String> {
 pub fn with_drag_hint_seen(text: &str) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     table.insert("drag_hint_seen".to_string(), toml::Value::Boolean(true));
     toml::to_string(&table).ok()
 }
@@ -229,6 +232,7 @@ pub fn with_drag_hint_seen(text: &str) -> Option<String> {
 pub fn with_show_speed(text: &str, show_speed: bool) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     table.insert("show_speed".to_string(), toml::Value::Boolean(show_speed));
     toml::to_string(&table).ok()
 }
@@ -245,6 +249,7 @@ pub fn with_island_size(text: &str, size: IslandSize) -> Option<String> {
 fn with_word(text: &str, key: &str, retired: &[&str], word: &str) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     table.insert(key.to_string(), toml::Value::String(word.to_string()));
     for old in retired {
         table.remove(*old);
@@ -255,6 +260,7 @@ fn with_word(text: &str, key: &str, retired: &[&str], word: &str) -> Option<Stri
 pub fn with_font(text: &str, family: Option<&str>) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     match family {
         Some(family) => {
             table.insert("font".to_string(), toml::Value::String(family.to_string()));
@@ -272,6 +278,7 @@ pub fn with_price_changes(
 ) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     let mut prices = match table.remove("prices") {
         None => toml::Table::new(),
         Some(toml::Value::Table(prices)) => prices,
@@ -303,6 +310,7 @@ pub fn with_price_changes(
 pub fn with_compare_against(text: &str, against: &[String]) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
     let models: Vec<toml::Value> = against
         .iter()
         .map(|model| toml::Value::String(model.clone()))
@@ -311,21 +319,36 @@ pub fn with_compare_against(text: &str, against: &[String]) -> Option<String> {
     toml::to_string(&table).ok()
 }
 
-fn price_fields(price: &ModelPrice) -> [(&'static str, f64); 5] {
-    [
-        ("input", price.input),
-        ("output", price.output),
-        ("cache_read", price.cache_read),
-        ("cache_write_5m", price.cache_write_5m),
-        ("cache_write_1h", price.cache_write_1h),
-    ]
+fn price_fields(price: &ModelPrice) -> Vec<(&'static str, f64)> {
+    let mut fields = vec![("input", price.input), ("output", price.output)];
+    if let Some(value) = price.cache_read {
+        fields.push(("cache_read", value));
+    }
+    if let Some(value) = price.cache_write_5m {
+        fields.push(("cache_write_5m", value));
+    }
+    if let Some(value) = price.cache_write_1h {
+        fields.push(("cache_write_1h", value));
+    }
+    fields
 }
+
+const PRICE_KEYS: [&str; 5] = [
+    "input",
+    "output",
+    "cache_read",
+    "cache_write_5m",
+    "cache_write_1h",
+];
 
 fn price_entry(override_: &PriceOverride, kept: Option<toml::Table>) -> toml::Table {
     let mut entry = kept.unwrap_or_default();
     match override_ {
         PriceOverride::Custom { price, based_on } => {
             entry.remove("same_as");
+            for key in PRICE_KEYS {
+                entry.remove(key);
+            }
             for (key, value) in price_fields(price) {
                 entry.insert(key.to_string(), toml::Value::Float(value));
             }
@@ -339,6 +362,9 @@ fn price_entry(override_: &PriceOverride, kept: Option<toml::Table>) -> toml::Ta
                         "above_prompt_tokens".to_string(),
                         toml::Value::Integer(tier.above_prompt_tokens as i64),
                     );
+                    for key in PRICE_KEYS {
+                        tier_table.remove(key);
+                    }
                     for (key, value) in price_fields(&tier.price) {
                         tier_table.insert(key.to_string(), toml::Value::Float(value));
                     }

@@ -24,9 +24,9 @@ fn price(
     ModelPrice {
         input,
         output,
-        cache_read,
-        cache_write_5m,
-        cache_write_1h,
+        cache_read: Some(cache_read),
+        cache_write_5m: Some(cache_write_5m),
+        cache_write_1h: Some(cache_write_1h),
         long_context: None,
     }
 }
@@ -55,7 +55,13 @@ fn sample() -> Settings {
         },
         prices: BTreeMap::from([(
             "qwen3.8-flash-next".to_string(),
-            price(0.5, 2.0, 0.05, 0.0, 0.0).into(),
+            ModelPrice {
+                input: 0.5,
+                output: 2.0,
+                cache_read: Some(0.05),
+                ..Default::default()
+            }
+            .into(),
         )]),
         session_filters: DEFAULT_SESSION_FILTERS
             .iter()
@@ -213,9 +219,16 @@ fn explicit_empty_session_filters_stays_empty() {
 }
 
 #[test]
-fn partial_price_missing_fields_are_zero() {
+fn partial_price_missing_fields_are_unset() {
     let settings = Settings::from_toml("[prices.\"m\"]\ninput = 1.0").unwrap();
-    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0).into());
+    assert_eq!(
+        settings.prices["m"],
+        ModelPrice {
+            input: 1.0,
+            ..Default::default()
+        }
+        .into()
+    );
 }
 
 #[test]
@@ -252,7 +265,14 @@ fn unknown_keys_inside_position_and_price_are_ignored() {
             anchor: Anchor::BottomRight
         }
     );
-    assert_eq!(settings.prices["m"], price(1.0, 0.0, 0.0, 0.0, 0.0).into());
+    assert_eq!(
+        settings.prices["m"],
+        ModelPrice {
+            input: 1.0,
+            ..Default::default()
+        }
+        .into()
+    );
 }
 
 #[test]
@@ -358,8 +378,8 @@ fn serialized_layout_puts_arrays_before_tables() {
     assert!(text.contains("input = 0.5"), "{text}");
     assert!(text.contains("output = 2.0"), "{text}");
     assert!(text.contains("cache_read = 0.05"), "{text}");
-    assert!(text.contains("cache_write_5m = 0.0"), "{text}");
-    assert!(text.contains("cache_write_1h = 0.0"), "{text}");
+    assert!(!text.contains("cache_write_5m"), "{text}");
+    assert!(!text.contains("cache_write_1h"), "{text}");
     assert!(text.contains("DISPLAY2"), "{text}");
     assert_eq!(Settings::from_toml(&text).unwrap(), sample());
 }
@@ -394,7 +414,13 @@ fn with_position_keeps_a_hand_added_price() {
     assert_eq!(settings.position, moved());
     assert_eq!(
         settings.prices["my-model"],
-        price(1.0, 2.0, 0.1, 0.0, 0.0).into()
+        ModelPrice {
+            input: 1.0,
+            output: 2.0,
+            cache_read: Some(0.1),
+            ..Default::default()
+        }
+        .into()
     );
 }
 

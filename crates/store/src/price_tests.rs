@@ -9,9 +9,9 @@ fn qwen_price() -> magic_island_pricing::ModelPrice {
     magic_island_pricing::ModelPrice {
         input: 0.5,
         output: 2.0,
-        cache_read: 0.05,
-        cache_write_5m: 0.0,
-        cache_write_1h: 0.0,
+        cache_read: Some(0.05),
+        cache_write_5m: Some(0.0),
+        cache_write_1h: Some(0.0),
         long_context: None,
     }
 }
@@ -75,10 +75,8 @@ fn save_prices_keeps_a_price_it_was_not_asked_about() {
         magic_island_pricing::ModelPrice {
             input: 0.075,
             output: 0.3,
-            cache_read: 0.01875,
-            cache_write_5m: 0.0,
-            cache_write_1h: 0.0,
-            long_context: None,
+            cache_read: Some(0.01875),
+            ..Default::default()
         }
         .into()
     );

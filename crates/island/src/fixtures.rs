@@ -420,9 +420,9 @@ pub(crate) fn random_prices() -> PriceTable {
             ModelPrice {
                 input: 0.7,
                 output: 0.0,
-                cache_read: 0.0,
-                cache_write_5m: 0.0,
-                cache_write_1h: 0.0,
+                cache_read: Some(0.0),
+                cache_write_5m: Some(0.0),
+                cache_write_1h: Some(0.0),
                 long_context: None,
             }
             .into(),
@@ -432,9 +432,9 @@ pub(crate) fn random_prices() -> PriceTable {
             ModelPrice {
                 input: 0.3,
                 output: 0.0,
-                cache_read: 0.0,
-                cache_write_5m: 0.0,
-                cache_write_1h: 0.0,
+                cache_read: Some(0.0),
+                cache_write_5m: Some(0.0),
+                cache_write_1h: Some(0.0),
                 long_context: None,
             }
             .into(),
