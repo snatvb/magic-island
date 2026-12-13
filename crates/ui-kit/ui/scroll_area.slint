@@ -6,6 +6,13 @@ export component ScrollArea inherits Rectangle {
     out property <length> gutter: 10px;
     private property <bool> scrolls: inner.preferred-height > root.height;
     private property <bool> bar-shown: false;
+    private property <bool> bar-held: bar-touch.has-hover || bar-touch.pressed;
+    private property <length> track-height: root.height - 8px;
+    private property <length> max-scroll: max(inner.preferred-height - root.height, 0px);
+    private property <length> thumb-height: max(root.track-height * root.height / max(inner.preferred-height, 1px), 16px);
+    private property <length> thumb-travel: max(root.track-height - root.thumb-height, 1px);
+    private property <length> thumb-y: root.thumb-travel * (-flick.content-y) / max(root.max-scroll, 1px);
+    private property <length> drag-start-y: 0px;
     vertical-stretch: 1;
     preferred-height: 100%;
     preferred-width: 100%;
@@ -31,21 +38,48 @@ export component ScrollArea inherits Rectangle {
             @children
         }
     }
+    bar-touch := TouchArea {
+        x: root.width - root.gutter;
+        width: root.gutter;
+        height: 100%;
+        enabled: root.scrolls;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.jump-to-pointer(self.mouse-y);
+                root.drag-start-y = flick.content-y;
+            }
+        }
+        moved => {
+            if self.pressed {
+                flick.content-y = clamp(
+                    root.drag-start-y - (self.mouse-y - self.pressed-y) * root.max-scroll / root.thumb-travel,
+                    -root.max-scroll,
+                    0px
+                );
+            }
+        }
+    }
+    function jump-to-pointer(pointer-y: length) {
+        if pointer-y - 4px >= root.thumb-y && pointer-y - 4px <= root.thumb-y + root.thumb-height {
+            return;
+        }
+        flick.content-y = -clamp(
+            (pointer-y - 4px - root.thumb-height / 2) * root.max-scroll / root.thumb-travel,
+            0px,
+            root.max-scroll
+        );
+    }
     if root.scrolls : Rectangle {
-        opacity: root.bar-shown ? 1 : 0;
-        x: parent.width - 5px;
+        opacity: root.bar-shown || root.bar-held ? 1 : 0;
+        x: parent.width - self.width - 2px;
         y: 4px;
-        width: 3px;
-        height: parent.height - 8px;
-        thumb := Rectangle {
+        width: root.bar-held ? 6px : 3px;
+        height: root.track-height;
+        Rectangle {
             width: 100%;
-            height: max(
-                parent.height * (root.height / max(flick.content-height, 1px)),
-                16px
-            );
-            y: (parent.height - self.height)
-                * ((-flick.content-y) / max(flick.content-height - root.height, 1px));
-            border-radius: 1.5px;
+            height: root.thumb-height;
+            y: root.thumb-y;
+            border-radius: self.width / 2;
             background: Theme.tertiary;
         }
     }
