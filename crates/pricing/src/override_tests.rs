@@ -364,9 +364,9 @@ fn builtin_tier_reports_the_built_in_threshold_and_none_otherwise() {
     assert_eq!(tier.above_prompt_tokens, 100_000);
     assert_eq!(tier.price.input, 0.50);
     assert_eq!(tier.price.output, 2.50);
-    assert_eq!(tier.price.cache_read, 0.05);
-    assert_eq!(tier.price.cache_write_5m, 0.625);
-    assert_eq!(tier.price.cache_write_1h, 1.0);
+    assert_eq!(tier.price.cache_read, Some(0.05));
+    assert_eq!(tier.price.cache_write_5m, Some(0.625));
+    assert_eq!(tier.price.cache_write_1h, Some(1.0));
     assert_eq!(table.builtin_tier("claude-opus-5-5"), None);
     assert_eq!(table.builtin_tier("qwen3.8-flash-next"), None);
     let mut table = PriceTable::embedded();

@@ -39,6 +39,71 @@ fn opus_input_one_million_standard() {
 }
 
 #[test]
+fn an_unset_cache_rate_falls_back_to_the_input_rate() {
+    let mut table =
+        PriceTable::from_json(r#"{"models":{"m":{"input":3.0,"output":5.0}},"families":{}}"#)
+            .unwrap();
+    table.set_overrides(BTreeMap::from([(
+        "m".to_string(),
+        ModelPrice {
+            input: 3.0,
+            output: 5.0,
+            ..Default::default()
+        }
+        .into(),
+    )]));
+    assert!(
+        within(
+            table.cost_as("m", &usage(0, 0, 1_000_000, 0, 0), Speed::Standard, false),
+            3.0
+        ),
+        "cache read"
+    );
+    assert!(
+        within(
+            table.cost_as("m", &usage(0, 0, 0, 1_000_000, 0), Speed::Standard, false),
+            3.0
+        ),
+        "cache write 5m"
+    );
+    assert!(
+        within(
+            table.cost_as("m", &usage(0, 0, 0, 0, 1_000_000), Speed::Standard, false),
+            3.0
+        ),
+        "cache write 1h"
+    );
+}
+
+#[test]
+fn an_explicit_zero_cache_rate_is_free() {
+    let mut table =
+        PriceTable::from_json(r#"{"models":{"m":{"input":3.0,"output":5.0}},"families":{}}"#)
+            .unwrap();
+    table.set_overrides(BTreeMap::from([(
+        "m".to_string(),
+        ModelPrice {
+            input: 3.0,
+            output: 5.0,
+            cache_read: Some(0.0),
+            cache_write_5m: Some(0.0),
+            cache_write_1h: Some(0.0),
+            ..Default::default()
+        }
+        .into(),
+    )]));
+    assert_eq!(
+        table.cost_as(
+            "m",
+            &usage(0, 0, 1_000_000, 1_000_000, 1_000_000),
+            Speed::Standard,
+            false
+        ),
+        Some(0.0)
+    );
+}
+
+#[test]
 fn opus_output_one_million_fast_doubles() {
     let table = PriceTable::embedded();
     let cost = table.cost_usd(
