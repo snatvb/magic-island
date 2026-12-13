@@ -65,9 +65,9 @@ fn price(
     ModelPrice {
         input,
         output,
-        cache_read,
-        cache_write_5m,
-        cache_write_1h,
+        cache_read: Some(cache_read),
+        cache_write_5m: Some(cache_write_5m),
+        cache_write_1h: Some(cache_write_1h),
         long_context: None,
     }
 }

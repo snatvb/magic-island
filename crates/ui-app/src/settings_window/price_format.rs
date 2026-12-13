@@ -5,10 +5,10 @@ use magic_island_pricing::{
 
 pub(super) const PRICED_BY_AGENT: &str = "Priced by the agent that ran it";
 
-pub(super) fn price_values(price: &ModelPrice) -> [f64; FIELDS] {
+pub(super) fn price_values(price: &ModelPrice) -> [Option<f64>; FIELDS] {
     [
-        price.input,
-        price.output,
+        Some(price.input),
+        Some(price.output),
         price.cache_read,
         price.cache_write_5m,
         price.cache_write_1h,
@@ -16,7 +16,7 @@ pub(super) fn price_values(price: &ModelPrice) -> [f64; FIELDS] {
 }
 
 pub(super) fn price_texts(price: &ModelPrice) -> [String; FIELDS] {
-    price_values(price).map(format_price)
+    price_values(price).map(|value| value.map_or(String::new(), format_price))
 }
 
 pub(super) fn tier_texts(tier: &Tier) -> (String, [String; FIELDS]) {
@@ -29,7 +29,7 @@ pub(super) fn tier_texts(tier: &Tier) -> (String, [String; FIELDS]) {
 pub(super) fn untiered_texts() -> (String, [String; FIELDS]) {
     (
         DEFAULT_TIER_THRESHOLD.to_string(),
-        ["0"; FIELDS].map(str::to_string),
+        [""; FIELDS].map(str::to_string),
     )
 }
 

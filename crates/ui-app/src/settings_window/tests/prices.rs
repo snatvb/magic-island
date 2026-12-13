@@ -219,12 +219,19 @@ fn a_switched_off_own_price_is_removed() {
 }
 
 #[test]
-fn a_switched_on_row_counts_empty_fields_as_zero() {
+fn a_switched_on_row_counts_empty_output_as_zero_and_empty_cache_as_unset() {
     let rows = [row_with("m", true, ["3", "", "", "", ""])];
     let collected = collect_changes(&rows, &BTreeMap::new(), &PriceTable::embedded());
     assert_eq!(
         collected.changes["m"],
-        Some(price(3.0, 0.0, 0.0, 0.0, 0.0).into())
+        Some(
+            ModelPrice {
+                input: 3.0,
+                output: 0.0,
+                ..Default::default()
+            }
+            .into()
+        )
     );
 }
 
@@ -291,7 +298,14 @@ fn a_bad_field_keeps_the_last_saved_price_and_names_the_field() {
     assert_eq!(collected.changes.keys().collect::<Vec<_>>(), vec!["a"]);
     assert_eq!(
         collected.changes["a"],
-        Some(price(1.0, 2.0, 0.0, 0.0, 0.0).into())
+        Some(
+            ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                ..Default::default()
+            }
+            .into()
+        )
     );
     assert_eq!(
         collected.errors,

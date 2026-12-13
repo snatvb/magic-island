@@ -251,6 +251,7 @@ export component PriceRow inherits VerticalLayout {
                 PriceColumn {
                     label: "Read";
                     value: root.view.fields[2];
+                    placeholder: "Input rate";
                     edited(text) => {
                         root.field-edited(root.index, 2, text);
                     }
@@ -258,6 +259,7 @@ export component PriceRow inherits VerticalLayout {
                 PriceColumn {
                     label: "Write 5m";
                     value: root.view.fields[3];
+                    placeholder: "Input rate";
                     edited(text) => {
                         root.field-edited(root.index, 3, text);
                     }
@@ -265,6 +267,7 @@ export component PriceRow inherits VerticalLayout {
                 PriceColumn {
                     label: "Write 1h";
                     value: root.view.fields[4];
+                    placeholder: "Input rate";
                     edited(text) => {
                         root.field-edited(root.index, 4, text);
                     }
@@ -335,6 +338,7 @@ export component PriceRow inherits VerticalLayout {
                         PriceColumn {
                             label: "Read";
                             value: root.view.tier-fields[2];
+                            placeholder: "Input rate";
                             edited(text) => {
                                 root.tier-field-edited(root.index, 3, text);
                             }
@@ -342,6 +346,7 @@ export component PriceRow inherits VerticalLayout {
                         PriceColumn {
                             label: "Write 5m";
                             value: root.view.tier-fields[3];
+                            placeholder: "Input rate";
                             edited(text) => {
                                 root.tier-field-edited(root.index, 4, text);
                             }
@@ -349,6 +354,7 @@ export component PriceRow inherits VerticalLayout {
                         PriceColumn {
                             label: "Write 1h";
                             value: root.view.tier-fields[4];
+                            placeholder: "Input rate";
                             edited(text) => {
                                 root.tier-field-edited(root.index, 5, text);
                             }
