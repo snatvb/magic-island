@@ -1,5 +1,7 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, RefreshIcon } from "@kit/common.slint";
 import { ScrollArea } from "@kit/scroll_area.slint";
+import { Select, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
+import { TextField } from "@kit/text_field.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
@@ -395,6 +397,61 @@ export component UsagePage inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 8px;
+                            height: 32px;
+                            TextField {
+                                horizontal-stretch: 1;
+                                value: UsageState.breakdown-search;
+                                placeholder: "Search";
+                                edited(text) => {
+                                    UsageState.breakdown-search = text;
+                                    UsageState.breakdown-search-changed();
+                                }
+                            }
+                            Text {
+                                text: "Provider:";
+                                color: Theme.secondary;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            agent-sel := Select {
+                                width: 140px;
+                                popup-width: 160px;
+                                value-view << Text {
+                                    text: UsageState.breakdown-agent-index >= 0
+                                        && UsageState.breakdown-agent-index
+                                            < UsageState.breakdown-agents.length
+                                        ? UsageState.breakdown-agents[UsageState.breakdown-agent-index]
+                                        : "";
+                                    color: Theme.label;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                agent-rows := SelectRows {
+                                    for g[i] in UsageState.breakdown-agents : SelectItem {
+                                        selected: i == UsageState.breakdown-agent-index;
+                                        clicked => {
+                                            UsageState.breakdown-agent-chosen(i);
+                                            agent-sel.close();
+                                        }
+                                        Text {
+                                            x: 8px;
+                                            width: parent.width - 36px;
+                                            height: parent.height;
+                                            text: g;
+                                            color: i == UsageState.breakdown-agent-index
+                                                ? Theme.label
+                                                : Theme.secondary;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
                             Rectangle { width: 10px; }
                             Text {
                                 text: UsageState.breakdown-choice == 0 ? "Model" : "Day";
@@ -433,6 +490,7 @@ export component UsagePage inherits Rectangle {
                                 root.compare-chosen(model, period);
                             }
                         }
+                        if UsageState.breakdown-empty : SelectEmpty { }
                     }
                 }
             }

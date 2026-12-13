@@ -1368,10 +1368,10 @@ fn number_columns_of_the_breakdown_share_one_right_edge() {
     render(&window, &report);
     let buffer = magic_island_ui_kit::test_platform::render_last_window_to_buffer(
         (712 + SIDEBAR) as u32,
-        760,
+        820,
     );
     let width = 712usize + SIDEBAR;
-    let height = 760usize;
+    let height = 820usize;
     let lit = |x: usize, y: usize| {
         let pixel = &buffer[y * width + x];
         pixel.r.max(pixel.g).max(pixel.b) > 60
