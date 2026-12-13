@@ -1,6 +1,7 @@
 import { Theme, SegmentedChoice, LinkText } from "@kit/common.slint";
 import { Dropdown } from "@kit/dropdown.slint";
-import { IosInput, IosSwitch, PriceColumn } from "settings_prices.slint";
+import { TextField } from "@kit/text_field.slint";
+import { IosSwitch, PriceColumn } from "settings_prices.slint";
 
 export enum PriceSource {
     built-in,
@@ -279,7 +280,7 @@ export component PriceRow inherits VerticalLayout {
                             font-size: 12px;
                             vertical-alignment: center;
                         }
-                        IosInput {
+                        TextField {
                             width: 112px;
                             value: root.view.tier-threshold;
                             edited(text) => {

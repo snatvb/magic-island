@@ -1,50 +1,5 @@
 import { Theme } from "@kit/common.slint";
-
-export component IosInput inherits Rectangle {
-    in property <string> value;
-    in property <string> placeholder;
-    callback edited(string);
-    callback accepted(string);
-    height: 32px;
-    border-radius: 8px;
-    clip: true;
-    background: input.has-focus ? Theme.separator : Theme.fill;
-    forward-focus: input;
-    TouchArea {
-        clicked => {
-            input.focus();
-        }
-    }
-    input := TextInput {
-        x: 10px;
-        width: parent.width - 20px;
-        font-size: 14px;
-        color: Theme.label;
-        vertical-alignment: center;
-        edited => {
-            root.edited(self.text);
-        }
-        accepted => {
-            root.accepted(self.text);
-        }
-    }
-    if root.placeholder != "" && input.text == "" : Text {
-        x: 10px;
-        width: parent.width - 20px;
-        font-size: 14px;
-        color: Theme.tertiary;
-        vertical-alignment: center;
-        text: root.placeholder;
-    }
-    init => {
-        input.text = root.value;
-    }
-    changed value => {
-        if !input.has-focus || root.value == "" {
-            input.text = root.value;
-        }
-    }
-}
+import { TextField } from "@kit/text_field.slint";
 
 export component IosSwitch inherits Rectangle {
     in property <bool> checked;
@@ -89,7 +44,7 @@ export component PriceColumn inherits VerticalLayout {
         font-size: 12px;
         overflow: elide;
     }
-    IosInput {
+    TextField {
         value: root.value;
         edited(text) => {
             root.edited(text);

@@ -1,7 +1,7 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, LinkText } from "@kit/common.slint";
 import { Dropdown } from "@kit/dropdown.slint";
+import { TextField } from "@kit/text_field.slint";
 import { ScrollView } from "std-widgets.slint";
-import { IosInput } from "settings_prices.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { CompareState } from "compare_state.slint";
 import { BarRow, EditRow, LegendRow } from "compare_rows.slint";
@@ -240,7 +240,7 @@ export component ComparePage inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         height: 32px;
-                        IosInput {
+                        TextField {
                             horizontal-stretch: 1;
                             value: CompareState.search;
                             placeholder: "Search";

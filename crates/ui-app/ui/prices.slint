@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, SectionHeader, LinkText } from "@kit/common.slint";
-import { IosInput } from "settings_prices.slint";
+import { TextField } from "@kit/text_field.slint";
 import { PriceRow } from "price_row.slint";
 import { SettingsState } from "settings_state.slint";
 
@@ -150,7 +150,7 @@ export component PricesPage inherits Rectangle {
                         padding-left: 16px;
                         padding-right: 16px;
                         spacing: 12px;
-                        add-input := IosInput {
+                        add-input := TextField {
                             horizontal-stretch: 1;
                             placeholder: "provider/model";
                             value: SettingsState.new-model;
