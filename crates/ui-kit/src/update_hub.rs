@@ -173,7 +173,9 @@ impl UpdateHub {
 
     pub fn subscribe(&self, mut show: impl FnMut(&HubView) -> bool + Send + 'static) {
         let mut state = lock_state(&self.shared);
-        if show(&hub_view(&state)) {
+        let view = hub_view(&state);
+        state.listeners.retain_mut(|listener| listener(&view));
+        if show(&view) {
             state.listeners.push(Box::new(show));
         }
     }

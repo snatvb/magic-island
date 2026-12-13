@@ -1,4 +1,6 @@
 use magic_island_update::{Asset, Release, UpdateStatus, Version};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::install::{SIGNATURE_FAILED, Step};
 use super::*;
@@ -153,4 +155,15 @@ fn the_island_button_offers_the_version_and_shows_install_progress() {
             .map(|button| (button.label.as_str(), button.enabled));
         assert_eq!(shown, expected, "{view:?} {install:?} {installable}");
     }
+}
+
+#[test]
+fn a_new_subscriber_drops_the_listeners_of_closed_windows() {
+    let hub = UpdateHub::new();
+    let closed = Arc::new(AtomicBool::new(false));
+    let window_closed = Arc::clone(&closed);
+    hub.subscribe(move |_| !window_closed.load(Ordering::SeqCst));
+    closed.store(true, Ordering::SeqCst);
+    hub.subscribe(|_| true);
+    assert_eq!(lock_state(&hub.shared).listeners.len(), 1);
 }

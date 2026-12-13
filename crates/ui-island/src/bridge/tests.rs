@@ -7,7 +7,6 @@ mod share_flip;
 mod time_mark;
 
 use super::*;
-use magic_island_ui_kit::limit_text::*;
 use crate::OdometerGlyph;
 use crate::presence_driver::{presence_frame, presence_target};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -23,6 +22,7 @@ use magic_island_settings::{
     limit_palette,
 };
 use magic_island_shared::color::Rgb;
+use magic_island_ui_kit::limit_text::*;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use std::time::{Duration, Instant};
@@ -94,61 +94,6 @@ fn two_windows() -> LimitRings {
         week: Some(week_ring(30.0)),
         fuller: Some(ring(96.0)),
     }
-}
-
-#[test]
-fn the_ring_shrinks_as_the_limit_is_used() {
-    assert_eq!(ring_at(25.0), (75.0, RingTone::Calm));
-    assert_eq!(ring_at(69.4), (100.0 - 69.4, RingTone::Calm));
-}
-
-#[test]
-fn the_ring_warns_from_seventy_percent_used() {
-    assert_eq!(ring_at(70.0), (30.0, RingTone::Warning));
-    assert_eq!(ring_at(89.4), (100.0 - 89.4, RingTone::Warning));
-}
-
-#[test]
-fn the_ring_turns_red_from_ninety_percent_used() {
-    assert_eq!(ring_at(90.0), (10.0, RingTone::Danger));
-    assert_eq!(ring_at(100.0), (0.0, RingTone::Danger));
-}
-
-#[test]
-fn an_overrun_limit_leaves_an_empty_ring() {
-    assert_eq!(ring_at(130.0), (0.0, RingTone::Danger));
-}
-
-#[test]
-fn a_negative_reading_still_fills_the_ring_at_most_once() {
-    assert_eq!(ring_at(-5.0), (100.0, RingTone::Calm));
-}
-
-#[test]
-fn shown_left_never_shows_a_negative_or_minus_zero() {
-    assert_eq!(shown_left(100.4), 0.0);
-    assert!(shown_left(100.4).is_sign_positive());
-    assert_eq!(shown_left(130.0), 0.0);
-    assert!(shown_left(130.0).is_sign_positive());
-}
-
-#[test]
-fn shown_left_shows_the_whole_percent_the_ring_is_drawn_at() {
-    assert_eq!(shown_left(89.6), 10.0);
-    assert_eq!(shown_left(89.4), 11.0);
-    assert_eq!(shown_left(0.0), 100.0);
-}
-
-#[test]
-fn the_ring_turns_red_where_the_bar_says_ten_percent_left() {
-    assert_eq!(ring_view(89.6).tone, RingTone::Danger);
-    assert_eq!(ring_view(89.4).tone, RingTone::Warning);
-}
-
-#[test]
-fn the_ring_turns_amber_where_the_bar_says_thirty_percent_left() {
-    assert_eq!(ring_view(69.6).tone, RingTone::Warning);
-    assert_eq!(ring_view(69.4).tone, RingTone::Calm);
 }
 
 #[test]
@@ -2333,52 +2278,6 @@ fn a_turn_from_an_hour_shows_hours_without_padding() {
     assert_eq!(format_turn(offset), "1:02:03");
     let long = TimeDelta::hours(12) + TimeDelta::seconds(5);
     assert_eq!(format_turn(long), "12:00:05");
-}
-
-#[test]
-fn a_reset_at_or_before_now_shows_now() {
-    assert_eq!(format_reset(TimeDelta::seconds(-1)), "now");
-    assert_eq!(format_reset(TimeDelta::zero()), "now");
-}
-
-#[test]
-fn minutes_left_round_up_to_the_whole_minute() {
-    assert_eq!(format_reset(TimeDelta::seconds(30)), "1m");
-    assert_eq!(format_reset(TimeDelta::seconds(60)), "1m");
-    assert_eq!(format_reset(TimeDelta::seconds(61)), "2m");
-    let almost = TimeDelta::minutes(59) + TimeDelta::seconds(59);
-    assert_eq!(format_reset(almost), "60m");
-}
-
-#[test]
-fn under_a_second_left_is_still_one_started_minute() {
-    assert_eq!(format_reset(TimeDelta::milliseconds(500)), "1m");
-}
-
-#[test]
-fn hours_left_show_minutes_rounded_down() {
-    assert_eq!(format_reset(TimeDelta::hours(1)), "1h 0m");
-    let offset = TimeDelta::hours(2) + TimeDelta::minutes(45) + TimeDelta::seconds(30);
-    assert_eq!(format_reset(offset), "2h 45m");
-    let almost = TimeDelta::hours(23) + TimeDelta::minutes(59) + TimeDelta::seconds(59);
-    assert_eq!(format_reset(almost), "23h 59m");
-}
-
-#[test]
-fn a_day_or_more_shows_days_and_hours_rounded_down() {
-    assert_eq!(format_reset(TimeDelta::hours(24)), "1d 0h");
-    let long = TimeDelta::days(4) + TimeDelta::hours(18) + TimeDelta::minutes(59);
-    assert_eq!(format_reset(long), "4d 18h");
-}
-
-#[test]
-fn limit_labels_name_the_windows_short() {
-    assert_eq!(limit_label(&LimitKind::FiveHour), "5h");
-    assert_eq!(limit_label(&LimitKind::SevenDay), "7d");
-    assert_eq!(
-        limit_label(&LimitKind::SevenDayModel("fable".to_string())),
-        "Fable 7d"
-    );
 }
 
 #[test]

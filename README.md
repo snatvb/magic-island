@@ -102,7 +102,7 @@ minisign -Vm Magic-Island-X.Y.Z-mac.zip -p packaging/minisign.pub
 
 ## Project structure
 
-Dependencies point down the table (inside one row, `engine` uses `limit-fetch` and `marketing` uses `ui`), so a change
+Dependencies point down the table (inside one row, `engine` uses `limit-fetch`; `ui-island` and `ui-app` use `ui-kit`, not each other; `marketing` uses both), so a change
 rebuilds only what sits above it and each crate's tests run on their own (`cargo test -p magic-island-<name>`).
 
 | Layer | Crate (`crates/…`) | What |
@@ -114,7 +114,7 @@ rebuilds only what sits above it and each crate's tests run on their own (`cargo
 | platform | `win`, `mac`, `platform` | Win32 and AppKit wrappers; `platform` picks the one for the OS. |
 | view | `island`, `store`, `protocol` | What the island shows; settings and ledger on disk; messages between the UI and the data thread. |
 | threads | `limit-fetch`, `engine` | Limits from the agent CLIs; the data thread. No Slint. |
-| UI | `ui`, `marketing` | Slint UI (`crates/ui/ui`), windows, tray; README image renderer. |
+| UI | `ui-kit`, `ui-island`, `ui-app`, `marketing` | Shared Slint components (`crates/ui-kit/ui`); the island and tray; the settings, usage and about window; README image renderer. |
 | app | `app` (`magic-island`) | `main.rs`: wires the engine to the UI. |
 
 ## License

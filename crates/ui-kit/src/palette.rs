@@ -1,4 +1,5 @@
-use magic_island_settings::{DEFAULT_OVERRUN_COLOR, LimitPalette, Settings, limit_palette};
+pub use magic_island_settings::LimitPalette;
+use magic_island_settings::{DEFAULT_OVERRUN_COLOR, Settings, limit_palette};
 use magic_island_shared::color::Rgb;
 use slint::Color;
 
@@ -28,7 +29,7 @@ pub fn from_slint(color: Color) -> Rgb {
 macro_rules! set_ring_inks {
     ($palette:expr, $colors:expr) => {{
         let palette = &$palette;
-        let colors: &magic_island_settings::LimitPalette = $colors;
+        let colors: &$crate::palette::LimitPalette = $colors;
         palette.set_outer_calm($crate::palette::to_slint(colors.outer_calm));
         palette.set_inner_calm($crate::palette::to_slint(colors.inner_calm));
         palette.set_mark($crate::palette::to_slint(colors.mark));
@@ -39,7 +40,7 @@ macro_rules! set_ring_inks {
 macro_rules! set_limit_ink {
     ($ink:expr, $colors:expr) => {{
         let ink = &$ink;
-        let colors: &magic_island_settings::LimitPalette = $colors;
+        let colors: &$crate::palette::LimitPalette = $colors;
         ink.set_on_pace($crate::palette::to_slint(colors.on_pace));
         ink.set_little_left($crate::palette::to_slint(colors.little_left));
         ink.set_over_pace($crate::palette::to_slint(colors.over_pace));

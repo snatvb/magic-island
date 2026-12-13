@@ -18,3 +18,7 @@ pub mod window;
 
 #[cfg(test)]
 mod icons_tests;
+#[cfg(test)]
+mod limit_text_tests;
+#[cfg(test)]
+mod ring_tests;
