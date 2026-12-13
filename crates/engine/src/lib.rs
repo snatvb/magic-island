@@ -25,7 +25,7 @@ use magic_island_island::usage::{UsageReport, usage_report};
 use magic_island_ledger::LedgerDay;
 use magic_island_ledger::Memory;
 use magic_island_ledger::{Ledger, LedgerFacts, ledger_progress};
-use magic_island_pricing::{ModelPrice, PriceTable};
+use magic_island_pricing::{PriceOverride, PriceTable};
 use magic_island_protocol::{BackfillUrgency, Clock, DataEvent, SpeedWindowSwitches};
 
 mod backfill;
@@ -176,7 +176,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.limits.insert(provider, windows);
     }
 
-    pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, ModelPrice>) {
+    pub fn set_price_overrides(&mut self, overrides: BTreeMap<String, PriceOverride>) {
         let tiers_before = self.prices.tiers();
         self.prices.set_overrides(overrides);
         if self.prices.tiers() != tiers_before {

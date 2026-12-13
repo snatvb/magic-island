@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use magic_island_domain::period::Period;
-use magic_island_pricing::{CacheReads, ModelPrice};
+use magic_island_pricing::{CacheReads, PriceOverride};
 use magic_island_shared::color::Rgb;
 use magic_island_shared::screen::IslandSize;
 use magic_island_update::UpdateChannel;
@@ -79,7 +79,7 @@ pub struct Settings {
     #[serde(default, deserialize_with = "lenient_or_default")]
     pub position: Position,
     #[serde(default)]
-    pub prices: BTreeMap<String, ModelPrice>,
+    pub prices: BTreeMap<String, PriceOverride>,
     #[serde(
         default = "default_session_filters",
         deserialize_with = "deserialize_session_filters"

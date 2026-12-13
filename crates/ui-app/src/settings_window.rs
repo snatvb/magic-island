@@ -8,28 +8,31 @@ use std::time::Duration;
 
 use magic_island_island::IslandSnapshot;
 use magic_island_island::LimitSwitchRow;
-use magic_island_pricing::{ModelPrice, PriceLookup, PriceTable};
+use magic_island_pricing::{PriceOverride, PriceTable};
 use magic_island_settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
-use crate::{AppWindow, ChoiceView, LimitSwitchRowView, PriceRowView, SettingsState};
+use crate::{AppWindow, ChoiceView, LimitSwitchRowView, PriceRowView, PriceSource, SettingsState};
 #[cfg(test)]
 use magic_island_pricing::Tier;
 use magic_island_protocol::DataEvent;
 use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_ui_kit::island_control::IslandControl;
 #[cfg(test)]
-use price_format::price_texts;
-use price_format::{PRICED_BY_AGENT, builtin_text, own_price_text};
+use price_format::{PRICED_BY_AGENT, own_price_text, price_texts};
 pub use price_rows::*;
 
 mod choices;
 mod limit_alerts;
 mod panel_limits;
 mod position;
+mod price_collect;
 mod price_format;
+mod price_link;
 mod price_rows;
 mod rings;
+
+pub use price_collect::*;
 
 fn state(window: &AppWindow) -> SettingsState<'_> {
     window.global::<SettingsState>()
@@ -38,6 +41,12 @@ fn state(window: &AppWindow) -> SettingsState<'_> {
 pub const FIELDS: usize = 5;
 pub const SAVE_AFTER: Duration = Duration::from_millis(500);
 
+struct RowSources {
+    resolving: PriceTable,
+    reported: BTreeSet<String>,
+    models_seen: BTreeSet<String>,
+}
+
 pub struct SettingsPanel {
     island: Rc<dyn IslandControl>,
     settings: Rc<RefCell<Settings>>,
@@ -45,9 +54,11 @@ pub struct SettingsPanel {
     data_events: Sender<DataEvent>,
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
     window: RefCell<Option<Weak<AppWindow>>>,
+    table: PriceTable,
     rows: RefCell<Vec<PriceRow>>,
     errors: RefCell<Vec<String>>,
-    built_from: RefCell<BTreeMap<String, ModelPrice>>,
+    open: RefCell<Option<String>>,
+    built_from: RefCell<BTreeMap<String, PriceOverride>>,
     removed: RefCell<BTreeSet<String>>,
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
@@ -76,8 +87,10 @@ impl SettingsPanel {
             data_events,
             latest,
             window: RefCell::new(None),
+            table: PriceTable::embedded(),
             rows: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
+            open: RefCell::new(None),
             built_from: RefCell::new(BTreeMap::new()),
             removed: RefCell::new(BTreeSet::new()),
             status: RefCell::new((String::new(), true)),
@@ -104,13 +117,28 @@ impl SettingsPanel {
     pub fn attach(self: &Rc<SettingsPanel>, window: &AppWindow) {
         *self.window.borrow_mut() = Some(window.as_weak());
         state(window).set_rows(ModelRc::from(self.views.clone()));
+        state(window).set_source_labels(segment_labels());
         let for_edit = Rc::clone(self);
         state(window).on_field_edited(move |row, field, text| {
             for_edit.edit(row, field, text.to_string());
         });
-        let for_toggle = Rc::clone(self);
-        state(window).on_custom_toggled(move |row, on| {
-            for_toggle.toggle(row, on);
+        let for_row = Rc::clone(self);
+        state(window).on_row_clicked(move |row| {
+            for_row.row_clicked(row);
+        });
+        let for_source = Rc::clone(self);
+        state(window).on_source_chosen(move |row, segment| {
+            if let Some(source) = source_at(segment) {
+                for_source.choose_source(row, source);
+            }
+        });
+        let for_target = Rc::clone(self);
+        state(window).on_target_chosen(move |row, index| {
+            for_target.target_chosen(row, index);
+        });
+        let for_customize = Rc::clone(self);
+        state(window).on_customize_clicked(move |row| {
+            for_customize.customize(row);
         });
         let for_tier_edit = Rc::clone(self);
         state(window).on_tier_field_edited(move |row, field, text| {
@@ -119,6 +147,10 @@ impl SettingsPanel {
         let for_tier_toggle = Rc::clone(self);
         state(window).on_tier_toggled(move |row, on| {
             for_tier_toggle.tier_toggle(row, on);
+        });
+        let for_relink = Rc::clone(self);
+        state(window).on_relink_clicked(move |row| {
+            for_relink.relink(row);
         });
         self.bind_position(window);
         let for_add = Rc::clone(self);
@@ -136,6 +168,26 @@ impl SettingsPanel {
 
     fn shown(&self) -> Option<AppWindow> {
         self.window.borrow().as_ref().and_then(Weak::upgrade)
+    }
+
+    fn row_sources(&self) -> RowSources {
+        let mut resolving = self.table.clone();
+        resolving.set_overrides(self.built_from.borrow().clone());
+        RowSources {
+            resolving,
+            reported: self.latest_models(|snapshot| &snapshot.reported_models),
+            models_seen: self.latest_models(|snapshot| &snapshot.models_seen),
+        }
+    }
+
+    fn row_context<'a>(&'a self, sources: &'a RowSources) -> RowContext<'a> {
+        RowContext {
+            table: &self.table,
+            resolving: &sources.resolving,
+            reported: &sources.reported,
+            models_seen: &sources.models_seen,
+            snapshot_arrived: self.snapshot_arrived(),
+        }
     }
 
     fn set_status(&self, text: &str, ok: bool) {
@@ -167,17 +219,45 @@ impl SettingsPanel {
         let rows = price_rows_with_snapshot(
             &self.latest_models(|snapshot| &snapshot.models_seen),
             &prices,
-            &PriceTable::embedded(),
-            &self.latest_models(|snapshot| &snapshot.unpriced_models),
+            &self.table,
             &self.latest_models(|snapshot| &snapshot.reported_models),
             self.snapshot_arrived(),
         );
-        let views: Vec<PriceRowView> = rows.iter().map(|row| row_view(row, "")).collect();
         *self.errors.borrow_mut() = vec![String::new(); rows.len()];
+        let still_present = self
+            .open
+            .borrow()
+            .as_deref()
+            .is_some_and(|model| rows.iter().any(|row| row.model == model));
+        if !still_present {
+            *self.open.borrow_mut() = None;
+        }
         *self.rows.borrow_mut() = rows;
         *self.built_from.borrow_mut() = prices;
         self.removed.borrow_mut().clear();
+        let views: Vec<PriceRowView> = self
+            .rows
+            .borrow()
+            .iter()
+            .map(|row| self.view_of(row, ""))
+            .collect();
         self.views.set_vec(views);
+    }
+
+    fn view_of(&self, row: &PriceRow, error: &str) -> PriceRowView {
+        let open = self.open.borrow().as_deref() == Some(row.model.as_str());
+        let sources = self.row_sources();
+        row_view(row, error, open, &self.table, &sources.resolving)
+    }
+
+    fn refresh_open(&self) {
+        let open = self.open.borrow().clone();
+        for index in 0..self.views.row_count() {
+            if let Some(mut view) = self.views.row_data(index) {
+                view.open = open.as_deref() == Some(view.model.as_str());
+                self.views.set_row_data(index, view);
+            }
+        }
     }
 
     fn refresh_prices_from_file(&self) {
@@ -207,7 +287,7 @@ impl SettingsPanel {
         if let (Some(row), Some(error)) = (rows.get(index), errors.get(index))
             && index < self.views.row_count()
         {
-            self.views.set_row_data(index, row_view(row, error));
+            self.views.set_row_data(index, self.view_of(row, error));
         }
     }
 
@@ -230,6 +310,7 @@ impl SettingsPanel {
                 *value = text;
             }
             target.added = false;
+            break_link_into_copy(target);
         }
         self.arm_autosave();
     }
@@ -248,21 +329,9 @@ impl SettingsPanel {
                 }
             }
             target.added = false;
+            break_link_into_copy(target);
         }
         self.arm_autosave();
-    }
-
-    fn toggle(&self, row: i32, on: bool) {
-        let Ok(index) = usize::try_from(row) else {
-            return;
-        };
-        if let Some(target) = self.rows.borrow_mut().get_mut(index) {
-            target.custom = on;
-            target.added = false;
-        }
-        self.refresh_row(index);
-        self.pending.stop();
-        self.autosave();
     }
 
     fn tier_toggle(&self, row: i32, on: bool) {
@@ -272,6 +341,7 @@ impl SettingsPanel {
         if let Some(target) = self.rows.borrow_mut().get_mut(index) {
             target.long_context = on;
             target.added = false;
+            break_link_into_copy(target);
         }
         self.refresh_row(index);
         self.pending.stop();
@@ -290,9 +360,8 @@ impl SettingsPanel {
         if self.removed.borrow().contains(text.trim()) {
             self.flush_pending();
         }
-        let table = PriceTable::embedded();
         let existing = self.rows.borrow().clone();
-        let row = match new_model_row(text, &existing, &table) {
+        let row = match new_model_row(text, &existing, &self.table) {
             Ok(row) => row,
             Err(message) => {
                 self.set_status(&message, false);
@@ -302,7 +371,11 @@ impl SettingsPanel {
         self.rows.borrow_mut().push(row.clone());
         self.errors.borrow_mut().push(String::new());
         self.removed.borrow_mut().remove(&row.model);
-        let _ = self.views.push_row(row_view(&row, ""));
+        self.refresh_options();
+        let index = self.rows.borrow().len() - 1;
+        *self.open.borrow_mut() = Some(row.model.clone());
+        let view_row = self.rows.borrow()[index].clone();
+        let _ = self.views.push_row(self.view_of(&view_row, ""));
         self.autosave();
         if !self.built_from.borrow().contains_key(&row.model) && self.status.borrow().1 {
             self.set_status(&format!("Type the price for {}", row.model), true);
@@ -328,7 +401,11 @@ impl SettingsPanel {
         self.rows.borrow_mut().remove(index);
         self.errors.borrow_mut().remove(index);
         let _ = self.views.remove_row(index);
+        if self.open.borrow().as_deref() == Some(model.as_str()) {
+            *self.open.borrow_mut() = None;
+        }
         self.removed.borrow_mut().insert(model.clone());
+        self.refresh_options();
         self.set_status(&format!("Removed {model}"), true);
         self.arm_autosave();
     }
@@ -336,7 +413,9 @@ impl SettingsPanel {
     fn autosave(&self) {
         let rows = self.rows.borrow().clone();
         let built_from = self.built_from.borrow().clone();
-        let mut collected = collect_changes(&rows, &built_from);
+        let mut resolving = self.table.clone();
+        resolving.set_overrides(built_from.clone());
+        let mut collected = collect_changes(&rows, &built_from, &resolving);
         for model in self.removed.borrow().iter() {
             if built_from.contains_key(model) && rows.iter().all(|row| row.model != *model) {
                 collected.changes.insert(model.clone(), None);
@@ -364,59 +443,32 @@ impl SettingsPanel {
             Ok(prices) => {
                 self.removed.borrow_mut().clear();
                 self.settings.borrow_mut().prices = prices.clone();
-                let mut built = self.built_from.borrow_mut();
-                for (model, change) in &collected.changes {
-                    match change {
-                        Some(price) => {
-                            built.insert(model.clone(), price.clone());
-                        }
-                        None => {
-                            built.remove(model);
+                {
+                    let mut built = self.built_from.borrow_mut();
+                    for (model, change) in &collected.changes {
+                        match change {
+                            Some(price) => {
+                                built.insert(model.clone(), price.clone());
+                            }
+                            None => {
+                                built.remove(model);
+                            }
                         }
                     }
                 }
                 let _ = self.data_events.send(DataEvent::Prices(prices));
-                self.relabel(&collected.changes);
+                self.relabel();
                 self.set_status("✓ Saved", true);
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
         }
     }
+}
 
-    fn relabel(&self, changes: &BTreeMap<String, Option<ModelPrice>>) {
-        let table = PriceTable::embedded();
-        let seen = self.latest_models(|snapshot| &snapshot.models_seen);
-        let unpriced = self.latest_models(|snapshot| &snapshot.unpriced_models);
-        let reported = self.latest_models(|snapshot| &snapshot.reported_models);
-        let mut refreshed = Vec::new();
-        {
-            let mut rows = self.rows.borrow_mut();
-            for (index, row) in rows.iter_mut().enumerate() {
-                let Some(change) = changes.get(&row.model) else {
-                    continue;
-                };
-                let lookup = table.builtin_lookup(&row.model);
-                row.builtin = match change {
-                    Some(price) => own_price_text(price),
-                    None => {
-                        if matches!(lookup, PriceLookup::Unknown) && reported.contains(&row.model) {
-                            PRICED_BY_AGENT.to_string()
-                        } else {
-                            builtin_text(&table, &row.model, &lookup)
-                        }
-                    }
-                };
-                let unknown = change.is_none()
-                    && matches!(lookup, PriceLookup::Unknown)
-                    && !reported.contains(&row.model);
-                row.unpriced =
-                    unknown && (unpriced.contains(&row.model) || seen.contains(&row.model));
-                refreshed.push(index);
-            }
-        }
-        for index in refreshed {
-            self.refresh_row(index);
-        }
+fn break_link_into_copy(row: &mut PriceRow) {
+    if matches!(row.source, Source::Linked { .. }) {
+        let origin = row.source.origin().map(str::to_string);
+        row.source = Source::Custom { origin };
     }
 }
 

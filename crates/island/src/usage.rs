@@ -9,7 +9,7 @@ use magic_island_domain::period::{Period, UsagePeriod, hour_start, local_hour_fl
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::Memory;
 use magic_island_ledger::{Ledger, LedgerProgress, LedgerRow, row_cost, summarize_day};
-use magic_island_pricing::{PriceLookup, PriceSource, PriceTable, TokenUsage};
+use magic_island_pricing::{PriceTable, TokenUsage};
 
 const HOURS: i64 = 24;
 
@@ -106,13 +106,7 @@ impl Totals {
             self.tokens.output += row.tokens.output;
             self.tokens.cache_write += row.tokens.cache_write_5m + row.tokens.cache_write_1h;
             self.tokens.cache_read += row.tokens.cache_read;
-            let overridden = matches!(
-                prices.lookup(&row.model, &TokenUsage::default()),
-                PriceLookup::Priced {
-                    source: PriceSource::Override,
-                    ..
-                }
-            );
+            let overridden = prices.priced_by_user(&row.model);
             let priced = if overridden {
                 &row.tokens
             } else {
@@ -159,18 +153,17 @@ fn cache_savings_usd(prices: &PriceTable, row: &LedgerRow, overridden: bool) -> 
         cache_read: if as_input { 0 } else { row.tokens.cache_read },
         ..TokenUsage::default()
     };
-    let value = |usage: TokenUsage| {
-        if overridden {
-            prices
-                .cost_usd(&row.model, &usage, row.speed)
-                .unwrap_or_default()
-        } else {
-            prices
-                .cost_of_tokens(&row.model, &usage, row.speed, row.long_context)
-                .unwrap_or_default()
-        }
-    };
-    value(at_rate(true)) - value(at_rate(false))
+    piece_cost(prices, row, overridden, at_rate(true))
+        - piece_cost(prices, row, overridden, at_rate(false))
+}
+
+fn piece_cost(prices: &PriceTable, row: &LedgerRow, overridden: bool, piece: TokenUsage) -> f64 {
+    if overridden {
+        return prices.cost_of_row(&row.model, &piece, &piece, row.speed, row.long_context, 0.0);
+    }
+    prices
+        .cost_of_tokens(&row.model, &piece, row.speed, row.long_context)
+        .unwrap_or_default()
 }
 
 fn piece_costs(
@@ -179,17 +172,7 @@ fn piece_costs(
     overridden: bool,
     priced: &TokenUsage,
 ) -> [f64; 4] {
-    let single = |piece: TokenUsage| {
-        if overridden {
-            prices
-                .cost_usd(&row.model, &piece, row.speed)
-                .unwrap_or_default()
-        } else {
-            prices
-                .cost_of_tokens(&row.model, &piece, row.speed, row.long_context)
-                .unwrap_or_default()
-        }
-    };
+    let single = |piece: TokenUsage| piece_cost(prices, row, overridden, piece);
     [
         single(TokenUsage {
             input: priced.input,

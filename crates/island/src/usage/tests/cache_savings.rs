@@ -52,7 +52,8 @@ fn cache_savings_follows_the_override_price_of_a_model() {
             cache_write_5m: 0.5,
             cache_write_1h: 1.0,
             long_context: None,
-        },
+        }
+        .into(),
     )]));
     let report = stored_report(&prices, vec![read_row(Provider::OpenCode, QWEN, 3_000_000)]);
     assert!(
@@ -141,7 +142,8 @@ fn cache_savings_of_agent_priced_reads_follow_a_routed_override() {
             input: 1.0,
             cache_read: 0.25,
             ..ModelPrice::default()
-        },
+        }
+        .into(),
     )]));
     let report = stored_report(&prices, vec![reported_read_row(QWEN, 2_000_000)]);
     assert!(

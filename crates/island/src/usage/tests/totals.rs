@@ -12,7 +12,8 @@ fn cost_by_type_adds_up_to_the_total_in_every_pricing_case() {
             cache_write_5m: 0.5,
             cache_write_1h: 1.0,
             long_context: None,
-        },
+        }
+        .into(),
     )]));
     let mut ledger = empty_ledger(&prices);
     store_empty_days(&mut ledger, naive(2026, 11, 26), naive(2026, 11, 30));

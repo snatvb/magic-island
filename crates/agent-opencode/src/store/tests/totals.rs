@@ -44,7 +44,8 @@ fn an_own_price_never_re_prices_the_session_cost_opencode_reported() {
         magic_island_pricing::ModelPrice {
             input: 1.0,
             ..magic_island_pricing::ModelPrice::default()
-        },
+        }
+        .into(),
     )]));
     let cost = session(&store, "s1").cost_total(&prices);
     assert!(
@@ -97,7 +98,8 @@ fn session_totals_without_a_model_use_the_reported_cost_and_never_a_price() {
         magic_island_pricing::ModelPrice {
             input: 9.0,
             ..magic_island_pricing::ModelPrice::default()
-        },
+        }
+        .into(),
     )]));
     let session = session(&store, "s1");
     let cost = session.cost_total(&prices);

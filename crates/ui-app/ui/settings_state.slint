@@ -1,4 +1,4 @@
-import { PriceRowView } from "settings_prices.slint";
+import { PriceRowView, PriceSource } from "price_row.slint";
 
 export struct ChoiceView {
     key: string,
@@ -38,6 +38,7 @@ export global SettingsState {
     callback alert-removed(int, int);
     callback alert-input-cancelled();
     in property <[PriceRowView]> rows;
+    in property <[string]> source-labels;
     in property <string> status;
     in property <bool> status-ok: true;
     in-out property <string> new-model;
@@ -66,9 +67,13 @@ export global SettingsState {
     in-out property <int> ring-open: -1;
     out property <[color]> ring-swatches: [#30d158, #ffd60a, #ff9f0a, #ff453a, #bf5af2, #0a84ff, #66b5ff, #98989f, #ffffff];
     callback field-edited(int, int, string);
-    callback custom-toggled(int, bool);
+    callback row-clicked(int);
+    callback source-chosen(int, int);
+    callback target-chosen(int, int);
+    callback customize-clicked(int);
     callback tier-toggled(int, bool);
     callback tier-field-edited(int, int, string);
+    callback relink-clicked(int);
     in property <string> drag-keys;
     in property <bool> menu-bar-available;
     in property <bool> menu-bar-on;

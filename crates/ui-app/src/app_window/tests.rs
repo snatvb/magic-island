@@ -114,7 +114,8 @@ fn the_sidebar_settings_click_flushes_a_pending_edit() {
     window.invoke_page_chosen(Page::Settings);
     let saved = Settings::from_toml(&std::fs::read_to_string(&scratch.path).unwrap()).unwrap();
     assert_eq!(
-        saved.prices["claude-opus-5"].input, 6.0,
+        saved.prices["claude-opus-5"].as_custom().unwrap().input,
+        6.0,
         "the sidebar click did not flush the pending edit"
     );
 }
@@ -132,7 +133,8 @@ fn the_sidebar_prices_click_flushes_a_pending_edit() {
     window.invoke_page_chosen(Page::Prices);
     let saved = Settings::from_toml(&std::fs::read_to_string(&scratch.path).unwrap()).unwrap();
     assert_eq!(
-        saved.prices["claude-opus-5"].input, 6.0,
+        saved.prices["claude-opus-5"].as_custom().unwrap().input,
+        6.0,
         "the prices click did not flush the pending edit"
     );
 }

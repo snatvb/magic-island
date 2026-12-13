@@ -1,0 +1,177 @@
+use super::*;
+
+impl SettingsPanel {
+    pub(super) fn row_clicked(&self, row: i32) {
+        let Ok(index) = usize::try_from(row) else {
+            return;
+        };
+        let Some(model) = self.rows.borrow().get(index).map(|row| row.model.clone()) else {
+            return;
+        };
+        {
+            let mut open = self.open.borrow_mut();
+            *open = if open.as_deref() == Some(model.as_str()) {
+                None
+            } else {
+                Some(model)
+            };
+        }
+        self.refresh_open();
+    }
+
+    pub(super) fn choose_source(&self, row: i32, source: PriceSource) {
+        let Ok(index) = usize::try_from(row) else {
+            return;
+        };
+        match source {
+            PriceSource::BuiltIn => self.set_builtin(index),
+            PriceSource::Custom => self.set_custom(index),
+            PriceSource::SameAs => self.set_same_as(index),
+        }
+    }
+
+    fn set_builtin(&self, index: usize) {
+        let sources = self.row_sources();
+        let context = self.row_context(&sources);
+        if let Some(row) = self.rows.borrow_mut().get_mut(index) {
+            apply_builtin(row, &context);
+            row.added = false;
+        }
+        self.refresh_row(index);
+        self.pending.stop();
+        self.autosave();
+    }
+
+    fn set_custom(&self, index: usize) {
+        if let Some(row) = self.rows.borrow_mut().get_mut(index) {
+            let origin = match &row.source {
+                Source::Linked { target } => Some(target.clone()),
+                Source::Custom { origin } => origin.clone(),
+                Source::BuiltIn => None,
+            };
+            row.source = Source::Custom { origin };
+            row.added = false;
+        }
+        self.refresh_row(index);
+        self.pending.stop();
+        self.autosave();
+    }
+
+    fn set_same_as(&self, index: usize) {
+        let target = {
+            let rows = self.rows.borrow();
+            match rows.get(index) {
+                Some(row) => row
+                    .source
+                    .origin()
+                    .map(str::to_string)
+                    .or_else(|| row.based_options.first().cloned()),
+                None => return,
+            }
+        };
+        let Some(target) = target else {
+            return;
+        };
+        let sources = self.row_sources();
+        let context = self.row_context(&sources);
+        if let Some(row) = self.rows.borrow_mut().get_mut(index) {
+            row.added = false;
+            apply_link(row, &target, &context);
+        }
+        self.refresh_row(index);
+        self.pending.stop();
+        self.autosave();
+    }
+
+    pub(super) fn target_chosen(&self, row: i32, index: i32) {
+        let (Ok(row), Ok(index)) = (usize::try_from(row), usize::try_from(index)) else {
+            return;
+        };
+        let Some(target) = self
+            .rows
+            .borrow()
+            .get(row)
+            .and_then(|row| row.based_options.get(index).cloned())
+        else {
+            return;
+        };
+        let sources = self.row_sources();
+        let context = self.row_context(&sources);
+        if let Some(row) = self.rows.borrow_mut().get_mut(row) {
+            row.added = false;
+            apply_link(row, &target, &context);
+        }
+        self.refresh_row(row);
+        self.pending.stop();
+        self.autosave();
+    }
+
+    pub(super) fn customize(&self, row: i32) {
+        self.choose_source(row, PriceSource::Custom);
+    }
+
+    pub(super) fn relink(&self, row: i32) {
+        let Ok(index) = usize::try_from(row) else {
+            return;
+        };
+        let target = self
+            .rows
+            .borrow()
+            .get(index)
+            .and_then(|row| row.source.origin().map(str::to_string));
+        let Some(target) = target else {
+            return;
+        };
+        let sources = self.row_sources();
+        let context = self.row_context(&sources);
+        if let Some(row) = self.rows.borrow_mut().get_mut(index) {
+            apply_link(row, &target, &context);
+        }
+        self.refresh_row(index);
+        self.pending.stop();
+        self.autosave();
+    }
+
+    pub(super) fn refresh_options(&self) {
+        let sources = self.row_sources();
+        let mut rows = self.rows.borrow_mut();
+        refresh_based_options(&mut rows, &self.table, &sources.resolving);
+        let count = rows.len();
+        drop(rows);
+        for index in 0..count {
+            self.refresh_row(index);
+        }
+    }
+
+    pub(super) fn relabel(&self) {
+        let sources = self.row_sources();
+        let context = self.row_context(&sources);
+        let built_from = self.built_from.borrow().clone();
+        let mut rows = self.rows.borrow_mut();
+        for row in rows.iter_mut() {
+            let entry = built_from.get(&row.model);
+            let source = row.source.clone();
+            let was_linked = matches!(source, Source::Linked { .. });
+            let fields = row.fields.clone();
+            let tier_fields = row.tier_fields.clone();
+            let long_context = row.long_context;
+            let tier_threshold = row.tier_threshold.clone();
+            let added = row.added;
+            *row = build_row(&row.model, entry, &context);
+            row.source = source;
+            row.added = added;
+            if !was_linked {
+                row.fields = fields;
+                row.tier_fields = tier_fields;
+                row.long_context = long_context;
+                row.tier_threshold = tier_threshold;
+            }
+        }
+        refresh_based_options(&mut rows, &self.table, &sources.resolving);
+        let count = rows.len();
+        drop(rows);
+        for index in 0..count {
+            self.refresh_row(index);
+        }
+    }
+}

@@ -4,6 +4,7 @@ use crate::tests::claude_specs;
 use magic_island_domain::period::day_bounds;
 use magic_island_domain::period::memory_floor;
 use magic_island_domain::session::Provider;
+use magic_island_pricing::{ModelPrice, PriceOverride};
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -195,7 +196,7 @@ fn old_days_outside_the_period_do_not_mark_it_recounting() {
     assert!(!source.usage_report(UsagePeriod::Days7).ledger.recounting);
 }
 
-fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, ModelPrice> {
+fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, PriceOverride> {
     BTreeMap::from([(
         OLD_MODEL.to_string(),
         ModelPrice {
@@ -210,7 +211,8 @@ fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, ModelPrice> {
                 })
             }),
             ..ModelPrice::default()
-        },
+        }
+        .into(),
     )])
 }
 

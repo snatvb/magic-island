@@ -1,10 +1,13 @@
 use super::*;
 use crate::app_window::Page;
 use crate::island_link_tests::{IslandParts, panel_on_island};
+use crate::{PriceSource, TagTone};
 use chrono::{DateTime, Utc};
 use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
 use magic_island_island::{Collapsed, LimitRing, LimitRings, build_snapshot};
 use magic_island_pricing::DEFAULT_TIER_THRESHOLD;
+use magic_island_pricing::ModelPrice;
+use magic_island_pricing::PriceOverride;
 use magic_island_pricing::TokenUsage;
 use magic_island_protocol::Clock;
 use magic_island_protocol::SpeedWindowSwitches;
@@ -33,11 +36,15 @@ mod hand_edits;
 mod island_redraw;
 mod island_size;
 mod limit_alerts;
+mod link;
+mod link_grid;
+mod link_grid_cells;
 mod notch;
 mod opencode_add;
 mod overrun;
 mod panel_limits;
 mod period;
+mod price_list;
 mod prices;
 mod removal;
 mod reset_share;
@@ -69,18 +76,31 @@ fn seen(models: &[&str]) -> BTreeSet<String> {
     models.iter().map(|model| model.to_string()).collect()
 }
 
+fn custom_price(override_: &PriceOverride) -> &ModelPrice {
+    match override_ {
+        PriceOverride::Custom { price, .. } => price,
+        other => panic!("expected a custom price, got {other:?}"),
+    }
+}
+
 fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
     PriceRow {
         model: model.to_string(),
+        source: if custom {
+            Source::Custom { origin: None }
+        } else {
+            Source::BuiltIn
+        },
         builtin: String::new(),
         unpriced: false,
-        custom,
+        priced_by_agent: false,
         added: false,
         removable: false,
         fields: fields.map(str::to_string),
         long_context: false,
         tier_threshold: DEFAULT_TIER_THRESHOLD.to_string(),
         tier_fields: ["0"; FIELDS].map(str::to_string),
+        based_options: Vec::new(),
     }
 }
 
@@ -89,7 +109,6 @@ fn rows_for(models: &[&str]) -> Vec<PriceRow> {
         &seen(models),
         &BTreeMap::new(),
         &PriceTable::embedded(),
-        &BTreeSet::new(),
         &BTreeSet::new(),
     )
 }
@@ -200,11 +219,11 @@ fn type_into(panel: &SettingsPanel, model: &str, field: usize, text: &str) {
 
 fn switch_on(panel: &SettingsPanel, model: &str) {
     let index = row_of(panel, model);
-    panel.rows.borrow_mut()[index].custom = true;
+    panel.rows.borrow_mut()[index].source = Source::Custom { origin: None };
     panel.autosave();
 }
 
-fn prices_on_disk(path: &Path) -> BTreeMap<String, ModelPrice> {
+fn prices_on_disk(path: &Path) -> BTreeMap<String, PriceOverride> {
     Settings::from_toml(&std::fs::read_to_string(path).unwrap())
         .unwrap()
         .prices

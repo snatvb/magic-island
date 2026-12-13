@@ -21,6 +21,7 @@ use magic_island_domain::period::memory_floor;
 use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
 use magic_island_island::{Collapsed, LimitRings};
+use magic_island_pricing::ModelPrice;
 use magic_island_settings::Choice;
 use magic_island_settings::{
     ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, PERIOD, SpeedWindow,
@@ -1726,18 +1727,16 @@ fn qwen_session(root: &TempRoot, name: &str) {
     root.write(name, &content, None);
 }
 
-fn qwen_price(input: f64) -> BTreeMap<String, ModelPrice> {
-    BTreeMap::from([(
-        "qwen3.8-flash-next".to_string(),
-        ModelPrice {
-            input,
-            output: 0.0,
-            cache_read: 0.0,
-            cache_write_5m: 0.0,
-            cache_write_1h: 0.0,
-            long_context: None,
-        },
-    )])
+fn qwen_price(input: f64) -> BTreeMap<String, PriceOverride> {
+    let price = ModelPrice {
+        input,
+        output: 0.0,
+        cache_read: 0.0,
+        cache_write_5m: 0.0,
+        cache_write_1h: 0.0,
+        long_context: None,
+    };
+    BTreeMap::from([("qwen3.8-flash-next".to_string(), price.into())])
 }
 
 #[test]

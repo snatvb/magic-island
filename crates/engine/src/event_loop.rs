@@ -10,7 +10,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
 use magic_island_island::usage::UsageReport;
-use magic_island_pricing::ModelPrice;
+use magic_island_pricing::PriceOverride;
 use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow};
 
 use super::*;
@@ -78,7 +78,7 @@ fn remember_limits(latest: &mut BTreeMap<Provider, Vec<LimitWindow>>, event: &Da
     }
 }
 
-fn remember_prices(latest: &mut Option<BTreeMap<String, ModelPrice>>, event: &DataEvent) {
+fn remember_prices(latest: &mut Option<BTreeMap<String, PriceOverride>>, event: &DataEvent) {
     if let DataEvent::Prices(overrides) = event {
         *latest = Some(overrides.clone());
     }
@@ -338,7 +338,7 @@ pub fn run_loop<Tz>(
         let deadline = started + timings.batch;
         let mut changes = Changes::default();
         let mut latest_limits = BTreeMap::new();
-        let mut latest_prices: Option<BTreeMap<String, ModelPrice>> = None;
+        let mut latest_prices: Option<BTreeMap<String, PriceOverride>> = None;
         let mut usage_request: Option<UsagePeriod> = None;
         remember_change(&mut changes, &first);
         remember_limits(&mut latest_limits, &first);
