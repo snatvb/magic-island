@@ -29,3 +29,5 @@ mod limit_text_tests;
 mod popover_tests;
 #[cfg(test)]
 mod ring_tests;
+#[cfg(test)]
+mod select_tests;

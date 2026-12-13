@@ -5,6 +5,7 @@ export component TextField inherits Rectangle {
     in property <string> placeholder;
     callback edited(string);
     callback accepted(string);
+    out property <string> text: input.text;
     public function focus-input() {
         input.focus();
     }
