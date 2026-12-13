@@ -81,17 +81,32 @@ export component SelectSearch inherits Rectangle {
 export component SelectRows inherits Rectangle {
     out property <bool> is-empty: inner.preferred-height == 0px;
     private property <bool> scrolls: inner.preferred-height > root.height;
+    private property <length> scroll-y: flick.content-y;
+    private property <bool> bar-shown: false;
     preferred-height: inner.preferred-height;
     vertical-stretch: 1;
+    changed scroll-y => {
+        root.bar-shown = true;
+        hide-bar.restart();
+    }
+    hide-bar := Timer {
+        interval: 900ms;
+        running: root.bar-shown;
+        triggered => {
+            root.bar-shown = false;
+        }
+    }
     flick := Flickable {
         width: 100%;
         height: 100%;
         inner := VerticalLayout {
-            width: parent.width - (root.scrolls ? 6px : 0px);
+            width: parent.width - (root.scrolls ? 10px : 0px);
             @children
         }
     }
     if root.scrolls : Rectangle {
+        opacity: root.bar-shown ? 1 : 0;
+        animate opacity { duration: 200ms; easing: ease-out; }
         x: parent.width - 5px;
         y: 4px;
         width: 3px;
