@@ -28,6 +28,8 @@ use palette::{Palette, palette};
 
 mod progress;
 
+mod breakdown;
+
 mod tip;
 pub(crate) use tip::chart_tip;
 
@@ -124,6 +126,19 @@ impl UsagePanel {
             state(&window).set_breakdown_choice(choice);
             for_breakdown.render_current(&window);
         });
+        let for_search = Rc::clone(self);
+        state(window).on_breakdown_search_changed(move || {
+            if let Some(window) = for_search.window() {
+                for_search.refresh_breakdown(&window);
+            }
+        });
+        let for_harness = Rc::clone(self);
+        state(window).on_breakdown_harness_chosen(move |index| {
+            if let Some(window) = for_harness.window() {
+                state(&window).set_breakdown_harness_index(index);
+                for_harness.refresh_breakdown(&window);
+            }
+        });
         let for_hover = Rc::clone(self);
         state(window).on_hovered_at(move |x| {
             let Some(window) = for_hover.window() else {
@@ -168,6 +183,13 @@ impl UsagePanel {
         let report = self.handle.lock().unwrap().report.clone();
         if let Some(report) = report {
             render(window, &report);
+        }
+    }
+
+    fn refresh_breakdown(&self, window: &AppWindow) {
+        let report = self.handle.lock().unwrap().report.clone();
+        if let Some(report) = report {
+            breakdown::show(window, &report);
         }
     }
 
@@ -256,11 +278,7 @@ fn render(window: &AppWindow, report: &UsageReport) {
     state(window).set_x_right(SharedString::from(labels.2.as_str()));
     state(window).set_totals(model(totals_rows(report)));
     state(window).set_types(model(type_rows(report, tokens, &colours)));
-    state(window).set_breakdown(model(breakdown_rows(
-        report,
-        state(window).get_breakdown_choice() == 0,
-        tokens,
-    )));
+    breakdown::show(window, report);
 }
 
 pub(crate) fn period_index(period: UsagePeriod) -> i32 {
@@ -592,47 +610,8 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
         .collect()
 }
 
-fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<UsageEntry> {
-    if by_model {
-        return report
-            .models
-            .iter()
-            .map(|share| {
-                let money = usd(share.usd);
-                let count = token_count(share.processed_tokens);
-                let share_text = percent(if tokens {
-                    share_value(share.processed_tokens, report.processed_tokens)
-                } else {
-                    share.share_percent
-                });
-                entry(
-                    &share.label,
-                    if tokens { &count } else { &money },
-                    &share_text,
-                    if tokens { &money } else { &count },
-                    magic_island_ui_kit::agent_colour::of(share.provider),
-                    true,
-                )
-            })
-            .collect();
-    }
-    report
-        .breakdown
-        .iter()
-        .map(|day| {
-            let money = usd(day.usd);
-            let count = token_count(day.processed_tokens);
-            entry(
-                &stamp(day.start_local, report.period),
-                if tokens { &count } else { &money },
-                "",
-                if tokens { &money } else { &count },
-                slint::Color::from_rgb_u8(0, 0, 0),
-                false,
-            )
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod breakdown_tests;

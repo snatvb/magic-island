@@ -12,7 +12,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::chart::{PlotSize, chart_view, hover_index, plot_image, point_share};
 use crate::usage_window::PERIODS;
-use crate::{AppPage, AppWindow, CompareState};
+use crate::{AppWindow, CompareState};
 use magic_island_protocol::DataEvent;
 
 mod edit;
@@ -88,23 +88,9 @@ impl ComparePanel {
             shared.saved = self.settings.borrow().compare_against.clone();
             shared.against = shared.saved.clone().unwrap_or_default();
             shared.prices = price_table(&self.settings.borrow());
+            shared.search = String::new();
         }
         self.register_plot(window);
-        self.request(window);
-    }
-
-    pub fn open_with(&self, window: &AppWindow, model: String, period: i32) {
-        {
-            let mut shared = self.handle.lock().unwrap();
-            shared.window = Some(window.as_weak());
-            shared.saved = self.settings.borrow().compare_against.clone();
-            shared.against = shared.saved.clone().unwrap_or_default();
-            shared.prices = price_table(&self.settings.borrow());
-            shared.model = Some(model);
-        }
-        state(window).set_period(period.clamp(0, 2));
-        self.register_plot(window);
-        window.set_page(AppPage::Compare);
         self.request(window);
     }
 
@@ -186,13 +172,6 @@ impl ComparePanel {
             if let Some(window) = for_hover_end.window() {
                 state(&window).set_hovered(false);
             }
-        });
-        let for_compare = Rc::clone(self);
-        window.on_compare_from_usage(move |model, period| {
-            let Some(window) = for_compare.window() else {
-                return;
-            };
-            for_compare.open_with(&window, model.to_string(), period);
         });
     }
 

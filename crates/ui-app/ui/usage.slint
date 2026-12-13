@@ -1,5 +1,7 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, RefreshIcon } from "@kit/common.slint";
 import { ScrollArea } from "@kit/scroll_area.slint";
+import { Select, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
+import { TextField } from "@kit/text_field.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
@@ -156,7 +158,6 @@ export component UsagePage inherits Rectangle {
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
-    callback compare-chosen(string, int);
 
     Timer {
         interval: 1300ms;
@@ -240,16 +241,14 @@ export component UsagePage inherits Rectangle {
             }
         }
         Rectangle { height: 20px; }
-        LimitStrip {
-            padding-right: root.margin;
-        }
-        Rectangle { height: 16px; }
         scroll := ScrollArea {
             content-y: -UsageState.scroll-y;
             content-col := VerticalLayout {
                 width: parent.width - root.margin;
                 alignment: start;
-                spacing: 14px;
+                spacing: 16px;
+                LimitStrip {
+                }
                 body := Rectangle {
                     visible: !UsageState.loading;
                     height: body.visible ? body-content.preferred-height : 0px;
@@ -395,6 +394,61 @@ export component UsagePage inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 8px;
+                            height: 32px;
+                            TextField {
+                                horizontal-stretch: 1;
+                                value: UsageState.breakdown-search;
+                                placeholder: "Search";
+                                edited(text) => {
+                                    UsageState.breakdown-search = text;
+                                    UsageState.breakdown-search-changed();
+                                }
+                            }
+                            Text {
+                                text: "Harness:";
+                                color: Theme.secondary;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            harness-sel := Select {
+                                width: 140px;
+                                popup-width: 160px;
+                                value-view << Text {
+                                    text: UsageState.breakdown-harness-index >= 0
+                                        && UsageState.breakdown-harness-index
+                                            < UsageState.breakdown-harnesses.length
+                                        ? UsageState.breakdown-harnesses[UsageState.breakdown-harness-index]
+                                        : "";
+                                    color: Theme.label;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                                harness-rows := SelectRows {
+                                    for g[i] in UsageState.breakdown-harnesses : SelectItem {
+                                        selected: i == UsageState.breakdown-harness-index;
+                                        clicked => {
+                                            UsageState.breakdown-harness-chosen(i);
+                                            harness-sel.close();
+                                        }
+                                        Text {
+                                            x: 8px;
+                                            width: parent.width - 36px;
+                                            height: parent.height;
+                                            text: g;
+                                            color: i == UsageState.breakdown-harness-index
+                                                ? Theme.label
+                                                : Theme.secondary;
+                                            font-size: 13px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
                             Rectangle { width: 10px; }
                             Text {
                                 text: UsageState.breakdown-choice == 0 ? "Model" : "Day";
@@ -426,13 +480,9 @@ export component UsagePage inherits Rectangle {
                         }
                         BreakdownList {
                             rows: UsageState.breakdown;
-                            by-model: UsageState.breakdown-choice == 0;
-                            period: UsageState.period;
                             dim: root.dim-opacity;
-                            compare(model, period) => {
-                                root.compare-chosen(model, period);
-                            }
                         }
+                        if UsageState.breakdown-empty : SelectEmpty { }
                     }
                 }
             }

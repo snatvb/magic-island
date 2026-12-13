@@ -94,6 +94,10 @@ export global UsageState {
     in property <[UsageType]> types;
     in property <[UsageEntry]> totals;
     in property <[UsageEntry]> breakdown;
+    in-out property <string> breakdown-search;
+    in property <[string]> breakdown-harnesses;
+    in-out property <int> breakdown-harness-index;
+    in property <bool> breakdown-empty;
     in property <string> amount-header: "Cost";
     in property <string> last-header: "Tokens";
     in property <[UsageLimitGroup]> limit-groups;
@@ -102,6 +106,8 @@ export global UsageState {
     callback period-chosen(int);
     callback tab-chosen(int);
     callback breakdown-chosen(int);
+    callback breakdown-search-changed();
+    callback breakdown-harness-chosen(int);
     callback hovered-at(float);
     callback hover-ended();
     callback refresh();

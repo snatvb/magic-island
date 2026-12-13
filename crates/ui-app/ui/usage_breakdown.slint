@@ -42,10 +42,7 @@ component EntryLine inherits HorizontalLayout {
 
 export component BreakdownList inherits VerticalLayout {
     in property <[UsageEntry]> rows;
-    in property <bool> by-model;
-    in property <int> period;
     in property <float> dim;
-    callback compare(string, int);
     spacing: 14px;
     for row in root.rows : Rectangle {
         height: entry-line.preferred-height;
@@ -55,23 +52,6 @@ export component BreakdownList inherits VerticalLayout {
             width: parent.width;
             height: parent.height;
             entry: row;
-        }
-        if root.by-model : Text {
-            visible: compare-touch.has-hover;
-            text: "Compare →";
-            color: Theme.blue;
-            font-size: 12px;
-            x: parent.width - self.preferred-width;
-            y: (parent.height - self.preferred-height) / 2;
-        }
-        compare-touch := TouchArea {
-            width: 100%;
-            height: 100%;
-            mouse-cursor: pointer;
-            enabled: root.by-model;
-            clicked => {
-                root.compare(row.leading, root.period);
-            }
         }
     }
 }

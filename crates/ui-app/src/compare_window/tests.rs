@@ -1,4 +1,5 @@
 use super::*;
+use crate::AppPage;
 use crate::usage_window::new_usage_window;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_island::compare::{CompareModel, CompareQuery, CompareReport};
@@ -256,35 +257,6 @@ fn a_stale_report_is_ignored() {
 }
 
 #[test]
-fn compare_from_usage_opens_the_page_with_the_model_and_period() {
-    let harness = Harness::new(Some(Vec::new()));
-    harness
-        .window
-        .invoke_compare_from_usage("claude-opus-5-5".into(), 1);
-    assert_eq!(harness.window.get_page(), AppPage::Compare);
-    assert_eq!(
-        harness.handle.lock().unwrap().model.as_deref(),
-        Some("claude-opus-5-5")
-    );
-    let sent = harness.sent();
-    let last = sent.last().expect("a request was sent");
-    assert_eq!(last.model.as_deref(), Some("claude-opus-5-5"));
-    assert_eq!(last.period, UsagePeriod::Days7);
-}
-
-#[test]
-fn compare_from_usage_shows_the_model_in_the_dropdown() {
-    let harness = Harness::new(Some(Vec::new()));
-    harness.window.invoke_compare_from_usage("b".into(), 1);
-    harness.deliver(|report| {
-        report.used = used(&[("a", 10.0), ("b", 5.0)]);
-        report.built_for = Some("b".to_string());
-    });
-    assert_eq!(harness.handle.lock().unwrap().model.as_deref(), Some("b"));
-    assert_eq!(harness.window.global::<CompareState>().get_model_index(), 1);
-}
-
-#[test]
 fn the_dropdown_follows_the_model_after_reorder() {
     let harness = Harness::new(Some(Vec::new()));
     harness.deliver(|report| {
@@ -414,4 +386,36 @@ fn a_provider_group_filters_rows_and_combines_with_search() {
             row.model
         );
     }
+}
+
+#[test]
+fn reopening_the_window_clears_the_edit_search() {
+    let harness = Harness::new(Some(Vec::new()));
+    harness
+        .window
+        .global::<CompareState>()
+        .set_search("opus".into());
+    harness.panel.refresh_search(&harness.window);
+    assert!(
+        !harness.handle.lock().unwrap().search.is_empty(),
+        "the search is stored before reopening"
+    );
+    harness.panel.open(&harness.window);
+    assert!(
+        harness.handle.lock().unwrap().search.is_empty(),
+        "reopening clears the stored search"
+    );
+    harness.panel.toggle_edit(&harness.window);
+    let rows = harness.window.global::<CompareState>().get_edit_rows();
+    assert!(
+        (0..rows.row_count()).any(|index| {
+            !rows
+                .row_data(index)
+                .expect("a row")
+                .model
+                .to_lowercase()
+                .contains("opus")
+        }),
+        "the reopened list is not filtered by the stale search"
+    );
 }
