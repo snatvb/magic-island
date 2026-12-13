@@ -88,6 +88,7 @@ impl ComparePanel {
             shared.saved = self.settings.borrow().compare_against.clone();
             shared.against = shared.saved.clone().unwrap_or_default();
             shared.prices = price_table(&self.settings.borrow());
+            shared.search = String::new();
         }
         self.register_plot(window);
         self.request(window);
@@ -101,6 +102,7 @@ impl ComparePanel {
             shared.against = shared.saved.clone().unwrap_or_default();
             shared.prices = price_table(&self.settings.borrow());
             shared.model = Some(model);
+            shared.search = String::new();
         }
         state(window).set_period(period.clamp(0, 2));
         self.register_plot(window);
