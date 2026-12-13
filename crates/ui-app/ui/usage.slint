@@ -242,16 +242,15 @@ export component UsagePage inherits Rectangle {
             }
         }
         Rectangle { height: 20px; }
-        LimitStrip {
-            padding-right: root.margin;
-        }
-        Rectangle { height: 16px; }
         scroll := ScrollArea {
             content-y: -UsageState.scroll-y;
             content-col := VerticalLayout {
                 width: parent.width - root.margin;
                 alignment: start;
-                spacing: 14px;
+                spacing: 16px;
+                LimitStrip {
+                    x: -scroll.gutter / 2;
+                }
                 body := Rectangle {
                     visible: !UsageState.loading;
                     height: body.visible ? body-content.preferred-height : 0px;
