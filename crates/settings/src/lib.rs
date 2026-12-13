@@ -81,6 +81,12 @@ pub struct Settings {
     #[serde(default)]
     pub prices: BTreeMap<String, PriceOverride>,
     #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_compare_against"
+    )]
+    pub compare_against: Option<Vec<String>>,
+    #[serde(
         default = "default_session_filters",
         deserialize_with = "deserialize_session_filters"
     )]

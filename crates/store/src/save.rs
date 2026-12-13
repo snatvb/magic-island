@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use magic_island_pricing::PriceOverride;
 use magic_island_settings::{
     AnyChoice, HiddenLimits, LimitAlerts, Position, Settings, with_choice_index,
-    with_drag_hint_seen, with_font, with_island_size, with_limit_alerts, with_panel_limits,
-    with_position, with_price_changes, with_rings, with_show_speed,
+    with_compare_against, with_drag_hint_seen, with_font, with_island_size, with_limit_alerts,
+    with_panel_limits, with_position, with_price_changes, with_rings, with_show_speed,
 };
 use magic_island_shared::screen::IslandSize;
 
@@ -212,4 +212,19 @@ fn added_prices(
         .iter()
         .filter_map(|(model, change)| change.clone().map(|price| (model.clone(), price)))
         .collect()
+}
+
+pub fn save_compare_against(path: &Path, against: &[String]) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the compared models were not saved",
+        |text| with_compare_against(text, against),
+        || {
+            Settings {
+                compare_against: Some(against.to_vec()),
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
 }

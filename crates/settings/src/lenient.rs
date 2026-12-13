@@ -79,6 +79,15 @@ where
     })
 }
 
+pub(super) fn lenient_compare_against<'de, D>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, |value| value.clone().try_into().ok())
+}
+
 pub(super) fn lenient_limit_colors<'de, D>(deserializer: D) -> Result<Option<LimitColors>, D::Error>
 where
     D: Deserializer<'de>,

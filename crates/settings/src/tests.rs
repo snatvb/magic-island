@@ -1,4 +1,5 @@
 mod choices;
+mod compare;
 mod font;
 mod island_size;
 mod link_grid_toml;
