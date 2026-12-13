@@ -293,19 +293,33 @@ fn polling<Tz: TimeZone>(published: &IslandSnapshot, source: &DataSource<Tz>) ->
     some_present && (running_row || polled_session_running(source))
 }
 
-pub fn run_loop<Tz>(
+pub struct Outputs<M, S, U, C> {
+    pub on_maintenance: M,
+    pub on_snapshot: S,
+    pub on_usage: U,
+    pub on_compare: C,
+}
+
+pub fn run_loop<Tz, M, S, U, C>(
     mut source: DataSource<Tz>,
     events: Receiver<DataEvent>,
     time: impl LoopTime,
     timings: LoopTimings,
-    mut on_maintenance: impl FnMut(&mut DataSource<Tz>),
-    mut on_snapshot: impl FnMut(IslandSnapshot),
-    mut on_usage: impl FnMut(UsageReport),
-    mut on_compare: impl FnMut(CompareReport),
+    outputs: Outputs<M, S, U, C>,
 ) where
     Tz: TimeZone + Send + 'static,
     Tz::Offset: Send,
+    M: FnMut(&mut DataSource<Tz>),
+    S: FnMut(IslandSnapshot),
+    U: FnMut(UsageReport),
+    C: FnMut(CompareReport),
 {
+    let Outputs {
+        mut on_maintenance,
+        mut on_snapshot,
+        mut on_usage,
+        mut on_compare,
+    } = outputs;
     let mut last = source.snapshot();
     on_snapshot(last.clone());
     let mut last_maintenance = time.now();

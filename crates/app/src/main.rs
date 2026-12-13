@@ -125,25 +125,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backfill_urgency = source.backfill_urgency();
     let data_events = magic_island_engine::spawn_data_thread(
         source,
-        move |snapshot| {
-            if let Ok(mut guard) = latest_for_data.lock() {
-                *guard = Some(snapshot.clone());
-            }
-            pending_for_data.store(true, Ordering::Relaxed);
-            let weak = weak.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) = weak.upgrade() {
-                    window.invoke_snapshot_arrived();
+        magic_island_engine::Outputs {
+            on_maintenance: |_source: &mut DataSource<Local>| {},
+            on_snapshot: move |snapshot: IslandSnapshot| {
+                if let Ok(mut guard) = latest_for_data.lock() {
+                    *guard = Some(snapshot.clone());
                 }
-            });
+                pending_for_data.store(true, Ordering::Relaxed);
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.invoke_snapshot_arrived();
+                    }
+                });
+            },
+            on_usage: move |report| {
+                let usage_for_data = usage_for_data.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    usage_window::deliver(&usage_for_data, report);
+                });
+            },
+            on_compare: move |_compare| {},
         },
-        move |report| {
-            let usage_for_data = usage_for_data.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                usage_window::deliver(&usage_for_data, report);
-            });
-        },
-        move |_compare| {},
     )?;
 
     let island_link = IslandLink {

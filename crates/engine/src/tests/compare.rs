@@ -25,15 +25,18 @@ fn spawn_compare_loop(
         run_loop(
             source,
             receiver,
+            RealTime,
             loop_timings(0, 10_000),
-            |_| {},
-            move |snapshot| {
-                let _ = snapshots.send(snapshot);
-            },
-            |_| {},
-            move |report| {
-                let _ = reports.send(report);
-            },
+            outputs(
+                |_| {},
+                move |snapshot| {
+                    let _ = snapshots.send(snapshot);
+                },
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+            ),
         )
     });
     (events, reports_rx, snapshots_rx, handle)
@@ -56,13 +59,16 @@ fn a_compare_request_answers_with_a_report_for_that_query() {
         run_loop(
             root.source(clock),
             receiver,
+            RealTime,
             loop_timings(20, 10_000),
-            |_| {},
-            |_| {},
-            |_| {},
-            move |report| {
-                let _ = reports.send(report);
-            },
+            outputs(
+                |_| {},
+                |_| {},
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+            ),
         )
     });
 

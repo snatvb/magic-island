@@ -3,6 +3,7 @@ mod compare;
 mod limits;
 mod loop_files;
 mod reports;
+pub(crate) mod support;
 use super::*;
 use crate::loop_time::ManualTime;
 use crate::t3_source::read_links;
@@ -36,6 +37,8 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
+use support::{outputs, spawn_loop_counting};
+pub(crate) use support::{spawn_loop, spawn_usage_loop};
 
 pub(super) struct TempRoot {
     pub(super) path: PathBuf,
@@ -268,36 +271,6 @@ fn poll_timings(poll: u64) -> LoopTimings {
     }
 }
 
-pub(super) fn spawn_loop(
-    source: DataSource<Utc>,
-    timings: LoopTimings,
-) -> (
-    Sender<DataEvent>,
-    Receiver<IslandSnapshot>,
-    thread::JoinHandle<()>,
-    ManualTime,
-) {
-    let (events, receiver) = mpsc::channel();
-    let (snapshots, snapshots_rx) = mpsc::channel();
-    let time = ManualTime::new();
-    let loop_time = time.clone();
-    let handle = thread::spawn(move || {
-        run_loop(
-            source,
-            receiver,
-            loop_time,
-            timings,
-            |_| {},
-            move |snapshot| {
-                let _ = snapshots.send(snapshot);
-            },
-            |_| {},
-            |_| {},
-        );
-    });
-    (events, snapshots_rx, handle, time)
-}
-
 fn next_snapshot(rx: &Receiver<IslandSnapshot>, wait: Duration) -> IslandSnapshot {
     rx.recv_timeout(wait).expect("a snapshot arrives")
 }
@@ -389,11 +362,14 @@ fn spawned_source(root: &TempRoot, instant: &str) -> (Sender<DataEvent>, Receive
     let (snapshots, snapshots_rx) = mpsc::channel();
     let events = spawn_data_thread(
         root.source(clock),
-        move |snapshot| {
-            let _ = snapshots.send(snapshot);
-        },
-        |_| {},
-        |_| {},
+        outputs(
+            |_| {},
+            move |snapshot| {
+                let _ = snapshots.send(snapshot);
+            },
+            |_| {},
+            |_| {},
+        ),
     )
     .expect("the data thread starts");
     (events, snapshots_rx)
@@ -1237,12 +1213,15 @@ fn the_data_thread_is_named_data() {
     let (names, names_rx) = mpsc::channel();
     let events = spawn_data_thread(
         root.source(clock),
-        move |snapshot| {
-            let _ = names.send(thread::current().name().unwrap_or_default().to_string());
-            let _ = snapshots.send(snapshot);
-        },
-        |_| {},
-        |_| {},
+        outputs(
+            |_| {},
+            move |snapshot| {
+                let _ = names.send(thread::current().name().unwrap_or_default().to_string());
+                let _ = snapshots.send(snapshot);
+            },
+            |_| {},
+            |_| {},
+        ),
     )
     .expect("the data thread starts");
 
@@ -1298,12 +1277,14 @@ fn a_usage_request_answers_with_a_report_for_that_period() {
             receiver,
             loop_time,
             loop_timings(20, 10_000),
-            |_| {},
-            |_| {},
-            move |report| {
-                let _ = reports.send(report);
-            },
-            |_| {},
+            outputs(
+                |_| {},
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+                |_| {},
+            ),
         )
     });
     time.run_for(Duration::from_millis(20));
@@ -1341,12 +1322,14 @@ fn a_period_switch_while_one_is_in_flight_delivers_only_the_latest() {
             receiver,
             loop_time,
             loop_timings(20, 10_000),
-            |_| {},
-            |_| {},
-            move |report| {
-                let _ = reports.send(report);
-            },
-            |_| {},
+            outputs(
+                |_| {},
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+                |_| {},
+            ),
         )
     });
     time.run_for(Duration::from_millis(20));
@@ -1363,39 +1346,6 @@ fn a_period_switch_while_one_is_in_flight_delivers_only_the_latest() {
     );
     drop(events);
     handle.join().expect("the loop thread ends");
-}
-
-pub(super) fn spawn_usage_loop(
-    source: DataSource<Utc>,
-) -> (
-    Sender<DataEvent>,
-    Receiver<UsageReport>,
-    Receiver<IslandSnapshot>,
-    thread::JoinHandle<()>,
-    ManualTime,
-) {
-    let (events, receiver) = mpsc::channel();
-    let (reports, reports_rx) = mpsc::channel();
-    let (snapshots, snapshots_rx) = mpsc::channel();
-    let time = ManualTime::new();
-    let loop_time = time.clone();
-    let handle = thread::spawn(move || {
-        run_loop(
-            source,
-            receiver,
-            loop_time,
-            loop_timings(0, 10_000),
-            |_| {},
-            move |snapshot| {
-                let _ = snapshots.send(snapshot);
-            },
-            move |report| {
-                let _ = reports.send(report);
-            },
-            |_| {},
-        )
-    });
-    (events, reports_rx, snapshots_rx, handle, time)
 }
 
 pub(super) fn expect_no_report_for(rx: &Receiver<UsageReport>, time: &ManualTime, span: Duration) {
@@ -1635,12 +1585,14 @@ fn maintenance_keeps_a_session_inside_the_seven_days() {
             receiver,
             loop_time,
             loop_timings(20, 50),
-            move |source| {
-                let _ = left_over.send(source.sessions().count());
-            },
-            |_| {},
-            |_| {},
-            |_| {},
+            outputs(
+                move |source| {
+                    let _ = left_over.send(source.sessions().count());
+                },
+                |_| {},
+                |_| {},
+                |_| {},
+            ),
         )
     });
 
@@ -1651,39 +1603,6 @@ fn maintenance_keeps_a_session_inside_the_seven_days() {
     assert_eq!(first, 1, "run_loop keeps the session inside the seven days");
     drop(events);
     handle.join().expect("the loop thread ends");
-}
-
-fn spawn_loop_counting(
-    source: DataSource<Utc>,
-    timings: LoopTimings,
-    maintenance: Arc<AtomicUsize>,
-) -> (
-    Sender<DataEvent>,
-    Receiver<IslandSnapshot>,
-    thread::JoinHandle<()>,
-    ManualTime,
-) {
-    let (events, receiver) = mpsc::channel();
-    let (snapshots, snapshots_rx) = mpsc::channel();
-    let time = ManualTime::new();
-    let loop_time = time.clone();
-    let handle = thread::spawn(move || {
-        run_loop(
-            source,
-            receiver,
-            loop_time,
-            timings,
-            move |_| {
-                maintenance.fetch_add(1, Ordering::SeqCst);
-            },
-            move |snapshot| {
-                let _ = snapshots.send(snapshot);
-            },
-            |_| {},
-            |_| {},
-        )
-    });
-    (events, snapshots_rx, handle, time)
 }
 
 fn maintenance_count(maintenance: &Arc<AtomicUsize>) -> usize {

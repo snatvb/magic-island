@@ -378,12 +378,14 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
             receiver,
             loop_time,
             timings,
-            |_| {},
-            |_| {},
-            move |report| {
-                let _ = reports.send(report);
-            },
-            |_| {},
+            crate::tests::support::outputs(
+                |_| {},
+                |_| {},
+                move |report| {
+                    let _ = reports.send(report);
+                },
+                |_| {},
+            ),
         );
     });
     events
