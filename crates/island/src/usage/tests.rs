@@ -7,9 +7,10 @@ mod totals;
 
 use super::*;
 use crate::{SnapshotInput, SnapshotLimits, build_snapshot};
-use chrono::{FixedOffset, NaiveDate};
+use chrono::{FixedOffset, NaiveDate, TimeDelta};
 use magic_island_domain::period::LEDGER_MONTH_DAYS;
 use magic_island_domain::period::Period;
+use magic_island_domain::period::{add_days, day_bounds};
 use magic_island_domain::session::script::{Reply, Script, Step, reported_events};
 use magic_island_domain::session::{AnswerRecord, Lane};
 use magic_island_ledger::LedgerDay;
