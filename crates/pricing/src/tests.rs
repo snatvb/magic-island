@@ -303,3 +303,23 @@ fn threshold_input_parses_whole_tokens_with_a_default() {
         Err(PriceInputError::TooLarge)
     );
 }
+
+#[test]
+fn cost_of_tokens_reads_the_built_in_table_only() {
+    let mut table = PriceTable::embedded();
+    table.set_overrides(super::override_tests::flat("claude-opus-5-5", 1.0));
+    let tokens = usage(1_000_000, 0, 0, 0, 0);
+    let cases = [
+        ("claude-opus-5-5", Speed::Standard, Some(4.0)),
+        ("claude-opus-5-5", Speed::Fast, Some(8.0)),
+        ("claude-sonnet-9", Speed::Standard, Some(2.0)),
+        ("no-such-model", Speed::Standard, None),
+    ];
+    for (model, speed, expected) in cases {
+        assert_eq!(
+            table.cost_of_tokens(model, &tokens, speed, false),
+            expected,
+            "{model} {speed:?}"
+        );
+    }
+}
