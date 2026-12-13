@@ -308,7 +308,10 @@ fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {
 }
 
 fn report_step(shared: &Arc<Shared>, step: Step) {
-    set_install(shared, InstallState::Working(step));
+    let shared = Arc::clone(shared);
+    let _ = slint::invoke_from_event_loop(move || {
+        set_install(&shared, InstallState::Working(step));
+    });
 }
 
 fn set_install(shared: &Shared, install: InstallState) {

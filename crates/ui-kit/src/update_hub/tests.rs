@@ -1,6 +1,6 @@
 use magic_island_update::{Asset, Release, UpdateStatus, Version};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::install::{SIGNATURE_FAILED, Step};
 use super::*;
@@ -166,4 +166,22 @@ fn a_new_subscriber_drops_the_listeners_of_closed_windows() {
     closed.store(true, Ordering::SeqCst);
     hub.subscribe(|_| true);
     assert_eq!(lock_state(&hub.shared).listeners.len(), 1);
+}
+
+#[test]
+fn install_steps_never_reach_the_windows_from_the_install_thread() {
+    let hub = UpdateHub::new();
+    let callers = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&callers);
+    hub.subscribe(move |_| {
+        seen.lock().unwrap().push(std::thread::current().id());
+        true
+    });
+    let shared = Arc::clone(&hub.shared);
+    let worker = std::thread::spawn(move || {
+        report_step(&shared, Step::Verifying);
+        std::thread::current().id()
+    });
+    let worker = worker.join().unwrap();
+    assert!(!callers.lock().unwrap().contains(&worker));
 }
