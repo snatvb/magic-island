@@ -243,8 +243,7 @@ fn a_removal_is_saved_by_the_timer_without_the_window() {
     panel.remove_model(row_of(&panel, "my-hand-model") as i32);
     assert!(panel.pending.running());
     assert!(prices_on_disk(&path).contains_key("my-hand-model"));
-    std::thread::sleep(SAVE_AFTER + Duration::from_millis(200));
-    slint::platform::update_timers_and_animations();
+    magic_island_ui_kit::test_platform::advance_time(SAVE_AFTER + Duration::from_millis(200));
     assert!(!prices_on_disk(&path).contains_key("my-hand-model"));
 }
 
