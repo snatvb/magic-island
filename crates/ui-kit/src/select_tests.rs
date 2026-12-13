@@ -149,3 +149,21 @@ fn a_search_that_matches_nothing_keeps_the_popup_open_with_one_line() {
         "the No-results line is not a row"
     );
 }
+
+#[test]
+fn a_scrolled_list_keeps_each_rows_right_edge_clickable() {
+    let probe = probe();
+    let choices = recorded_choices(&probe);
+    probe.set_options(ModelRc::new(VecModel::from(
+        (0..20)
+            .map(|i| SharedString::from(format!("row-{i}")))
+            .collect::<Vec<_>>(),
+    )));
+    let popup = open_popup(&probe);
+    tap(popup.window(), (224.0, 54.0));
+    assert_eq!(
+        &*choices.borrow(),
+        &[0],
+        "with enough rows to scroll, a tap near the right edge of the first row hits the row, not the scrollbar"
+    );
+}
