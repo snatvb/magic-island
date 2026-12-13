@@ -124,10 +124,10 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.source("m", PriceSource::BuiltIn);
                 case.source("m", PriceSource::Custom);
-                case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
+                case.expect_disk("m", &cust_unset());
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_tag("m", "custom");
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
             },
         },
         Cell {
@@ -137,10 +137,10 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.source("m", PriceSource::BuiltIn);
                 case.source("m", PriceSource::Custom);
-                case.expect_disk("m", &cust(0.0, 0.0, 0.0, 0.0, 0.0));
+                case.expect_disk("m", &cust_unset());
                 case.expect_source("m", PriceSource::Custom);
                 case.expect_tag("m", "custom");
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
             },
         },
         Cell {
@@ -175,7 +175,7 @@ pub(super) fn cells() -> Vec<Cell> {
                 case.settle();
                 case.expect_disk_gone("x");
                 case.expect_disk("m", &lnk("x"));
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
                 case.expect_line("m", "Same as x: no price found, counted as $0");
                 case.expect_tag("m", "= x");
                 case.expect_tone("m", TagTone::Warn);
@@ -322,7 +322,7 @@ pub(super) fn cells() -> Vec<Cell> {
             models: &["m"],
             run: |case| {
                 case.expect_line("m", "Same as <synthetic>: Free");
-                case.expect_fields("m", ["0"; FIELDS]);
+                case.expect_fields("m", [""; FIELDS]);
                 case.expect_tag("m", "= <synthetic>");
                 case.expect_tone("m", TagTone::Link);
             },

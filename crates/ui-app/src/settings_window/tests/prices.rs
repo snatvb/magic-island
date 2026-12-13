@@ -32,7 +32,7 @@ fn an_unknown_model_is_marked_and_starts_from_zero() {
     assert_eq!(rows[0].builtin, "Not in the built-in table, counted as $0");
     assert!(rows[0].unpriced);
     assert_eq!(rows[0].source, Source::BuiltIn);
-    assert_eq!(rows[0].fields, ["0"; FIELDS]);
+    assert_eq!(rows[0].fields, [""; FIELDS]);
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_model_the_agent_prices_itself_says_so_and_stays_with_the_priced_rows() {
     assert_eq!(models, ["claude-opus-5-5", "gateway/qwen3.8-flash-next"]);
     assert_eq!(rows[1].builtin, "Priced by the agent that ran it");
     assert!(!rows[1].unpriced);
-    assert_eq!(rows[1].fields, ["0"; FIELDS]);
+    assert_eq!(rows[1].fields, [""; FIELDS]);
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn a_model_added_by_hand_starts_switched_on_at_zero() {
     assert_eq!(row.model, "openrouter/qwen3.8");
     assert_eq!(row.source, Source::Custom { origin: None });
     assert!(row.unpriced);
-    assert_eq!(row.fields, ["0"; FIELDS]);
+    assert_eq!(row.fields, [""; FIELDS]);
     assert_eq!(row.builtin, "Not in the built-in table, counted as $0");
 }
 

@@ -170,11 +170,15 @@ export component PriceRow inherits VerticalLayout {
                 target-sel := Select {
                     width: 240px;
                     value-view << Text {
-                        text: root.view.target-text;
+                        horizontal-stretch: 1;
+                        text: root.view.target-selected >= 0 && root.view.target-selected < root.view.target-options.length
+                            ? root.view.target-options[root.view.target-selected]
+                            : "Choose a model";
                         color: Theme.label;
                         font-size: 13px;
                         font-weight: 600;
                         vertical-alignment: center;
+                        overflow: elide;
                     }
                     rows := SelectRows {
                         for t[i] in root.view.target-options : SelectItem {
@@ -236,6 +240,7 @@ export component PriceRow inherits VerticalLayout {
                 spacing: 8px;
                 PriceColumn {
                     label: "Input";
+                    placeholder: "0";
                     value: root.view.fields[0];
                     edited(text) => {
                         root.field-edited(root.index, 0, text);
@@ -243,6 +248,7 @@ export component PriceRow inherits VerticalLayout {
                 }
                 PriceColumn {
                     label: "Output";
+                    placeholder: "0";
                     value: root.view.fields[1];
                     edited(text) => {
                         root.field-edited(root.index, 1, text);
@@ -323,6 +329,7 @@ export component PriceRow inherits VerticalLayout {
                         spacing: 8px;
                         PriceColumn {
                             label: "Input";
+                            placeholder: "0";
                             value: root.view.tier-fields[0];
                             edited(text) => {
                                 root.tier-field-edited(root.index, 1, text);
@@ -330,6 +337,7 @@ export component PriceRow inherits VerticalLayout {
                         }
                         PriceColumn {
                             label: "Output";
+                            placeholder: "0";
                             value: root.view.tier-fields[1];
                             edited(text) => {
                                 root.tier-field-edited(root.index, 2, text);

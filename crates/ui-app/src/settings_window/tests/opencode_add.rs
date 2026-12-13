@@ -242,10 +242,7 @@ fn switching_my_price_on_at_zero_for_an_agent_priced_model_saves_the_zero_price(
         "My price switched on at $0 saved nothing: {}",
         std::fs::read_to_string(&path).unwrap()
     );
-    assert_eq!(
-        on_disk["gateway/team-model"],
-        price(0.0, 0.0, 0.0, 0.0, 0.0).into()
-    );
+    assert_eq!(on_disk["gateway/team-model"], ModelPrice::default().into());
     assert_eq!(panel.status.borrow().0, "✓ Saved");
     assert_eq!(events.try_iter().count(), 1);
     panel.rebuild();

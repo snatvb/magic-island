@@ -214,7 +214,7 @@ fn switching_my_price_off_and_on_while_linked_starts_fresh_without_a_link() {
     panel.choose_source(index as i32, PriceSource::Custom);
     let row = panel.rows.borrow()[index].clone();
     assert_eq!(row.source, Source::Custom { origin: None });
-    assert_eq!(row.fields, ["0"; FIELDS]);
+    assert_eq!(row.fields, [""; FIELDS]);
     let view = panel.views.row_data(index).unwrap();
     assert_eq!(view.tag.to_string(), "custom");
 }
