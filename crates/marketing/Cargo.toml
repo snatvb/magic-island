@@ -14,9 +14,11 @@ magic-island-motion.workspace = true
 magic-island-pricing.workspace = true
 magic-island-protocol.workspace = true
 magic-island-settings.workspace = true
-magic-island-ui.workspace = true
+magic-island-ui-app.workspace = true
+magic-island-ui-kit.workspace = true
+magic-island-ui-island.workspace = true
 png = "=0.18.1"
 slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
 
 [dev-dependencies]
-magic-island-ui = { workspace = true, features = ["test-platform"] }
+magic-island-ui-island = { workspace = true, features = ["test-platform"] }

@@ -1,0 +1,27 @@
+[package]
+name = "magic-island-ui-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+magic-island-domain.workspace = true
+magic-island-island.workspace = true
+magic-island-ledger.workspace = true
+magic-island-log.workspace = true
+magic-island-pricing.workspace = true
+magic-island-protocol.workspace = true
+magic-island-settings.workspace = true
+magic-island-shared.workspace = true
+magic-island-store.workspace = true
+magic-island-ui-kit.workspace = true
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+magic-island-ui-island = { workspace = true, features = ["test-platform"] }
+magic-island-agent-opencode = { workspace = true, features = ["fixtures"] }
+magic-island-ui-kit = { workspace = true, features = ["test-platform"] }

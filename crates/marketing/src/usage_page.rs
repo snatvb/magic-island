@@ -9,11 +9,11 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 
 use super::canvas::Canvas;
 use super::window_frame::round_corners;
-use magic_island_ui::AppWindow;
-use magic_island_ui::offscreen;
-use magic_island_ui::usage_window::{
+use magic_island_ui_app::AppWindow;
+use magic_island_ui_app::usage_window::{
     UsageHandle, UsagePanel, deliver, new_usage_window, push_limits, usage_handle,
 };
+use magic_island_ui_kit::offscreen;
 
 const WINDOW_LOGICAL_WIDTH: f32 = 880.0;
 const WINDOW_LOGICAL_HEIGHT: f32 = 720.0;

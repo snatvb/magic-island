@@ -13,9 +13,11 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, PremultipliedRgb
 use super::canvas::Canvas;
 use super::invented;
 use magic_island_protocol::SpeedWindowSwitches;
-use magic_island_ui::bridge::{DisplaySwitches, IslandOdometers};
-use magic_island_ui::presence_driver::presence_target;
-use magic_island_ui::{IslandWindow, font, offscreen, ring_palette};
+use magic_island_ui_island::bridge::{DisplaySwitches, IslandOdometers};
+use magic_island_ui_island::presence_driver::presence_target;
+use magic_island_ui_island::{IslandWindow, font, ring_palette};
+use magic_island_ui_kit::offscreen;
+use magic_island_ui_kit::palette;
 
 const COLLAPSED_HEIGHT: f32 = 36.0;
 const MEASURE_SIDE: f32 = 1000.0;
@@ -42,7 +44,7 @@ impl Stage {
             });
         let settings = invented::settings();
         font::apply_saved(&island, None);
-        ring_palette::apply(&island, &ring_palette::for_settings(&settings));
+        ring_palette::apply(&island, &palette::for_settings(&settings));
         let window = offscreen::last_window().expect("island window adapter");
         let speed = SpeedWindowSwitches::from_settings(&settings);
         Stage {
@@ -149,7 +151,7 @@ mod tests {
 
     #[test]
     fn a_later_stage_lands_the_amount_on_the_new_value() {
-        magic_island_ui::test_platform::install();
+        magic_island_ui_kit::test_platform::install();
         let now = at(VIDEO_START);
         let earlier = Stage::new(1.0);
         earlier.present(&idle(13.96), now, 0.0, EARLIER_STAGE_CLOCK);

@@ -2422,7 +2422,9 @@ dependencies = [
  "magic-island-pricing",
  "magic-island-protocol",
  "magic-island-store",
- "magic-island-ui",
+ "magic-island-ui-app",
+ "magic-island-ui-island",
+ "magic-island-ui-kit",
  "rusqlite",
  "slint",
  "winresource",
@@ -2569,7 +2571,9 @@ dependencies = [
  "magic-island-pricing",
  "magic-island-protocol",
  "magic-island-settings",
- "magic-island-ui",
+ "magic-island-ui-app",
+ "magic-island-ui-island",
+ "magic-island-ui-kit",
  "png",
  "slint",
 ]
@@ -2650,7 +2654,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "magic-island-ui"
+name = "magic-island-ui-app"
 version = "0.10.2"
 dependencies = [
  "chrono",
@@ -2659,15 +2663,32 @@ dependencies = [
  "magic-island-island",
  "magic-island-ledger",
  "magic-island-log",
+ "magic-island-pricing",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-shared",
+ "magic-island-store",
+ "magic-island-ui-island",
+ "magic-island-ui-kit",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "magic-island-ui-island"
+version = "0.10.2"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "magic-island-island",
+ "magic-island-log",
  "magic-island-motion",
- "magic-island-platform",
  "magic-island-pricing",
  "magic-island-protocol",
  "magic-island-settings",
  "magic-island-shared",
  "magic-island-store",
  "magic-island-ui-kit",
- "magic-island-update",
  "slint",
  "slint-build",
 ]
@@ -2676,7 +2697,15 @@ dependencies = [
 name = "magic-island-ui-kit"
 version = "0.10.2"
 dependencies = [
+ "chrono",
  "magic-island-domain",
+ "magic-island-island",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-settings",
+ "magic-island-shared",
+ "magic-island-update",
+ "slint",
 ]
 
 [[package]]

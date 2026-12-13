@@ -29,7 +29,8 @@ magic-island-shared = { path = "crates/shared" }
 magic-island-store = { path = "crates/store" }
 magic-island-tail = { path = "crates/tail" }
 magic-island-testkit = { path = "crates/testkit" }
-magic-island-ui = { path = "crates/ui" }
+magic-island-ui-app = { path = "crates/ui-app" }
+magic-island-ui-island = { path = "crates/ui-island" }
 magic-island-ui-kit = { path = "crates/ui-kit" }
 magic-island-update = { path = "crates/update" }
 magic-island-win = { path = "crates/win" }

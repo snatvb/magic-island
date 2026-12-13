@@ -1,4 +1,4 @@
-const ICON: &str = "../ui/ui/assets/app.ico";
+const ICON: &str = "assets/app.ico";
 
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {

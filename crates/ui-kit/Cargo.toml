@@ -6,6 +6,18 @@ license.workspace = true
 links = "magic_island_ui_kit"
 
 [dependencies]
+magic-island-domain.workspace = true
+magic-island-island.workspace = true
+magic-island-log.workspace = true
+magic-island-platform.workspace = true
+magic-island-settings.workspace = true
+magic-island-shared.workspace = true
+magic-island-update.workspace = true
+chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030", "system-tray"] }
+
+[features]
+test-platform = ["slint/unstable-fontique-012"]
 
 [dev-dependencies]
-magic-island-domain.workspace = true
+slint = { version = "=1.19.1", default-features = false, features = ["unstable-fontique-012"] }
