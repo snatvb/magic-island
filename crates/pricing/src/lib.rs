@@ -316,6 +316,16 @@ impl PriceTable {
         }
     }
 
+    pub fn cost_as(
+        &self,
+        model_id: &str,
+        tokens: &TokenUsage,
+        speed: Speed,
+        long_context: bool,
+    ) -> Option<f64> {
+        self.resolve(model_id).cost(tokens, speed, long_context)
+    }
+
     pub fn cost_of_row(
         &self,
         model_id: &str,
@@ -424,6 +434,8 @@ fn cost_of_entry(entry: &Entry, usage: &TokenUsage, speed: Speed, long_context: 
     entry.base.tier_price(long_context).subtotal(usage) * fast
 }
 
+#[cfg(test)]
+mod cost_as_tests;
 #[cfg(test)]
 mod link_grid_tests;
 #[cfg(test)]
