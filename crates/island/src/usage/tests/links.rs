@@ -49,3 +49,36 @@ fn a_linked_model_breakdown_matches_its_total() {
     assert!(within(usd, 4.0 + 0.2), "usd {usd}");
     assert!(within(pieces, usd), "pieces {pieces} vs usd {usd}");
 }
+
+fn tiered_report(model: &str, prices: &PriceTable) -> (f64, f64, f64) {
+    let tokens = usage(500_000, 0, 500_000, 0, 0);
+    let row = ledger_row(Provider::Claude, model, tokens, tokens, 0.0, false);
+    let report = stored_report(prices, vec![row]);
+    (
+        report.usd,
+        report.cost_by_type.input + report.cost_by_type.cache_read,
+        report.cache_savings_usd,
+    )
+}
+
+#[test]
+fn a_link_to_a_tiered_model_below_its_tier_breaks_down_like_the_target() {
+    let mut prices = PriceTable::embedded();
+    prices.set_overrides(BTreeMap::from([(
+        "local/qwen".to_string(),
+        PriceOverride::Linked {
+            model: HAIKU.to_string(),
+        },
+    )]));
+    let target = tiered_report(HAIKU, &prices);
+    let linked = tiered_report("local/qwen", &prices);
+    assert!(within(linked.0, target.0), "usd {linked:?} vs {target:?}");
+    assert!(
+        within(linked.1, target.1),
+        "pieces {linked:?} vs {target:?}"
+    );
+    assert!(
+        within(linked.2, target.2),
+        "savings {linked:?} vs {target:?}"
+    );
+}
