@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 
-use crate::buckets::usage_buckets;
+use crate::buckets::{BucketScope, usage_buckets};
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::Memory;
@@ -199,8 +199,15 @@ pub fn usage_report<'a, Tz: TimeZone>(
     now: DateTime<Utc>,
     tz: &Tz,
 ) -> UsageReport {
-    let sessions: Vec<&Session> = sessions.collect();
-    let buckets = usage_buckets(period, &sessions, ledger, prices, memory, now, tz);
+    let scope = BucketScope {
+        sessions: sessions.collect(),
+        ledger,
+        prices,
+        memory,
+        now,
+        tz,
+    };
+    let buckets = usage_buckets(&scope, period);
     build_report(prices, period, buckets, tz)
 }
 

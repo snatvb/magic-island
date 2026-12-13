@@ -13,69 +13,67 @@ const HOURS: i64 = 24;
 
 pub type Buckets = Vec<(DateTime<Utc>, Option<Vec<LedgerRow>>)>;
 
-pub fn usage_buckets<Tz: TimeZone>(
-    period: UsagePeriod,
-    sessions: &[&Session],
-    ledger: &Ledger,
-    prices: &PriceTable,
-    memory: Memory,
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Buckets {
+pub struct BucketScope<'a, Tz> {
+    pub sessions: Vec<&'a Session>,
+    pub ledger: &'a Ledger,
+    pub prices: &'a PriceTable,
+    pub memory: Memory,
+    pub now: DateTime<Utc>,
+    pub tz: &'a Tz,
+}
+
+pub fn usage_buckets<Tz: TimeZone>(scope: &BucketScope<'_, Tz>, period: UsagePeriod) -> Buckets {
     match period {
-        UsagePeriod::Hours24 => hour_buckets(sessions, prices, memory, now, tz),
-        UsagePeriod::Days7 => day_buckets(sessions, ledger, prices, memory, Period::Days7, now, tz),
-        UsagePeriod::Days30 => {
-            day_buckets(sessions, ledger, prices, memory, Period::Days30, now, tz)
-        }
+        UsagePeriod::Hours24 => hour_buckets(scope),
+        UsagePeriod::Days7 => day_buckets(scope, Period::Days7),
+        UsagePeriod::Days30 => day_buckets(scope, Period::Days30),
     }
 }
 
-fn day_buckets<Tz: TimeZone>(
-    sessions: &[&Session],
-    ledger: &Ledger,
-    prices: &PriceTable,
-    memory: Memory,
-    period: Period,
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Buckets {
-    let today = now.with_timezone(tz).date_naive();
-    let first = period.window(now, tz).start.with_timezone(tz).date_naive();
+fn day_buckets<Tz: TimeZone>(scope: &BucketScope<'_, Tz>, period: Period) -> Buckets {
+    let today = scope.now.with_timezone(scope.tz).date_naive();
+    let first = period
+        .window(scope.now, scope.tz)
+        .start
+        .with_timezone(scope.tz)
+        .date_naive();
     let days = (today - first).num_days() + 1;
     (0..days)
         .map(|offset| {
             let date = add_days(first, offset);
-            let (start, _) = day_bounds(date, tz);
+            let (start, _) = day_bounds(date, scope.tz);
             (
                 start,
-                day_rows(sessions, ledger, prices, memory, date, today, tz),
+                day_rows(
+                    &scope.sessions,
+                    scope.ledger,
+                    scope.prices,
+                    scope.memory,
+                    date,
+                    today,
+                    scope.tz,
+                ),
             )
         })
         .collect()
 }
 
-fn hour_buckets<Tz: TimeZone>(
-    sessions: &[&Session],
-    prices: &PriceTable,
-    memory: Memory,
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Buckets {
-    let current = local_hour_floor(now, tz);
+fn hour_buckets<Tz: TimeZone>(scope: &BucketScope<'_, Tz>) -> Buckets {
+    let current = local_hour_floor(scope.now, scope.tz);
     (0..HOURS)
         .rev()
         .map(|back| {
             let label = current - TimeDelta::hours(back);
-            let start = hour_start(tz, label);
+            let start = hour_start(scope.tz, label);
             let end = if back == 0 {
-                now
+                scope.now
             } else {
-                hour_start(tz, label + TimeDelta::hours(1))
+                hour_start(scope.tz, label + TimeDelta::hours(1))
             };
-            let known = back == 0 || (memory.whole && start >= memory.since);
-            let rows =
-                known.then(|| summarize_day(sessions.iter().copied(), prices, start, end).rows);
+            let known = back == 0 || (scope.memory.whole && start >= scope.memory.since);
+            let rows = known.then(|| {
+                summarize_day(scope.sessions.iter().copied(), scope.prices, start, end).rows
+            });
             (start, rows)
         })
         .collect()

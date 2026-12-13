@@ -4,7 +4,7 @@ use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 
 use crate::buckets::Buckets;
 use magic_island_ledger::{LedgerRow, row_cost};
-use magic_island_pricing::{PriceTable, Speed, TokenUsage};
+use magic_island_pricing::PriceTable;
 
 pub use magic_island_domain::compare::CompareQuery;
 
@@ -41,25 +41,18 @@ pub fn compare_report<Tz: TimeZone>(
     used_recently: &[String],
     tz: &Tz,
 ) -> CompareReport {
-    let priced: Vec<bool> = query
-        .against
-        .iter()
-        .map(|x| {
-            prices
-                .cost_as(x, &TokenUsage::default(), Speed::Standard, false)
-                .is_some()
-        })
-        .collect();
-    let mut actual_usd = 0.0;
-    let mut used_totals: BTreeMap<String, f64> = BTreeMap::new();
+    let priced: Vec<bool> = query.against.iter().map(|x| prices.has_price(x)).collect();
+    let mut totals = BucketTotals {
+        actual_usd: 0.0,
+        used: BTreeMap::new(),
+    };
     let mut running_actual = 0.0;
     let mut running_models = vec![0.0; query.against.len()];
     let mut complete = true;
     let mut cumulative = Vec::new();
     for (start, rows) in buckets {
         let start_local = start.with_timezone(tz).naive_local();
-        let bucket =
-            rows.map(|rows| bucket_sums(&rows, prices, query, &mut actual_usd, &mut used_totals));
+        let bucket = rows.map(|rows| totals.add_rows(&rows, prices, query));
         if let Some((bucket_actual, bucket_models)) = &bucket {
             running_actual += bucket_actual;
             for (i, value) in bucket_models.iter().enumerate() {
@@ -80,14 +73,14 @@ pub fn compare_report<Tz: TimeZone>(
     CompareReport {
         query: query.clone(),
         complete,
-        used: ordered_by_cost(used_totals),
+        used: ordered_by_cost(totals.used),
         used_recently: used_recently.to_vec(),
-        actual_usd,
+        actual_usd: totals.actual_usd,
         models: query
             .against
             .iter()
             .enumerate()
-            .map(|(i, x)| compare_model(x, priced[i], running_models[i], actual_usd))
+            .map(|(i, x)| compare_model(x, priced[i], running_models[i], totals.actual_usd))
             .collect(),
         cumulative,
     }
@@ -110,29 +103,35 @@ pub fn used_recently(buckets: &Buckets, prices: &PriceTable) -> Vec<String> {
         .collect()
 }
 
-fn bucket_sums(
-    rows: &[LedgerRow],
-    prices: &PriceTable,
-    query: &CompareQuery,
-    actual_usd: &mut f64,
-    used_totals: &mut BTreeMap<String, f64>,
-) -> (f64, Vec<f64>) {
-    let mut bucket_actual = 0.0;
-    let mut bucket_models = vec![0.0; query.against.len()];
-    for row in rows {
-        let cost = row_cost(prices, row);
-        *used_totals.entry(row.model.clone()).or_default() += cost;
-        if query.model.as_ref().is_none_or(|m| row.model == *m) {
-            *actual_usd += cost;
-            bucket_actual += cost;
-            for (i, x) in query.against.iter().enumerate() {
-                if let Some(c) = prices.cost_as(x, &row.tokens, row.speed, row.long_context) {
-                    bucket_models[i] += c;
+struct BucketTotals {
+    actual_usd: f64,
+    used: BTreeMap<String, f64>,
+}
+
+impl BucketTotals {
+    fn add_rows(
+        &mut self,
+        rows: &[LedgerRow],
+        prices: &PriceTable,
+        query: &CompareQuery,
+    ) -> (f64, Vec<f64>) {
+        let mut bucket_actual = 0.0;
+        let mut bucket_models = vec![0.0; query.against.len()];
+        for row in rows {
+            let cost = row_cost(prices, row);
+            *self.used.entry(row.model.clone()).or_default() += cost;
+            if query.model.as_ref().is_none_or(|m| row.model == *m) {
+                self.actual_usd += cost;
+                bucket_actual += cost;
+                for (i, x) in query.against.iter().enumerate() {
+                    if let Some(c) = prices.cost_as(x, &row.tokens, row.speed, row.long_context) {
+                        bucket_models[i] += c;
+                    }
                 }
             }
         }
+        (bucket_actual, bucket_models)
     }
-    (bucket_actual, bucket_models)
 }
 
 fn compare_model(x: &str, priced: bool, usd: f64, actual_usd: f64) -> CompareModel {

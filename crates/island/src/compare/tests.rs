@@ -1,5 +1,5 @@
 use super::*;
-use crate::buckets::usage_buckets;
+use crate::buckets::{BucketScope, usage_buckets};
 use crate::usage::usage_report;
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use magic_island_domain::period::{UsagePeriod, day_bounds};
@@ -336,6 +336,14 @@ fn actual_equals_usage_report_across_periods() {
             row(SONNET, usage(2_000_000, 0, 0, 0, 0), false, Speed::Standard),
         ],
     );
+    let scope = BucketScope {
+        sessions: Vec::new(),
+        ledger: &ledger,
+        prices: &prices,
+        memory,
+        now,
+        tz: &tz(0),
+    };
     for period in [UsagePeriod::Days7, UsagePeriod::Days30] {
         let usage = usage_report(
             std::iter::empty(),
@@ -347,7 +355,7 @@ fn actual_equals_usage_report_across_periods() {
             &tz(0),
         );
         let all = compare_report(
-            usage_buckets(period, &[], &ledger, &prices, memory, now, &tz(0)),
+            usage_buckets(&scope, period),
             &prices,
             &query(period, None, &[]),
             &[],
@@ -360,7 +368,7 @@ fn actual_equals_usage_report_across_periods() {
             usage.usd
         );
         let opus = compare_report(
-            usage_buckets(period, &[], &ledger, &prices, memory, now, &tz(0)),
+            usage_buckets(&scope, period),
             &prices,
             &query(period, Some(OPUS), &[]),
             &[],
@@ -392,16 +400,16 @@ fn actual_equals_usage_report_across_periods() {
         now,
         &tz(0),
     );
+    let hour_scope = BucketScope {
+        sessions,
+        ledger: &empty,
+        prices: &prices,
+        memory,
+        now,
+        tz: &tz(0),
+    };
     let all = compare_report(
-        usage_buckets(
-            UsagePeriod::Hours24,
-            &sessions,
-            &empty,
-            &prices,
-            memory,
-            now,
-            &tz(0),
-        ),
+        usage_buckets(&hour_scope, UsagePeriod::Hours24),
         &prices,
         &query(UsagePeriod::Hours24, None, &[]),
         &[],
