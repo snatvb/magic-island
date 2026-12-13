@@ -132,11 +132,11 @@ impl UsagePanel {
                 for_search.refresh_breakdown(&window);
             }
         });
-        let for_agent = Rc::clone(self);
-        state(window).on_breakdown_agent_chosen(move |index| {
-            if let Some(window) = for_agent.window() {
-                state(&window).set_breakdown_agent_index(index);
-                for_agent.refresh_breakdown(&window);
+        let for_harness = Rc::clone(self);
+        state(window).on_breakdown_harness_chosen(move |index| {
+            if let Some(window) = for_harness.window() {
+                state(&window).set_breakdown_harness_index(index);
+                for_harness.refresh_breakdown(&window);
             }
         });
         let for_hover = Rc::clone(self);

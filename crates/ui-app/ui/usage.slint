@@ -408,38 +408,38 @@ export component UsagePage inherits Rectangle {
                                 }
                             }
                             Text {
-                                text: "Provider:";
+                                text: "Harness:";
                                 color: Theme.secondary;
                                 font-size: 12px;
                                 vertical-alignment: center;
                             }
-                            agent-sel := Select {
+                            harness-sel := Select {
                                 width: 140px;
                                 popup-width: 160px;
                                 value-view << Text {
-                                    text: UsageState.breakdown-agent-index >= 0
-                                        && UsageState.breakdown-agent-index
-                                            < UsageState.breakdown-agents.length
-                                        ? UsageState.breakdown-agents[UsageState.breakdown-agent-index]
+                                    text: UsageState.breakdown-harness-index >= 0
+                                        && UsageState.breakdown-harness-index
+                                            < UsageState.breakdown-harnesses.length
+                                        ? UsageState.breakdown-harnesses[UsageState.breakdown-harness-index]
                                         : "";
                                     color: Theme.label;
                                     font-size: 13px;
                                     font-weight: 600;
                                     vertical-alignment: center;
                                 }
-                                agent-rows := SelectRows {
-                                    for g[i] in UsageState.breakdown-agents : SelectItem {
-                                        selected: i == UsageState.breakdown-agent-index;
+                                harness-rows := SelectRows {
+                                    for g[i] in UsageState.breakdown-harnesses : SelectItem {
+                                        selected: i == UsageState.breakdown-harness-index;
                                         clicked => {
-                                            UsageState.breakdown-agent-chosen(i);
-                                            agent-sel.close();
+                                            UsageState.breakdown-harness-chosen(i);
+                                            harness-sel.close();
                                         }
                                         Text {
                                             x: 8px;
                                             width: parent.width - 36px;
                                             height: parent.height;
                                             text: g;
-                                            color: i == UsageState.breakdown-agent-index
+                                            color: i == UsageState.breakdown-harness-index
                                                 ? Theme.label
                                                 : Theme.secondary;
                                             font-size: 13px;

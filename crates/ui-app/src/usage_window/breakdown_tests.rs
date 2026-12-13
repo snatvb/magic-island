@@ -117,14 +117,14 @@ fn report() -> UsageReport {
     }
 }
 
-fn window_with(choice: i32, agent_index: i32, search: &str) -> AppWindow {
+fn window_with(choice: i32, harness_index: i32, search: &str) -> AppWindow {
     magic_island_ui_kit::test_platform::install();
     let window = new_usage_window().expect("a window on the software platform");
     let report = report();
     let state = state(&window);
     state.set_requested_period(period_index(report.period));
     state.set_breakdown_choice(choice);
-    state.set_breakdown_agent_index(agent_index);
+    state.set_breakdown_harness_index(harness_index);
     state.set_breakdown_search(search.into());
     render(&window, &report);
     window
@@ -138,7 +138,7 @@ fn leading(window: &AppWindow) -> Vec<String> {
 }
 
 #[test]
-fn the_breakdown_filters_by_agent_and_search_in_both_modes() {
+fn the_breakdown_filters_by_harness_and_search_in_both_modes() {
     let cases: [(i32, i32, &str, Vec<&str>); 5] = [
         (0, 1, "", vec!["opus", "haiku"]),
         (0, 1, "op", vec!["opus"]),
@@ -146,18 +146,18 @@ fn the_breakdown_filters_by_agent_and_search_in_both_modes() {
         (1, 2, "", vec!["Nov 29", "Nov 28"]),
         (0, 1, "zzz", vec![]),
     ];
-    for (choice, agent, search, expected) in cases {
-        let window = window_with(choice, agent, search);
+    for (choice, harness, search, expected) in cases {
+        let window = window_with(choice, harness, search);
         assert_eq!(
             leading(&window),
             expected.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
-            "choice {choice} agent {agent} search {search:?}"
+            "choice {choice} harness {harness} search {search:?}"
         );
     }
 }
 
 #[test]
-fn a_day_row_shows_the_chosen_agents_own_amounts() {
+fn a_day_row_shows_the_chosen_harnesses_own_amounts() {
     let window = window_with(1, 1, "");
     let rows = state(&window).get_breakdown();
     let nov28 = rows.row_data(0).expect("the Nov 28 row");

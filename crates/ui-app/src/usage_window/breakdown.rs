@@ -10,29 +10,29 @@ const ALL: &str = "All";
 
 pub(super) struct BreakdownQuery<'a> {
     pub(super) search: &'a str,
-    pub(super) agent: Option<Provider>,
+    pub(super) harness: Option<Provider>,
 }
 
 pub(super) fn show(window: &AppWindow, report: &UsageReport) {
-    let agents = agent_options(report);
+    let harnesses = harness_options(report);
     let index = state(window)
-        .get_breakdown_agent_index()
-        .clamp(0, agents.len() as i32);
-    state(window).set_breakdown_agent_index(index);
+        .get_breakdown_harness_index()
+        .clamp(0, harnesses.len() as i32);
+    state(window).set_breakdown_harness_index(index);
     let mut options = vec![SharedString::from(ALL)];
     options.extend(
-        agents
+        harnesses
             .iter()
             .map(|provider| SharedString::from(provider.name())),
     );
-    state(window).set_breakdown_agents(model(options));
-    let agent = (index > 0).then(|| agents[index as usize - 1]);
+    state(window).set_breakdown_harnesses(model(options));
+    let harness = (index > 0).then(|| harnesses[index as usize - 1]);
     let search = state(window).get_breakdown_search();
     let by_model = state(window).get_breakdown_choice() == 0;
     let tokens = state(window).get_tab() == 1;
     let query = BreakdownQuery {
         search: search.as_str(),
-        agent,
+        harness,
     };
     let rows = breakdown_rows(report, by_model, tokens, &query);
     let had_rows = if by_model {
@@ -40,12 +40,13 @@ pub(super) fn show(window: &AppWindow, report: &UsageReport) {
     } else {
         !report.breakdown.is_empty()
     };
-    let empty = rows.is_empty() && had_rows && (!query.search.is_empty() || query.agent.is_some());
+    let empty =
+        rows.is_empty() && had_rows && (!query.search.is_empty() || query.harness.is_some());
     state(window).set_breakdown_empty(empty);
     state(window).set_breakdown(model(rows));
 }
 
-fn agent_options(report: &UsageReport) -> Vec<Provider> {
+fn harness_options(report: &UsageReport) -> Vec<Provider> {
     report
         .providers
         .iter()
@@ -76,7 +77,11 @@ fn model_rows(
     report
         .models
         .iter()
-        .filter(|share| query.agent.is_none_or(|agent| share.provider == agent))
+        .filter(|share| {
+            query
+                .harness
+                .is_none_or(|harness| share.provider == harness)
+        })
         .filter(|share| needle.is_empty() || share.label.to_lowercase().contains(needle))
         .map(|share| {
             let money = usd(share.usd);
@@ -112,9 +117,9 @@ fn day_rows(
             if !needle.is_empty() && !leading.to_lowercase().contains(needle) {
                 return None;
             }
-            let (day_usd, day_tokens) = match query.agent {
+            let (day_usd, day_tokens) = match query.harness {
                 None => (day.usd, day.processed_tokens),
-                Some(agent) => {
+                Some(harness) => {
                     let point = report
                         .points
                         .iter()
@@ -123,7 +128,7 @@ fn day_rows(
                         .providers
                         .as_ref()?
                         .iter()
-                        .find(|usage| usage.provider == agent)?;
+                        .find(|usage| usage.provider == harness)?;
                     (usage.usd, usage.processed_tokens)
                 }
             };
