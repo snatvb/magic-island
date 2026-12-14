@@ -7,7 +7,7 @@ pub use agents::limit_sources;
 use chrono::{Local, Utc};
 use magic_island_domain::period::memory_floor;
 use magic_island_ledger::Ledger;
-use magic_island_pricing::PriceTable;
+use magic_island_pricing::{PriceSettings, PriceTable};
 use magic_island_protocol::{Clock, SpeedWindowSwitches};
 use magic_island_settings::Settings;
 use magic_island_store::cli::Options;
@@ -21,7 +21,10 @@ pub fn source_from_options(
 ) -> Result<DataSource<Local>, String> {
     let specs = agents::agent_specs(options, settings)?;
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(settings.prices.clone());
+    prices.set_price_settings(PriceSettings {
+        prices: settings.prices.clone(),
+        groups: settings.model_groups.clone(),
+    });
     let clock = clock_from_options(options);
     let memory_since = memory_floor(
         clock() - chrono::TimeDelta::seconds(magic_island_ledger::LEDGER_GRACE_SECONDS),

@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
@@ -6,7 +5,7 @@ use magic_island_domain::compare::CompareQuery;
 use magic_island_domain::limits::LimitWindow;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
-use magic_island_pricing::PriceOverride;
+use magic_island_pricing::PriceSettings;
 
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
@@ -21,7 +20,7 @@ pub enum DataEvent {
         provider: Provider,
         windows: Vec<LimitWindow>,
     },
-    Prices(BTreeMap<String, PriceOverride>),
+    Prices(PriceSettings),
     ViewChanged,
     UsageRequested(UsagePeriod),
     CompareRequested(CompareQuery),

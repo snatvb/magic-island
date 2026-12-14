@@ -12,7 +12,7 @@ use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
 use magic_island_island::compare::CompareReport;
 use magic_island_island::usage::UsageReport;
-use magic_island_pricing::PriceOverride;
+use magic_island_pricing::PriceSettings;
 use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow};
 
 use super::*;
@@ -80,9 +80,9 @@ fn remember_limits(latest: &mut BTreeMap<Provider, Vec<LimitWindow>>, event: &Da
     }
 }
 
-fn remember_prices(latest: &mut Option<BTreeMap<String, PriceOverride>>, event: &DataEvent) {
-    if let DataEvent::Prices(overrides) = event {
-        *latest = Some(overrides.clone());
+fn remember_prices(latest: &mut Option<PriceSettings>, event: &DataEvent) {
+    if let DataEvent::Prices(settings) = event {
+        *latest = Some(settings.clone());
     }
 }
 
@@ -405,7 +405,7 @@ pub fn run_loop<Tz, M, S, U, C>(
         let deadline = time.now() + timings.batch;
         let mut changes = Changes::default();
         let mut latest_limits = BTreeMap::new();
-        let mut latest_prices: Option<BTreeMap<String, PriceOverride>> = None;
+        let mut latest_prices: Option<PriceSettings> = None;
         let mut usage_request: Option<UsagePeriod> = None;
         let mut compare_request: Option<CompareQuery> = None;
         remember_change(&mut changes, &first);
@@ -438,8 +438,8 @@ pub fn run_loop<Tz, M, S, U, C>(
         for (provider, windows) in latest_limits {
             source.set_limits(provider, windows);
         }
-        if let Some(overrides) = latest_prices {
-            source.set_price_overrides(overrides);
+        if let Some(settings) = latest_prices {
+            source.set_price_settings(settings);
             source.start_ledger_backfill(time.now());
         }
         let landing = land_backfill(&mut source, &backfill_rx, time.now());

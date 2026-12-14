@@ -4,7 +4,7 @@ use crate::tests::claude_specs;
 use magic_island_domain::period::day_bounds;
 use magic_island_domain::period::memory_floor;
 use magic_island_domain::session::Provider;
-use magic_island_pricing::{ModelPrice, PriceOverride};
+use magic_island_pricing::{ModelPrice, PriceOverride, PriceSettings};
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -227,20 +227,20 @@ fn a_changed_user_tier_recounts_the_stored_days_without_a_restart() {
     let now = utc(PROVISIONAL_NOW);
     let (_, clock) = movable_clock(now);
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(opus_price(None));
+    prices.set_price_settings(opus_price(None).into());
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::new(prices.tiers(), Vec::new()),
         memory_since: memory_floor(now, &Utc),
     });
-    source.set_price_overrides(opus_price(None));
+    source.set_price_settings(opus_price(None).into());
     source.cold_scan().expect("the scan succeeds");
     source.run_ledger_backfill_sync();
     let report = source.usage_report(UsagePeriod::Days30);
     assert!(within(report.usd, 1.0), "{}", report.usd);
     assert!(report.complete);
 
-    source.set_price_overrides(opus_price(Some((100_000, 3.0))));
+    source.set_price_settings(opus_price(Some((100_000, 3.0))).into());
     let report = source.usage_report(UsagePeriod::Days30);
     assert!(
         report.ledger.recounting,
@@ -257,6 +257,68 @@ fn a_changed_user_tier_recounts_the_stored_days_without_a_restart() {
     assert!(month.is_some_and(|usd| within(usd, 3.0)), "{month:?}");
 }
 
+fn group_price(tier: Option<(u64, f64)>) -> PriceSettings {
+    PriceSettings {
+        prices: BTreeMap::from([(
+            "local".to_string(),
+            ModelPrice {
+                input: 1.0,
+                long_context: tier.map(|(above, input)| {
+                    Box::new(magic_island_pricing::Tier {
+                        above_prompt_tokens: above,
+                        price: ModelPrice {
+                            input,
+                            ..ModelPrice::default()
+                        },
+                    })
+                }),
+                ..ModelPrice::default()
+            }
+            .into(),
+        )]),
+        groups: BTreeMap::from([("local".to_string(), vec![OLD_MODEL.to_string()])]),
+    }
+}
+
+#[test]
+fn a_changed_group_threshold_recounts_the_stored_days() {
+    let root = TempRoot::new("group-tier-recount");
+    root.write(
+        "p/far.jsonl",
+        &dated_session("2026-11-22", "msg_far"),
+        Some(epoch("2026-11-22T10:01:00Z")),
+    );
+    let now = utc(PROVISIONAL_NOW);
+    let (_, clock) = movable_clock(now);
+    let mut prices = PriceTable::embedded();
+    prices.set_price_settings(group_price(None));
+    let mut source = root.source(clock).with_ledger(LedgerConfig {
+        path: None,
+        ledger: Ledger::new(prices.tiers(), Vec::new()),
+        memory_since: memory_floor(now, &Utc),
+    });
+    source.set_price_settings(group_price(None));
+    source.cold_scan().expect("the scan succeeds");
+    source.run_ledger_backfill_sync();
+    let report = source.usage_report(UsagePeriod::Days30);
+    assert!(within(report.usd, 1.0), "{}", report.usd);
+    assert!(report.complete);
+
+    source.set_price_settings(group_price(Some((100_000, 3.0))));
+    let report = source.usage_report(UsagePeriod::Days30);
+    assert!(
+        report.ledger.recounting,
+        "the old days are a guess until recounted"
+    );
+    assert!(!report.complete);
+
+    source.run_ledger_backfill_sync();
+    let report = source.usage_report(UsagePeriod::Days30);
+    assert!(within(report.usd, 3.0), "{}", report.usd);
+    assert!(!report.ledger.recounting);
+    assert!(report.complete);
+}
+
 #[test]
 fn a_backfill_counted_under_the_old_tier_is_dropped_and_retried() {
     let root = TempRoot::new("tier-change-in-flight");
@@ -268,20 +330,20 @@ fn a_backfill_counted_under_the_old_tier_is_dropped_and_retried() {
     let now = utc(PROVISIONAL_NOW);
     let (_, clock) = movable_clock(now);
     let mut old_prices = PriceTable::embedded();
-    old_prices.set_overrides(opus_price(None));
+    old_prices.set_price_settings(opus_price(None).into());
     let mut source = root.source(clock).with_ledger(LedgerConfig {
         path: None,
         ledger: Ledger::new(old_prices.tiers(), Vec::new()),
         memory_since: memory_floor(now, &Utc),
     });
-    source.set_price_overrides(opus_price(None));
+    source.set_price_settings(opus_price(None).into());
     source.cold_scan().expect("the scan succeeds");
     let dates = source.sync_plan(now).expect("a ledger plan").backfill_dates;
     let generation = source.backfill_generation;
     let in_flight = collect_backfill_days(&claude_specs(&root.path), &old_prices, &Utc, &dates);
     source.backfill_running = true;
 
-    source.set_price_overrides(opus_price(Some((100_000, 3.0))));
+    source.set_price_settings(opus_price(Some((100_000, 3.0))).into());
     assert!(!land_backfill_days_from(&mut source, generation, in_flight));
     assert!(source.backfill_retry.is_none(), "the recount starts again");
 

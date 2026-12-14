@@ -25,6 +25,7 @@ use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
 use magic_island_island::{Collapsed, LimitRings};
 use magic_island_pricing::ModelPrice;
+use magic_island_pricing::PriceOverride;
 use magic_island_settings::Choice;
 use magic_island_settings::{
     ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, PERIOD, SpeedWindow,
@@ -1738,7 +1739,9 @@ fn a_prices_event_repries_a_session_model_in_the_snapshot() {
     let initial = next_snapshot(&snapshots, Duration::from_secs(2));
     assert!(within(initial.today_usd, 0.0), "{:?}", initial.today_usd);
 
-    events.send(DataEvent::Prices(qwen_price(1.0))).unwrap();
+    events
+        .send(DataEvent::Prices(qwen_price(1.0).into()))
+        .unwrap();
     time.run_for(Duration::from_millis(50));
 
     let repriced = next_snapshot(&snapshots, Duration::from_secs(2));
@@ -1757,8 +1760,12 @@ fn two_prices_events_in_one_window_keep_only_the_last() {
     let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(600, 10_000));
     next_snapshot(&snapshots, Duration::from_secs(2));
 
-    events.send(DataEvent::Prices(qwen_price(1.0))).unwrap();
-    events.send(DataEvent::Prices(qwen_price(2.0))).unwrap();
+    events
+        .send(DataEvent::Prices(qwen_price(1.0).into()))
+        .unwrap();
+    events
+        .send(DataEvent::Prices(qwen_price(2.0).into()))
+        .unwrap();
     time.run_for(Duration::from_millis(600));
 
     let batched = next_snapshot(&snapshots, Duration::from_secs(2));
@@ -2508,7 +2515,7 @@ fn an_own_price_never_moves_a_row_whose_answers_are_outside_the_period() {
         "the row holds the seven-day money only; the answer from before the window is not in it"
     );
 
-    source.set_price_overrides(qwen_price(1.0));
+    source.set_price_settings(qwen_price(1.0).into());
 
     assert!(
         within(k5d_row_cost(&source), 0.0),
