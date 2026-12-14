@@ -230,6 +230,48 @@ fn same_group_moves_a_member_price_under_the_group_name() {
 }
 
 #[test]
+fn same_group_moves_a_grouped_member_price_under_the_group_name() {
+    let scratch = Scratch::new("group-move-grouped");
+    let path = scratch.file(&format!(
+        "session_filters = []\n[model_groups]\nlocal = [\"qwen3:32b-q4_k_m\"]\n{BASE_OWN}\n[prices.\"qwen3:32b-q4_k_m\"]\nsame_as = \"base\"\n"
+    ));
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m", "base"]);
+    panel.rebuild();
+    panel.choose_source(
+        row_of(&panel, "qwen3:32b-q4_k_m") as i32,
+        PriceSource::SameGroup,
+    );
+    panel.autosave();
+    let rows = panel.rows.borrow();
+    assert!(
+        rows.iter().all(|row| row.model != "qwen3:32b-q4_k_m"),
+        "the grouped member must fold into the group"
+    );
+    let group = rows
+        .iter()
+        .find(|row| row.model == "local")
+        .expect("the group row must appear");
+    assert!(
+        group.builtin.starts_with("Same as base"),
+        "the group row must be priced by the link, got {:?}",
+        group.builtin
+    );
+    drop(rows);
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        back.prices.get("local"),
+        Some(&PriceOverride::Linked {
+            model: "base".to_string()
+        }),
+        "the price must move under the group name"
+    );
+    assert!(
+        !back.prices.contains_key("qwen3:32b-q4_k_m"),
+        "the member's old key must go with the move"
+    );
+}
+
+#[test]
 fn a_grouped_row_without_a_price_writes_nothing() {
     let scratch = Scratch::new("group-noprice");
     let path = scratch.file("session_filters = []\n[model_groups]\nlocal = [\"a\"]\n");

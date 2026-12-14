@@ -36,19 +36,26 @@ impl SettingsPanel {
         let Some(model) = self.rows.borrow().get(index).map(|row| row.model.clone()) else {
             return;
         };
-        if self
+        let existing = self
             .settings
             .borrow()
             .model_groups
-            .values()
-            .any(|members| members.contains(&model))
-        {
+            .iter()
+            .find(|(_, members)| members.contains(&model))
+            .map(|(name, _)| name.clone());
+        let Some(name) = existing else {
+            let name = new_group_name(&model);
+            let mut groups = self.settings.borrow().model_groups.clone();
+            groups.entry(name.clone()).or_default().push(model.clone());
+            self.move_price_key(&model, &name);
+            self.save_groups(groups);
+            return;
+        };
+        if !self.built_from.borrow().contains_key(&model) {
             return;
         }
-        let name = new_group_name(&model);
-        let mut groups = self.settings.borrow().model_groups.clone();
-        groups.entry(name.clone()).or_default().push(model.clone());
         self.move_price_key(&model, &name);
+        let groups = self.settings.borrow().model_groups.clone();
         self.save_groups(groups);
     }
 
