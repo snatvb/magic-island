@@ -63,19 +63,24 @@ pub(super) fn build_group_row(
     }
 }
 
+pub(super) fn member_count_tag(name: &str, count: usize) -> String {
+    let members = if count == 1 { "member" } else { "members" };
+    format!("{name} · {count} {members}")
+}
+
 pub(super) fn group_options(row: &PriceRow, resolving: &PriceTable) -> (Vec<String>, usize) {
     if matches!(row.source, Source::Grouped) {
         let options: Vec<String> = resolving
             .group_names()
             .filter(|name| *name != row.model)
-            .map(|name| format!("{name} · {} members", resolving.group_members(name).count()))
+            .map(|name| member_count_tag(name, resolving.group_members(name).count()))
             .chain(row.member_options.iter().cloned())
             .collect();
         return (options, usize::MAX);
     }
     let names: Vec<String> = resolving
         .group_names()
-        .map(|name| format!("{name} · {} members", resolving.group_members(name).count()))
+        .map(|name| member_count_tag(name, resolving.group_members(name).count()))
         .collect();
     let selected = names
         .iter()

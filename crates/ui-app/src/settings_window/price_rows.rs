@@ -11,7 +11,7 @@ use super::price_format::{
     PRICED_BY_AGENT, builtin_text, linked_text, origin_text, own_price_text, price_texts,
     target_line, tier_texts, untiered_texts,
 };
-use super::price_groups::{build_group_row, folded_members, group_options};
+use super::price_groups::{build_group_row, folded_members, group_options, member_count_tag};
 use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
 
 const NO_PRICE: &str = "—";
@@ -376,10 +376,7 @@ fn tag_and_tone(row: &PriceRow, broken: bool, table: &PriceTable) -> (String, Ta
             (format!("= {target}"), tone)
         }
         Source::Custom { .. } => ("custom".to_string(), TagTone::Own),
-        Source::Grouped => (
-            format!("group · {} members", row.members.len()),
-            TagTone::Own,
-        ),
+        Source::Grouped => (member_count_tag("group", row.members.len()), TagTone::Own),
         Source::BuiltIn => {
             if row.priced_by_agent {
                 return ("agent".to_string(), TagTone::Plain);

@@ -82,8 +82,39 @@ fn the_dropdown_of_a_group_row_lists_other_groups_and_candidates() {
     let mut resolving = table.clone();
     resolving.set_price_settings(settings);
     let view = row_view(group_row, "", false, &table, &resolving);
-    assert_eq!(dropdown_options(&view), ["y · 1 members", "b", "c"]);
+    assert_eq!(dropdown_options(&view), ["y · 1 member", "b", "c"]);
     assert_eq!(view.group_selected, usize::MAX as i32);
+}
+
+#[test]
+fn the_group_tag_agrees_with_the_member_count() {
+    let table = PriceTable::embedded();
+    for members in [vec!["a"], vec!["a", "b", "c"]] {
+        let settings = group_settings(&members);
+        let rows = price_rows(&seen(&members), &settings, &table, &BTreeSet::new());
+        let group = rows.iter().find(|row| row.model == "local").unwrap();
+        let mut resolving = table.clone();
+        resolving.set_price_settings(settings);
+        let view = row_view(group, "", false, &table, &resolving);
+        let expected = if members.len() == 1 {
+            "group · 1 member"
+        } else {
+            "group · 3 members"
+        };
+        assert_eq!(view.tag, expected, "{members:?}");
+    }
+}
+
+#[test]
+fn the_same_model_dropdown_of_a_one_member_group_says_member() {
+    let table = PriceTable::embedded();
+    let settings = group_settings(&["a"]);
+    let rows = price_rows(&seen(&["a", "b"]), &settings, &table, &BTreeSet::new());
+    let model_row = rows.iter().find(|row| row.model == "b").unwrap();
+    let mut resolving = table.clone();
+    resolving.set_price_settings(settings);
+    let view = row_view(model_row, "", false, &table, &resolving);
+    assert_eq!(dropdown_options(&view), ["local · 1 member", "New group…"]);
 }
 
 #[test]
