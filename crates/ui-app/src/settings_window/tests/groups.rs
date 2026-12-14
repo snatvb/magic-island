@@ -201,11 +201,15 @@ fn same_group_moves_a_member_price_under_the_group_name() {
         let (panel, _events) =
             started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m", "base"]);
         panel.rebuild();
-        panel.choose_source(
-            row_of(&panel, "qwen3:32b-q4_k_m") as i32,
-            PriceSource::SameGroup,
-        );
+        let member = row_of(&panel, "qwen3:32b-q4_k_m") as i32;
+        panel.row_clicked(member);
+        panel.choose_source(member, PriceSource::SameGroup);
         panel.autosave();
+        assert_eq!(
+            panel.open.borrow().as_deref(),
+            Some("qwen3-32b"),
+            "the open row must follow the member into the group: {entry}"
+        );
         let rows = panel.rows.borrow();
         assert!(
             rows.iter().all(|row| row.model != "qwen3:32b-q4_k_m"),

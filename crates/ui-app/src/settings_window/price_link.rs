@@ -50,6 +50,7 @@ impl SettingsPanel {
             }
         };
         self.hand_price_to_group(&model, &name);
+        self.follow_open(&model, &name);
         self.save_groups(groups);
     }
 
@@ -59,6 +60,13 @@ impl SettingsPanel {
             self.drop_price_key(member);
         } else {
             self.move_price_key(member, group);
+        }
+    }
+
+    fn follow_open(&self, from: &str, to: &str) {
+        let mut open = self.open.borrow_mut();
+        if open.as_deref() == Some(from) {
+            *open = Some(to.to_string());
         }
     }
 
