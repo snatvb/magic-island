@@ -5,6 +5,7 @@ use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use crate::buckets::Buckets;
 use magic_island_ledger::{LedgerRow, row_cost};
 use magic_island_pricing::PriceTable;
+use magic_island_pricing::model_name::model_label;
 
 pub use magic_island_domain::compare::CompareQuery;
 
@@ -13,6 +14,7 @@ pub struct CompareModel {
     pub model: String,
     pub usd: Option<f64>,
     pub diff_percent: Option<i64>,
+    pub variants: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,7 +92,15 @@ pub fn compare_report<Tz: TimeZone>(
             .against
             .iter()
             .enumerate()
-            .map(|(i, x)| compare_model(x, priced[i], running_models[i], actual_usd))
+            .map(|(i, x)| {
+                compare_model(
+                    x,
+                    priced[i],
+                    running_models[i],
+                    actual_usd,
+                    variants_of(prices, x),
+                )
+            })
             .collect(),
         cumulative,
     }
@@ -101,7 +111,8 @@ fn used_totals(buckets: &Buckets, prices: &PriceTable) -> BTreeMap<String, f64> 
     for (_, rows) in buckets {
         if let Some(rows) = rows {
             for row in rows {
-                *totals.entry(row.model.clone()).or_default() += row_cost(prices, row);
+                *totals.entry(model_label(prices, &row.model)).or_default() +=
+                    row_cost(prices, row);
             }
         }
     }
@@ -114,7 +125,8 @@ pub fn used_recently(buckets: &Buckets, prices: &PriceTable) -> Vec<String> {
         if let Some(rows) = rows {
             for row in rows {
                 if row.tokens.processed_tokens() > 0 {
-                    *totals.entry(row.model.clone()).or_default() += row_cost(prices, row);
+                    *totals.entry(model_label(prices, &row.model)).or_default() +=
+                        row_cost(prices, row);
                 }
             }
         }
@@ -141,7 +153,11 @@ impl BucketTotals {
         let mut bucket_models = vec![0.0; query.against.len()];
         for row in rows {
             let cost = row_cost(prices, row);
-            if self.model.as_ref().is_none_or(|m| row.model == *m) {
+            if self
+                .model
+                .as_ref()
+                .is_none_or(|m| model_label(prices, &row.model) == *m)
+            {
                 self.actual_usd += cost;
                 bucket_actual += cost;
                 for (i, x) in query.against.iter().enumerate() {
@@ -155,7 +171,13 @@ impl BucketTotals {
     }
 }
 
-fn compare_model(x: &str, priced: bool, usd: f64, actual: Option<f64>) -> CompareModel {
+fn compare_model(
+    x: &str,
+    priced: bool,
+    usd: f64,
+    actual: Option<f64>,
+    variants: usize,
+) -> CompareModel {
     let usd = priced.then_some(usd);
     let diff_percent = match (usd, actual) {
         (Some(usd), Some(actual)) if actual > 0.0 => {
@@ -167,7 +189,12 @@ fn compare_model(x: &str, priced: bool, usd: f64, actual: Option<f64>) -> Compar
         model: x.to_string(),
         usd,
         diff_percent,
+        variants,
     }
+}
+
+fn variants_of(prices: &PriceTable, name: &str) -> usize {
+    prices.group_members(name).count().max(1)
 }
 
 fn ordered_by_cost(totals: BTreeMap<String, f64>) -> Vec<(String, f64)> {

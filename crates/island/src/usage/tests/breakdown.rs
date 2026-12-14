@@ -6,7 +6,7 @@ fn input_row(provider: Provider, model: &str) -> LedgerRow {
 }
 
 #[test]
-fn the_model_breakdown_keeps_full_ids_apart_per_agent() {
+fn the_model_breakdown_labels_by_family_per_agent() {
     let report = stored_report(
         &flat_prices(),
         vec![
@@ -26,8 +26,7 @@ fn the_model_breakdown_keeps_full_ids_apart_per_agent() {
     assert_eq!(
         rows,
         [
-            (Provider::Claude, "claude-opus-5"),
-            (Provider::Claude, OPUS),
+            (Provider::Claude, "opus"),
             (Provider::Claude, QWEN),
             (Provider::OpenCode, QWEN),
         ]
@@ -86,7 +85,7 @@ fn models_and_providers_order_by_money_and_their_shares_add_up_to_a_hundred_perc
         .iter()
         .map(|share| share.label.as_str())
         .collect();
-    assert_eq!(labels, [OPUS, HAIKU, "gateway/qwen3.8-flash-next", SONNET]);
+    assert_eq!(labels, ["opus", "haiku", "qwen3.8-flash-next", "sonnet"]);
     assert!(
         report
             .models
@@ -169,4 +168,23 @@ fn the_day_labels_of_a_report_are_written_in_the_zone_of_its_buckets() {
         newest.start_local,
         naive(2026, 12, 4).and_hms_opt(0, 0, 0).expect("midnight")
     );
+}
+
+#[test]
+fn a_group_member_is_not_zero_in_the_breakdown() {
+    let mut prices = flat_prices();
+    prices.set_price_settings(PriceSettings {
+        prices: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            ModelPrice {
+                input: 2.0,
+                ..ModelPrice::default()
+            }
+            .into(),
+        )]),
+        groups: std::collections::BTreeMap::from([("local".to_string(), vec![OPUS.to_string()])]),
+    });
+    let report = stored_report(&prices, vec![input_row(Provider::Claude, OPUS)]);
+    assert!(within(report.usd, 0.002), "{}", report.usd);
+    assert_eq!(report.models[0].label, "local");
 }

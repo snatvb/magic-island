@@ -3,12 +3,15 @@ use magic_island_pricing::PriceOverride;
 
 fn linked_sonnet(target: &str) -> PriceTable {
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(BTreeMap::from([(
-        SONNET.to_string(),
-        PriceOverride::Linked {
-            model: target.to_string(),
-        },
-    )]));
+    prices.set_price_settings(
+        BTreeMap::from([(
+            SONNET.to_string(),
+            PriceOverride::Linked {
+                model: target.to_string(),
+            },
+        )])
+        .into(),
+    );
     prices
 }
 
@@ -64,12 +67,15 @@ fn tiered_report(model: &str, prices: &PriceTable) -> (f64, f64, f64) {
 #[test]
 fn a_link_to_a_tiered_model_below_its_tier_breaks_down_like_the_target() {
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(BTreeMap::from([(
-        "local/qwen".to_string(),
-        PriceOverride::Linked {
-            model: HAIKU.to_string(),
-        },
-    )]));
+    prices.set_price_settings(
+        BTreeMap::from([(
+            "local/qwen".to_string(),
+            PriceOverride::Linked {
+                model: HAIKU.to_string(),
+            },
+        )])
+        .into(),
+    );
     let target = tiered_report(HAIKU, &prices);
     let linked = tiered_report("local/qwen", &prices);
     assert!(within(linked.0, target.0), "usd {linked:?} vs {target:?}");

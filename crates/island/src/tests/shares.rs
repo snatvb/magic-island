@@ -8,7 +8,7 @@ use magic_island_domain::session::script::reported_events;
 use magic_island_domain::session::script::{Reply, Script, Step};
 use magic_island_domain::session::{Lane, SessionEvent, SessionTotals};
 use magic_island_pricing::CacheReads;
-use magic_island_pricing::{Speed, TokenUsage};
+use magic_island_pricing::{ModelPrice, PriceSettings, Speed, TokenUsage};
 use magic_island_settings::SpeedWindows;
 
 #[test]
@@ -358,4 +358,88 @@ fn token_shares_keep_a_zero_money_unpriced_model() {
     assert_eq!(snapshot.week_models[1].tokens, dollars(1));
     assert_eq!(labels(&snapshot.week_agents), ["Claude"]);
     assert_eq!(snapshot.week_agents[0].tokens, dollars(3));
+}
+
+fn grouped_prices() -> PriceTable {
+    let mut prices = share_prices();
+    prices.set_price_settings(PriceSettings {
+        prices: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            ModelPrice {
+                input: 1.0,
+                ..ModelPrice::default()
+            }
+            .into(),
+        )]),
+        groups: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            vec![OPUS.to_string(), "claude-sonnet-5-5".to_string()],
+        )]),
+    });
+    prices
+}
+
+fn mixed_group_session() -> Session {
+    let mut session = Session::new(Provider::Claude, "mixed".to_string());
+    let mut script = Script::default();
+    push(
+        &mut session,
+        &mut script,
+        [
+            Step::Prompt {
+                at: utc("2026-12-02T09:59:00Z"),
+            },
+            assistant(utc("2026-12-02T10:00:00Z"), "msg_1", OPUS, true, dollars(1)),
+            Step::Prompt {
+                at: utc("2026-12-01T09:59:00Z"),
+            },
+            assistant(
+                utc("2026-12-01T10:00:00Z"),
+                "msg_2",
+                "claude-sonnet-5-5",
+                true,
+                dollars(1),
+            ),
+        ],
+    );
+    session
+}
+
+fn group_snapshot(session: &Session, now: &str, period: Period) -> crate::IslandSnapshot {
+    let prices = grouped_prices();
+    build_snapshot(
+        [session],
+        SnapshotInput {
+            links: &[],
+            prices: &prices,
+            limits: SnapshotLimits::default(),
+            now: utc(now),
+            tz: &tz(0),
+            windows: SpeedWindows::default(),
+            period,
+            ledger: None,
+            memory: Memory {
+                since: DateTime::<Utc>::MIN_UTC,
+                whole: true,
+            },
+            cache_reads: CacheReads::default(),
+        },
+    )
+}
+
+#[test]
+fn group_members_merge_into_one_share_sector() {
+    let session = mixed_group_session();
+    let snapshot = group_snapshot(&session, "2026-12-02T12:00:00Z", Period::default());
+    assert_eq!(labels(&snapshot.week_models), ["local"]);
+    assert!(within(share_sum(&snapshot.week_models), 2.0));
+    assert_eq!(token_sum(&snapshot.week_models), dollars(2));
+}
+
+#[test]
+fn group_members_merge_into_one_month_sector() {
+    let session = mixed_group_session();
+    let snapshot = group_snapshot(&session, "2026-12-02T12:00:00Z", Period::Days30);
+    assert_eq!(labels(&snapshot.month_models), ["local"]);
+    assert!(within(share_sum(&snapshot.month_models), 2.0));
 }

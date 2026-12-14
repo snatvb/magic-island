@@ -201,6 +201,44 @@ fn shrink_to_fit_of_a_session_without_answers_keeps_it_empty() {
 }
 
 #[test]
+fn group_members_merge_into_one_name_and_the_sum_is_preserved() {
+    let mut prices = PriceTable::embedded();
+    prices.set_price_settings(magic_island_pricing::PriceSettings {
+        prices: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            magic_island_pricing::ModelPrice {
+                input: 1.0,
+                ..Default::default()
+            }
+            .into(),
+        )]),
+        groups: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            vec![OPUS.to_string(), "claude-sonnet-5-5".to_string()],
+        )]),
+    });
+    let mut session = new_session();
+    for (n, model) in [(0, OPUS), (1, "claude-sonnet-5-5")] {
+        session.apply_event(SessionEvent::Answer(AnswerRecord {
+            lane: Lane::Main,
+            key: format!("m{n}"),
+            at: at(10, 0, n),
+            model: model.to_string(),
+            speed: Speed::Standard,
+            usage: usage(1_000_000, 0),
+            reported_cost: None,
+            started: Some(at(10, 0, n)),
+            completed: Some(at(10, 0, n)),
+        }));
+    }
+    let shares = session.cost_by_model_between(&prices, at(9, 0, 0), at(11, 0, 0));
+    assert_eq!(shares.len(), 1, "{shares:?}");
+    assert_eq!(shares[0].0, "local");
+    assert!(within(shares[0].1, 2.0), "{:?}", shares[0]);
+    assert!(within(shares[0].1, session.cost_total(&prices)));
+}
+
+#[test]
 fn five_pushes_leave_spare_answer_slots_before_the_shrink() {
     let mut session = new_session();
     for n in 0..5u32 {

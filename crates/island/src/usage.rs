@@ -7,6 +7,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::Memory;
 use magic_island_ledger::{Ledger, LedgerProgress, LedgerRow, row_cost};
+use magic_island_pricing::model_name::model_label;
 use magic_island_pricing::{PriceTable, TokenUsage};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -115,7 +116,7 @@ impl Totals {
             provider.1 += tokens;
             let model = self
                 .models
-                .entry((row.provider, row.model.clone()))
+                .entry((row.provider, model_label(prices, &row.model)))
                 .or_default();
             model.0 += usd;
             model.1 += tokens;

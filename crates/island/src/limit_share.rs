@@ -207,6 +207,10 @@ pub(super) fn plain_cost(prices: &PriceTable, answer: &Answer<'_>) -> f64 {
 }
 
 fn limit_weight(prices: &PriceTable, model: &str) -> Option<&'static LimitWeight> {
+    let model = prices.group_of(model).unwrap_or(model);
     let family = prices.family_of(model)?;
     LIMIT_WEIGHTS.iter().find(|weight| weight.family == family)
 }
+
+#[cfg(test)]
+mod critic_probe;

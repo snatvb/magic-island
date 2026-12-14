@@ -175,3 +175,26 @@ fn a_day_with_session_tables_survives_the_saved_json() {
 fn a_ledger_from_before_the_session_rows_is_refused() {
     assert!(Ledger::from_json(V2_LEDGER).is_err());
 }
+
+#[test]
+fn a_group_member_session_is_labelled_with_the_group_name() {
+    let mut prices = PriceTable::embedded();
+    prices.set_price_settings(magic_island_pricing::PriceSettings {
+        groups: std::collections::BTreeMap::from([("local".to_string(), vec![OPUS.to_string()])]),
+        ..Default::default()
+    });
+    let mut session = Session::new(Provider::Claude, "s".to_string());
+    let mut script = Script::default();
+    claude(
+        &mut session,
+        &mut script,
+        utc("2026-11-30T10:00:00Z"),
+        "msg",
+        OPUS,
+        Speed::Standard,
+        usage(1_000, 0),
+    );
+    let (start, end) = day_bounds(naive(2026, 11, 30), &tz(0));
+    let day = summarize_day(std::slice::from_ref(&session).iter(), &prices, start, end);
+    assert_eq!(day.sessions[0].model.as_deref(), Some("local"));
+}

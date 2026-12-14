@@ -865,9 +865,9 @@ fn cost_by_model_between_groups_the_window_money_by_model() {
     );
     let by_model = session.cost_by_model_between(&prices, at(10, 0, 0), at(12, 0, 0));
     assert_eq!(by_model.len(), 2, "{by_model:?}");
-    assert_eq!(by_model[0].0, OPUS);
+    assert_eq!(by_model[0].0, "opus");
     assert!(within(by_model[0].1, 4.0), "{:?}", by_model[0]);
-    assert_eq!(by_model[1].0, "claude-sonnet-5-5");
+    assert_eq!(by_model[1].0, "sonnet");
     assert!(within(by_model[1].1, 2.0), "{:?}", by_model[1]);
 }
 

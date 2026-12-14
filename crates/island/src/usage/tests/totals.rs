@@ -3,18 +3,21 @@ use super::*;
 #[test]
 fn cost_by_type_adds_up_to_the_total_in_every_pricing_case() {
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(BTreeMap::from([(
-        QWEN.to_string(),
-        ModelPrice {
-            input: 1.0,
-            output: 2.0,
-            cache_read: Some(0.25),
-            cache_write_5m: Some(0.5),
-            cache_write_1h: Some(1.0),
-            long_context: None,
-        }
+    prices.set_price_settings(
+        BTreeMap::from([(
+            QWEN.to_string(),
+            ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                cache_read: Some(0.25),
+                cache_write_5m: Some(0.5),
+                cache_write_1h: Some(1.0),
+                long_context: None,
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     let mut ledger = empty_ledger(&prices);
     store_empty_days(&mut ledger, naive(2026, 11, 26), naive(2026, 11, 30));
     stored_day(
@@ -153,7 +156,7 @@ fn every_token_total_counts_processed_tokens_with_cache_reads() {
         .iter()
         .map(|share| (share.label.as_str(), share.processed_tokens))
         .collect();
-    assert!(models.contains(&(OPUS, claude)), "{models:?}");
+    assert!(models.contains(&("opus", claude)), "{models:?}");
     assert!(models.contains(&("glm-x", opencode)), "{models:?}");
     let stored_day: Vec<u64> = report
         .breakdown

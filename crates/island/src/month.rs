@@ -11,7 +11,7 @@ use magic_island_ledger::{
 };
 use magic_island_pricing::CacheReads;
 use magic_island_pricing::PriceTable;
-use magic_island_pricing::model_name::short_model;
+use magic_island_pricing::model_name::model_label;
 
 use super::limit_share::{LimitShares, Weigher};
 use super::rows::{Candidate, RowSpend, cold_candidate};
@@ -124,7 +124,7 @@ impl Tally {
         spend.tokens += tokens;
         add_share(
             &mut self.models,
-            short_model(prices, &row.model),
+            model_label(prices, &row.model),
             usd,
             tokens,
         );

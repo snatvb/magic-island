@@ -7,7 +7,7 @@ use magic_island_domain::period::PeriodWindow;
 use magic_island_domain::session::{AnswerSpeed, Provider, Session, SubagentRunning};
 use magic_island_ledger::LedgerSession;
 use magic_island_pricing::CacheReads;
-use magic_island_pricing::model_name::short_model;
+use magic_island_pricing::model_name::model_label;
 use magic_island_pricing::{PriceTable, TokenUsage};
 use magic_island_settings::SpeedWindow;
 
@@ -163,7 +163,7 @@ pub(super) fn thread_candidate(
             name: root.name(),
             model: root
                 .model()
-                .map_or_else(String::new, |model| short_model(prices, model)),
+                .map_or_else(String::new, |model| model_label(prices, model)),
             cost_usd: spend.usd,
             tokens: spend.tokens,
             tokens_per_second: running_since.and(thread_speed.tokens_per_second()),
@@ -226,7 +226,7 @@ fn subagent_row(
         name: subagent.name,
         model: subagent
             .model
-            .map_or_else(String::new, |model| short_model(context.prices, model)),
+            .map_or_else(String::new, |model| model_label(context.prices, model)),
         cost_usd: member.subagent_cost(subagent.agent, context.prices),
         tokens: usage_tokens(member.subagent_usages(subagent.agent), context.cache_reads),
         tokens_per_second: member
@@ -254,7 +254,7 @@ fn sub_session_row(
         name: sub_session.name,
         model: sub_session
             .model
-            .map_or_else(String::new, |model| short_model(context.prices, model)),
+            .map_or_else(String::new, |model| model_label(context.prices, model)),
         cost_usd: member.sub_session_cost(sub_session.agent),
         tokens: usage_tokens(
             member.sub_session_usages(sub_session.agent),
@@ -275,7 +275,7 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
         name: member.name(),
         model: member
             .model()
-            .map_or_else(String::new, |model| short_model(context.prices, model)),
+            .map_or_else(String::new, |model| model_label(context.prices, model)),
         cost_usd: member.cost_total(context.prices),
         tokens: usage_tokens(member.usages(), context.cache_reads),
         tokens_per_second: running_speed(member, context.now, context.speed),

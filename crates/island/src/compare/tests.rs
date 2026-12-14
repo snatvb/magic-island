@@ -6,7 +6,7 @@ use magic_island_domain::period::{UsagePeriod, day_bounds};
 use magic_island_domain::session::script::{Reply, Script, Step};
 use magic_island_domain::session::{Lane, Provider, Session};
 use magic_island_ledger::{Ledger, LedgerDay, LedgerRow, Memory};
-use magic_island_pricing::{ModelPrice, PriceTable, Speed, TokenUsage};
+use magic_island_pricing::{ModelPrice, PriceSettings, PriceTable, Speed, TokenUsage};
 
 const OPUS: &str = "claude-opus-5-5";
 const SONNET: &str = "claude-sonnet-5-5";
@@ -185,21 +185,24 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
     );
 
     let mut tiered = compare_prices();
-    tiered.set_overrides(std::collections::BTreeMap::from([(
-        "tiered".to_string(),
-        ModelPrice {
-            input: 1.0,
-            long_context: Some(Box::new(magic_island_pricing::Tier {
-                above_prompt_tokens: 100_000,
-                price: ModelPrice {
-                    input: 3.0,
-                    ..ModelPrice::default()
-                },
-            })),
-            ..ModelPrice::default()
-        }
+    tiered.set_price_settings(
+        std::collections::BTreeMap::from([(
+            "tiered".to_string(),
+            ModelPrice {
+                input: 1.0,
+                long_context: Some(Box::new(magic_island_pricing::Tier {
+                    above_prompt_tokens: 100_000,
+                    price: ModelPrice {
+                        input: 3.0,
+                        ..ModelPrice::default()
+                    },
+                })),
+                ..ModelPrice::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     check(
         &tiered,
         day(vec![row(
@@ -218,9 +221,9 @@ fn compare_report_sums_actual_and_prices_each_model_as_x() {
 fn the_report_is_built_for_the_chosen_model_or_the_top_cost_used_one() {
     let prices = compare_prices();
     let rows = [
-        (None, OPUS, 4.0),
-        (Some(SONNET), SONNET, 2.0),
-        (Some("no-such-model"), OPUS, 4.0),
+        (None, "opus", 4.0),
+        (Some("sonnet"), "sonnet", 2.0),
+        (Some("no-such-model"), "opus", 4.0),
     ];
     for (chosen, expected, actual) in rows {
         let buckets = day(vec![
@@ -296,8 +299,11 @@ fn used_and_used_recently_are_ordered_by_cost_desc_then_id() {
         &tz(0),
     );
     let used: Vec<&str> = report.used.iter().map(|(id, _)| id.as_str()).collect();
-    assert_eq!(used, [OPUS, SONNET, HAIKU]);
-    assert_eq!(used_recently(&buckets, &prices), [OPUS, SONNET, HAIKU]);
+    assert_eq!(used, ["opus", "sonnet", "haiku"]);
+    assert_eq!(
+        used_recently(&buckets, &prices),
+        ["opus", "sonnet", "haiku"]
+    );
 }
 
 #[test]
@@ -419,11 +425,11 @@ fn actual_equals_usage_report_across_periods() {
             &[],
             &tz(0),
         );
-        assert_eq!(all.built_for.as_deref(), Some(OPUS), "{period:?}");
+        assert_eq!(all.built_for.as_deref(), Some("opus"), "{period:?}");
         let opus_usage: f64 = usage
             .models
             .iter()
-            .filter(|share| share.label == OPUS)
+            .filter(|share| share.label == "opus")
             .map(|share| share.usd)
             .sum();
         let actual = all.actual_usd.expect("a priced model has an actual");
@@ -435,14 +441,14 @@ fn actual_equals_usage_report_across_periods() {
         let opus = compare_report(
             usage_buckets(&scope, period),
             &prices,
-            &query(period, Some(OPUS), &[]),
+            &query(period, Some("opus"), &[]),
             &[],
             &tz(0),
         );
         let opus_usage: f64 = usage
             .models
             .iter()
-            .filter(|share| share.label == OPUS)
+            .filter(|share| share.label == "opus")
             .map(|share| share.usd)
             .sum();
         let actual = opus.actual_usd.expect("a priced model has an actual");
@@ -479,11 +485,81 @@ fn actual_equals_usage_report_across_periods() {
         &[],
         &tz(0),
     );
-    assert_eq!(all.built_for.as_deref(), Some(OPUS));
+    assert_eq!(all.built_for.as_deref(), Some("opus"));
     let actual = all.actual_usd.expect("a priced model has an actual");
     assert!(
         within(actual, usage.usd),
         "Hours24: {actual} vs {}",
         usage.usd
     );
+}
+
+#[test]
+fn group_members_share_one_used_row() {
+    let mut prices = compare_prices();
+    prices.set_price_settings(PriceSettings {
+        prices: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            ModelPrice {
+                input: 1.0,
+                ..ModelPrice::default()
+            }
+            .into(),
+        )]),
+        groups: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            vec![OPUS.to_string(), SONNET.to_string()],
+        )]),
+    });
+    let report = compare_report(
+        day(vec![
+            row(OPUS, usage(1_000_000, 0, 0, 0, 0), false, Speed::Standard),
+            row(SONNET, usage(1_000_000, 0, 0, 0, 0), false, Speed::Standard),
+        ]),
+        &prices,
+        &query(UsagePeriod::Days7, None, &[]),
+        &[],
+        &tz(0),
+    );
+    let used: Vec<(&str, f64)> = report
+        .used
+        .iter()
+        .map(|(id, usd)| (id.as_str(), *usd))
+        .collect();
+    assert_eq!(used, vec![("local", 2.0)], "{used:?}");
+    assert_eq!(
+        used_recently(
+            &day(vec![
+                row(OPUS, usage(1_000_000, 0, 0, 0, 0), false, Speed::Standard),
+                row(SONNET, usage(1_000_000, 0, 0, 0, 0), false, Speed::Standard),
+            ]),
+            &prices
+        ),
+        vec!["local".to_string()]
+    );
+}
+
+#[test]
+fn a_group_name_in_compare_counts_its_variants() {
+    let mut prices = compare_prices();
+    prices.set_price_settings(PriceSettings {
+        groups: std::collections::BTreeMap::from([(
+            "local".to_string(),
+            vec![OPUS.to_string(), SONNET.to_string()],
+        )]),
+        ..Default::default()
+    });
+    let report = compare_report(
+        day(vec![row(
+            OPUS,
+            usage(1_000_000, 0, 0, 0, 0),
+            false,
+            Speed::Standard,
+        )]),
+        &prices,
+        &query(UsagePeriod::Days7, None, &["local"]),
+        &[],
+        &tz(0),
+    );
+    assert_eq!(report.models[0].variants, 2);
 }

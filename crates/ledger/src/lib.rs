@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use magic_island_domain::period::{day_bounds, next_day};
 use magic_island_domain::session::{Answer, Provider, Session};
-use magic_island_pricing::model_name::short_model;
+use magic_island_pricing::model_name::model_label;
 use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 
 mod progress;
@@ -177,7 +177,7 @@ impl DayTotals {
                 provider: session.provider(),
                 id: session.id().to_string(),
                 name: session.name(),
-                model: session.model().map(|model| short_model(prices, model)),
+                model: session.model().map(|model| model_label(prices, model)),
                 last_activity: session.last_activity(),
                 hidden: session.hidden(),
             });

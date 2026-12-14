@@ -249,7 +249,7 @@ fn ledger_cost_with_an_own_price_matches_the_session_costs() {
         output: 2.0,
         ..ModelPrice::default()
     };
-    prices.set_overrides(BTreeMap::from([(QWEN.to_string(), own.into())]));
+    prices.set_price_settings(BTreeMap::from([(QWEN.to_string(), own.into())]).into());
     days_of(&prices, &sessions(), 10.267_9, 0.026_39);
 }
 
@@ -381,7 +381,7 @@ fn a_user_tier_joins_the_tier_map_and_stops_an_older_ledger_from_fitting() {
         output: 2.0,
         ..ModelPrice::default()
     };
-    prices.set_overrides(BTreeMap::from([(QWEN.to_string(), base.clone().into())]));
+    prices.set_price_settings(BTreeMap::from([(QWEN.to_string(), base.clone().into())]).into());
     let ledger = Ledger::new(prices.tiers(), Vec::new());
     assert!(ledger.fits(&prices.tiers(), &Vec::new()));
     let tiered = ModelPrice {
@@ -391,7 +391,7 @@ fn a_user_tier_joins_the_tier_map_and_stops_an_older_ledger_from_fitting() {
         })),
         ..ModelPrice::default()
     };
-    prices.set_overrides(BTreeMap::from([(QWEN.to_string(), tiered.into())]));
+    prices.set_price_settings(BTreeMap::from([(QWEN.to_string(), tiered.into())]).into());
     assert_eq!(prices.tiers().get(QWEN), Some(&200_000));
     assert!(
         !ledger.fits(&prices.tiers(), &Vec::new()),

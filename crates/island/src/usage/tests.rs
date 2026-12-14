@@ -15,7 +15,7 @@ use magic_island_domain::session::script::{Reply, Script, Step, reported_events}
 use magic_island_domain::session::{AnswerRecord, Lane};
 use magic_island_ledger::LedgerDay;
 use magic_island_pricing::CacheReads;
-use magic_island_pricing::{ModelPrice, Speed};
+use magic_island_pricing::{ModelPrice, PriceSettings, Speed};
 use magic_island_settings::SpeedWindows;
 use magic_island_testkit::Seasonal;
 

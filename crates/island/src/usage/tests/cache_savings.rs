@@ -43,18 +43,21 @@ fn cache_savings_prices_each_model_at_its_own_rates() {
 #[test]
 fn cache_savings_follows_the_override_price_of_a_model() {
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(BTreeMap::from([(
-        QWEN.to_string(),
-        ModelPrice {
-            input: 1.0,
-            output: 2.0,
-            cache_read: Some(0.25),
-            cache_write_5m: Some(0.5),
-            cache_write_1h: Some(1.0),
-            long_context: None,
-        }
+    prices.set_price_settings(
+        BTreeMap::from([(
+            QWEN.to_string(),
+            ModelPrice {
+                input: 1.0,
+                output: 2.0,
+                cache_read: Some(0.25),
+                cache_write_5m: Some(0.5),
+                cache_write_1h: Some(1.0),
+                long_context: None,
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     let report = stored_report(&prices, vec![read_row(Provider::OpenCode, QWEN, 3_000_000)]);
     assert!(
         within(
@@ -136,15 +139,18 @@ fn cache_savings_count_reads_the_agent_priced_when_the_model_has_a_price() {
 #[test]
 fn cache_savings_of_agent_priced_reads_follow_a_routed_override() {
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(BTreeMap::from([(
-        format!("gateway/{QWEN}"),
-        ModelPrice {
-            input: 1.0,
-            cache_read: Some(0.25),
-            ..ModelPrice::default()
-        }
+    prices.set_price_settings(
+        BTreeMap::from([(
+            format!("gateway/{QWEN}"),
+            ModelPrice {
+                input: 1.0,
+                cache_read: Some(0.25),
+                ..ModelPrice::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     let report = stored_report(&prices, vec![reported_read_row(QWEN, 2_000_000)]);
     assert!(
         within(

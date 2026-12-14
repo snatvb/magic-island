@@ -39,14 +39,17 @@ fn an_own_price_never_re_prices_the_session_cost_opencode_reported() {
         Some(totals(Some("gateway/qwen3.8-flash-next"), 5.0)),
     ));
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(std::collections::BTreeMap::from([(
-        "gateway/qwen3.8-flash-next".to_string(),
-        magic_island_pricing::ModelPrice {
-            input: 1.0,
-            ..magic_island_pricing::ModelPrice::default()
-        }
+    prices.set_price_settings(
+        std::collections::BTreeMap::from([(
+            "gateway/qwen3.8-flash-next".to_string(),
+            magic_island_pricing::ModelPrice {
+                input: 1.0,
+                ..magic_island_pricing::ModelPrice::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     let cost = session(&store, "s1").cost_total(&prices);
     assert!(
         within(cost, 5.0),
@@ -93,14 +96,17 @@ fn session_totals_without_a_model_use_the_reported_cost_and_never_a_price() {
         Some(totals(None, 3.0)),
     ));
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(std::collections::BTreeMap::from([(
-        "claude-opus-5-5".to_string(),
-        magic_island_pricing::ModelPrice {
-            input: 9.0,
-            ..magic_island_pricing::ModelPrice::default()
-        }
+    prices.set_price_settings(
+        std::collections::BTreeMap::from([(
+            "claude-opus-5-5".to_string(),
+            magic_island_pricing::ModelPrice {
+                input: 9.0,
+                ..magic_island_pricing::ModelPrice::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     let session = session(&store, "s1");
     let cost = session.cost_total(&prices);
     assert!(within(cost, 3.0), "{cost:?}");

@@ -43,14 +43,17 @@ fn override_beats_the_reported_price() {
         0.5,
     )]);
     let mut prices = PriceTable::embedded();
-    prices.set_overrides(std::collections::BTreeMap::from([(
-        "gateway/qwen3.8-flash-next".to_string(),
-        magic_island_pricing::ModelPrice {
-            input: 2.0,
-            ..magic_island_pricing::ModelPrice::default()
-        }
+    prices.set_price_settings(
+        std::collections::BTreeMap::from([(
+            "gateway/qwen3.8-flash-next".to_string(),
+            magic_island_pricing::ModelPrice {
+                input: 2.0,
+                ..magic_island_pricing::ModelPrice::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     let cost = session(&store, "s1").cost_total(&prices);
     assert!(within(cost, 2.0), "{cost:?}");
 }

@@ -414,32 +414,35 @@ pub(crate) fn random_prices() -> PriceTable {
         r#"{{"models":{{"claude-opus-5-5":{entry},"claude-sonnet-5-5":{entry},"claude-haiku-5-5":{entry}}},"families":{{"opus":"claude-opus-5-5","sonnet":"claude-sonnet-5-5","haiku":"claude-haiku-5-5"}}}}"#
     ))
     .expect("valid price table");
-    table.set_overrides(BTreeMap::from([
-        (
-            "gateway/my-own".to_string(),
-            ModelPrice {
-                input: 0.7,
-                output: 0.0,
-                cache_read: Some(0.0),
-                cache_write_5m: Some(0.0),
-                cache_write_1h: Some(0.0),
-                long_context: None,
-            }
-            .into(),
-        ),
-        (
-            "claude-haiku-5-5".to_string(),
-            ModelPrice {
-                input: 0.3,
-                output: 0.0,
-                cache_read: Some(0.0),
-                cache_write_5m: Some(0.0),
-                cache_write_1h: Some(0.0),
-                long_context: None,
-            }
-            .into(),
-        ),
-    ]));
+    table.set_price_settings(
+        BTreeMap::from([
+            (
+                "gateway/my-own".to_string(),
+                ModelPrice {
+                    input: 0.7,
+                    output: 0.0,
+                    cache_read: Some(0.0),
+                    cache_write_5m: Some(0.0),
+                    cache_write_1h: Some(0.0),
+                    long_context: None,
+                }
+                .into(),
+            ),
+            (
+                "claude-haiku-5-5".to_string(),
+                ModelPrice {
+                    input: 0.3,
+                    output: 0.0,
+                    cache_read: Some(0.0),
+                    cache_write_5m: Some(0.0),
+                    cache_write_1h: Some(0.0),
+                    long_context: None,
+                }
+                .into(),
+            ),
+        ])
+        .into(),
+    );
     table
 }
 
