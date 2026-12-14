@@ -7,15 +7,32 @@ use slint::ComponentHandle;
 
 pub fn watch(window: &AppWindow) {
     let mut cursor: Option<PhysicalPosition<f64>> = None;
-    window.window().on_winit_window_event(move |_, event| {
-        if let WindowEvent::CursorMoved { position, .. } = event {
-            cursor = Some(*position);
-        }
-        if let Some(line) = input_line(event, cursor) {
-            log_line!("app window: {line}");
-        }
-        EventResult::Propagate
-    });
+    window
+        .window()
+        .on_winit_window_event(move |slint_window, event| {
+            if let WindowEvent::CursorMoved { position, .. } = event {
+                cursor = Some(*position);
+            }
+            if let Some(line) = input_line(event, cursor) {
+                log_line!("app window: {line}");
+            }
+            if repaints_on(event) {
+                slint_window.with_winit_window(|winit_window| winit_window.request_redraw());
+            }
+            EventResult::Propagate
+        });
+}
+
+pub fn repaints_on(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::CursorMoved { .. }
+            | WindowEvent::MouseInput { .. }
+            | WindowEvent::Focused(_)
+            | WindowEvent::Occluded(_)
+            | WindowEvent::CursorEntered { .. }
+            | WindowEvent::CursorLeft { .. }
+    )
 }
 
 pub fn input_line(event: &WindowEvent, cursor: Option<PhysicalPosition<f64>>) -> Option<String> {
@@ -54,6 +71,19 @@ mod tests {
         ];
         for (event, expected) in cases {
             assert_eq!(input_line(&event, at).as_deref(), expected, "{event:?}");
+        }
+    }
+
+    #[test]
+    fn input_repaints_but_the_window_own_redraw_does_not() {
+        let cases = [
+            (WindowEvent::Focused(true), true),
+            (WindowEvent::Occluded(false), true),
+            (WindowEvent::RedrawRequested, false),
+            (WindowEvent::Moved(PhysicalPosition::new(1, 2)), false),
+        ];
+        for (event, expected) in cases {
+            assert_eq!(repaints_on(&event), expected, "{event:?}");
         }
     }
 }
