@@ -4,10 +4,12 @@ use serde::Deserialize;
 
 mod embedded;
 mod family;
+mod groups;
 mod link;
 pub mod model_name;
 pub mod money;
 
+pub use groups::{ModelGroups, PriceSettings, suggest_group_name};
 pub use link::PriceOverride;
 
 const PER_MILLION: f64 = 1_000_000.0;
@@ -258,6 +260,7 @@ pub struct PriceTable {
     families: BTreeMap<String, String>,
     free: Vec<String>,
     overrides: BTreeMap<String, PriceOverride>,
+    groups: ModelGroups,
     origin: BTreeMap<String, String>,
 }
 
@@ -281,6 +284,7 @@ impl PriceTable {
             families: file.families,
             free: file.free,
             overrides: BTreeMap::new(),
+            groups: ModelGroups::default(),
             origin: BTreeMap::new(),
         })
     }
@@ -289,13 +293,13 @@ impl PriceTable {
         self.origin.get(model_id).map(String::as_str)
     }
 
-    pub fn set_overrides(&mut self, overrides: BTreeMap<String, PriceOverride>) {
-        self.overrides = overrides;
-    }
-
     pub fn builtin_lookup(&self, model_id: &str) -> PriceLookup {
         match self.resolve_table(model_id) {
             Resolved::Free => PriceLookup::Free,
+            Resolved::Override { price } => PriceLookup::Priced {
+                price: price.price_for(&TokenUsage::default()),
+                source: PriceSource::Override,
+            },
             Resolved::Table { entry, source } => PriceLookup::Priced {
                 price: entry.base.price_for(&TokenUsage::default()),
                 source,
@@ -338,6 +342,7 @@ impl PriceTable {
     ) -> Option<f64> {
         match self.resolve_table(model_id) {
             Resolved::Free => Some(0.0),
+            Resolved::Override { price } => Some(price.tier_price(long_context).subtotal(usage)),
             Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
             _ => None,
         }
@@ -402,6 +407,19 @@ impl PriceTable {
                 None => {}
             }
         }
+        for (member, name) in self.grouped_members() {
+            if self.overrides.contains_key(member) {
+                continue;
+            }
+            match self.group_tier(name) {
+                Some(threshold) => {
+                    tiers.insert(member.clone(), threshold);
+                }
+                None => {
+                    tiers.remove(member);
+                }
+            }
+        }
         tiers
     }
 
@@ -441,6 +459,9 @@ impl PriceTable {
         if self.free.iter().any(|free| free == model_id) {
             return Resolved::Free;
         }
+        if let Some(name) = self.groups.group_of(model_id) {
+            return self.resolve(name).resolved;
+        }
         if let Some(entry) = self.models.get(model_id) {
             return Resolved::Table {
                 entry,
@@ -468,6 +489,8 @@ fn cost_of_entry(entry: &Entry, usage: &TokenUsage, speed: Speed, long_context: 
 
 #[cfg(test)]
 mod cost_as_tests;
+#[cfg(test)]
+mod critic_probes;
 #[cfg(test)]
 mod link_grid_tests;
 #[cfg(test)]

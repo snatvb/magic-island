@@ -137,7 +137,7 @@ fn targets() -> Vec<Target> {
 
 fn table_for(target: &Target) -> PriceTable {
     let mut table = PriceTable::embedded();
-    table.set_overrides(target.overrides.clone());
+    table.set_price_settings(target.overrides.clone().into());
     table
 }
 
@@ -328,7 +328,7 @@ fn the_grid_helpers_agree_with_the_existing_link_tests() {
             model: "x".to_string(),
         },
     );
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     let (price, source) = priced(table.lookup("a", &u_above()));
     check("helper: source", PriceSource::Override, source);
     check("helper: price", 2.0, price.input);

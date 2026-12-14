@@ -151,7 +151,7 @@ fn cost_as_resolves_like_the_prices_page() {
     ];
     for (name, overrides, model, speed, long, expected) in cases {
         let mut table = PriceTable::embedded();
-        table.set_overrides(overrides.into_iter().collect());
+        table.set_price_settings(overrides.into_iter().collect::<BTreeMap<_, _>>().into());
         assert_eq!(
             table.cost_as(model, &million, speed, long),
             expected,
@@ -184,7 +184,7 @@ fn has_price_asks_whether_a_model_resolves() {
     ];
     for (name, overrides, model, expected) in cases {
         let mut table = PriceTable::embedded();
-        table.set_overrides(overrides.into_iter().collect());
+        table.set_price_settings(overrides.into_iter().collect::<BTreeMap<_, _>>().into());
         assert_eq!(table.has_price(model), expected, "{name}");
     }
 }

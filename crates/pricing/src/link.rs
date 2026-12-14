@@ -119,7 +119,7 @@ impl Resolution<'_> {
         }
     }
 
-    fn base(&self) -> Option<&ModelPrice> {
+    pub(super) fn base(&self) -> Option<&ModelPrice> {
         match self.resolved {
             Resolved::Override { price } => Some(price),
             Resolved::Table { entry, .. } => Some(&entry.base),
@@ -142,6 +142,7 @@ impl PriceTable {
         seen: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> BTreeSet<String> {
         let mut offered: BTreeSet<String> = self.models.keys().cloned().collect();
+        offered.extend(self.groups.names().map(str::to_string));
         let seen: Vec<String> = seen.into_iter().map(|id| id.as_ref().to_string()).collect();
         for id in seen.iter().chain(self.overrides.keys()) {
             let id = id.as_str();
@@ -184,8 +185,28 @@ impl PriceTable {
                     linked: true,
                 }
             }
-            None => Resolution::unlinked(self.resolve_table(model_id)),
+            None => self.resolve_unlinked(model_id, chain),
         }
+    }
+
+    fn resolve_unlinked<'a>(
+        &'a self,
+        model_id: &'a str,
+        chain: &mut Vec<&'a str>,
+    ) -> Resolution<'a> {
+        if let Some(name) = self.groups.group_of(model_id) {
+            let resolved = if chain.contains(&name) {
+                Resolved::Miss
+            } else {
+                chain.push(name);
+                self.resolve_target(name, chain).resolved
+            };
+            return Resolution {
+                resolved,
+                linked: true,
+            };
+        }
+        Resolution::unlinked(self.resolve_table(model_id))
     }
 
     fn user_entry(&self, model_id: &str) -> Option<&PriceOverride> {

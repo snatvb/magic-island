@@ -43,15 +43,18 @@ fn an_unset_cache_rate_falls_back_to_the_input_rate() {
     let mut table =
         PriceTable::from_json(r#"{"models":{"m":{"input":3.0,"output":5.0}},"families":{}}"#)
             .unwrap();
-    table.set_overrides(BTreeMap::from([(
-        "m".to_string(),
-        ModelPrice {
-            input: 3.0,
-            output: 5.0,
-            ..Default::default()
-        }
+    table.set_price_settings(
+        BTreeMap::from([(
+            "m".to_string(),
+            ModelPrice {
+                input: 3.0,
+                output: 5.0,
+                ..Default::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     assert!(
         within(
             table.cost_as("m", &usage(0, 0, 1_000_000, 0, 0), Speed::Standard, false),
@@ -80,18 +83,21 @@ fn an_explicit_zero_cache_rate_is_free() {
     let mut table =
         PriceTable::from_json(r#"{"models":{"m":{"input":3.0,"output":5.0}},"families":{}}"#)
             .unwrap();
-    table.set_overrides(BTreeMap::from([(
-        "m".to_string(),
-        ModelPrice {
-            input: 3.0,
-            output: 5.0,
-            cache_read: Some(0.0),
-            cache_write_5m: Some(0.0),
-            cache_write_1h: Some(0.0),
-            ..Default::default()
-        }
+    table.set_price_settings(
+        BTreeMap::from([(
+            "m".to_string(),
+            ModelPrice {
+                input: 3.0,
+                output: 5.0,
+                cache_read: Some(0.0),
+                cache_write_5m: Some(0.0),
+                cache_write_1h: Some(0.0),
+                ..Default::default()
+            }
+            .into(),
+        )])
         .into(),
-    )]));
+    );
     assert_eq!(
         table.cost_as(
             "m",
@@ -370,9 +376,9 @@ fn threshold_input_parses_whole_tokens_with_a_default() {
 }
 
 #[test]
-fn cost_of_tokens_reads_the_built_in_table_only() {
+fn cost_of_tokens_reads_the_built_in_table_and_groups() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(super::override_tests::flat("claude-opus-5-5", 1.0));
+    table.set_price_settings(super::override_tests::flat("claude-opus-5-5", 1.0).into());
     let tokens = usage(1_000_000, 0, 0, 0, 0);
     let cases = [
         ("claude-opus-5-5", Speed::Standard, Some(4.0)),
@@ -387,6 +393,23 @@ fn cost_of_tokens_reads_the_built_in_table_only() {
             "{model} {speed:?}"
         );
     }
+    let mut grouped = PriceTable::embedded();
+    grouped.set_price_settings(PriceSettings {
+        prices: BTreeMap::from([(
+            "local".to_string(),
+            ModelPrice {
+                input: 7.0,
+                ..ModelPrice::default()
+            }
+            .into(),
+        )]),
+        groups: BTreeMap::from([("local".to_string(), vec!["claude-opus-5-5".to_string()])]),
+    });
+    assert_eq!(
+        grouped.cost_of_tokens("claude-opus-5-5", &tokens, Speed::Standard, false),
+        Some(7.0),
+        "a group member reads the group price"
+    );
 }
 
 #[test]

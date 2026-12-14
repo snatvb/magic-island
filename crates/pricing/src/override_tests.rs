@@ -38,7 +38,7 @@ pub(super) fn tiered(
 #[test]
 fn override_priced_unlisted_model() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(flat("qwen3.8-flash-next", 1.0));
+    table.set_price_settings(flat("qwen3.8-flash-next", 1.0).into());
     let (price, source) = priced(table.lookup("qwen3.8-flash-next", &usage(1_000_000, 0, 0, 0, 0)));
     assert_eq!(source, PriceSource::Override);
     assert_eq!(price.input, 1.0);
@@ -54,10 +54,11 @@ fn override_priced_unlisted_model() {
 
 fn routed(keys: &[(&str, f64)]) -> PriceTable {
     let mut table = PriceTable::embedded();
-    table.set_overrides(
+    table.set_price_settings(
         keys.iter()
             .flat_map(|(key, input)| flat(key, *input))
-            .collect(),
+            .collect::<BTreeMap<_, _>>()
+            .into(),
     );
     table
 }
@@ -157,7 +158,7 @@ fn an_exact_override_wins_over_a_routed_one() {
 #[test]
 fn override_beats_table_and_fast_multiplier() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(flat("claude-opus-5-5", 1.0));
+    table.set_price_settings(flat("claude-opus-5-5", 1.0).into());
     let cost = table.cost_usd(
         "claude-opus-5-5",
         &usage(1_000_000, 0, 0, 0, 0),
@@ -169,8 +170,8 @@ fn override_beats_table_and_fast_multiplier() {
 #[test]
 fn empty_overrides_clear_previous_ones() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(flat("claude-opus-5-5", 1.0));
-    table.set_overrides(BTreeMap::new());
+    table.set_price_settings(flat("claude-opus-5-5", 1.0).into());
+    table.set_price_settings(BTreeMap::new().into());
     let (_, source) = priced(table.lookup("claude-opus-5-5", &TokenUsage::default()));
     assert_eq!(source, PriceSource::Exact);
 }
@@ -178,7 +179,7 @@ fn empty_overrides_clear_previous_ones() {
 #[test]
 fn builtin_lookup_ignores_the_override_on_an_exact_model() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(flat("claude-opus-5", 9.0));
+    table.set_price_settings(flat("claude-opus-5", 9.0).into());
     let (price, source) = priced(table.builtin_lookup("claude-opus-5"));
     assert_eq!(source, PriceSource::Exact);
     assert_eq!(price.input, 5.0);
@@ -235,7 +236,7 @@ fn cost_with_report_ignores_zero_and_missing_reported() {
 #[test]
 fn cost_with_report_lets_the_override_beat_the_report() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(flat("qwen3.8-flash-next", 1.0));
+    table.set_price_settings(flat("qwen3.8-flash-next", 1.0).into());
     let cost = table.cost_with_report(
         "qwen3.8-flash-next",
         &usage(1_000_000, 0, 0, 0, 0),
@@ -248,7 +249,7 @@ fn cost_with_report_lets_the_override_beat_the_report() {
 #[test]
 fn a_user_price_tier_applies_above_its_own_threshold() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(tiered("qwen3.8-flash-next", 1.0, 50_000, 3.0));
+    table.set_price_settings(tiered("qwen3.8-flash-next", 1.0, 50_000, 3.0).into());
     assert!(
         within(
             table.cost_usd(
@@ -278,7 +279,7 @@ fn a_user_price_tier_applies_above_its_own_threshold() {
 #[test]
 fn a_routed_override_tier_prices_the_bare_model_above_the_threshold() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(tiered("gateway/qwen3.8-flash-next", 0.5, 200_000, 1.5));
+    table.set_price_settings(tiered("gateway/qwen3.8-flash-next", 0.5, 200_000, 1.5).into());
     assert!(
         within(
             table.cost_usd(
@@ -308,7 +309,7 @@ fn a_routed_override_tier_prices_the_bare_model_above_the_threshold() {
 #[test]
 fn an_override_row_prices_with_its_stored_tier_flag() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(tiered("qwen3.8-flash-next", 1.0, 100_000, 3.0));
+    table.set_price_settings(tiered("qwen3.8-flash-next", 1.0, 100_000, 3.0).into());
     let tokens = usage(200_000, 0, 0, 0, 0);
     assert!(
         within(
@@ -343,7 +344,7 @@ fn an_override_row_prices_with_its_stored_tier_flag() {
 #[test]
 fn tiers_lists_user_tiers_beside_the_built_in_ones() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(tiered("qwen3.8-flash-next", 1.0, 200_000, 3.0));
+    table.set_price_settings(tiered("qwen3.8-flash-next", 1.0, 200_000, 3.0).into());
     assert_eq!(
         table.tiers(),
         BTreeMap::from([
@@ -370,7 +371,7 @@ fn builtin_tier_reports_the_built_in_threshold_and_none_otherwise() {
     assert_eq!(table.builtin_tier("claude-opus-5-5"), None);
     assert_eq!(table.builtin_tier("qwen3.8-flash-next"), None);
     let mut table = PriceTable::embedded();
-    table.set_overrides(tiered("claude-opus-5-5", 1.0, 200_000, 3.0));
+    table.set_price_settings(tiered("claude-opus-5-5", 1.0, 200_000, 3.0).into());
     assert_eq!(
         table.builtin_tier("claude-opus-5-5"),
         None,

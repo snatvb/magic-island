@@ -36,6 +36,7 @@ fn merge(mut base: PriceFile, base_name: &str, extra: PriceFile, extra_name: &st
         families: base.families,
         free: base.free,
         overrides: BTreeMap::new(),
+        groups: crate::ModelGroups::default(),
         origin,
     }
 }

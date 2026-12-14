@@ -40,7 +40,7 @@ fn offered_models_lists_builtin_and_seen_ids_that_resolve_to_a_price() {
     overrides.extend(linked("follows", "paid"));
     overrides.extend(linked("broken", "missing"));
     overrides.extend(linked("loop", "loop"));
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     let seen = [
         "custom",
         "follows",
@@ -69,7 +69,7 @@ fn offered_models_lists_builtin_and_seen_ids_that_resolve_to_a_price() {
 #[test]
 fn a_linked_model_looks_up_as_an_override() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "claude-opus-5-5"));
+    table.set_price_settings(linked("a", "claude-opus-5-5").into());
     let (price, source) = priced(table.lookup("a", &usage(1_000_000, 0, 0, 0, 0)));
     assert_eq!(source, PriceSource::Override);
     assert_eq!(price.input, 4.0);
@@ -85,7 +85,7 @@ fn a_linked_model_follows_a_custom_priced_model() {
             model: "x".to_string(),
         },
     );
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     let (price, source) = priced(table.lookup("a", &usage(1_000_000, 0, 0, 0, 0)));
     assert_eq!(source, PriceSource::Override);
     assert_eq!(price.input, 2.0);
@@ -98,20 +98,23 @@ fn a_linked_model_follows_a_custom_priced_model() {
 #[test]
 fn a_chain_of_links_resolves_to_the_end_models_price() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(BTreeMap::from([
-        (
-            "a".to_string(),
-            PriceOverride::Linked {
-                model: "b".to_string(),
-            },
-        ),
-        (
-            "b".to_string(),
-            PriceOverride::Linked {
-                model: "claude-opus-5-5".to_string(),
-            },
-        ),
-    ]));
+    table.set_price_settings(
+        BTreeMap::from([
+            (
+                "a".to_string(),
+                PriceOverride::Linked {
+                    model: "b".to_string(),
+                },
+            ),
+            (
+                "b".to_string(),
+                PriceOverride::Linked {
+                    model: "claude-opus-5-5".to_string(),
+                },
+            ),
+        ])
+        .into(),
+    );
     assert_eq!(
         table.cost_usd("a", &usage(1_000_000, 0, 0, 0, 0), Speed::Standard),
         Some(4.0)
@@ -123,20 +126,23 @@ fn a_chain_of_links_resolves_to_the_end_models_price() {
 #[test]
 fn a_cycle_makes_every_model_on_it_unpriced() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(BTreeMap::from([
-        (
-            "a".to_string(),
-            PriceOverride::Linked {
-                model: "b".to_string(),
-            },
-        ),
-        (
-            "b".to_string(),
-            PriceOverride::Linked {
-                model: "a".to_string(),
-            },
-        ),
-    ]));
+    table.set_price_settings(
+        BTreeMap::from([
+            (
+                "a".to_string(),
+                PriceOverride::Linked {
+                    model: "b".to_string(),
+                },
+            ),
+            (
+                "b".to_string(),
+                PriceOverride::Linked {
+                    model: "a".to_string(),
+                },
+            ),
+        ])
+        .into(),
+    );
     assert_eq!(
         table.lookup("a", &TokenUsage::default()),
         PriceLookup::Unknown
@@ -154,7 +160,7 @@ fn a_cycle_makes_every_model_on_it_unpriced() {
 #[test]
 fn a_self_link_is_unpriced() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "a"));
+    table.set_price_settings(linked("a", "a").into());
     assert_eq!(
         table.lookup("a", &TokenUsage::default()),
         PriceLookup::Unknown
@@ -168,7 +174,7 @@ fn a_self_link_is_unpriced() {
 #[test]
 fn a_link_to_a_model_with_no_price_anywhere_is_unpriced() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "gone-model"));
+    table.set_price_settings(linked("a", "gone-model").into());
     assert_eq!(
         table.lookup("a", &TokenUsage::default()),
         PriceLookup::Unknown
@@ -182,7 +188,7 @@ fn a_link_to_a_model_with_no_price_anywhere_is_unpriced() {
 #[test]
 fn a_linked_model_follows_a_free_model() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "<synthetic>"));
+    table.set_price_settings(linked("a", "<synthetic>").into());
     assert_eq!(table.lookup("a", &TokenUsage::default()), PriceLookup::Free);
     assert_eq!(
         table.cost_usd("a", &usage(1_000_000, 0, 0, 0, 0), Speed::Standard),
@@ -193,7 +199,7 @@ fn a_linked_model_follows_a_free_model() {
 #[test]
 fn a_link_beats_an_agent_reported_cost() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "claude-opus-5-5"));
+    table.set_price_settings(linked("a", "claude-opus-5-5").into());
     assert_eq!(
         table.cost_with_report(
             "a",
@@ -208,7 +214,7 @@ fn a_link_beats_an_agent_reported_cost() {
 #[test]
 fn a_linked_model_gets_its_targets_fast_multiplier() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "claude-opus-5-5"));
+    table.set_price_settings(linked("a", "claude-opus-5-5").into());
     assert_eq!(
         table.cost_usd("a", &usage(1_000_000, 0, 0, 0, 0), Speed::Standard),
         Some(4.0)
@@ -240,7 +246,7 @@ fn a_linked_model_follows_a_custom_price_with_no_multiplier() {
             model: "x".to_string(),
         },
     );
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     assert_eq!(
         table.cost_usd("a", &usage(1_000_000, 0, 0, 0, 0), Speed::Fast),
         Some(3.0)
@@ -250,7 +256,7 @@ fn a_linked_model_follows_a_custom_price_with_no_multiplier() {
 #[test]
 fn a_linked_model_shares_its_targets_tier() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "claude-haiku-5-5"));
+    table.set_price_settings(linked("a", "claude-haiku-5-5").into());
     assert_eq!(table.tiers().get("a"), Some(&100_000));
     assert!(table.long_context("a", &usage(150_000, 0, 0, 0, 0)));
     assert!(!table.long_context("a", &usage(100_000, 0, 0, 0, 0)));
@@ -259,7 +265,7 @@ fn a_linked_model_shares_its_targets_tier() {
 #[test]
 fn builtin_views_ignore_links() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "claude-opus-5-5"));
+    table.set_price_settings(linked("a", "claude-opus-5-5").into());
     assert_eq!(table.builtin_lookup("a"), PriceLookup::Unknown);
     assert_eq!(table.builtin_tier("a"), None);
 }
@@ -267,12 +273,15 @@ fn builtin_views_ignore_links() {
 #[test]
 fn a_routed_link_prices_the_bare_model() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(BTreeMap::from([(
-        "gateway/a".to_string(),
-        PriceOverride::Linked {
-            model: "claude-opus-5-5".to_string(),
-        },
-    )]));
+    table.set_price_settings(
+        BTreeMap::from([(
+            "gateway/a".to_string(),
+            PriceOverride::Linked {
+                model: "claude-opus-5-5".to_string(),
+            },
+        )])
+        .into(),
+    );
     assert_eq!(
         table.cost_usd("a", &usage(1_000_000, 0, 0, 0, 0), Speed::Standard),
         Some(4.0)
@@ -289,7 +298,7 @@ fn a_linked_model_prices_its_row_and_report_at_the_custom_price() {
             model: "x".to_string(),
         },
     );
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     assert_eq!(
         table.cost_of_row(
             "a",
@@ -315,7 +324,7 @@ fn a_linked_model_prices_its_row_and_report_at_the_custom_price() {
 #[test]
 fn a_linked_model_to_a_free_model_prices_its_row_and_report_at_zero() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(linked("a", "<synthetic>"));
+    table.set_price_settings(linked("a", "<synthetic>").into());
     assert_eq!(
         table.cost_of_row(
             "a",
@@ -369,7 +378,7 @@ fn base_price_returns_the_resolved_price() {
             model: "x".to_string(),
         },
     );
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     assert_eq!(table.base_price("a").map(|p| p.input), Some(2.0));
     assert_eq!(table.base_price("<synthetic>"), None);
     assert_eq!(table.base_price("gone"), None);
@@ -385,7 +394,7 @@ fn a_linked_model_shares_a_custom_target_tier() {
             model: "x".to_string(),
         },
     );
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     assert_eq!(table.tiers().get("a"), Some(&50_000));
 }
 
@@ -400,7 +409,7 @@ fn a_built_in_model_with_a_broken_link_is_unpriced_on_every_path() {
     let tokens = usage(1_000_000, 0, 0, 0, 0);
     for (overrides, model) in cases {
         let mut table = PriceTable::embedded();
-        table.set_overrides(overrides);
+        table.set_price_settings(overrides.into());
         assert_eq!(table.cost_usd(model, &tokens, Speed::Fast), None, "{model}");
         for speed in [Speed::Standard, Speed::Fast] {
             let row = table.cost_of_row(model, &tokens, &tokens, speed, false, 0.0);
@@ -440,9 +449,9 @@ fn a_saved_entry_reads_as_a_link_a_copy_or_an_error() {
 #[test]
 fn only_a_link_drops_the_built_in_tier_of_its_model() {
     let mut table = PriceTable::embedded();
-    table.set_overrides(flat("claude-haiku-5-5", 1.0));
+    table.set_price_settings(flat("claude-haiku-5-5", 1.0).into());
     assert_eq!(table.tiers().get("claude-haiku-5-5"), Some(&100_000));
-    table.set_overrides(linked("claude-haiku-5-5", "claude-sonnet-5-5"));
+    table.set_price_settings(linked("claude-haiku-5-5", "claude-sonnet-5-5").into());
     assert_eq!(table.tiers().get("claude-haiku-5-5"), None);
 }
 
@@ -452,7 +461,7 @@ fn priced_by_user_holds_for_every_saved_entry_and_nothing_else() {
     overrides.extend(linked("free-link", "<synthetic>"));
     overrides.extend(linked("broken-link", "gone-model"));
     let mut table = PriceTable::embedded();
-    table.set_overrides(overrides);
+    table.set_price_settings(overrides.into());
     for (model, expected) in [
         ("own", true),
         ("free-link", true),
