@@ -6,7 +6,7 @@ use magic_island_pricing::{
 };
 
 use super::FIELDS;
-use super::price_format::{price_texts, price_values};
+use super::price_format::{builtin_fields, price_texts, price_values};
 use super::price_rows::{PriceRow, Source};
 
 const FIELD_NAMES: [&str; FIELDS] = [
@@ -218,10 +218,9 @@ fn collect_custom(
             };
             match row_price(row, merge_base.as_ref()) {
                 Ok(parsed) => {
-                    let all_zero = price_values(&parsed)
-                        .iter()
-                        .all(|value| value.is_none_or(|value| value == 0.0));
-                    if merge_base.is_none() && all_zero && !row.long_context {
+                    let shows_builtin =
+                        row.fields == builtin_fields(&resolving.builtin_lookup(&row.model));
+                    if merge_base.is_none() && shows_builtin && !row.long_context {
                         return String::new();
                     }
                     let untouched = merge_base.as_ref() == Some(&parsed);

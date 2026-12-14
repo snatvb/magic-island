@@ -8,8 +8,8 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use super::FIELDS;
 use super::price_format::{
-    PRICED_BY_AGENT, builtin_text, linked_text, origin_text, own_price_text, price_texts,
-    target_line, tier_texts, untiered_texts,
+    PRICED_BY_AGENT, builtin_fields, builtin_text, linked_text, origin_text, own_price_text,
+    price_texts, target_line, tier_texts, untiered_texts,
 };
 use super::price_groups::{build_group_row, folded_members, group_options, member_count_tag};
 use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
@@ -127,10 +127,7 @@ pub(super) fn built_in_parts(
     } else {
         builtin_text(context.table, model, &lookup)
     };
-    let fields = match &lookup {
-        PriceLookup::Priced { price, .. } => price_texts(price),
-        _ => [""; FIELDS].map(str::to_string),
-    };
+    let fields = builtin_fields(&lookup);
     let builtin_tier = context.table.builtin_tier(model);
     let (tier_threshold, tier_fields) = builtin_tier
         .as_ref()

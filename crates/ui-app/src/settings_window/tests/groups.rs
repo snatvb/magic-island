@@ -334,3 +334,37 @@ fn same_group_keeps_the_price_the_group_already_has() {
         );
     }
 }
+
+#[test]
+fn a_group_without_a_price_saves_a_typed_zero_and_nothing_while_untouched() {
+    let scratch = Scratch::new("group-zero");
+    let path = scratch.file("session_filters = []\n[model_groups]\nlocal = [\"a\"]\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["a"]);
+    panel.rebuild();
+    panel.autosave();
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(
+        !back.prices.contains_key("local"),
+        "an untouched group must save no price"
+    );
+    let row = row_of(&panel, "local") as i32;
+    panel.edit(row, 0, "0".to_string());
+    panel.edit(row, 1, "0".to_string());
+    panel.autosave();
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        back.prices.get("local"),
+        Some(&PriceOverride::Custom {
+            price: ModelPrice {
+                input: 0.0,
+                output: 0.0,
+                cache_read: None,
+                cache_write_5m: None,
+                cache_write_1h: None,
+                long_context: None,
+            },
+            based_on: None,
+        }),
+        "a typed zero must be saved"
+    );
+}

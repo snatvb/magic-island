@@ -19,6 +19,13 @@ pub(super) fn price_texts(price: &ModelPrice) -> [String; FIELDS] {
     price_values(price).map(|value| value.map_or(String::new(), format_price))
 }
 
+pub(super) fn builtin_fields(lookup: &PriceLookup) -> [String; FIELDS] {
+    match lookup {
+        PriceLookup::Priced { price, .. } => price_texts(price),
+        _ => [""; FIELDS].map(str::to_string),
+    }
+}
+
 pub(super) fn tier_texts(tier: &Tier) -> (String, [String; FIELDS]) {
     (
         tier.above_prompt_tokens.to_string(),
