@@ -284,3 +284,49 @@ fn a_grouped_row_without_a_price_writes_nothing() {
         "a priceless group wrote a zero price: {text}"
     );
 }
+
+#[test]
+fn same_group_keeps_the_price_the_group_already_has() {
+    let scratch = Scratch::new("group-keep");
+    let group_own =
+        "input = 9.0\noutput = 9.0\ncache_read = 0.9\ncache_write_5m = 0.9\ncache_write_1h = 0.9\n";
+    let member_own =
+        "input = 1.5\noutput = 2.5\ncache_read = 0.3\ncache_write_5m = 0.4\ncache_write_1h = 0.5\n";
+    for (case, group, member_line) in [
+        (
+            "member already listed",
+            "local",
+            "local = [\"qwen3:32b-q4_k_m\"]",
+        ),
+        (
+            "suggested name taken",
+            "qwen3-32b",
+            "qwen3-32b = [\"qwen3:32b-q8_0\"]",
+        ),
+    ] {
+        let path = scratch.file(&format!(
+            "session_filters = []\n[model_groups]\n{member_line}\n[prices.{group}]\n{group_own}\n[prices.\"qwen3:32b-q4_k_m\"]\n{member_own}\n"
+        ));
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m"]);
+        panel.rebuild();
+        panel.choose_source(
+            row_of(&panel, "qwen3:32b-q4_k_m") as i32,
+            PriceSource::SameGroup,
+        );
+        panel.autosave();
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            back.prices.get(group),
+            Some(&price(9.0, 9.0, 0.9, 0.9, 0.9).into()),
+            "the group price must stay: {case}"
+        );
+        assert!(
+            !back.prices.contains_key("qwen3:32b-q4_k_m"),
+            "the member's own price must go: {case}"
+        );
+        assert!(
+            back.model_groups[group].contains(&"qwen3:32b-q4_k_m".to_string()),
+            "the member must be in the group: {case}"
+        );
+    }
+}

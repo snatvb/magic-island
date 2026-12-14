@@ -36,27 +36,30 @@ impl SettingsPanel {
         let Some(model) = self.rows.borrow().get(index).map(|row| row.model.clone()) else {
             return;
         };
-        let existing = self
-            .settings
-            .borrow()
-            .model_groups
+        let mut groups = self.settings.borrow().model_groups.clone();
+        let existing = groups
             .iter()
             .find(|(_, members)| members.contains(&model))
             .map(|(name, _)| name.clone());
-        let Some(name) = existing else {
-            let name = new_group_name(&model);
-            let mut groups = self.settings.borrow().model_groups.clone();
-            groups.entry(name.clone()).or_default().push(model.clone());
-            self.move_price_key(&model, &name);
-            self.save_groups(groups);
-            return;
+        let name = match existing {
+            Some(name) => name,
+            None => {
+                let name = new_group_name(&model);
+                groups.entry(name.clone()).or_default().push(model.clone());
+                name
+            }
         };
-        if !self.built_from.borrow().contains_key(&model) {
-            return;
-        }
-        self.move_price_key(&model, &name);
-        let groups = self.settings.borrow().model_groups.clone();
+        self.hand_price_to_group(&model, &name);
         self.save_groups(groups);
+    }
+
+    fn hand_price_to_group(&self, member: &str, group: &str) {
+        let group_priced = self.built_from.borrow().contains_key(group);
+        if group_priced {
+            self.drop_price_key(member);
+        } else {
+            self.move_price_key(member, group);
+        }
     }
 
     fn set_builtin(&self, index: usize) {

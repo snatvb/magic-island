@@ -225,7 +225,7 @@ impl SettingsPanel {
         self.save_groups(groups);
     }
 
-    fn drop_price_key(&self, model: &str) {
+    pub(super) fn drop_price_key(&self, model: &str) {
         let Some(path) = self.settings_file.as_deref() else {
             return;
         };
