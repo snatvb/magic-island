@@ -152,6 +152,29 @@ fn save_prices_refuses_a_half_typed_file_without_touching_it() {
 }
 
 #[test]
+fn save_model_groups_writes_the_key_and_keeps_other_keys() {
+    let dir = TempDir::new("save-groups");
+    let file = dir.write("settings.toml", "show_speed = true\n");
+    let groups = BTreeMap::from([("g".to_string(), vec!["a".to_string()])]);
+    let written = save_model_groups(&file, &groups).unwrap();
+    assert_eq!(written, groups);
+    let settings = read_back(&file);
+    assert_eq!(settings.model_groups, groups);
+    assert!(settings.show_speed);
+}
+
+#[test]
+fn save_model_groups_on_a_missing_file_writes_defaults_plus_the_key() {
+    let dir = TempDir::new("save-groups-new");
+    let file = dir.path.join("settings.toml");
+    let groups = BTreeMap::from([("g".to_string(), vec!["a".to_string()])]);
+    save_model_groups(&file, &groups).unwrap();
+    let settings = read_back(&file);
+    assert_eq!(settings.model_groups, groups);
+    assert_eq!(settings.position, Position::default());
+}
+
+#[test]
 fn save_compare_against_writes_the_key_and_keeps_other_keys() {
     let dir = TempDir::new("save-compare");
     let file = dir.write("settings.toml", "show_speed = true\n");

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::{
     Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitAlerts, LimitColors, ROW_SPEED_DEFAULT,
     SpeedWindow,
@@ -76,6 +78,17 @@ where
             .as_str()
             .filter(|name| !name.is_empty())
             .map(str::to_string)
+    })
+}
+
+pub(super) fn lenient_model_groups<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Vec<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, |value| {
+        value.clone().try_into().unwrap_or_default()
     })
 }
 

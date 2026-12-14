@@ -307,6 +307,21 @@ pub fn with_price_changes(
     toml::to_string(&table).ok()
 }
 
+pub fn with_model_groups(text: &str, groups: &BTreeMap<String, Vec<String>>) -> Option<String> {
+    Settings::from_toml(text).ok()?;
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    migrate_cache_zero(&mut table);
+    if groups.is_empty() {
+        table.remove("model_groups");
+    } else {
+        table.insert(
+            "model_groups".to_string(),
+            toml::Value::try_from(groups).ok()?,
+        );
+    }
+    toml::to_string(&table).ok()
+}
+
 pub fn with_compare_against(text: &str, against: &[String]) -> Option<String> {
     Settings::from_toml(text).ok()?;
     let mut table: toml::Table = toml::from_str(text).ok()?;

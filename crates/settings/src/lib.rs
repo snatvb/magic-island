@@ -82,6 +82,12 @@ pub struct Settings {
     pub prices: BTreeMap<String, PriceOverride>,
     #[serde(
         default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "lenient_model_groups"
+    )]
+    pub model_groups: BTreeMap<String, Vec<String>>,
+    #[serde(
+        default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_compare_against"
     )]

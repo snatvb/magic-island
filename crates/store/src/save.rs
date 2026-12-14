@@ -5,7 +5,8 @@ use magic_island_pricing::PriceOverride;
 use magic_island_settings::{
     AnyChoice, HiddenLimits, LimitAlerts, Position, Settings, with_choice_index,
     with_compare_against, with_drag_hint_seen, with_font, with_island_size, with_limit_alerts,
-    with_panel_limits, with_position, with_price_changes, with_rings, with_show_speed,
+    with_model_groups, with_panel_limits, with_position, with_price_changes, with_rings,
+    with_show_speed,
 };
 use magic_island_shared::screen::IslandSize;
 
@@ -212,6 +213,30 @@ fn added_prices(
         .iter()
         .filter_map(|(model, change)| change.clone().map(|price| (model.clone(), price)))
         .collect()
+}
+
+pub fn save_model_groups(
+    path: &Path,
+    groups: &BTreeMap<String, Vec<String>>,
+) -> std::io::Result<BTreeMap<String, Vec<String>>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => with_model_groups(&text, groups).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "settings file is not valid TOML; the model groups were not saved",
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings {
+            model_groups: groups.clone(),
+            ..Settings::default()
+        }
+        .to_toml(),
+        Err(error) => return Err(error),
+    };
+    write_atomically(path, &text)?;
+    Settings::from_toml(&text)
+        .map(|settings| settings.model_groups)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()))
 }
 
 pub fn save_compare_against(path: &Path, against: &[String]) -> std::io::Result<()> {
