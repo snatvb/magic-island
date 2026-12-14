@@ -103,7 +103,7 @@ pub fn price_rows_with_snapshot(
     for name in resolving.group_names() {
         rows.push(build_group_row(name, settings, &context));
     }
-    rows.sort_by_key(|row| !row.unpriced);
+    rows.sort_by(|left, right| (!left.unpriced, &left.model).cmp(&(!right.unpriced, &right.model)));
     refresh_based_options(&mut rows, &resolving);
     rows
 }
