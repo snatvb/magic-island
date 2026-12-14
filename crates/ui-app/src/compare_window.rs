@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use magic_island_domain::compare::CompareQuery;
 use magic_island_island::compare::CompareReport;
-use magic_island_pricing::PriceTable;
+use magic_island_pricing::{PriceSettings, PriceTable};
 use magic_island_settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -313,7 +313,10 @@ fn seen_models(report: Option<&CompareReport>) -> Vec<String> {
 
 fn price_table(settings: &Settings) -> PriceTable {
     let mut table = PriceTable::embedded();
-    table.set_overrides(settings.prices.clone());
+    table.set_price_settings(PriceSettings {
+        prices: settings.prices.clone(),
+        groups: settings.model_groups.clone(),
+    });
     table
 }
 

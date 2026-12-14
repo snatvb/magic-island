@@ -8,6 +8,7 @@ use magic_island_island::{Collapsed, LimitRing, LimitRings, build_snapshot};
 use magic_island_pricing::DEFAULT_TIER_THRESHOLD;
 use magic_island_pricing::ModelPrice;
 use magic_island_pricing::PriceOverride;
+use magic_island_pricing::PriceSettings;
 use magic_island_pricing::TokenUsage;
 use magic_island_protocol::Clock;
 use magic_island_protocol::SpeedWindowSwitches;
@@ -32,6 +33,7 @@ mod autosave;
 mod choice_redraw;
 mod choice_registry;
 mod font;
+mod groups;
 mod hand_edits;
 mod island_redraw;
 mod island_size;
@@ -101,13 +103,15 @@ fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
         tier_threshold: DEFAULT_TIER_THRESHOLD.to_string(),
         tier_fields: ["0"; FIELDS].map(str::to_string),
         based_options: Vec::new(),
+        members: Vec::new(),
+        member_options: Vec::new(),
     }
 }
 
 fn rows_for(models: &[&str]) -> Vec<PriceRow> {
     price_rows(
         &seen(models),
-        &BTreeMap::new(),
+        &PriceSettings::default(),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     )
@@ -299,3 +303,11 @@ fn set_choice_dimmed(window: &AppWindow, key: &str, dimmed: bool) {
     row.dimmed = dimmed;
     rows.set_row_data(index, row);
 }
+
+fn price_settings(overrides: BTreeMap<String, PriceOverride>) -> PriceSettings {
+    PriceSettings {
+        prices: overrides,
+        ..Default::default()
+    }
+}
+mod critic;

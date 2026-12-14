@@ -81,6 +81,10 @@ export global SettingsState {
     callback reset-position();
     callback add-model(string);
     callback model-removed(int);
+    callback member-removed(int, int);
+    callback member-chosen(int, int);
+    callback group-chosen(int, int);
+    callback name-edited(int, string);
     callback choice-changed(string, int);
     callback show-speed-changed(int);
     callback island-size-changed(int);

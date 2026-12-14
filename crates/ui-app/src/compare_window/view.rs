@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use magic_island_island::compare::CompareReport;
+use magic_island_island::compare::{CompareModel, CompareReport};
 use magic_island_pricing::provider_group;
 use slint::{ComponentHandle, SharedString};
 
@@ -127,7 +127,7 @@ fn bars(report: &CompareReport, colours: &Colours) -> Vec<CompareBar> {
             .iter()
             .enumerate()
             .map(|(index, model)| CompareBar {
-                label: SharedString::from(format!("as {}", model.model).as_str()),
+                label: SharedString::from(model_label(model).as_str()),
                 amount: model.usd.map_or_else(SharedString::default, amount),
                 diff: SharedString::from(diff_text(model.diff_percent).as_str()),
                 share: model.usd.map_or(0.0, share) as f32,
@@ -150,11 +150,20 @@ fn lines(report: &CompareReport, colours: &Colours) -> Vec<CompareLine> {
             .enumerate()
             .filter(|(_, model)| model.usd.is_some())
             .map(|(index, model)| CompareLine {
-                name: SharedString::from(format!("as {}", model.model).as_str()),
+                name: SharedString::from(model_label(model).as_str()),
                 colour: colours.models[index],
             }),
     );
     lines
+}
+
+fn model_label(model: &CompareModel) -> String {
+    let note = if model.variants > 1 {
+        format!(" · {} variants merged", model.variants)
+    } else {
+        String::new()
+    };
+    format!("as {}{note}", model.model)
 }
 
 fn model_options(report: &CompareReport) -> Vec<SharedString> {

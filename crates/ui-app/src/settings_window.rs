@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use magic_island_island::IslandSnapshot;
 use magic_island_island::LimitSwitchRow;
-use magic_island_pricing::{PriceOverride, PriceTable};
+use magic_island_pricing::{PriceOverride, PriceSettings, PriceTable};
 use magic_island_settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -23,11 +23,13 @@ use price_format::{PRICED_BY_AGENT, own_price_text, price_texts};
 pub use price_rows::*;
 
 mod choices;
+mod groups;
 mod limit_alerts;
 mod panel_limits;
 mod position;
 mod price_collect;
 mod price_format;
+mod price_groups;
 mod price_link;
 mod price_rows;
 mod rings;
@@ -161,6 +163,7 @@ impl SettingsPanel {
         state(window).on_model_removed(move |row| {
             for_remove.remove_model(row);
         });
+        self.bind_group_callbacks(window);
         self.bind_choices(window);
         self.bind_panel_limits(window);
         self.bind_limit_alerts(window);
@@ -172,7 +175,7 @@ impl SettingsPanel {
 
     fn row_sources(&self) -> RowSources {
         let mut resolving = self.table.clone();
-        resolving.set_overrides(self.built_from.borrow().clone());
+        resolving.set_price_settings(self.price_settings());
         RowSources {
             resolving,
             reported: self.latest_models(|snapshot| &snapshot.reported_models),
@@ -215,10 +218,10 @@ impl SettingsPanel {
 
     fn rebuild(&self) {
         self.refresh_prices_from_file();
-        let prices = self.settings.borrow().prices.clone();
+        let settings = self.price_settings();
         let rows = price_rows_with_snapshot(
             &self.latest_models(|snapshot| &snapshot.models_seen),
-            &prices,
+            &settings,
             &self.table,
             &self.latest_models(|snapshot| &snapshot.reported_models),
             self.snapshot_arrived(),
@@ -233,7 +236,7 @@ impl SettingsPanel {
             *self.open.borrow_mut() = None;
         }
         *self.rows.borrow_mut() = rows;
-        *self.built_from.borrow_mut() = prices;
+        *self.built_from.borrow_mut() = settings.prices;
         self.removed.borrow_mut().clear();
         let views: Vec<PriceRowView> = self
             .rows
@@ -271,11 +274,18 @@ impl SettingsPanel {
                 false,
             ),
             None => {
-                if loaded.settings.prices != self.settings.borrow().prices {
-                    self.settings.borrow_mut().prices = loaded.settings.prices.clone();
-                    let _ = self
-                        .data_events
-                        .send(DataEvent::Prices(loaded.settings.prices));
+                let current = self.settings.borrow();
+                let changed = loaded.settings.prices != current.prices
+                    || loaded.settings.model_groups != current.model_groups;
+                drop(current);
+                if changed {
+                    let settings = PriceSettings {
+                        prices: loaded.settings.prices.clone(),
+                        groups: loaded.settings.model_groups.clone(),
+                    };
+                    self.settings.borrow_mut().prices = settings.prices.clone();
+                    self.settings.borrow_mut().model_groups = settings.groups.clone();
+                    let _ = self.data_events.send(DataEvent::Prices(settings));
                 }
             }
         }
@@ -389,15 +399,19 @@ impl SettingsPanel {
         let Ok(index) = usize::try_from(row) else {
             return;
         };
-        let Some(model) = self
+        let Some((model, grouped)) = self
             .rows
             .borrow()
             .get(index)
             .filter(|row| row.removable)
-            .map(|row| row.model.clone())
+            .map(|row| (row.model.clone(), matches!(row.source, Source::Grouped)))
         else {
             return;
         };
+        if grouped {
+            self.remove_group(&model);
+            return;
+        }
         self.rows.borrow_mut().remove(index);
         self.errors.borrow_mut().remove(index);
         let _ = self.views.remove_row(index);
@@ -414,7 +428,10 @@ impl SettingsPanel {
         let rows = self.rows.borrow().clone();
         let built_from = self.built_from.borrow().clone();
         let mut resolving = self.table.clone();
-        resolving.set_overrides(built_from.clone());
+        resolving.set_price_settings(PriceSettings {
+            prices: built_from.clone(),
+            groups: self.settings.borrow().model_groups.clone(),
+        });
         let mut collected = collect_changes(&rows, &built_from, &resolving);
         for model in self.removed.borrow().iter() {
             if built_from.contains_key(model) && rows.iter().all(|row| row.model != *model) {
@@ -456,7 +473,10 @@ impl SettingsPanel {
                         }
                     }
                 }
-                let _ = self.data_events.send(DataEvent::Prices(prices));
+                let _ = self.data_events.send(DataEvent::Prices(PriceSettings {
+                    prices,
+                    groups: self.settings.borrow().model_groups.clone(),
+                }));
                 self.relabel();
                 self.set_status("✓ Saved", true);
             }

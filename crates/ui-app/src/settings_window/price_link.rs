@@ -1,3 +1,4 @@
+use super::price_groups::new_group_name;
 use super::*;
 
 impl SettingsPanel {
@@ -27,7 +28,29 @@ impl SettingsPanel {
             PriceSource::BuiltIn => self.set_builtin(index),
             PriceSource::Custom => self.set_custom(index),
             PriceSource::SameAs => self.set_same_as(index),
+            PriceSource::SameGroup => self.set_same_group(index),
         }
+    }
+
+    fn set_same_group(&self, index: usize) {
+        let Some(model) = self.rows.borrow().get(index).map(|row| row.model.clone()) else {
+            return;
+        };
+        if self
+            .settings
+            .borrow()
+            .model_groups
+            .values()
+            .any(|members| members.contains(&model))
+        {
+            return;
+        }
+        let mut groups = self.settings.borrow().model_groups.clone();
+        groups
+            .entry(new_group_name(&model))
+            .or_default()
+            .push(model);
+        self.save_groups(groups);
     }
 
     fn set_builtin(&self, index: usize) {
@@ -47,7 +70,7 @@ impl SettingsPanel {
             let origin = match &row.source {
                 Source::Linked { target } => Some(target.clone()),
                 Source::Custom { origin } => origin.clone(),
-                Source::BuiltIn => None,
+                Source::BuiltIn | Source::Grouped => None,
             };
             row.source = Source::Custom { origin };
             row.added = false;

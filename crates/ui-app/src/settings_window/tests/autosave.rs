@@ -141,10 +141,10 @@ fn a_rebuild_after_a_hand_edit_sends_the_file_prices_once() {
     panel.rebuild();
     let sent: Vec<DataEvent> = events.try_iter().collect();
     assert_eq!(sent.len(), 1, "{sent:?}");
-    let DataEvent::Prices(prices) = &sent[0] else {
+    let DataEvent::Prices(settings) = &sent[0] else {
         panic!("expected a prices event, got {:?}", sent[0]);
     };
-    assert_eq!(custom_price(&prices["claude-opus-5"]).input, 7.0);
+    assert_eq!(custom_price(&settings.prices["claude-opus-5"]).input, 7.0);
     assert_eq!(
         custom_price(&panel.settings.borrow().prices["claude-opus-5"]).input,
         7.0

@@ -25,7 +25,7 @@ fn a_family_only_model_names_the_family_it_is_priced_as() {
 fn an_unknown_model_is_marked_and_starts_from_zero() {
     let rows = price_rows(
         &seen(&["qwen3.8-flash-next"]),
-        &BTreeMap::new(),
+        &PriceSettings::default(),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -39,7 +39,7 @@ fn an_unknown_model_is_marked_and_starts_from_zero() {
 fn a_model_the_agent_prices_itself_says_so_and_stays_with_the_priced_rows() {
     let rows = price_rows(
         &seen(&["claude-opus-5-5", "gateway/qwen3.8-flash-next"]),
-        &BTreeMap::new(),
+        &PriceSettings::default(),
         &PriceTable::embedded(),
         &seen(&["gateway/qwen3.8-flash-next"]),
     );
@@ -54,7 +54,7 @@ fn a_model_the_agent_prices_itself_says_so_and_stays_with_the_priced_rows() {
 fn a_model_no_agent_priced_goes_first_and_says_it_counts_as_zero() {
     let rows = price_rows(
         &seen(&["claude-opus-5-5", "gateway/qwen3.8-flash-next"]),
-        &BTreeMap::new(),
+        &PriceSettings::default(),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -71,7 +71,7 @@ fn a_model_no_log_has_run_shows_the_price_it_was_added_with() {
     )]);
     let rows = price_rows(
         &BTreeSet::new(),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -127,7 +127,7 @@ fn a_model_with_my_price_shows_it_switched_on() {
     )]);
     let rows = price_rows(
         &BTreeSet::new(),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -145,7 +145,7 @@ fn a_model_with_my_price_shows_it_in_the_subtitle_and_leaves_the_unpriced_group(
     )]);
     let rows = price_rows(
         &seen(&["my-hand-model", "a-unknown"]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -165,7 +165,7 @@ fn a_known_model_with_my_price_shows_the_own_price_too() {
     )]);
     let rows = price_rows(
         &seen(&["claude-opus-5-5"]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -184,7 +184,7 @@ fn unknown_models_come_first_then_the_rest_by_name() {
             "claude-opus-5-5",
             "a-unknown",
         ]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );

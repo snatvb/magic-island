@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use magic_island_pricing::{
-    ModelPrice, PriceLookup, PriceOverride, PriceTable, SYNTHETIC, TokenUsage,
+    ModelPrice, PriceLookup, PriceOverride, PriceSettings, PriceTable, SYNTHETIC, TokenUsage,
 };
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -11,6 +11,7 @@ use super::price_format::{
     PRICED_BY_AGENT, builtin_text, linked_text, origin_text, own_price_text, price_texts,
     target_line, tier_texts, untiered_texts,
 };
+use super::price_groups::{build_group_row, folded_members, group_options};
 use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
 
 const NO_PRICE: &str = "—";
@@ -20,6 +21,7 @@ pub enum Source {
     BuiltIn,
     Custom { origin: Option<String> },
     Linked { target: String },
+    Grouped,
 }
 
 impl Source {
@@ -28,6 +30,7 @@ impl Source {
             Source::BuiltIn => None,
             Source::Custom { origin } => origin.as_deref(),
             Source::Linked { target } => Some(target),
+            Source::Grouped => None,
         }
     }
 }
@@ -46,6 +49,8 @@ pub struct PriceRow {
     pub tier_threshold: String,
     pub tier_fields: [String; FIELDS],
     pub based_options: Vec<String>,
+    pub members: Vec<String>,
+    pub member_options: Vec<String>,
 }
 
 pub(super) struct RowContext<'a> {
@@ -59,22 +64,22 @@ pub(super) struct RowContext<'a> {
 #[cfg(test)]
 pub fn price_rows(
     models_seen: &BTreeSet<String>,
-    overrides: &BTreeMap<String, PriceOverride>,
+    settings: &PriceSettings,
     table: &PriceTable,
     reported: &BTreeSet<String>,
 ) -> Vec<PriceRow> {
-    price_rows_with_snapshot(models_seen, overrides, table, reported, true)
+    price_rows_with_snapshot(models_seen, settings, table, reported, true)
 }
 
 pub fn price_rows_with_snapshot(
     models_seen: &BTreeSet<String>,
-    overrides: &BTreeMap<String, PriceOverride>,
+    settings: &PriceSettings,
     table: &PriceTable,
     reported: &BTreeSet<String>,
     snapshot_arrived: bool,
 ) -> Vec<PriceRow> {
     let mut resolving = table.clone();
-    resolving.set_overrides(overrides.clone());
+    resolving.set_price_settings(settings.clone());
     let context = RowContext {
         table,
         resolving: &resolving,
@@ -82,29 +87,40 @@ pub fn price_rows_with_snapshot(
         models_seen,
         snapshot_arrived,
     };
+    let folded: BTreeSet<String> = folded_members(settings, &resolving).into_iter().collect();
+    let group_names: BTreeSet<&str> = resolving.group_names().collect();
     let models: BTreeSet<&String> = models_seen
         .iter()
-        .chain(overrides.keys())
-        .filter(|model| *model != SYNTHETIC)
+        .chain(settings.prices.keys())
+        .filter(|model| {
+            *model != SYNTHETIC && !folded.contains(*model) && !group_names.contains(model.as_str())
+        })
         .collect();
     let mut rows: Vec<PriceRow> = models
         .into_iter()
-        .map(|model| build_row(model, overrides.get(model), &context))
+        .map(|model| build_row(model, settings.prices.get(model), &context))
         .collect();
+    for name in resolving.group_names() {
+        rows.push(build_group_row(name, settings, &context));
+    }
     rows.sort_by_key(|row| !row.unpriced);
     refresh_based_options(&mut rows, &resolving);
     rows
 }
 
-struct Parts {
-    builtin: String,
-    fields: [String; FIELDS],
-    long_context: bool,
-    tier_threshold: String,
-    tier_fields: [String; FIELDS],
+pub(super) struct Parts {
+    pub builtin: String,
+    pub fields: [String; FIELDS],
+    pub long_context: bool,
+    pub tier_threshold: String,
+    pub tier_fields: [String; FIELDS],
 }
 
-fn built_in_parts(model: &str, priced_by_agent: bool, context: &RowContext<'_>) -> Parts {
+pub(super) fn built_in_parts(
+    model: &str,
+    priced_by_agent: bool,
+    context: &RowContext<'_>,
+) -> Parts {
     let lookup = context.table.builtin_lookup(model);
     let builtin = if priced_by_agent {
         PRICED_BY_AGENT.to_string()
@@ -129,7 +145,7 @@ fn built_in_parts(model: &str, priced_by_agent: bool, context: &RowContext<'_>) 
     }
 }
 
-fn custom_parts(model: &str, price: &ModelPrice, context: &RowContext<'_>) -> Parts {
+pub(super) fn custom_parts(model: &str, price: &ModelPrice, context: &RowContext<'_>) -> Parts {
     let builtin = own_price_text(price);
     let fields = price_texts(price);
     let builtin_tier = context.table.builtin_tier(model);
@@ -238,6 +254,8 @@ pub(super) fn build_row(
         tier_threshold: parts.tier_threshold,
         tier_fields: parts.tier_fields,
         based_options: Vec::new(),
+        members: Vec::new(),
+        member_options: Vec::new(),
     }
 }
 
@@ -358,6 +376,10 @@ fn tag_and_tone(row: &PriceRow, broken: bool, table: &PriceTable) -> (String, Ta
             (format!("= {target}"), tone)
         }
         Source::Custom { .. } => ("custom".to_string(), TagTone::Own),
+        Source::Grouped => (
+            format!("group · {} members", row.members.len()),
+            TagTone::Own,
+        ),
         Source::BuiltIn => {
             if row.priced_by_agent {
                 return ("agent".to_string(), TagTone::Plain);
@@ -373,10 +395,11 @@ fn tag_and_tone(row: &PriceRow, broken: bool, table: &PriceTable) -> (String, Ta
     }
 }
 
-const SOURCE_SEGMENTS: [(ViewSource, &str); 3] = [
+const SOURCE_SEGMENTS: [(ViewSource, &str); 4] = [
     (ViewSource::BuiltIn, "Built-in"),
     (ViewSource::Custom, "Custom"),
     (ViewSource::SameAs, "Same as"),
+    (ViewSource::SameGroup, "Same model"),
 ];
 
 pub(super) fn segment_labels() -> ModelRc<SharedString> {
@@ -405,6 +428,7 @@ fn view_source(source: &Source) -> ViewSource {
         Source::BuiltIn => ViewSource::BuiltIn,
         Source::Custom { .. } => ViewSource::Custom,
         Source::Linked { .. } => ViewSource::SameAs,
+        Source::Grouped => ViewSource::SameGroup,
     }
 }
 
@@ -429,6 +453,7 @@ pub(super) fn row_view(
         } => origin_text(target),
         _ => String::new(),
     };
+    let (group_options, group_selected) = group_options(row, resolving);
     PriceRowView {
         model: row.model.as_str().into(),
         open,
@@ -450,5 +475,9 @@ pub(super) fn row_view(
         tier_fields: texts(&row.tier_fields),
         error: error.into(),
         removable: row.removable,
+        members: texts(&row.members),
+        member_options: texts(&row.member_options),
+        group_options: texts(&group_options),
+        group_selected: group_selected as i32,
     }
 }

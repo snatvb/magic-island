@@ -86,7 +86,7 @@ fn an_overridden_tier_shows_the_own_values_editable_and_not_the_built_in_ones() 
     )]);
     let rows = price_rows(
         &seen(&["claude-haiku-5-5"]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
@@ -111,7 +111,7 @@ fn a_custom_price_without_a_tier_offers_the_switch_off_prefilled_with_the_built_
     )]);
     let rows = price_rows(
         &seen(&["claude-haiku-5-5"]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );

@@ -7,6 +7,7 @@ export enum PriceSource {
     built-in,
     custom,
     same-as,
+    same-group,
 }
 
 export enum TagTone {
@@ -37,6 +38,10 @@ export struct PriceRowView {
     tier-fields: [string],
     error: string,
     removable: bool,
+    members: [string],
+    member-options: [string],
+    group-options: [string],
+    group-selected: int,
 }
 
 component TagPill inherits Rectangle {
@@ -83,6 +88,10 @@ export component PriceRow inherits VerticalLayout {
     callback tier-toggled(int, bool);
     callback tier-field-edited(int, int, string);
     callback model-removed(int);
+    callback member-removed(int, int);
+    callback member-chosen(int, int);
+    callback group-chosen(int, int);
+    callback name-edited(int, string);
 
     line := Rectangle {
         height: 36px;
@@ -219,8 +228,100 @@ export component PriceRow inherits VerticalLayout {
             }
         }
 
-        if root.view.source == PriceSource.custom : VerticalLayout {
+        if root.view.source == PriceSource.custom
+            || root.view.source == PriceSource.same-group : VerticalLayout {
             spacing: 10px;
+            if root.view.source == PriceSource.same-group : VerticalLayout {
+                spacing: 10px;
+                TextField {
+                    value: root.view.model;
+                    edited(text) => {
+                        root.name-edited(root.index, text);
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    group-sel := Select {
+                        width: 240px;
+                        value-view << Text {
+                            horizontal-stretch: 1;
+                            text: root.view.group-selected >= 0
+                                    && root.view.group-selected < root.view.group-options.length
+                                ? root.view.group-options[root.view.group-selected]
+                                : "Choose a group";
+                            color: Theme.label;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        group-rows := SelectRows {
+                            for t[i] in root.view.group-options : SelectItem {
+                                selected: i == root.view.group-selected;
+                                clicked => {
+                                    root.group-chosen(root.index, i);
+                                    group-sel.close();
+                                }
+                                Text {
+                                    x: 8px;
+                                    width: parent.width - 36px;
+                                    height: parent.height;
+                                    text: t;
+                                    color: i == root.view.group-selected ? Theme.label : Theme.secondary;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+                for m[i] in root.view.members : HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: m;
+                        color: Theme.label;
+                        font-size: 13px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    LinkText {
+                        text: "✕";
+                        font-size: 13px;
+                        clicked => {
+                            root.member-removed(root.index, i);
+                        }
+                    }
+                }
+                member-sel := Select {
+                    width: 240px;
+                    value-view << Text {
+                        horizontal-stretch: 1;
+                        text: "+ add group member…";
+                        color: Theme.secondary;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    member-rows := SelectRows {
+                        for t[i] in root.view.member-options : SelectItem {
+                            clicked => {
+                                root.member-chosen(root.index, i);
+                                member-sel.close();
+                            }
+                            Text {
+                                x: 8px;
+                                width: parent.width - 36px;
+                                height: parent.height;
+                                text: t;
+                                color: Theme.secondary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
             if root.view.origin : HorizontalLayout {
                 spacing: 6px;
                 alignment: start;

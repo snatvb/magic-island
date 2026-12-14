@@ -210,6 +210,25 @@ fn collect_custom(
                 }
             }
         }
+        Source::Grouped => {
+            let merge_base = match base_override {
+                Some(PriceOverride::Custom { price, .. }) => Some(price.clone()),
+                _ => None,
+            };
+            match row_price(row, merge_base.as_ref()) {
+                Ok(parsed) => {
+                    let intended = PriceOverride::Custom {
+                        price: parsed,
+                        based_on: None,
+                    };
+                    if base_override != Some(&intended) {
+                        changes.insert(row.model.clone(), Some(intended));
+                    }
+                    String::new()
+                }
+                Err(message) => format!("{message}; the last valid price stays in use"),
+            }
+        }
         Source::BuiltIn => String::new(),
     }
 }

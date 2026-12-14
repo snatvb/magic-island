@@ -1,0 +1,148 @@
+use super::*;
+
+fn group_settings(members: &[&str]) -> PriceSettings {
+    PriceSettings {
+        prices: BTreeMap::new(),
+        groups: BTreeMap::from([(
+            "local".to_string(),
+            members.iter().map(|id| id.to_string()).collect(),
+        )]),
+    }
+}
+
+#[test]
+fn a_group_row_replaces_its_members_without_their_own_price() {
+    let rows = price_rows(
+        &seen(&["a", "b", "c"]),
+        &group_settings(&["a", "b"]),
+        &PriceTable::embedded(),
+        &BTreeSet::new(),
+    );
+    let group = rows
+        .iter()
+        .find(|row| row.model == "local")
+        .expect("a group row");
+    assert_eq!(group.members, vec!["a".to_string(), "b".to_string()]);
+    assert!(rows.iter().all(|row| row.model != "a" && row.model != "b"));
+    assert!(rows.iter().any(|row| row.model == "c"));
+}
+
+#[test]
+fn a_member_with_its_own_price_keeps_its_row() {
+    let mut settings = group_settings(&["a", "b"]);
+    settings
+        .prices
+        .insert("a".to_string(), price(1.0, 2.0, 0.0, 0.0, 0.0).into());
+    let rows = price_rows(
+        &seen(&["a", "b"]),
+        &settings,
+        &PriceTable::embedded(),
+        &BTreeSet::new(),
+    );
+    assert!(
+        rows.iter().any(|row| row.model == "a"),
+        "a priced member lost its row"
+    );
+    let group = rows.iter().find(|row| row.model == "local").unwrap();
+    assert_eq!(group.members, vec!["a".to_string(), "b".to_string()]);
+}
+
+fn dropdown_options(view: &PriceRowView) -> Vec<String> {
+    view.group_options
+        .iter()
+        .map(|option| option.to_string())
+        .collect()
+}
+
+#[test]
+fn the_same_model_dropdown_of_a_model_row_lists_groups_and_new_group() {
+    let settings = group_settings(&["a", "b"]);
+    let table = PriceTable::embedded();
+    let rows = price_rows(&seen(&["a", "b", "c"]), &settings, &table, &BTreeSet::new());
+    let model_row = rows.iter().find(|row| row.model == "c").unwrap();
+    let mut resolving = table.clone();
+    resolving.set_price_settings(settings);
+    let view = row_view(model_row, "", false, &table, &resolving);
+    assert_eq!(dropdown_options(&view), ["local · 2 members", "New group…"]);
+    assert_eq!(view.group_selected, usize::MAX as i32);
+}
+
+#[test]
+fn the_dropdown_of_a_group_row_lists_other_groups_and_candidates() {
+    let settings = PriceSettings {
+        groups: std::collections::BTreeMap::from([
+            ("x".to_string(), vec!["a".to_string()]),
+            ("y".to_string(), vec!["b".to_string()]),
+        ]),
+        ..Default::default()
+    };
+    let table = PriceTable::embedded();
+    let rows = price_rows(&seen(&["a", "b", "c"]), &settings, &table, &BTreeSet::new());
+    let group_row = rows.iter().find(|row| row.model == "x").unwrap();
+    let mut resolving = table.clone();
+    resolving.set_price_settings(settings);
+    let view = row_view(group_row, "", false, &table, &resolving);
+    assert_eq!(dropdown_options(&view), ["y · 1 members", "b", "c"]);
+    assert_eq!(view.group_selected, usize::MAX as i32);
+}
+
+#[test]
+fn a_group_row_without_a_price_is_unpriced_and_removable() {
+    let rows = price_rows(
+        &seen(&["a"]),
+        &group_settings(&["a"]),
+        &PriceTable::embedded(),
+        &BTreeSet::new(),
+    );
+    let group = rows.iter().find(|row| row.model == "local").unwrap();
+    assert!(group.unpriced);
+    assert!(group.removable);
+}
+
+#[test]
+fn a_group_with_a_reported_member_is_priced_by_the_agent() {
+    let rows = price_rows(
+        &seen(&["a"]),
+        &group_settings(&["a"]),
+        &PriceTable::embedded(),
+        &seen(&["a"]),
+    );
+    let group = rows.iter().find(|row| row.model == "local").unwrap();
+    assert!(group.priced_by_agent);
+    assert!(!group.unpriced);
+}
+
+#[test]
+fn adding_and_removing_a_member_updates_the_file() {
+    let scratch = Scratch::new("group-members");
+    let path = scratch.file("session_filters = []\n[model_groups]\nlocal = [\"a\"]\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["a", "b"]);
+    panel.rebuild();
+    let index = row_of(&panel, "local");
+    panel.member_chosen(index as i32, 0);
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        back.model_groups["local"],
+        vec!["a".to_string(), "b".to_string()]
+    );
+    panel.member_removed(row_of(&panel, "local") as i32, 1);
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(back.model_groups["local"], vec!["a".to_string()]);
+}
+
+#[test]
+fn choosing_a_new_group_from_a_model_row_creates_it_with_a_suggested_name() {
+    let scratch = Scratch::new("group-new");
+    let path = scratch.file("session_filters = []\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m"]);
+    panel.rebuild();
+    panel.choose_source(
+        row_of(&panel, "qwen3:32b-q4_k_m") as i32,
+        PriceSource::SameGroup,
+    );
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        back.model_groups["qwen3-32b"],
+        vec!["qwen3:32b-q4_k_m".to_string()]
+    );
+}

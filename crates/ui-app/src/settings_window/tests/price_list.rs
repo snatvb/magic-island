@@ -37,7 +37,7 @@ fn the_tag_table_covers_every_row_state() {
             "linked-ok",
             "linked-bad",
         ]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &seen(&["gateway/agent"]),
     );
@@ -246,17 +246,18 @@ fn each_segment_picks_one_source_in_the_shown_order() {
         .iter()
         .map(|label| label.to_string())
         .collect();
-    assert_eq!(labels, ["Built-in", "Custom", "Same as"]);
+    assert_eq!(labels, ["Built-in", "Custom", "Same as", "Same model"]);
     let shown = [
         PriceSource::BuiltIn,
         PriceSource::Custom,
         PriceSource::SameAs,
+        PriceSource::SameGroup,
     ];
     for (segment, source) in (0..).zip(shown) {
         assert_eq!(source_at(segment), Some(source), "segment {segment}");
     }
     assert_eq!(source_at(-1), None);
-    assert_eq!(source_at(3), None);
+    assert_eq!(source_at(4), None);
 }
 
 #[test]
@@ -273,7 +274,7 @@ fn a_row_view_selects_the_segment_of_its_source() {
     let table = PriceTable::embedded();
     let rows = price_rows(
         &seen(&["claude-opus-5-5", "own", "follower"]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &table,
         &seen(&[]),
     );

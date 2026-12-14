@@ -114,6 +114,18 @@ export component PricesPage inherits Rectangle {
                             model-removed(row) => {
                                 SettingsState.model-removed(row);
                             }
+                            member-removed(row, member) => {
+                                SettingsState.member-removed(row, member);
+                            }
+                            member-chosen(row, member) => {
+                                SettingsState.member-chosen(row, member);
+                            }
+                            group-chosen(row, index) => {
+                                SettingsState.group-chosen(row, index);
+                            }
+                            name-edited(row, text) => {
+                                SettingsState.name-edited(row, text);
+                            }
                         }
                         if index < SettingsState.rows.length - 1 : HorizontalLayout {
                             padding-left: 16px;

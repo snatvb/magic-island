@@ -92,6 +92,7 @@ fn model(id: &str, usd: Option<f64>, diff: Option<i64>) -> CompareModel {
         model: id.to_string(),
         usd,
         diff_percent: diff,
+        variants: 1,
     }
 }
 

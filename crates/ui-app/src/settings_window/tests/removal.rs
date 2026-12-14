@@ -11,7 +11,7 @@ fn only_a_model_the_logs_never_saw_can_be_removed() {
     ]);
     let rows = price_rows(
         &seen(&["seen-mine", "seen-plain"]),
-        &overrides,
+        &price_settings(overrides.clone()),
         &PriceTable::embedded(),
         &BTreeSet::new(),
     );
