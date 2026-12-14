@@ -172,7 +172,7 @@ impl SettingsPanel {
         self.save_groups(groups);
     }
 
-    fn move_price_key(&self, old: &str, new: &str) {
+    pub(super) fn move_price_key(&self, old: &str, new: &str) {
         let Some(price) = self.built_from.borrow().get(old).cloned() else {
             return;
         };

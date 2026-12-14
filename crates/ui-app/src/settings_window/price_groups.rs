@@ -37,7 +37,8 @@ pub(super) fn build_group_row(
         Some(PriceOverride::Custom { price, .. }) => {
             super::price_rows::custom_parts(name, price, context)
         }
-        _ => super::price_rows::built_in_parts(name, priced_by_agent, context),
+        Some(PriceOverride::Linked { model }) => super::price_rows::linked_parts(model, context),
+        None => super::price_rows::built_in_parts(name, priced_by_agent, context),
     };
     let member_options: Vec<String> = context
         .models_seen

@@ -177,3 +177,68 @@ fn choosing_a_new_group_from_a_model_row_creates_it_with_a_suggested_name() {
         vec!["qwen3:32b-q4_k_m".to_string()]
     );
 }
+
+const BASE_OWN: &str = "[prices.base]\ninput = 1.0\noutput = 2.0\ncache_read = 0.1\ncache_write_5m = 0.2\ncache_write_1h = 0.3\n";
+
+#[test]
+fn same_group_moves_a_member_price_under_the_group_name() {
+    let scratch = Scratch::new("group-move");
+    for (entry, expected) in [
+        (
+            "same_as = \"base\"\n",
+            PriceOverride::Linked {
+                model: "base".to_string(),
+            },
+        ),
+        (
+            "input = 1.5\noutput = 2.5\ncache_read = 0.3\ncache_write_5m = 0.4\ncache_write_1h = 0.5\n",
+            price(1.5, 2.5, 0.3, 0.4, 0.5).into(),
+        ),
+    ] {
+        let path = scratch.file(&format!(
+            "session_filters = []\n{BASE_OWN}\n[prices.\"qwen3:32b-q4_k_m\"]\n{entry}\n"
+        ));
+        let (panel, _events) =
+            started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m", "base"]);
+        panel.rebuild();
+        panel.choose_source(
+            row_of(&panel, "qwen3:32b-q4_k_m") as i32,
+            PriceSource::SameGroup,
+        );
+        panel.autosave();
+        let rows = panel.rows.borrow();
+        assert!(
+            rows.iter().all(|row| row.model != "qwen3:32b-q4_k_m"),
+            "the member must fold into the group: {entry}"
+        );
+        assert!(
+            rows.iter().any(|row| row.model == "qwen3-32b"),
+            "the group row must appear: {entry}"
+        );
+        drop(rows);
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            back.prices.get("qwen3-32b"),
+            Some(&expected),
+            "the price must move under the group name: {entry}"
+        );
+        assert!(
+            !back.prices.contains_key("qwen3:32b-q4_k_m"),
+            "the member's old key must go with the move: {entry}"
+        );
+    }
+}
+
+#[test]
+fn a_grouped_row_without_a_price_writes_nothing() {
+    let scratch = Scratch::new("group-noprice");
+    let path = scratch.file("session_filters = []\n[model_groups]\nlocal = [\"a\"]\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["a"]);
+    panel.rebuild();
+    panel.autosave();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !text.contains("[prices"),
+        "a priceless group wrote a zero price: {text}"
+    );
+}

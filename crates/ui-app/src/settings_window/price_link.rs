@@ -45,11 +45,10 @@ impl SettingsPanel {
         {
             return;
         }
+        let name = new_group_name(&model);
         let mut groups = self.settings.borrow().model_groups.clone();
-        groups
-            .entry(new_group_name(&model))
-            .or_default()
-            .push(model);
+        groups.entry(name.clone()).or_default().push(model.clone());
+        self.move_price_key(&model, &name);
         self.save_groups(groups);
     }
 

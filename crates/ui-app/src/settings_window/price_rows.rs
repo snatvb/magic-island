@@ -169,7 +169,7 @@ pub(super) fn custom_parts(model: &str, price: &ModelPrice, context: &RowContext
     }
 }
 
-fn linked_parts(target: &str, context: &RowContext<'_>) -> Parts {
+pub(super) fn linked_parts(target: &str, context: &RowContext<'_>) -> Parts {
     let lookup = context.resolving.lookup(target, &TokenUsage::default());
     let base = context.resolving.base_price(target);
     let builtin = linked_text(target, &lookup, base.as_ref());

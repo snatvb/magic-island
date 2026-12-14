@@ -213,13 +213,26 @@ fn collect_custom(
         Source::Grouped => {
             let merge_base = match base_override {
                 Some(PriceOverride::Custom { price, .. }) => Some(price.clone()),
-                _ => None,
+                Some(PriceOverride::Linked { model }) => resolving.base_price(model),
+                None => None,
             };
             match row_price(row, merge_base.as_ref()) {
                 Ok(parsed) => {
-                    let intended = PriceOverride::Custom {
-                        price: parsed,
-                        based_on: None,
+                    let all_zero = price_values(&parsed)
+                        .iter()
+                        .all(|value| value.is_none_or(|value| value == 0.0));
+                    if merge_base.is_none() && all_zero && !row.long_context {
+                        return String::new();
+                    }
+                    let untouched = merge_base.as_ref() == Some(&parsed);
+                    let intended = match (base_override, untouched) {
+                        (Some(PriceOverride::Linked { model }), true) => PriceOverride::Linked {
+                            model: model.clone(),
+                        },
+                        _ => PriceOverride::Custom {
+                            price: parsed,
+                            based_on: None,
+                        },
                     };
                     if base_override != Some(&intended) {
                         changes.insert(row.model.clone(), Some(intended));
