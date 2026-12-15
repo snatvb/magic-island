@@ -287,6 +287,11 @@ mod tests {
     }
 
     #[test]
+    fn poll_interval_is_near_just_above_the_top_edge_inside_the_margin() {
+        assert_eq!(near((1900, 7)), POLL_NEAR);
+    }
+
+    #[test]
     fn poll_interval_is_near_while_the_motion_is_unsettled() {
         assert_eq!(poll_interval((100, 1500), WINDOW, MARGIN, false), POLL_NEAR);
     }
