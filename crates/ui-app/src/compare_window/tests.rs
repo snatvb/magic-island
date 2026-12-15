@@ -390,6 +390,66 @@ fn a_provider_group_filters_rows_and_combines_with_search() {
 }
 
 #[test]
+fn bars_and_legend_order_models_from_cheapest_to_dearest() {
+    let harness = Harness::new(Some(vec!["a".to_string()]));
+    harness.deliver(|report| {
+        report.models = vec![
+            model("five", Some(5.0), None),
+            model("none", None, None),
+            model("one", Some(1.0), None),
+            model("three", Some(3.0), None),
+        ];
+    });
+    let state = harness.window.global::<CompareState>();
+    let theme = harness.window.global::<crate::Theme>();
+    let base = [
+        theme.get_blue(),
+        theme.get_green(),
+        theme.get_purple(),
+        theme.get_orange(),
+        theme.get_yellow(),
+        theme.get_speed(),
+    ];
+    let bars = state.get_bars();
+    assert_eq!(bars.row_count(), 5);
+    let expected_bars: Vec<(String, slint::Color)> = vec![
+        ("Actual".to_string(), theme.get_secondary()),
+        ("as one".to_string(), base[2]),
+        ("as three".to_string(), base[3]),
+        ("as five".to_string(), base[0]),
+        ("as none".to_string(), base[1]),
+    ];
+    for (row, expected) in expected_bars.iter().enumerate() {
+        let bar = bars.row_data(row).expect("a bar");
+        assert_eq!(
+            (bar.label.to_string(), bar.colour),
+            *expected,
+            "bar row {row}"
+        );
+    }
+    let legend: Vec<(String, slint::Color)> = state
+        .get_legend_rows()
+        .iter()
+        .flat_map(|row| {
+            row.lines
+                .iter()
+                .map(|line| (line.name.to_string(), line.colour))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        legend,
+        vec![
+            ("Actual".to_string(), theme.get_secondary()),
+            ("as one".to_string(), base[2]),
+            ("as three".to_string(), base[3]),
+            ("as five".to_string(), base[0]),
+        ],
+        "the legend follows the bars and drops unpriced models"
+    );
+}
+
+#[test]
 fn reopening_the_window_clears_the_edit_search() {
     let harness = Harness::new(Some(Vec::new()));
     harness

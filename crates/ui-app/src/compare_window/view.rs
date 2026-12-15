@@ -121,21 +121,45 @@ fn bars(report: &CompareReport, colours: &Colours) -> Vec<CompareBar> {
         colour: colours.actual,
         priced: report.actual_usd.is_some(),
     }];
-    bars.extend(
-        report
-            .models
-            .iter()
-            .enumerate()
-            .map(|(index, model)| CompareBar {
-                label: SharedString::from(model_label(model).as_str()),
-                amount: model.usd.map_or_else(SharedString::default, amount),
-                diff: SharedString::from(diff_text(model.diff_percent).as_str()),
-                share: model.usd.map_or(0.0, share) as f32,
-                colour: colours.models[index],
-                priced: model.usd.is_some(),
-            }),
-    );
+    bars.extend(ordered_models(report).into_iter().map(|index| {
+        model_bar(
+            &report.models[index],
+            colours.models[index],
+            &amount,
+            &share,
+        )
+    }));
     bars
+}
+
+fn ordered_models(report: &CompareReport) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..report.models.len()).collect();
+    order.sort_by(|a, b| cheaper_first(&report.models[*a], &report.models[*b]));
+    order
+}
+
+fn cheaper_first(a: &CompareModel, b: &CompareModel) -> std::cmp::Ordering {
+    a.usd
+        .unwrap_or(f64::INFINITY)
+        .partial_cmp(&b.usd.unwrap_or(f64::INFINITY))
+        .unwrap_or(std::cmp::Ordering::Equal)
+        .then_with(|| model_label(a).cmp(&model_label(b)))
+}
+
+fn model_bar(
+    model: &CompareModel,
+    colour: slint::Color,
+    amount: &dyn Fn(f64) -> SharedString,
+    share: &dyn Fn(f64) -> f64,
+) -> CompareBar {
+    CompareBar {
+        label: SharedString::from(model_label(model).as_str()),
+        amount: model.usd.map_or_else(SharedString::default, amount),
+        diff: SharedString::from(diff_text(model.diff_percent).as_str()),
+        share: model.usd.map_or(0.0, share) as f32,
+        colour,
+        priced: model.usd.is_some(),
+    }
 }
 
 fn lines(report: &CompareReport, colours: &Colours) -> Vec<CompareLine> {
@@ -144,13 +168,11 @@ fn lines(report: &CompareReport, colours: &Colours) -> Vec<CompareLine> {
         colour: colours.actual,
     }];
     lines.extend(
-        report
-            .models
-            .iter()
-            .enumerate()
-            .filter(|(_, model)| model.usd.is_some())
-            .map(|(index, model)| CompareLine {
-                name: SharedString::from(model_label(model).as_str()),
+        ordered_models(report)
+            .into_iter()
+            .filter(|index| report.models[*index].usd.is_some())
+            .map(|index| CompareLine {
+                name: SharedString::from(model_label(&report.models[index]).as_str()),
                 colour: colours.models[index],
             }),
     );
