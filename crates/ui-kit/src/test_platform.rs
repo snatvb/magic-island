@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use slint::fontique_012::fontique;
@@ -30,14 +30,17 @@ fn next_repaint() -> RepaintBufferType {
     NEXT_REPAINT.with(|next| next.replace(RepaintBufferType::NewBuffer))
 }
 
+static SCANNED_FONTS: OnceLock<fontique::Collection> = OnceLock::new();
+
 pub fn install() {
-    if crate::offscreen::install(next_repaint) {
-        register_bundled_fonts();
+    let fonts = SCANNED_FONTS.get_or_init(system_and_bundled_fonts).clone();
+    if slint::fontique_012::set_shared_collection(fonts).is_ok() {
+        crate::offscreen::install(next_repaint);
     }
 }
 
-fn register_bundled_fonts() {
-    let mut collection = slint::fontique_012::shared_collection();
+fn system_and_bundled_fonts() -> fontique::Collection {
+    let mut collection = fontique::Collection::new(fontique::CollectionOptions::default());
     for font in BUNDLED_FONTS {
         collection.register_fonts(fontique::Blob::new(Arc::new(font)), None);
     }
@@ -46,6 +49,7 @@ fn register_bundled_fonts() {
         .into_iter()
         .map(|(family, _)| family);
     collection.set_generic_families(fontique::GenericFamily::Emoji, bolt_families);
+    collection
 }
 
 pub fn reuse_the_buffer_of_the_next_window() {
