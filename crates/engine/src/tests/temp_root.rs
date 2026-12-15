@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use chrono::Utc;
@@ -9,22 +10,28 @@ use magic_island_pricing::PriceTable;
 
 use crate::{Clock, DataSource};
 
+static CREATED: AtomicU64 = AtomicU64::new(0);
+
+fn unique_path(name: &str) -> PathBuf {
+    let serial = CREATED.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    std::env::temp_dir().join(format!("magic-island-data-{name}-{pid}-{serial}"))
+}
+
 pub(crate) struct TempRoot {
     pub(crate) path: PathBuf,
 }
 
 impl TempRoot {
     pub(crate) fn new(name: &str) -> TempRoot {
-        let path =
-            std::env::temp_dir().join(format!("magic-island-data-{name}-{}", std::process::id()));
+        let path = unique_path(name);
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         TempRoot { path }
     }
 
     pub(crate) fn missing(name: &str) -> TempRoot {
-        let path =
-            std::env::temp_dir().join(format!("magic-island-data-{name}-{}", std::process::id()));
+        let path = unique_path(name);
         let _ = fs::remove_dir_all(&path);
         TempRoot { path }
     }
