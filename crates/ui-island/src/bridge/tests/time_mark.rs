@@ -327,3 +327,124 @@ fn the_overrun_wedge_glows_in_the_overrun_colour_towards_the_time_mark() {
         "the wedge does not darken towards the arc: blue {at_mark} by the mark, {at_arc} by the arc"
     );
 }
+
+fn ring_mark_view(time_left: f64) -> CollapsedView {
+    let mut five = ring(50.0);
+    five.time_left_percent = time_left;
+    collapsed_view(
+        &snapshot(
+            Collapsed::Idle { usd: Some(1.0) },
+            LimitRings {
+                five_hour: None,
+                week: None,
+                fuller: Some(five),
+            },
+        ),
+        LimitRingMode::Fuller,
+        OuterRing::FiveHour,
+        false,
+        IslandSpeedMode::Throughput,
+        TimeMark::On,
+    )
+}
+
+fn white_ring_angles(sample: &RingSample) -> Vec<f32> {
+    sample
+        .points()
+        .iter()
+        .filter(|point| {
+            let pixel = sample.at(point);
+            point.radius >= 6.0 && point.radius < 9.0 && pixel.r > 150 && pixel.b > 100
+        })
+        .map(|point| point.angle)
+        .collect()
+}
+
+fn angle_distance(from: f32, to: f32) -> f32 {
+    (from - to).abs().min(360.0 - (from - to).abs())
+}
+
+fn is_soft_white_mark(pixel: slint::Rgb8Pixel) -> bool {
+    pixel.r.abs_diff(0xf2) <= 8 && pixel.g.abs_diff(0xf2) <= 8 && pixel.b.abs_diff(0xf7) <= 8
+}
+
+#[test]
+fn a_time_mark_inside_a_white_remaining_arc_is_drawn_in_soft_white() {
+    magic_island_ui_kit::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let mut five = ring(20.0);
+    five.time_left_percent = 25.0;
+    let view = collapsed_view(
+        &snapshot(
+            Collapsed::Idle { usd: Some(1.0) },
+            LimitRings {
+                five_hour: None,
+                week: None,
+                fuller: Some(five),
+            },
+        ),
+        LimitRingMode::Fuller,
+        OuterRing::FiveHour,
+        false,
+        IslandSpeedMode::Throughput,
+        TimeMark::On,
+    );
+    for scale in [1.0f32, 1.25, 1.5] {
+        let sample = ring_sample(&island, &view, scale, 0);
+        let band: Vec<RingPoint> = sample
+            .points()
+            .into_iter()
+            .filter(|point| point.radius >= 6.5 && point.radius < 8.5)
+            .collect();
+        let lit = |pixel: slint::Rgb8Pixel| pixel.r.max(pixel.g) > 150;
+        let mark_drawn = band
+            .iter()
+            .filter(|point| angle_distance(point.angle, 270.0) <= 4.0)
+            .any(|point| is_soft_white_mark(sample.at(point)));
+        let arc_around = [250.0, 290.0].iter().all(|angle| {
+            band.iter()
+                .filter(|point| angle_distance(point.angle, *angle) <= 3.0)
+                .any(|point| lit(sample.at(point)))
+        });
+        assert!(
+            mark_drawn && arc_around,
+            "at an under pace the soft white mark must sit on the arc at 270 degrees (scale {scale}): mark {mark_drawn}, arc {arc_around}"
+        );
+    }
+}
+
+#[test]
+fn a_time_mark_on_the_round_cap_of_a_white_arc_is_drawn_in_soft_white() {
+    magic_island_ui_kit::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    let mut five = ring(20.0);
+    five.time_left_percent = 81.0;
+    let view = collapsed_view(
+        &snapshot(
+            Collapsed::Idle { usd: Some(1.0) },
+            LimitRings {
+                five_hour: None,
+                week: None,
+                fuller: Some(five),
+            },
+        ),
+        LimitRingMode::Fuller,
+        OuterRing::FiveHour,
+        false,
+        IslandSpeedMode::Throughput,
+        TimeMark::On,
+    );
+    for scale in [1.0f32, 1.5] {
+        let sample = ring_sample(&island, &view, scale, 0);
+        let mark_drawn = sample
+            .points()
+            .iter()
+            .filter(|point| point.radius >= 6.5 && point.radius < 8.5)
+            .filter(|point| angle_distance(point.angle, 68.4) <= 4.0)
+            .any(|point| is_soft_white_mark(sample.at(point)));
+        assert!(
+            mark_drawn,
+            "a mark just past the end of the white arc sits on its round cap and must be drawn soft white (scale {scale})"
+        );
+    }
+}
