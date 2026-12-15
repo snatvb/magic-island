@@ -314,3 +314,42 @@ fn an_autosave_of_one_row_leaves_other_rows_tags_alone() {
     );
     assert_eq!(after.tag.to_string(), "no price");
 }
+
+#[test]
+fn a_rebuild_after_a_hand_edit_of_model_groups_alone_sends_the_file_groups_once() {
+    let scratch = Scratch::new("rebuild-groups");
+    let path = scratch.file(OPUS_OWN);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    panel.rebuild();
+    assert_eq!(events.try_iter().count(), 0);
+    let edited = format!("{OPUS_OWN}[model_groups]\nlocal = [\"claude-opus-5\"]\n");
+    std::fs::write(&path, edited).unwrap();
+    panel.rebuild();
+    let sent: Vec<DataEvent> = events.try_iter().collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let DataEvent::Prices(settings) = &sent[0] else {
+        panic!("expected a prices event, got {:?}", sent[0]);
+    };
+    assert_eq!(settings.groups["local"], vec!["claude-opus-5".to_string()]);
+    assert_eq!(
+        panel.settings.borrow().model_groups["local"],
+        vec!["claude-opus-5".to_string()]
+    );
+    panel.rebuild();
+    assert_eq!(events.try_iter().count(), 0);
+}
+
+#[test]
+fn a_rebuild_on_a_file_broken_by_hand_says_prices_are_not_saved() {
+    let scratch = Scratch::new("rebuild-broken-status");
+    let path = scratch.file(OPUS_OWN);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    std::fs::write(&path, "session_filters = []\n[prices.other\n").unwrap();
+    panel.rebuild();
+    let status = panel.status.borrow();
+    assert_eq!(
+        status.0,
+        "settings.toml has an error, prices are not saved until it is fixed"
+    );
+    assert!(!status.1);
+}
