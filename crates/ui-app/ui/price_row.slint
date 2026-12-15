@@ -1,5 +1,5 @@
 import { Theme, SegmentedChoice, LinkText } from "@kit/common.slint";
-import { Select, SelectRows, SelectItem } from "@kit/select.slint";
+import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
 import { IosSwitch, PriceColumn } from "settings_prices.slint";
 
@@ -263,8 +263,12 @@ export component PriceRow inherits VerticalLayout {
                         font-size: 13px;
                         vertical-alignment: center;
                     }
+                    search := SelectSearch {
+                        focus-tick: member-sel.open-tick;
+                    }
                     member-rows := SelectRows {
                         for t[i] in root.view.member-options : SelectItem {
+                            shown: search.matches(t);
                             clicked => {
                                 root.member-chosen(root.index, i);
                                 member-sel.close();
@@ -281,6 +285,7 @@ export component PriceRow inherits VerticalLayout {
                             }
                         }
                     }
+                    if member-rows.is-empty : SelectEmpty { }
                 }
             }
             if root.view.origin : HorizontalLayout {
