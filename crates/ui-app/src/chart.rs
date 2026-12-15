@@ -247,7 +247,16 @@ pub mod curve {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChartView, curve};
+    use super::{ChartView, chart_axis, curve};
+
+    #[test]
+    fn the_axis_steps_through_the_round_mantissas() {
+        let cases = [(6.0, 6.0, 2.0), (7.5, 7.5, 2.5), (15.0, 15.0, 5.0)];
+        for (peak, top, step) in cases {
+            let axis = chart_axis(peak);
+            assert_eq!((axis.top, axis.step), (top, step), "peak {peak}");
+        }
+    }
 
     #[test]
     fn a_lone_point_never_panics_and_spans_a_narrow_view() {
