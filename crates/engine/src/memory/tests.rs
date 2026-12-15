@@ -10,6 +10,7 @@ mod ledger_progress;
 mod logs_folder;
 mod logs_lock;
 mod opencode;
+mod price_settings;
 mod provisional;
 mod window;
 mod zones;

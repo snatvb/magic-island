@@ -196,7 +196,7 @@ fn old_days_outside_the_period_do_not_mark_it_recounting() {
     assert!(!source.usage_report(UsagePeriod::Days7).ledger.recounting);
 }
 
-fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, PriceOverride> {
+pub(super) fn opus_price(tier: Option<(u64, f64)>) -> BTreeMap<String, PriceOverride> {
     BTreeMap::from([(
         OLD_MODEL.to_string(),
         ModelPrice {
