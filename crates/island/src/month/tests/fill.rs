@@ -205,6 +205,65 @@ fn fill_month_counts_thirty_local_days_including_the_oldest_one() {
 }
 
 #[test]
+fn fill_month_counts_thirty_days_of_a_zone_ahead_of_utc() {
+    let now = utc("2026-12-01T22:00:00Z");
+    let zone = tz(3);
+    let local_today = NaiveDate::from_ymd_opt(2026, 12, 2).expect("valid date");
+    let mut daily = Session::new(Provider::Claude, "daily".to_string());
+    let mut daily_script = Script::default();
+    for offset in 0..30 {
+        let date = add_days(local_today, -offset);
+        let noon = day_bounds(date, &zone).0 + TimeDelta::hours(12);
+        push(
+            &mut daily,
+            &mut daily_script,
+            [assistant(
+                noon,
+                &format!("msg_{offset}"),
+                OPUS,
+                true,
+                dollars(1),
+            )],
+        );
+    }
+    let outside_date = add_days(local_today, -30);
+    let outside_noon = day_bounds(outside_date, &zone).0 + TimeDelta::hours(12);
+    push(
+        &mut daily,
+        &mut daily_script,
+        [assistant(
+            outside_noon,
+            "msg_outside",
+            OPUS,
+            true,
+            dollars(50),
+        )],
+    );
+    let sessions = vec![&daily];
+    let month = MonthScan::new(
+        DayRule {
+            sessions: &sessions,
+            ledger: None,
+            memory: Memory {
+                since: day_bounds(outside_date, &zone).0,
+                whole: true,
+            },
+            prices: &share_prices(),
+            tz: &zone,
+        },
+        now,
+        None,
+        CacheReads::default(),
+    )
+    .total_usd()
+    .expect("memory holds every scanned day");
+    assert!(
+        within(month, 30.0),
+        "the scan must hold the thirty local days ending today, not the UTC ones: {month}"
+    );
+}
+
+#[test]
 fn the_scan_does_not_price_days_it_will_discard() {
     let sessions = month_sessions();
     let ledger = Ledger::new(share_prices().tiers(), Vec::new());
