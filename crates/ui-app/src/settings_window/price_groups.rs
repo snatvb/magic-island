@@ -23,14 +23,13 @@ pub(super) fn build_group_row(
         .map(str::to_string)
         .collect();
     let entry = settings.prices.get(name);
+    let unknown = matches!(context.table.builtin_lookup(name), PriceLookup::Unknown);
     let priced_by_agent = entry.is_none()
-        && matches!(context.table.builtin_lookup(name), PriceLookup::Unknown)
+        && unknown
         && members
             .iter()
             .any(|member| context.reported.contains(member));
-    let unpriced = entry.is_none()
-        && matches!(context.table.builtin_lookup(name), PriceLookup::Unknown)
-        && !priced_by_agent;
+    let unpriced = entry.is_none() && unknown && !priced_by_agent;
     let parts = match entry {
         Some(PriceOverride::Custom { price, .. }) => {
             super::price_rows::custom_parts(name, price, context)
