@@ -6,6 +6,7 @@ use chrono::TimeDelta;
 use magic_island_domain::limits::{LimitKind, LimitWindow};
 use magic_island_domain::period::Period;
 use magic_island_domain::session::script::{Script, Step};
+use magic_island_pricing::PriceSettings;
 use magic_island_settings::ShareWindow;
 
 const FABLE: &str = "claude-fable-5-2";
@@ -81,12 +82,21 @@ fn shares(limits: Vec<LimitWindow>, context: &Context) -> Vec<(String, LimitShar
         ),
         session("fable", FABLE, &[("2026-12-02T11:00:00Z", 1)]),
     ];
+    row_shares(&sessions, &prices(), limits, context)
+}
+
+fn row_shares(
+    sessions: &[Session],
+    prices: &PriceTable,
+    limits: Vec<LimitWindow>,
+    context: &Context,
+) -> Vec<(String, LimitShare)> {
     let by_provider = BTreeMap::from([(Provider::Claude, limits)]);
     let snapshot = build_snapshot(
-        &sessions,
+        sessions,
         SnapshotInput {
             links: &[],
-            prices: &prices(),
+            prices,
             limits: SnapshotLimits {
                 by_provider: &by_provider,
                 rings_from: None,
@@ -185,4 +195,27 @@ fn a_thread_gets_its_whole_spend_in_units_of_each_limit_window() {
             assert!(close(actual.five_hour, five_hour), "{name}: 5 h {actual:?}");
         }
     }
+}
+
+#[test]
+fn a_group_member_weighs_as_its_group_family() {
+    let mut prices = prices();
+    prices.set_price_settings(PriceSettings {
+        groups: BTreeMap::from([(FABLE.to_string(), vec!["my-model".to_string()])]),
+        ..Default::default()
+    });
+    let sessions = [
+        session("opus", OPUS, &[("2026-12-02T11:00:00Z", 1)]),
+        session("member", "my-model", &[("2026-12-02T11:00:00Z", 1)]),
+    ];
+    let rows = row_shares(
+        &sessions,
+        &prices,
+        vec![window(LimitKind::SevenDay, Some(WEEK_RESET))],
+        &Context::Full,
+    );
+    let ids: Vec<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["member", "opus"]);
+    assert!(close(rows[0].1.week, Some(40.0)), "{:?}", rows[0]);
+    assert!(close(rows[1].1.week, Some(10.0)), "{:?}", rows[1]);
 }

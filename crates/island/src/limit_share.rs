@@ -211,6 +211,3 @@ fn limit_weight(prices: &PriceTable, model: &str) -> Option<&'static LimitWeight
     let family = prices.family_of(model)?;
     LIMIT_WEIGHTS.iter().find(|weight| weight.family == family)
 }
-
-#[cfg(test)]
-mod critic_probe;
