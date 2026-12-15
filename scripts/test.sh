@@ -10,7 +10,7 @@ if [ ${#selection[@]} -eq 0 ]; then
 fi
 
 binaries=$(
-    cargo test "${selection[@]}" --lib --bins --tests --no-run --message-format=json-render-diagnostics |
+    cargo test "${selection[@]}" --tests --no-run --message-format=json-render-diagnostics |
         jq -r 'select(.profile.test == true and .executable != null) | .executable'
 )
 
