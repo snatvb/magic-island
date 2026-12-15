@@ -96,3 +96,13 @@ fn a_group_name_in_compare_counts_its_variants() {
     );
     assert_eq!(report.models[0].variants, 2);
 }
+
+#[test]
+fn a_row_without_tokens_is_not_used_recently() {
+    let prices = compare_prices();
+    let buckets = day(vec![
+        row(HAIKU, usage(0, 0, 0, 0, 0), false, Speed::Standard),
+        row(OPUS, usage(1_000_000, 0, 0, 0, 0), false, Speed::Standard),
+    ]);
+    assert_eq!(used_recently(&buckets, &prices), ["opus"]);
+}
