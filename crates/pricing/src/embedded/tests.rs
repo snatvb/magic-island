@@ -180,6 +180,18 @@ fn embedded_openai_prices() {
                 source: PriceSource::Exact,
             },
         },
+        Case {
+            model: "gemini-4-hydrogen",
+            usage: TokenUsage {
+                input: MILLION,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+            expected: Expected::Priced {
+                usd: 1.5,
+                source: PriceSource::Exact,
+            },
+        },
     ];
     for case in &cases {
         match case.expected {
