@@ -5,6 +5,9 @@ use super::*;
 
 const PROBE_VAR: &str = "MAGIC_ISLAND_PROBE_HOME";
 
+// The fake writes its pid file about 15 ms after spawn here; 1 s leaves margin for slower Windows startup.
+const FAKE_CLI_START_TIMEOUT: Duration = Duration::from_secs(1);
+
 #[test]
 fn a_grandchild_holding_stdout_is_killed_on_timeout() {
     let _serial = one_fake_at_a_time();
@@ -22,7 +25,7 @@ fn a_grandchild_holding_stdout_is_killed_on_timeout() {
     let mut leftovers = Leftovers::new();
 
     let timings = FetchTimings {
-        response: Duration::from_secs(6),
+        response: FAKE_CLI_START_TIMEOUT,
         exit_grace: Duration::from_secs(1),
     };
     let started = Instant::now();
@@ -230,7 +233,7 @@ fn a_silent_cli_times_out_and_is_killed() {
     let command = fake(&dir, "silent", &[Step::ReadRequest, Step::Sleep(60)]);
 
     let timings = FetchTimings {
-        response: Duration::from_secs(6),
+        response: FAKE_CLI_START_TIMEOUT,
         exit_grace: Duration::from_secs(1),
     };
     let started = Instant::now();
@@ -261,7 +264,7 @@ fn an_answer_is_returned_even_when_the_cli_refuses_to_exit() {
 
     let timings = FetchTimings {
         response: Duration::from_secs(10),
-        exit_grace: Duration::from_secs(1),
+        exit_grace: Duration::from_millis(200),
     };
     let started = Instant::now();
     let windows = fetch_claude(&command, timings).expect("an answer arrives");
