@@ -370,6 +370,10 @@ fn threshold_input_parses_whole_tokens_with_a_default() {
     assert_eq!(parse_threshold("-5"), Err(PriceInputError::NotANumber));
     assert_eq!(parse_threshold("1e9"), Err(PriceInputError::NotANumber));
     assert_eq!(
+        parse_threshold("9223372036854775807"),
+        Ok(9_223_372_036_854_775_807)
+    );
+    assert_eq!(
         parse_threshold("9223372036854775808"),
         Err(PriceInputError::TooLarge)
     );
