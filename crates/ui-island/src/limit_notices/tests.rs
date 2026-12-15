@@ -62,6 +62,11 @@ fn limit_notice_names_the_bar_and_what_is_left() {
             "10% left · resets now",
         ),
         (
+            alert(LimitKind::FiveHour, 9.6, Some(at())),
+            "Claude · 5h",
+            "10% left · resets now",
+        ),
+        (
             alert(LimitKind::SevenDay, 23.4, None),
             "Claude · 7d",
             "23% left",
