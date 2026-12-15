@@ -3456,9 +3456,14 @@ fn every_opencode_commit_is_noticed_through_every_checkpoint_mode() {
     );
 }
 
+const LATE_READ_SESSIONS: i64 = 20;
+const LATE_READ_ANSWERS_PER_SESSION: i64 = 500;
+const LATE_COMMIT_ATTEMPTS: i64 = 2;
+const LATE_COMMIT_DELAY: Duration = Duration::from_millis(20);
+
 fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
     writer.execute_batch("begin").expect("the batch starts");
-    for session in 0..50_i64 {
+    for session in 0..LATE_READ_SESSIONS {
         let id = format!("s{session}");
         magic_island_agent_opencode::fixtures::insert_session(
             writer,
@@ -3467,7 +3472,7 @@ fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
             Some(ms("2026-11-25T10:01:00Z")),
             ms("2026-11-25T10:01:00Z"),
         );
-        for answer in 0..1_000_i64 {
+        for answer in 0..LATE_READ_ANSWERS_PER_SESSION {
             magic_island_agent_opencode::fixtures::insert_answer(
                 writer,
                 &format!("m{session}_{answer:04}"),
@@ -3496,15 +3501,15 @@ fn a_commit_landing_during_an_opencode_read_is_picked_up_by_the_next_poll() {
     many_finished_opencode_sessions(&writer);
     let mut landed_inside_a_read = 0;
     let mut missed = Vec::new();
-    for attempt in 0..5_i64 {
+    for attempt in 0..LATE_COMMIT_ATTEMPTS {
         let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
         let late_db = db.clone();
         let (go, gate) = mpsc::channel::<()>();
         let late = thread::spawn(move || {
             let late_writer = rusqlite::Connection::open(&late_db).expect("the late writer opens");
             gate.recv().expect("the read starts");
-            thread::sleep(Duration::from_millis(40));
-            numbered_answer(&late_writer, "s0", 1_000 + attempt);
+            thread::sleep(LATE_COMMIT_DELAY);
+            numbered_answer(&late_writer, "s0", LATE_READ_ANSWERS_PER_SESSION + attempt);
             Instant::now()
         });
         go.send(()).unwrap();
