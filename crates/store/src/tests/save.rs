@@ -104,6 +104,21 @@ fn save_position_refuses_a_half_typed_file_without_touching_it() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn save_position_refuses_a_file_it_cannot_read_and_keeps_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("save-unreadable");
+    let file = dir.write("settings.toml", "start_hidden = true\n");
+    let readable = fs::metadata(&file).unwrap().permissions();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o200)).unwrap();
+    let result = save_position(&file, &moved_position());
+    fs::set_permissions(&file, readable).unwrap();
+    let error = result.expect_err("a file that cannot be read is kept");
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "start_hidden = true\n");
+}
+
 #[test]
 fn save_position_creates_a_missing_parent_directory() {
     let dir = TempDir::new("save-missing-dir");
