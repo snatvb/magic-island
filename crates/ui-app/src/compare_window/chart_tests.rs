@@ -1,9 +1,10 @@
-use super::view::{colours, tip};
-use crate::AppWindow;
+use super::view::{colours, render, tip};
 use crate::usage_window::new_usage_window;
+use crate::{AppWindow, CompareState};
 use chrono::NaiveDate;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_island::compare::{CompareModel, ComparePoint, CompareQuery, CompareReport};
+use slint::{ComponentHandle, Model};
 
 fn test_window() -> AppWindow {
     magic_island_ui_kit::test_platform::install();
@@ -94,4 +95,30 @@ fn a_tip_exists_only_for_a_point_of_the_report() {
             "index {index}"
         );
     }
+}
+
+#[test]
+fn a_legend_row_wraps_before_it_passes_its_width() {
+    let window = test_window();
+    let long_a = "m".repeat(58);
+    let long_b = "n".repeat(58);
+    let report = sample_report(
+        Some(0.0),
+        vec![model(&long_a, Some(1.0)), model(&long_b, Some(2.0))],
+        Vec::new(),
+    );
+    render(&window, &report);
+    let rows: Vec<Vec<String>> = window
+        .global::<CompareState>()
+        .get_legend_rows()
+        .iter()
+        .map(|row| row.lines.iter().map(|line| line.name.to_string()).collect())
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            vec!["Actual".to_string(), format!("as {long_a}")],
+            vec![format!("as {long_b}")],
+        ]
+    );
 }
