@@ -12,8 +12,8 @@ use super::{
 };
 
 mod ring;
-use ring::{INNER, flipped_ring, legend_rows, measure_of, ring};
-pub use ring::{Measure, full_ring_path, slices_from_sweeps};
+pub(super) use ring::slices_from_sweeps;
+use ring::{INNER, Measure, flipped_ring, legend_rows, measure_of, ring};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {

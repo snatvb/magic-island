@@ -442,7 +442,10 @@ fn the_ring_slices_are_exactly_the_sweeps_painted_with_the_legend_colours() {
 fn a_full_sweep_becomes_the_full_ring_and_a_thin_slice_is_skipped() {
     let full = slices_from_sweeps(&[360.0], &[MODEL_COLOURS[0]]);
     assert_eq!(full.len(), 1);
-    assert_eq!(full[0].commands, full_ring_path());
+    assert_eq!(
+        full[0].commands,
+        "M 20 0 A 20 20 0 1 1 20 40 A 20 20 0 1 1 20 0 M 20 7 A 13 13 0 1 0 20 33 A 13 13 0 1 0 20 7 Z"
+    );
     assert_eq!(full[0].colour, MODEL_COLOURS[0]);
     let thin = slices_from_sweeps(&[0.001, 359.999], &[MODEL_COLOURS[0], MODEL_COLOURS[1]]);
     assert_eq!(
@@ -450,7 +453,10 @@ fn a_full_sweep_becomes_the_full_ring_and_a_thin_slice_is_skipped() {
         1,
         "the thin slice must be skipped, leaving one full ring"
     );
-    assert_eq!(thin[0].commands, full_ring_path());
+    assert_eq!(
+        thin[0].commands,
+        "M 20 0 A 20 20 0 1 1 20 40 A 20 20 0 1 1 20 0 M 20 7 A 13 13 0 1 0 20 33 A 13 13 0 1 0 20 7 Z"
+    );
 }
 
 #[test]

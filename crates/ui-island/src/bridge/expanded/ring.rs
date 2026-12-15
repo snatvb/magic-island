@@ -42,7 +42,7 @@ fn sector_path(start: f64, end: f64) -> String {
     )
 }
 
-pub fn full_ring_path() -> String {
+fn full_ring_path() -> String {
     "M 20 0 A 20 20 0 1 1 20 40 A 20 20 0 1 1 20 0 M 20 7 A 13 13 0 1 0 20 33 A 13 13 0 1 0 20 7 Z"
         .to_string()
 }
@@ -57,7 +57,7 @@ fn slice_invisible(start: f64, sweep: f64) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Measure {
+pub(in crate::bridge) enum Measure {
     Money,
     Tokens,
 }
@@ -154,7 +154,10 @@ fn percent_shown(value: f64, total: f64) -> String {
     }
 }
 
-pub fn slices_from_sweeps(sweeps: &[f64], colours: &[(u8, u8, u8)]) -> Vec<SliceView> {
+pub(in crate::bridge) fn slices_from_sweeps(
+    sweeps: &[f64],
+    colours: &[(u8, u8, u8)],
+) -> Vec<SliceView> {
     let mut slices = Vec::new();
     let mut start = 0.0;
     for (index, sweep) in sweeps.iter().enumerate() {
