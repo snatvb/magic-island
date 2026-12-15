@@ -51,6 +51,10 @@ impl SettingsPanel {
             return;
         };
         let mut groups = self.settings.borrow().model_groups.clone();
+        for members in groups.values_mut() {
+            members.retain(|member| *member != model);
+        }
+        groups.retain(|_, members| !members.is_empty());
         let members = groups.entry(name.clone()).or_default();
         if !members.contains(&model) {
             members.push(model.clone());

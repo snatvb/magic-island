@@ -121,3 +121,23 @@ fn refused_group_names_change_nothing() {
         );
     }
 }
+
+#[test]
+fn a_member_that_joins_another_group_leaves_its_old_one() {
+    let scratch = Scratch::new("group-leave");
+    let path = scratch.file(
+        "session_filters = []\n[model_groups]\nold = [\"a\"]\n[prices.a]\ninput = 1.5\noutput = 2.5\n",
+    );
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["a"]);
+    panel.rebuild();
+    let row = row_of(&panel, "a") as i32;
+    panel.choose_source(row, PriceSource::SameGroup);
+    panel.group_created(row, "fresh".to_string());
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(back.model_groups["fresh"], vec!["a".to_string()]);
+    assert!(
+        !back.model_groups.contains_key("old"),
+        "the emptied old group must go: {:?}",
+        back.model_groups
+    );
+}
