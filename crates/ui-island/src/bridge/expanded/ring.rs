@@ -101,11 +101,7 @@ fn ordered_shares(shares: &[Share], measure: Measure) -> Vec<&Share> {
     ordered
 }
 
-fn displayed_entries(
-    shares: &[&Share],
-    measure: Measure,
-    model: bool,
-) -> Vec<Displayed> {
+fn displayed_entries(shares: &[&Share], measure: Measure, model: bool) -> Vec<Displayed> {
     let counted: Vec<&&Share> = shares
         .iter()
         .filter(|share| measure_value(share, measure) > 0.0)

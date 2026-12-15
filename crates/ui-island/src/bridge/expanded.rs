@@ -12,7 +12,7 @@ use super::{
 };
 
 mod ring;
-use ring::{INNER, measure_of, ring, flipped_ring, legend_rows};
+use ring::{INNER, flipped_ring, legend_rows, measure_of, ring};
 pub use ring::{Measure, full_ring_path, slices_from_sweeps};
 
 #[derive(Debug, Clone, PartialEq)]

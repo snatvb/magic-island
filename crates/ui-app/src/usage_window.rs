@@ -16,10 +16,10 @@ use magic_island_island::usage::{ProviderUsage, UsagePoint};
 use crate::{AppWindow, UsageEntry, UsageState};
 use magic_island_protocol::DataEvent;
 
-use crate::chart::{PlotSize, plot_image};
-pub(crate) use crate::chart::{chart_view, hover_index, point_share};
 #[cfg(test)]
 use crate::chart::{ChartView, level_y};
+use crate::chart::{PlotSize, plot_image};
+pub(crate) use crate::chart::{chart_view, hover_index, point_share};
 
 mod limit_name;
 mod limits;
@@ -36,7 +36,7 @@ mod rows;
 mod series;
 use rows::{agent_rows, totals_rows, type_rows};
 use series::x_labels;
-pub(crate) use series::{chart_axis, chart_ticks, chart_layers, provider_value, stamp};
+pub(crate) use series::{chart_axis, chart_layers, chart_ticks, provider_value, stamp};
 
 mod tip;
 pub(crate) use tip::chart_tip;
