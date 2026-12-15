@@ -213,3 +213,31 @@ fn a_row_keeps_its_odometer_across_snapshots_and_a_new_row_shows_without_rolling
         "the row's cost did not land on its new value"
     );
 }
+
+#[test]
+fn a_shorter_expanded_snapshot_drops_the_rows_it_no_longer_has() {
+    magic_island_ui_kit::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island.set_expansion(1.0);
+    let odometers = IslandOdometers::default();
+    odometers.show_expanded(
+        &island,
+        &expanded(
+            vec![
+                running_row("alpha"),
+                running_row("beta"),
+                running_row("gamma"),
+            ],
+            Vec::new(),
+        ),
+    );
+    settle_island();
+    assert_eq!(island.get_rows().row_count(), 3);
+    odometers.show_expanded(&island, &expanded(vec![running_row("alpha")], Vec::new()));
+    settle_island();
+    assert_eq!(
+        island.get_rows().row_count(),
+        1,
+        "rows left over from the longer snapshot stayed in the model"
+    );
+}
