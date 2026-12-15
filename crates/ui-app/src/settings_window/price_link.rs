@@ -63,7 +63,7 @@ impl SettingsPanel {
         }
     }
 
-    fn follow_open(&self, from: &str, to: &str) {
+    pub(super) fn follow_open(&self, from: &str, to: &str) {
         let mut open = self.open.borrow_mut();
         if open.as_deref() == Some(from) {
             *open = Some(to.to_string());

@@ -235,7 +235,7 @@ export component PriceRow inherits VerticalLayout {
                 spacing: 10px;
                 TextField {
                     value: root.view.model;
-                    edited(text) => {
+                    committed(text) => {
                         root.name-edited(root.index, text);
                     }
                 }

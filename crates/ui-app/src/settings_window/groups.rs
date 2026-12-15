@@ -169,6 +169,7 @@ impl SettingsPanel {
         };
         groups.insert(new.clone(), members);
         self.move_price_key(&old, &new);
+        self.follow_open(&old, &new);
         self.save_groups(groups);
     }
 

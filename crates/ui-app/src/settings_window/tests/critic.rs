@@ -6,7 +6,14 @@ fn critic_renaming_a_group_moves_its_price_key() {
     let path = scratch.file("[prices.\"local\"]\ninput = 3.0\n\n[model_groups]\nlocal = [\"a\"]\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["a"]);
     panel.rebuild();
-    panel.name_edited(row_of(&panel, "local") as i32, "renamed".to_string());
+    let group = row_of(&panel, "local") as i32;
+    panel.row_clicked(group);
+    panel.name_edited(group, "renamed".to_string());
+    assert_eq!(
+        panel.open.borrow().as_deref(),
+        Some("renamed"),
+        "the open row must follow the new name"
+    );
     let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert!(
         back.prices.contains_key("renamed"),

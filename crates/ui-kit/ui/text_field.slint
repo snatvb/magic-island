@@ -5,6 +5,7 @@ export component TextField inherits Rectangle {
     in property <string> placeholder;
     callback edited(string);
     callback accepted(string);
+    callback committed(string);
     out property <string> text: input.text;
     public function focus-input() {
         input.focus();
@@ -30,6 +31,12 @@ export component TextField inherits Rectangle {
         }
         accepted => {
             root.accepted(self.text);
+            root.committed(self.text);
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                root.committed(self.text);
+            }
         }
     }
     if root.placeholder != "" && input.text == "" : Text {
