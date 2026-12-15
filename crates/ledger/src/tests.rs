@@ -22,6 +22,7 @@ mod day_totals;
 mod days;
 mod fits;
 mod sessions;
+mod sync_plan;
 
 fn utc(instant: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(instant)
