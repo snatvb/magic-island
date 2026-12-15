@@ -1,0 +1,63 @@
+import { Theme, LinkText } from "@kit/common.slint";
+import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
+import { TextField } from "@kit/text_field.slint";
+
+export component GroupJoin inherits VerticalLayout {
+    in property <[string]> options;
+    in property <string> suggested;
+    callback joined(int);
+    callback created(string);
+
+    spacing: 10px;
+    join-sel := Select {
+        width: 240px;
+        value-view << Text {
+            horizontal-stretch: 1;
+            text: "Join a group…";
+            color: Theme.secondary;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        search := SelectSearch {
+            focus-tick: join-sel.open-tick;
+        }
+        rows := SelectRows {
+            for t[i] in root.options : SelectItem {
+                shown: search.matches(t);
+                clicked => {
+                    root.joined(i);
+                    join-sel.close();
+                }
+                Text {
+                    x: 8px;
+                    width: parent.width - 36px;
+                    height: parent.height;
+                    text: t;
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        if rows.is-empty : SelectEmpty { }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        name-field := TextField {
+            horizontal-stretch: 1;
+            value: root.suggested;
+            accepted(text) => {
+                root.created(text);
+            }
+        }
+        LinkText {
+            text: "Create group";
+            font-size: 13px;
+            vertical-alignment: center;
+            clicked => {
+                root.created(name-field.text);
+            }
+        }
+    }
+}

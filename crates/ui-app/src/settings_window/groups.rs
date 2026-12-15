@@ -26,6 +26,14 @@ impl SettingsPanel {
         state(window).on_name_edited(move |row, text| {
             for_name_edited.name_edited(row, text.to_string());
         });
+        let for_group_joined = Rc::clone(self);
+        state(window).on_group_joined(move |row, option| {
+            for_group_joined.group_joined(row, option);
+        });
+        let for_group_created = Rc::clone(self);
+        state(window).on_group_created(move |row, text| {
+            for_group_created.group_created(row, text.to_string());
+        });
     }
 
     pub(super) fn member_removed(&self, row: i32, member: i32) {

@@ -2,6 +2,7 @@ import { Theme, SegmentedChoice, LinkText } from "@kit/common.slint";
 import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
 import { IosSwitch, PriceColumn } from "settings_prices.slint";
+import { GroupJoin } from "group_join.slint";
 
 export enum PriceSource {
     built-in,
@@ -40,6 +41,9 @@ export struct PriceRowView {
     removable: bool,
     members: [string],
     member-options: [string],
+    joining: bool,
+    join-options: [string],
+    join-suggested: string,
 }
 
 component TagPill inherits Rectangle {
@@ -89,6 +93,8 @@ export component PriceRow inherits VerticalLayout {
     callback member-removed(int, int);
     callback member-chosen(int, int);
     callback name-edited(int, string);
+    callback group-joined(int, int);
+    callback group-created(int, string);
 
     line := Rectangle {
         height: 36px;
@@ -163,14 +169,21 @@ export component PriceRow inherits VerticalLayout {
             }
         }
 
-        if root.view.source == PriceSource.built-in : Text {
+        if root.view.joining : GroupJoin {
+            options: root.view.join-options;
+            suggested: root.view.join-suggested;
+            joined(option) => { root.group-joined(root.index, option); }
+            created(text) => { root.group-created(root.index, text); }
+        }
+
+        if !root.view.joining && root.view.source == PriceSource.built-in : Text {
             text: root.view.builtin-text;
             color: Theme.secondary;
             font-size: 13px;
             wrap: word-wrap;
         }
 
-        if root.view.source == PriceSource.same-as : VerticalLayout {
+        if !root.view.joining && root.view.source == PriceSource.same-as : VerticalLayout {
             spacing: 10px;
             HorizontalLayout {
                 spacing: 8px;
@@ -225,8 +238,9 @@ export component PriceRow inherits VerticalLayout {
             }
         }
 
-        if root.view.source == PriceSource.custom
-            || root.view.source == PriceSource.same-group : VerticalLayout {
+        if !root.view.joining
+            && (root.view.source == PriceSource.custom
+                || root.view.source == PriceSource.same-group) : VerticalLayout {
             spacing: 10px;
             if root.view.source == PriceSource.same-group : VerticalLayout {
                 spacing: 10px;

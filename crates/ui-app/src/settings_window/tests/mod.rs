@@ -33,6 +33,7 @@ mod autosave;
 mod choice_redraw;
 mod choice_registry;
 mod font;
+mod group_join;
 mod groups;
 mod hand_edits;
 mod island_redraw;
@@ -105,6 +106,7 @@ fn row_with(model: &str, custom: bool, fields: [&str; FIELDS]) -> PriceRow {
         based_options: Vec::new(),
         members: Vec::new(),
         member_options: Vec::new(),
+        joining: false,
     }
 }
 

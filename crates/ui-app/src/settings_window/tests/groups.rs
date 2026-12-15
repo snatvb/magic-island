@@ -116,10 +116,9 @@ fn choosing_a_new_group_from_a_model_row_creates_it_with_a_suggested_name() {
     let path = scratch.file("session_filters = []\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m"]);
     panel.rebuild();
-    panel.choose_source(
-        row_of(&panel, "qwen3:32b-q4_k_m") as i32,
-        PriceSource::SameGroup,
-    );
+    let row = row_of(&panel, "qwen3:32b-q4_k_m") as i32;
+    panel.choose_source(row, PriceSource::SameGroup);
+    panel.group_created(row, "qwen3-32b".to_string());
     let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(
         back.model_groups["qwen3-32b"],
@@ -153,6 +152,7 @@ fn same_group_moves_a_member_price_under_the_group_name() {
         let member = row_of(&panel, "qwen3:32b-q4_k_m") as i32;
         panel.row_clicked(member);
         panel.choose_source(member, PriceSource::SameGroup);
+        panel.group_created(member, "qwen3-32b".to_string());
         panel.autosave();
         assert_eq!(
             panel.open.borrow().as_deref(),
@@ -190,10 +190,9 @@ fn same_group_moves_a_grouped_member_price_under_the_group_name() {
     ));
     let (panel, _events) = started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m", "base"]);
     panel.rebuild();
-    panel.choose_source(
-        row_of(&panel, "qwen3:32b-q4_k_m") as i32,
-        PriceSource::SameGroup,
-    );
+    let row = row_of(&panel, "qwen3:32b-q4_k_m") as i32;
+    panel.choose_source(row, PriceSource::SameGroup);
+    panel.group_created(row, "local".to_string());
     panel.autosave();
     let rows = panel.rows.borrow();
     assert!(
@@ -262,10 +261,9 @@ fn same_group_keeps_the_price_the_group_already_has() {
         ));
         let (panel, _events) = started_island(&path, Some(path.clone()), &["qwen3:32b-q4_k_m"]);
         panel.rebuild();
-        panel.choose_source(
-            row_of(&panel, "qwen3:32b-q4_k_m") as i32,
-            PriceSource::SameGroup,
-        );
+        let row = row_of(&panel, "qwen3:32b-q4_k_m") as i32;
+        panel.choose_source(row, PriceSource::SameGroup);
+        panel.group_created(row, group.to_string());
         panel.autosave();
         let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
@@ -347,10 +345,9 @@ fn joining_the_group_its_link_points_at_turns_the_link_into_a_price() {
             "same model",
             "qwen3-32b",
             |panel| {
-                panel.choose_source(
-                    row_of(panel, "qwen3:32b-q4_k_m") as i32,
-                    PriceSource::SameGroup,
-                );
+                let row = row_of(panel, "qwen3:32b-q4_k_m") as i32;
+                panel.choose_source(row, PriceSource::SameGroup);
+                panel.group_created(row, "qwen3-32b".to_string());
             },
             copied(None),
         ),

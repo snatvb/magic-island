@@ -59,6 +59,7 @@ pub(super) fn build_group_row(
         based_options: Vec::new(),
         members,
         member_options,
+        joining: false,
     }
 }
 

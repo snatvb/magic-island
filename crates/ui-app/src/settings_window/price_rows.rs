@@ -11,7 +11,7 @@ use super::price_format::{
     PRICED_BY_AGENT, builtin_fields, builtin_text, linked_text, origin_text, own_price_text,
     price_texts, target_line, tier_texts, untiered_texts,
 };
-use super::price_groups::{build_group_row, folded_members, member_count_tag};
+use super::price_groups::{build_group_row, folded_members, member_count_tag, new_group_name};
 use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
 
 const NO_PRICE: &str = "—";
@@ -51,6 +51,7 @@ pub struct PriceRow {
     pub based_options: Vec<String>,
     pub members: Vec<String>,
     pub member_options: Vec<String>,
+    pub joining: bool,
 }
 
 pub(super) struct RowContext<'a> {
@@ -253,6 +254,7 @@ pub(super) fn build_row(
         based_options: Vec::new(),
         members: Vec::new(),
         member_options: Vec::new(),
+        joining: false,
     }
 }
 
@@ -426,6 +428,17 @@ fn view_source(source: &Source) -> ViewSource {
     }
 }
 
+pub(super) fn join_option_labels(resolving: &PriceTable) -> Vec<String> {
+    resolving
+        .group_names()
+        .map(|name| member_count_tag(name, resolving.group_members(name).count()))
+        .collect()
+}
+
+pub(super) fn join_option_names(resolving: &PriceTable) -> Vec<String> {
+    resolving.group_names().map(str::to_string).collect()
+}
+
 pub(super) fn row_view(
     row: &PriceRow,
     error: &str,
@@ -447,11 +460,16 @@ pub(super) fn row_view(
         } => origin_text(target),
         _ => String::new(),
     };
+    let segment = if row.joining {
+        segment_of(ViewSource::SameGroup)
+    } else {
+        segment_of(view_source(&row.source))
+    };
     PriceRowView {
         model: row.model.as_str().into(),
         open,
         source: view_source(&row.source),
-        segment: segment_of(view_source(&row.source)),
+        segment,
         input_price: price_column(row, broken, 0).into(),
         output_price: price_column(row, broken, 1).into(),
         tag: tag.into(),
@@ -470,5 +488,8 @@ pub(super) fn row_view(
         removable: row.removable,
         members: texts(&row.members),
         member_options: texts(&row.member_options),
+        joining: row.joining,
+        join_options: texts(&join_option_labels(resolving)),
+        join_suggested: new_group_name(&row.model).into(),
     }
 }

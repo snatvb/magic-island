@@ -123,6 +123,12 @@ export component PricesPage inherits Rectangle {
                             name-edited(row, text) => {
                                 SettingsState.name-edited(row, text);
                             }
+                            group-joined(row, option) => {
+                                SettingsState.group-joined(row, option);
+                            }
+                            group-created(row, text) => {
+                                SettingsState.group-created(row, text);
+                            }
                         }
                         if index < SettingsState.rows.length - 1 : HorizontalLayout {
                             padding-left: 16px;

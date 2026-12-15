@@ -1,4 +1,3 @@
-use super::price_groups::new_group_name;
 use super::*;
 
 impl SettingsPanel {
@@ -28,30 +27,59 @@ impl SettingsPanel {
             PriceSource::BuiltIn => self.set_builtin(index),
             PriceSource::Custom => self.set_custom(index),
             PriceSource::SameAs => self.set_same_as(index),
-            PriceSource::SameGroup => self.set_same_group(index),
+            PriceSource::SameGroup => self.start_join(index),
         }
     }
 
-    fn set_same_group(&self, index: usize) {
+    fn start_join(&self, index: usize) {
+        let grouped = self
+            .rows
+            .borrow()
+            .get(index)
+            .is_some_and(|row| matches!(row.source, Source::Grouped));
+        if grouped {
+            return;
+        }
+        if let Some(row) = self.rows.borrow_mut().get_mut(index) {
+            row.joining = true;
+        }
+        self.refresh_row(index);
+    }
+
+    fn join_group(&self, index: usize, name: String) {
         let Some(model) = self.rows.borrow().get(index).map(|row| row.model.clone()) else {
             return;
         };
         let mut groups = self.settings.borrow().model_groups.clone();
-        let existing = groups
-            .iter()
-            .find(|(_, members)| members.contains(&model))
-            .map(|(name, _)| name.clone());
-        let name = match existing {
-            Some(name) => name,
-            None => {
-                let name = new_group_name(&model);
-                groups.entry(name.clone()).or_default().push(model.clone());
-                name
-            }
-        };
+        let members = groups.entry(name.clone()).or_default();
+        if !members.contains(&model) {
+            members.push(model.clone());
+        }
         self.hand_price_to_group(&model, &name);
         self.follow_open(&model, &name);
         self.save_groups(groups);
+    }
+
+    pub(super) fn group_joined(&self, row: i32, option: i32) {
+        let (Ok(row), Ok(option)) = (usize::try_from(row), usize::try_from(option)) else {
+            return;
+        };
+        let names = join_option_names(&self.row_sources().resolving);
+        let Some(name) = names.get(option).cloned() else {
+            return;
+        };
+        self.join_group(row, name);
+    }
+
+    pub(super) fn group_created(&self, row: i32, text: String) {
+        let Ok(row) = usize::try_from(row) else {
+            return;
+        };
+        let name = text.trim();
+        if name.is_empty() || name.contains('/') {
+            return;
+        }
+        self.join_group(row, name.to_string());
     }
 
     fn hand_price_to_group(&self, member: &str, group: &str) {
@@ -92,6 +120,7 @@ impl SettingsPanel {
             };
             row.source = Source::Custom { origin };
             row.added = false;
+            row.joining = false;
         }
         self.refresh_row(index);
         self.pending.stop();
