@@ -12,6 +12,7 @@ mod logs_lock;
 mod opencode;
 mod price_settings;
 mod provisional;
+mod retention;
 mod window;
 mod zones;
 
