@@ -4,8 +4,6 @@ use magic_island_pricing::{
 
 use super::price_rows::{PriceRow, RowContext, Source};
 
-pub(super) const NEW_GROUP: &str = "New group…";
-
 pub(super) fn folded_members(settings: &PriceSettings, resolving: &PriceTable) -> Vec<String> {
     resolving
         .grouped_members()
@@ -67,29 +65,6 @@ pub(super) fn build_group_row(
 pub(super) fn member_count_tag(name: &str, count: usize) -> String {
     let members = if count == 1 { "member" } else { "members" };
     format!("{name} · {count} {members}")
-}
-
-pub(super) fn group_options(row: &PriceRow, resolving: &PriceTable) -> (Vec<String>, usize) {
-    if matches!(row.source, Source::Grouped) {
-        let options: Vec<String> = resolving
-            .group_names()
-            .filter(|name| *name != row.model)
-            .map(|name| member_count_tag(name, resolving.group_members(name).count()))
-            .chain(row.member_options.iter().cloned())
-            .collect();
-        return (options, usize::MAX);
-    }
-    let names: Vec<String> = resolving
-        .group_names()
-        .map(|name| member_count_tag(name, resolving.group_members(name).count()))
-        .collect();
-    let selected = names
-        .iter()
-        .position(|option| option.starts_with(&format!("{} · ", row.model)))
-        .unwrap_or(usize::MAX);
-    let mut options = names;
-    options.push(NEW_GROUP.to_string());
-    (options, selected)
 }
 
 pub(super) fn new_group_name(model: &str) -> String {

@@ -40,8 +40,6 @@ export struct PriceRowView {
     removable: bool,
     members: [string],
     member-options: [string],
-    group-options: [string],
-    group-selected: int,
 }
 
 component TagPill inherits Rectangle {
@@ -90,7 +88,6 @@ export component PriceRow inherits VerticalLayout {
     callback model-removed(int);
     callback member-removed(int, int);
     callback member-chosen(int, int);
-    callback group-chosen(int, int);
     callback name-edited(int, string);
 
     line := Rectangle {
@@ -237,42 +234,6 @@ export component PriceRow inherits VerticalLayout {
                     value: root.view.model;
                     committed(text) => {
                         root.name-edited(root.index, text);
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    group-sel := Select {
-                        width: 240px;
-                        value-view << Text {
-                            horizontal-stretch: 1;
-                            text: root.view.group-selected >= 0
-                                    && root.view.group-selected < root.view.group-options.length
-                                ? root.view.group-options[root.view.group-selected]
-                                : "Choose a group";
-                            color: Theme.label;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        group-rows := SelectRows {
-                            for t[i] in root.view.group-options : SelectItem {
-                                selected: i == root.view.group-selected;
-                                clicked => {
-                                    root.group-chosen(root.index, i);
-                                    group-sel.close();
-                                }
-                                Text {
-                                    x: 8px;
-                                    width: parent.width - 36px;
-                                    height: parent.height;
-                                    text: t;
-                                    color: i == root.view.group-selected ? Theme.label : Theme.secondary;
-                                    font-size: 13px;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                        }
                     }
                 }
                 for m[i] in root.view.members : HorizontalLayout {

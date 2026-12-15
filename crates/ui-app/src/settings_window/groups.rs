@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use magic_island_pricing::PriceSettings;
 
-use super::price_groups::new_group_name;
 use super::*;
 
 impl SettingsPanel {
@@ -22,10 +21,6 @@ impl SettingsPanel {
         let for_member_chosen = Rc::clone(self);
         state(window).on_member_chosen(move |row, member| {
             for_member_chosen.member_chosen(row, member);
-        });
-        let for_group_chosen = Rc::clone(self);
-        state(window).on_group_chosen(move |row, index| {
-            for_group_chosen.group_chosen(row, index);
         });
         let for_name_edited = Rc::clone(self);
         state(window).on_name_edited(move |row, text| {
@@ -69,87 +64,6 @@ impl SettingsPanel {
         let mut groups = self.settings.borrow().model_groups.clone();
         groups.entry(name).or_default().push(model);
         self.save_groups(groups);
-    }
-
-    pub(super) fn group_chosen(&self, row: i32, index: i32) {
-        let (Ok(row), Ok(index)) = (usize::try_from(row), usize::try_from(index)) else {
-            return;
-        };
-        let rows = self.rows.borrow();
-        let Some(row_ref) = rows.get(row) else {
-            return;
-        };
-        let model = row_ref.model.clone();
-        let grouped = matches!(row_ref.source, Source::Grouped);
-        let member_options = row_ref.member_options.clone();
-        drop(rows);
-        let names: Vec<String> = self
-            .settings
-            .borrow()
-            .model_groups
-            .keys()
-            .cloned()
-            .collect();
-        let mut groups = self.settings.borrow().model_groups.clone();
-        if grouped {
-            self.move_group_members(&model, index, &names, &member_options, &mut groups);
-        } else {
-            match names.get(index) {
-                Some(chosen) => {
-                    for (name, members) in groups.iter_mut() {
-                        if name != chosen {
-                            members.retain(|member| member != &model);
-                        }
-                    }
-                    groups.entry(chosen.clone()).or_default().push(model);
-                }
-                None => {
-                    groups
-                        .entry(new_group_name(&model))
-                        .or_default()
-                        .push(model);
-                }
-            }
-        }
-        groups.retain(|_, members| !members.is_empty());
-        self.save_groups(groups);
-    }
-
-    fn move_group_members(
-        &self,
-        x: &str,
-        index: usize,
-        names: &[String],
-        member_options: &[String],
-        groups: &mut BTreeMap<String, Vec<String>>,
-    ) {
-        let others: Vec<&String> = names.iter().filter(|name| *name != x).collect();
-        match others.get(index) {
-            Some(y) => {
-                let y = (*y).clone();
-                let members = groups.remove(x).unwrap_or_default();
-                let entry = groups.entry(y.clone()).or_default();
-                for member in members {
-                    if !entry.contains(&member) {
-                        entry.push(member);
-                    }
-                }
-                if self.built_from.borrow().contains_key(x)
-                    && !self.built_from.borrow().contains_key(&y)
-                {
-                    self.move_price_key(x, &y);
-                }
-            }
-            None => {
-                let Some(candidate) = member_options.get(index - others.len()) else {
-                    return;
-                };
-                groups
-                    .entry(x.to_string())
-                    .or_default()
-                    .push(candidate.clone());
-            }
-        }
     }
 
     pub(super) fn name_edited(&self, row: i32, text: String) {

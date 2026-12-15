@@ -49,36 +49,6 @@ fn critic_removing_a_group_drops_its_price_key_unless_the_name_is_a_model() {
 }
 
 #[test]
-fn critic_chosen_group_on_a_group_row_moves_its_members() {
-    let scratch = Scratch::new("critic-group-chosen");
-    let path = scratch.file("[model_groups]\nx = [\"a\"]\ny = [\"b\"]\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["a", "b"]);
-    panel.rebuild();
-    panel.group_chosen(row_of(&panel, "x") as i32, 0);
-    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert!(
-        !back.model_groups.contains_key("x"),
-        "{:?}",
-        back.model_groups
-    );
-    assert!(
-        back.model_groups["y"].contains(&"a".to_string()),
-        "{:?}",
-        back.model_groups
-    );
-    let mut resolving = PriceTable::embedded();
-    resolving.set_price_settings(PriceSettings {
-        groups: back.model_groups.clone(),
-        ..Default::default()
-    });
-    assert_eq!(
-        resolving.group_of("a"),
-        Some("y"),
-        "choosing another group on a group row must move its members"
-    );
-}
-
-#[test]
 fn critic_a_group_with_its_own_price_has_exactly_one_row() {
     let rows = price_rows(
         &seen(&["a"]),

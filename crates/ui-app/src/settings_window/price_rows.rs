@@ -11,7 +11,7 @@ use super::price_format::{
     PRICED_BY_AGENT, builtin_fields, builtin_text, linked_text, origin_text, own_price_text,
     price_texts, target_line, tier_texts, untiered_texts,
 };
-use super::price_groups::{build_group_row, folded_members, group_options, member_count_tag};
+use super::price_groups::{build_group_row, folded_members, member_count_tag};
 use crate::{PriceRowView, PriceSource as ViewSource, TagTone};
 
 const NO_PRICE: &str = "—";
@@ -447,7 +447,6 @@ pub(super) fn row_view(
         } => origin_text(target),
         _ => String::new(),
     };
-    let (group_options, group_selected) = group_options(row, resolving);
     PriceRowView {
         model: row.model.as_str().into(),
         open,
@@ -471,7 +470,5 @@ pub(super) fn row_view(
         removable: row.removable,
         members: texts(&row.members),
         member_options: texts(&row.member_options),
-        group_options: texts(&group_options),
-        group_selected: group_selected as i32,
     }
 }

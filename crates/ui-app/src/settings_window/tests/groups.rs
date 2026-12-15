@@ -47,45 +47,6 @@ fn a_member_with_its_own_price_keeps_its_row() {
     assert_eq!(group.members, vec!["a".to_string(), "b".to_string()]);
 }
 
-fn dropdown_options(view: &PriceRowView) -> Vec<String> {
-    view.group_options
-        .iter()
-        .map(|option| option.to_string())
-        .collect()
-}
-
-#[test]
-fn the_same_model_dropdown_of_a_model_row_lists_groups_and_new_group() {
-    let settings = group_settings(&["a", "b"]);
-    let table = PriceTable::embedded();
-    let rows = price_rows(&seen(&["a", "b", "c"]), &settings, &table, &BTreeSet::new());
-    let model_row = rows.iter().find(|row| row.model == "c").unwrap();
-    let mut resolving = table.clone();
-    resolving.set_price_settings(settings);
-    let view = row_view(model_row, "", false, &table, &resolving);
-    assert_eq!(dropdown_options(&view), ["local · 2 members", "New group…"]);
-    assert_eq!(view.group_selected, usize::MAX as i32);
-}
-
-#[test]
-fn the_dropdown_of_a_group_row_lists_other_groups_and_candidates() {
-    let settings = PriceSettings {
-        groups: std::collections::BTreeMap::from([
-            ("x".to_string(), vec!["a".to_string()]),
-            ("y".to_string(), vec!["b".to_string()]),
-        ]),
-        ..Default::default()
-    };
-    let table = PriceTable::embedded();
-    let rows = price_rows(&seen(&["a", "b", "c"]), &settings, &table, &BTreeSet::new());
-    let group_row = rows.iter().find(|row| row.model == "x").unwrap();
-    let mut resolving = table.clone();
-    resolving.set_price_settings(settings);
-    let view = row_view(group_row, "", false, &table, &resolving);
-    assert_eq!(dropdown_options(&view), ["y · 1 member", "b", "c"]);
-    assert_eq!(view.group_selected, usize::MAX as i32);
-}
-
 #[test]
 fn the_group_tag_agrees_with_the_member_count() {
     let table = PriceTable::embedded();
@@ -103,18 +64,6 @@ fn the_group_tag_agrees_with_the_member_count() {
         };
         assert_eq!(view.tag, expected, "{members:?}");
     }
-}
-
-#[test]
-fn the_same_model_dropdown_of_a_one_member_group_says_member() {
-    let table = PriceTable::embedded();
-    let settings = group_settings(&["a"]);
-    let rows = price_rows(&seen(&["a", "b"]), &settings, &table, &BTreeSet::new());
-    let model_row = rows.iter().find(|row| row.model == "b").unwrap();
-    let mut resolving = table.clone();
-    resolving.set_price_settings(settings);
-    let view = row_view(model_row, "", false, &table, &resolving);
-    assert_eq!(dropdown_options(&view), ["local · 1 member", "New group…"]);
 }
 
 #[test]
@@ -379,7 +328,7 @@ fn joining_the_group_its_link_points_at_turns_the_link_into_a_price() {
         based_on: based_on.map(str::to_string),
     };
     type Join = fn(&SettingsPanel);
-    let rows: [(&str, &str, Join, PriceOverride); 3] = [
+    let rows: [(&str, &str, Join, PriceOverride); 2] = [
         (
             "add member",
             "local",
@@ -391,14 +340,6 @@ fn joining_the_group_its_link_points_at_turns_the_link_into_a_price() {
                     .position(|model| model == "qwen3:32b-q4_k_m")
                     .unwrap();
                 panel.member_chosen(row as i32, index as i32);
-            },
-            copied(Some("qwen3:32b-q4_k_m")),
-        ),
-        (
-            "choose group",
-            "local",
-            |panel| {
-                panel.group_chosen(row_of(panel, "qwen3:32b-q4_k_m") as i32, 0);
             },
             copied(Some("qwen3:32b-q4_k_m")),
         ),
