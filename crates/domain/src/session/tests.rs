@@ -255,3 +255,23 @@ fn five_pushes_leave_spare_answer_slots_before_the_shrink() {
         session.spare_answer_slots()
     );
 }
+
+#[test]
+fn forgetting_keeps_the_answer_at_the_cutoff_and_drops_the_one_before() {
+    let mut session = new_session();
+    session.apply_event(SessionEvent::Answer(answer_on(
+        Lane::Main,
+        "early",
+        at(9, 59, 59),
+        1,
+    )));
+    session.apply_event(SessionEvent::Answer(answer_on(
+        Lane::Main,
+        "at-cutoff",
+        at(10, 0, 0),
+        2,
+    )));
+    session.forget_answers_before(at(10, 0, 0));
+    let outputs: Vec<u64> = session.usages().map(|usage| usage.output).collect();
+    assert_eq!(outputs, vec![2]);
+}
