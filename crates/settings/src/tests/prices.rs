@@ -24,6 +24,29 @@ fn the_cache_zero_migration_runs_once_and_only_touches_zeros() {
             },
         ),
         (
+            "old file with a forced zero in the long-context tier",
+            "[prices.\"m\"]\ninput = 1.0\n[prices.\"m\".long_context]\nabove_prompt_tokens = 200000\ninput = 2.0\ncache_read = 0.0\n",
+            ModelPrice {
+                input: 1.0,
+                long_context: Some(Box::new(Tier {
+                    above_prompt_tokens: 200_000,
+                    price: ModelPrice {
+                        input: 2.0,
+                        ..Default::default()
+                    },
+                })),
+                ..Default::default()
+            },
+        ),
+        (
+            "old file with an integer zero is free as well",
+            "[prices.\"m\"]\ninput = 1.0\ncache_read = 0\n",
+            ModelPrice {
+                input: 1.0,
+                ..Default::default()
+            },
+        ),
+        (
             "a marked file keeps an explicit zero as free",
             "cache_zero_migrated = true\n[prices.\"m\"]\ninput = 1.0\ncache_read = 0.0\ncache_write_5m = 0.0\n",
             ModelPrice {
