@@ -102,3 +102,28 @@ fn an_emptied_group_leaves_nothing_in_the_file() {
         );
     }
 }
+
+#[test]
+fn a_rename_to_a_taken_name_changes_nothing() {
+    let scratch = Scratch::new("group-rename-taken");
+    let text = "session_filters = []\n[model_groups]\nalpha = [\"a\"]\nbeta = [\"b\"]\n[prices.gamma]\ninput = 7.0\noutput = 7.0\ncache_read = 0.7\ncache_write_5m = 0.7\ncache_write_1h = 0.7\n";
+    for new in ["beta", "gamma", "a", "b"] {
+        let path = scratch.file(text);
+        let (panel, _events) = started_island(&path, Some(path.clone()), &["a", "b"]);
+        panel.rebuild();
+        panel.name_edited("alpha".to_string(), new.to_string());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            text,
+            "rename to {new:?} must change nothing"
+        );
+        assert_eq!(
+            panel.status.borrow().0,
+            format!("{new} is already taken"),
+            "rename to {new:?} must report the taken name"
+        );
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(back.model_groups["alpha"], vec!["a".to_string()], "{new:?}");
+        assert_eq!(back.model_groups["beta"], vec!["b".to_string()], "{new:?}");
+    }
+}

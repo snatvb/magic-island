@@ -120,8 +120,8 @@ export component PricesPage inherits Rectangle {
                             member-chosen(row, member) => {
                                 SettingsState.member-chosen(row, member);
                             }
-                            name-edited(row, text) => {
-                                SettingsState.name-edited(row, text);
+                            name-edited(old, text) => {
+                                SettingsState.name-edited(old, text);
                             }
                             group-joined(row, option) => {
                                 SettingsState.group-joined(row, option);

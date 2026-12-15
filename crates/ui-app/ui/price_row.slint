@@ -92,7 +92,7 @@ export component PriceRow inherits VerticalLayout {
     callback model-removed(int);
     callback member-removed(int, int);
     callback member-chosen(int, int);
-    callback name-edited(int, string);
+    callback name-edited(string, string);
     callback group-joined(int, int);
     callback group-created(int, string);
 
@@ -247,7 +247,7 @@ export component PriceRow inherits VerticalLayout {
                 TextField {
                     value: root.view.model;
                     committed(text) => {
-                        root.name-edited(root.index, text);
+                        root.name-edited(root.view.model, text);
                     }
                 }
                 for m[i] in root.view.members : HorizontalLayout {

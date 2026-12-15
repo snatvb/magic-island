@@ -8,7 +8,7 @@ fn critic_renaming_a_group_moves_its_price_key() {
     panel.rebuild();
     let group = row_of(&panel, "local") as i32;
     panel.row_clicked(group);
-    panel.name_edited(group, "renamed".to_string());
+    panel.name_edited("local".to_string(), "renamed".to_string());
     assert_eq!(
         panel.open.borrow().as_deref(),
         Some("renamed"),
@@ -79,18 +79,12 @@ fn critic_a_group_with_its_own_price_has_exactly_one_row() {
 }
 
 #[test]
-fn critic_rename_from_the_group_row_index_works_but_leaves_the_duplicate() {
+fn critic_renaming_by_name_leaves_no_duplicate_group_row() {
     let scratch = Scratch::new("critic-rename2");
     let path = scratch.file("[prices.\"local\"]\ninput = 3.0\n\n[model_groups]\nlocal = [\"a\"]\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["a"]);
     panel.rebuild();
-    let grouped_index = panel
-        .rows
-        .borrow()
-        .iter()
-        .position(|row| row.model == "local" && matches!(row.source, Source::Grouped))
-        .expect("a grouped row");
-    panel.name_edited(grouped_index as i32, "renamed".to_string());
+    panel.name_edited("local".to_string(), "renamed".to_string());
     let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert!(back.prices.contains_key("renamed"), "{:?}", back.prices);
     assert!(!back.prices.contains_key("local"));
@@ -113,4 +107,19 @@ fn critic_rename_from_the_group_row_index_works_but_leaves_the_duplicate() {
         1,
         "after a rename the group must still have one row: {renamed_rows:?}"
     );
+}
+
+#[test]
+fn a_rename_by_the_old_name_survives_a_re_sort() {
+    let scratch = Scratch::new("critic-rename-resort");
+    let path =
+        scratch.file("session_filters = []\n[model_groups]\nalpha = [\"a\"]\nbeta = [\"b\"]\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["a", "b"]);
+    panel.rebuild();
+    panel.name_edited("alpha".to_string(), "zeta".to_string());
+    panel.name_edited("alpha".to_string(), "zeta".to_string());
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(back.model_groups["zeta"], vec!["a".to_string()]);
+    assert_eq!(back.model_groups["beta"], vec!["b".to_string()]);
+    assert!(!back.model_groups.contains_key("alpha"));
 }

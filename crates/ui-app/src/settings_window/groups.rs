@@ -23,8 +23,8 @@ impl SettingsPanel {
             for_member_chosen.member_chosen(row, member);
         });
         let for_name_edited = Rc::clone(self);
-        state(window).on_name_edited(move |row, text| {
-            for_name_edited.name_edited(row, text.to_string());
+        state(window).on_name_edited(move |old, text| {
+            for_name_edited.name_edited(old.to_string(), text.to_string());
         });
         let for_group_joined = Rc::clone(self);
         state(window).on_group_joined(move |row, option| {
@@ -72,18 +72,19 @@ impl SettingsPanel {
         self.move_into_group(&model, &name);
     }
 
-    pub(super) fn name_edited(&self, row: i32, text: String) {
-        let Ok(row) = usize::try_from(row) else {
-            return;
-        };
-        let Some(old) = self.group_name_at(row) else {
-            return;
-        };
+    pub(super) fn name_edited(&self, old: String, text: String) {
         let new = text.trim().to_string();
         if new.is_empty() || new == old || new.contains('/') {
             return;
         }
         let mut groups = self.settings.borrow().model_groups.clone();
+        if !groups.contains_key(&old) {
+            return;
+        }
+        if self.name_is_taken(&new, &groups) {
+            self.set_status(&format!("{new} is already taken"), false);
+            return;
+        }
         let Some(members) = groups.remove(&old) else {
             return;
         };
@@ -91,6 +92,14 @@ impl SettingsPanel {
         self.move_price_key(&old, &new);
         self.follow_open(&old, &new);
         self.save_groups(groups);
+    }
+
+    fn name_is_taken(&self, new: &str, groups: &BTreeMap<String, Vec<String>>) -> bool {
+        groups.contains_key(new)
+            || self.built_from.borrow().contains_key(new)
+            || groups
+                .values()
+                .any(|members| members.iter().any(|member| member == new))
     }
 
     pub(super) fn move_price_key(&self, old: &str, new: &str) {
