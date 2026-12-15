@@ -7,6 +7,7 @@ use magic_island_domain::agent::ReadWindow;
 use magic_island_domain::period::day_bounds;
 use magic_island_domain::period::memory_floor;
 use magic_island_ledger::LEDGER_GRACE_SECONDS;
+use magic_island_ledger::LEDGER_RETENTION_DAYS;
 use magic_island_ledger::LedgerSyncPlan;
 use magic_island_ledger::ledger_sync_plan;
 use magic_island_ledger::{Ledger, LedgerDay, summarize_day};
@@ -212,7 +213,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
         let now = (self.clock)();
         let today = now.with_timezone(&self.tz).date_naive();
         today
-            .checked_sub_days(chrono::Days::new(LEDGER_RETENTION_DAYS))
+            .checked_sub_days(chrono::Days::new(LEDGER_RETENTION_DAYS.unsigned_abs()))
             .expect("the clock stays inside the chrono range")
     }
 
@@ -245,8 +246,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
         }
     }
 }
-
-const LEDGER_RETENTION_DAYS: u64 = 35;
 
 #[cfg(test)]
 mod tests;

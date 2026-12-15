@@ -73,4 +73,4 @@ pub fn ledger_sync_plan<Tz: TimeZone>(
 
 pub const LEDGER_GRACE_SECONDS: i64 = 30 * 60;
 
-const LEDGER_RETENTION_DAYS: i64 = 35;
+pub const LEDGER_RETENTION_DAYS: i64 = 35;
