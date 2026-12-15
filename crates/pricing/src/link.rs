@@ -213,6 +213,9 @@ impl PriceTable {
         if let Some(entry) = self.overrides.get(model_id) {
             return Some(entry);
         }
+        if self.groups.group_of(model_id).is_some() {
+            return None;
+        }
         if !matches!(self.resolve_table(model_id), Resolved::Miss) {
             return None;
         }

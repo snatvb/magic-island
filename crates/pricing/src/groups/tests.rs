@@ -1,7 +1,7 @@
 use super::suggest_group_name;
 use super::*;
 use crate::tests::{priced, usage, within};
-use crate::{ModelPrice, PriceSource, Speed, Tier, TokenUsage};
+use crate::{ModelPrice, PriceLookup, PriceSource, Speed, Tier, TokenUsage};
 
 fn table() -> PriceTable {
     PriceTable::from_json(
@@ -285,5 +285,27 @@ fn suggested_group_names_table() {
     for (members, expected) in cases {
         let owned: Vec<String> = members.iter().map(|id| id.to_string()).collect();
         assert_eq!(suggest_group_name(&owned), *expected, "{members:?}");
+    }
+}
+
+#[test]
+fn a_group_linked_to_its_own_member_resolves_to_no_price() {
+    let mut table = table();
+    let mut settings = grouped(&[("g", &["m1", "m2"])]);
+    settings.prices.insert(
+        "g".to_string(),
+        PriceOverride::Linked {
+            model: "m2".to_string(),
+        },
+    );
+    table.set_price_settings(settings);
+    for model in ["g", "m1", "m2"] {
+        assert!(
+            matches!(
+                table.lookup(model, &TokenUsage::default()),
+                PriceLookup::Unknown
+            ),
+            "{model} must end the loop with no price"
+        );
     }
 }
