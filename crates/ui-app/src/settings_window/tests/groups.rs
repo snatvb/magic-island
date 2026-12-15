@@ -368,3 +368,79 @@ fn a_group_without_a_price_saves_a_typed_zero_and_nothing_while_untouched() {
         "a typed zero must be saved"
     );
 }
+
+#[test]
+fn joining_the_group_its_link_points_at_turns_the_link_into_a_price() {
+    let scratch = Scratch::new("group-unlink");
+    let own =
+        "input = 1.5\noutput = 2.5\ncache_read = 0.3\ncache_write_5m = 0.4\ncache_write_1h = 0.5\n";
+    let copied = |based_on: Option<&str>| PriceOverride::Custom {
+        price: price(1.5, 2.5, 0.3, 0.4, 0.5),
+        based_on: based_on.map(str::to_string),
+    };
+    type Join = fn(&SettingsPanel);
+    let rows: [(&str, &str, Join, PriceOverride); 3] = [
+        (
+            "add member",
+            "local",
+            |panel| {
+                let row = row_of(panel, "local");
+                let index = panel.rows.borrow()[row]
+                    .member_options
+                    .iter()
+                    .position(|model| model == "qwen3:32b-q4_k_m")
+                    .unwrap();
+                panel.member_chosen(row as i32, index as i32);
+            },
+            copied(Some("qwen3:32b-q4_k_m")),
+        ),
+        (
+            "choose group",
+            "local",
+            |panel| {
+                panel.group_chosen(row_of(panel, "qwen3:32b-q4_k_m") as i32, 0);
+            },
+            copied(Some("qwen3:32b-q4_k_m")),
+        ),
+        (
+            "same model",
+            "qwen3-32b",
+            |panel| {
+                panel.choose_source(
+                    row_of(panel, "qwen3:32b-q4_k_m") as i32,
+                    PriceSource::SameGroup,
+                );
+            },
+            copied(None),
+        ),
+    ];
+    for (case, group, join, expected) in rows {
+        let path = scratch.file(&format!(
+            "session_filters = []\n[model_groups]\n{group} = [\"claude-opus-5-5\"]\n[prices.{group}]\nsame_as = \"qwen3:32b-q4_k_m\"\n[prices.\"qwen3:32b-q4_k_m\"]\n{own}\n"
+        ));
+        let (panel, _events) = started_island(
+            &path,
+            Some(path.clone()),
+            &["claude-opus-5-5", "qwen3:32b-q4_k_m"],
+        );
+        panel.rebuild();
+        let options = panel.rows.borrow()[row_of(&panel, group)]
+            .based_options
+            .clone();
+        assert!(
+            !options.contains(&"claude-opus-5-5".to_string()),
+            "a group must not offer its own member as Same as: {case} {options:?}"
+        );
+        join(&panel);
+        let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(
+            back.model_groups[group].contains(&"qwen3:32b-q4_k_m".to_string()),
+            "the model must join the group: {case}"
+        );
+        assert_eq!(
+            back.prices.get(group),
+            Some(&expected),
+            "the link must become the price it pointed at: {case}"
+        );
+    }
+}

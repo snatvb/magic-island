@@ -301,17 +301,17 @@ pub(super) fn new_model_row(
 pub fn refresh_based_options(rows: &mut [PriceRow], resolving: &PriceTable) {
     let offered = resolving.offered_models(rows.iter().map(|row| row.model.as_str()));
     for row in rows.iter_mut() {
-        row.based_options = options_for(&row.model, row.source.origin(), &offered);
+        row.based_options = options_for(row, &offered);
     }
 }
 
-fn options_for(own: &str, target: Option<&str>, offered: &BTreeSet<String>) -> Vec<String> {
+fn options_for(row: &PriceRow, offered: &BTreeSet<String>) -> Vec<String> {
     let mut options: Vec<String> = offered
         .iter()
-        .filter(|model| model.as_str() != own)
+        .filter(|model| **model != row.model && !row.members.contains(model))
         .cloned()
         .collect();
-    if let Some(target) = target {
+    if let Some(target) = row.source.origin() {
         let target = target.to_string();
         if !options.contains(&target) {
             options.push(target);

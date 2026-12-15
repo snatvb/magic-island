@@ -204,6 +204,7 @@ impl SettingsPanel {
             self.set_status("Not saved: no settings file location", false);
             return;
         };
+        self.unlink_groups_from_members(&groups);
         match magic_island_store::save_model_groups(path, &groups) {
             Ok(saved) => {
                 self.settings.borrow_mut().model_groups = saved.clone();
@@ -215,6 +216,55 @@ impl SettingsPanel {
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
         }
+    }
+
+    fn unlink_groups_from_members(&self, groups: &BTreeMap<String, Vec<String>>) {
+        let mut resolving = self.table.clone();
+        resolving.set_price_settings(self.price_settings());
+        let mut changes = BTreeMap::new();
+        for (name, members) in groups {
+            let Some(target) = self.linked_target(name) else {
+                continue;
+            };
+            if !members.contains(&target) {
+                continue;
+            }
+            let copy = resolving
+                .base_price(&target)
+                .map(|price| PriceOverride::Custom {
+                    price,
+                    based_on: Some(target),
+                });
+            changes.insert(name.clone(), copy);
+        }
+        self.save_price_changes(&changes);
+    }
+
+    pub(super) fn linked_target(&self, name: &str) -> Option<String> {
+        match self.settings.borrow().prices.get(name) {
+            Some(PriceOverride::Linked { model }) => Some(model.clone()),
+            _ => None,
+        }
+    }
+
+    fn save_price_changes(&self, changes: &BTreeMap<String, Option<PriceOverride>>) {
+        if changes.is_empty() {
+            return;
+        }
+        let Some(path) = self.settings_file.as_deref() else {
+            return;
+        };
+        let Ok(prices) = magic_island_store::save_prices(path, changes) else {
+            return;
+        };
+        let mut built = self.built_from.borrow_mut();
+        for name in changes.keys() {
+            match prices.get(name) {
+                Some(price) => built.insert(name.clone(), price.clone()),
+                None => built.remove(name),
+            };
+        }
+        self.settings.borrow_mut().prices = prices;
     }
 
     pub(super) fn remove_group(&self, model: &str) {

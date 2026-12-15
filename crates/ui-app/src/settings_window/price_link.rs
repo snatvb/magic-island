@@ -56,7 +56,8 @@ impl SettingsPanel {
 
     fn hand_price_to_group(&self, member: &str, group: &str) {
         let group_priced = self.built_from.borrow().contains_key(group);
-        if group_priced {
+        let linked_to_member = self.linked_target(group).as_deref() == Some(member);
+        if group_priced && !linked_to_member {
             self.drop_price_key(member);
         } else {
             self.move_price_key(member, group);
