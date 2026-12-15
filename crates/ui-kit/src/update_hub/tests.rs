@@ -1,4 +1,4 @@
-use magic_island_update::{Asset, Release, UpdateStatus, Version};
+use magic_island_update::{Asset, CheckError, Release, UpdateStatus, Version};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -184,4 +184,16 @@ fn install_steps_never_reach_the_windows_from_the_install_thread() {
     });
     let worker = worker.join().unwrap();
     assert!(!callers.lock().unwrap().contains(&worker));
+}
+
+#[test]
+fn a_good_check_after_a_failed_one_clears_the_error() {
+    let hub = UpdateHub::new();
+    finish(&hub.shared, Err(CheckError::Status(503)));
+    assert_eq!(
+        hub_view(&lock_state(&hub.shared)).check.error,
+        "Check failed: GitHub answered HTTP 503"
+    );
+    finish(&hub.shared, Ok(None));
+    assert_eq!(hub_view(&lock_state(&hub.shared)).check.error, "");
 }
