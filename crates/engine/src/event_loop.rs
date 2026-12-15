@@ -486,3 +486,6 @@ pub fn run_loop<Tz, M, S, U, C>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
