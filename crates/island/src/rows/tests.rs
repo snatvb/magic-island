@@ -121,19 +121,26 @@ fn sub_rows_and_t3_children_are_ordered_together_by_their_start() {
 }
 
 #[test]
-fn ten_today_sessions_keep_eight_rows() {
-    let sessions: Vec<Session> = (0..10)
-        .map(|n| {
-            finished(
-                &format!("s{n}"),
-                OPUS,
-                utc(&format!("2026-11-30T10:0{n}:00Z")),
-                1,
-            )
-        })
-        .collect();
-    let snapshot = snapshot(&sessions, &[], "2026-11-30T12:00:00Z", 0);
-    assert_eq!(snapshot.rows.len(), MAX_ROWS);
+fn sessions_over_the_limit_keep_the_eight_most_recent() {
+    let cases: &[(usize, &[&str])] = &[
+        (9, &["s8", "s7", "s6", "s5", "s4", "s3", "s2", "s1"]),
+        (10, &["s9", "s8", "s7", "s6", "s5", "s4", "s3", "s2"]),
+    ];
+    for (count, expected) in cases {
+        let sessions: Vec<Session> = (0..*count)
+            .map(|n| {
+                finished(
+                    &format!("s{n}"),
+                    OPUS,
+                    utc(&format!("2026-11-30T10:0{n}:00Z")),
+                    1,
+                )
+            })
+            .collect();
+        let snapshot = snapshot(&sessions, &[], "2026-11-30T12:00:00Z", 0);
+        let ids: Vec<&str> = snapshot.rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, *expected, "{count} sessions");
+    }
 }
 
 #[test]
