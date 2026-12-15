@@ -197,3 +197,23 @@ fn a_good_check_after_a_failed_one_clears_the_error() {
     finish(&hub.shared, Ok(None));
     assert_eq!(hub_view(&lock_state(&hub.shared)).check.error, "");
 }
+
+#[test]
+fn start_install_does_nothing_while_an_install_runs() {
+    let hub = UpdateHub::new();
+    {
+        let mut state = lock_state(&hub.shared);
+        state.installable = true;
+        state.status = Some(UpdateStatus::Available(release(Version {
+            major: 0,
+            minor: 2,
+            patch: 0,
+        })));
+        state.install = InstallState::Working(Step::Verifying);
+    }
+    hub.start_install();
+    assert_eq!(
+        lock_state(&hub.shared).install,
+        InstallState::Working(Step::Verifying)
+    );
+}
