@@ -279,6 +279,7 @@ fn suggested_group_names_table() {
         (&["qwen3:32b-q4", "qwen3:32b-q4_k_m"], "qwen3-32b"),
         (&["foo", "foo"], "foo"),
         (&["model-a", "model-b"], "model"),
+        (&["alpha-x", "beta-y"], "alpha-x"),
         (&["qwen3:32b-q4_k_m"], "qwen3-32b"),
         (&[], ""),
     ];
