@@ -393,3 +393,51 @@ fn the_strip_shades_the_longer_windows_below_the_five_hour_one() {
         "the model week fill is not the halfway shade"
     );
 }
+#[test]
+fn the_strip_is_visible_above_the_content_at_the_real_size() {
+    let window = shown(report());
+    state(&window).set_loading(false);
+    let handle = usage_handle();
+    handle.lock().unwrap().window = Some(window.as_weak());
+    push_limits(&handle, &limit_groups(), clock());
+    let buffer = magic_island_ui_kit::test_platform::render_last_window_to_buffer(
+        (712 + SIDEBAR) as u32,
+        620,
+    );
+    let green = |x: usize, y: usize| {
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
+        pixel.r < 90 && pixel.g > 150 && pixel.g < 230 && pixel.b < 120
+    };
+    let strip = (124..168).any(|y| (SIDEBAR + 20..SIDEBAR + 250).any(|x| green(x, y)));
+    assert!(strip, "the 5 h limit bar is not drawn in the strip");
+    let white = |x: usize, y: usize| {
+        let pixel = &buffer[y * (712 + SIDEBAR) + x];
+        pixel.r > 200 && pixel.g > 200 && pixel.b > 200
+    };
+    let content = (190..230).any(|y| (SIDEBAR + 20..SIDEBAR + 200).any(|x| white(x, y)));
+    assert!(content, "the report content does not start below the strip");
+}
+
+#[test]
+fn the_spent_part_of_a_healthy_limit_is_a_plain_dim_track() {
+    let (_, buffer) = window_at(&month_report(), 712 + SIDEBAR, 700);
+    let five_hour_bar = (110..180)
+        .find(|&y| {
+            let pixel = &buffer[y * (712 + SIDEBAR) + SIDEBAR + 24];
+            pixel.g > 150 && pixel.r < 90 && pixel.b < 120
+        })
+        .expect("no 5 h bar in the strip");
+    let row = five_hour_bar + 2;
+    let at = |x: usize| &buffer[row * (712 + SIDEBAR) + x];
+    let fill_end = (SIDEBAR + 24..712 + SIDEBAR)
+        .rev()
+        .find(|&x| (at(x).r, at(x).g, at(x).b) == (0x30, 0xd1, 0x58))
+        .expect("no 5 h fill");
+    let spent: Vec<&slint::Rgb8Pixel> = (fill_end + 1..fill_end + 15).map(at).collect();
+    assert!(
+        spent
+            .iter()
+            .all(|pixel| (pixel.r, pixel.g, pixel.b) == (0x2c, 0x2c, 0x2e)),
+        "the spent part of the 5 h bar is not the plain track: {spent:?}"
+    );
+}
