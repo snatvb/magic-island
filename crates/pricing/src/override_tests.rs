@@ -343,15 +343,20 @@ fn an_override_row_prices_with_its_stored_tier_flag() {
 
 #[test]
 fn tiers_lists_user_tiers_beside_the_built_in_ones() {
-    let mut table = PriceTable::embedded();
+    let mut table = PriceTable::from_json(
+        r#"{"models":{
+            "flat-1":{"input":1.0,"output":2.0},
+            "tiered-1":{"input":1.0,"output":2.0,
+                "long_context":{"above_prompt_tokens":100000,"input":2.0,"output":4.0}}},
+            "families":{}}"#,
+    )
+    .unwrap();
     table.set_price_settings(tiered("qwen3.8-flash-next", 1.0, 200_000, 3.0).into());
     assert_eq!(
         table.tiers(),
         BTreeMap::from([
-            ("claude-haiku-5-5".to_string(), 100_000),
-            ("gpt-6.1-sol".to_string(), 272_000),
-            ("gpt-6.2-sol".to_string(), 272_000),
             ("qwen3.8-flash-next".to_string(), 200_000),
+            ("tiered-1".to_string(), 100_000),
         ])
     );
 }

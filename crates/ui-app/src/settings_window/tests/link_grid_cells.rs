@@ -294,19 +294,7 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.expect(
                     "options",
-                    [
-                        "claude-fable-5-2",
-                        "claude-haiku-5-5",
-                        "claude-opus-5",
-                        "claude-opus-5-5",
-                        "claude-sonnet-5",
-                        "claude-sonnet-5-5",
-                        "gpt-5.3-codex",
-                        "gpt-6.1-sol",
-                        "gpt-6.2-sol",
-                    ]
-                    .map(String::from)
-                    .to_vec(),
+                    PriceTable::embedded().builtin_models(),
                     case.view("m")
                         .target_options
                         .iter()

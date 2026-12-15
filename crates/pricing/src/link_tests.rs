@@ -13,21 +13,12 @@ fn linked(id: &str, target: &str) -> BTreeMap<String, PriceOverride> {
 
 #[test]
 fn builtin_models_lists_the_exact_table_ids_sorted() {
-    let table = PriceTable::embedded();
-    assert_eq!(
-        table.builtin_models(),
-        [
-            "claude-fable-5-2",
-            "claude-haiku-5-5",
-            "claude-opus-5",
-            "claude-opus-5-5",
-            "claude-sonnet-5",
-            "claude-sonnet-5-5",
-            "gpt-5.3-codex",
-            "gpt-6.1-sol",
-            "gpt-6.2-sol",
-        ]
-    );
+    let table = PriceTable::from_json(
+        r#"{"models":{"zeta-2":{"input":1.0,"output":2.0},"alpha-1":{"input":1.0,"output":2.0}},
+            "families":{"alpha":"alpha-1"}}"#,
+    )
+    .unwrap();
+    assert_eq!(table.builtin_models(), ["alpha-1", "zeta-2"]);
 }
 
 #[test]
