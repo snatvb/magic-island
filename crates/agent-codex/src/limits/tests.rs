@@ -31,6 +31,7 @@ fn answer(result: &str) -> String {
 fn parses_the_windows_of_each_plan() {
     let plans = [
         (
+            r#""limitId":"codex","#,
             window_json(300, "23"),
             window_json(10080, "18.5"),
             vec![
@@ -39,11 +40,13 @@ fn parses_the_windows_of_each_plan() {
             ],
         ),
         (
+            r#""limitId":"codex","#,
             window_json(43200, "0"),
             "null".to_string(),
             vec![window(LimitKind::Month, 0.0, 43200)],
         ),
         (
+            r#""limitId":"codex","#,
             window_json(300, "140"),
             window_json(10080, "-5"),
             vec![
@@ -51,10 +54,16 @@ fn parses_the_windows_of_each_plan() {
                 window(LimitKind::SevenDay, 0.0, 10080),
             ],
         ),
+        (
+            "",
+            window_json(43200, "12"),
+            "null".to_string(),
+            vec![window(LimitKind::Month, 12.0, 43200)],
+        ),
     ];
-    for (primary, secondary, expected) in plans {
+    for (limit_id, primary, secondary, expected) in plans {
         let line = answer(&format!(
-            r#"{{"rateLimits":{{"limitId":"codex","primary":{primary},"secondary":{secondary}}}}}"#
+            r#"{{"rateLimits":{{{limit_id}"primary":{primary},"secondary":{secondary}}}}}"#
         ));
         assert_eq!(parse_codex_limits(&line).unwrap(), expected, "{primary}");
     }
