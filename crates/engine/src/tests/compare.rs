@@ -1,6 +1,7 @@
 use super::*;
 use magic_island_domain::compare::CompareQuery;
 use magic_island_island::compare::CompareReport;
+use std::thread;
 
 fn compare_query(period: UsagePeriod) -> CompareQuery {
     CompareQuery {

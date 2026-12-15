@@ -4,6 +4,19 @@ use magic_island_settings::{LIMITS_FROM, LimitsFrom};
 
 type Row = (&'static [(Provider, Option<f64>)], Option<f64>);
 
+fn five_hour_used(used_percent: f64) -> LimitWindow {
+    LimitWindow {
+        kind: LimitKind::FiveHour,
+        used_percent,
+        window_minutes: 300,
+        resets_at: Some(utc("2026-11-25T11:00:00Z")),
+    }
+}
+
+fn ring_used(snapshot: &IslandSnapshot) -> Option<f64> {
+    snapshot.rings.fuller.as_ref().map(|ring| ring.used_percent)
+}
+
 #[test]
 fn the_snapshot_shows_the_most_spent_provider() {
     let root = TempRoot::new("limits-most-spent");
