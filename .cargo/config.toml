@@ -1,2 +1,4 @@
 [env]
 SLINT_ENABLE_EXPERIMENTAL_FEATURES = "named-slots"
+[alias]
+t = "test --lib --bins --tests"
