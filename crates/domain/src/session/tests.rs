@@ -275,3 +275,35 @@ fn forgetting_keeps_the_answer_at_the_cutoff_and_drops_the_one_before() {
     let outputs: Vec<u64> = session.usages().map(|usage| usage.output).collect();
     assert_eq!(outputs, vec![2]);
 }
+
+#[test]
+fn forgetting_answers_drops_the_sub_session_links_to_them() {
+    let mut session = new_session();
+    session.apply_event(SessionEvent::Answer(answer_on(
+        Lane::Main,
+        "k",
+        at(10, 0, 0),
+        7,
+    )));
+    session.apply_event(SessionEvent::SubSessionAnswer {
+        child: "child".to_string(),
+        key: "k".to_string(),
+    });
+    let linked: Vec<u64> = session
+        .sub_session_usages("child")
+        .map(|usage| usage.output)
+        .collect();
+    assert_eq!(linked, vec![7]);
+    session.forget_answers_before(at(10, 0, 30));
+    session.apply_event(SessionEvent::Answer(answer_on(
+        Lane::Main,
+        "k",
+        at(10, 5, 0),
+        9,
+    )));
+    let linked: Vec<u64> = session
+        .sub_session_usages("child")
+        .map(|usage| usage.output)
+        .collect();
+    assert_eq!(linked, Vec::<u64>::new());
+}
