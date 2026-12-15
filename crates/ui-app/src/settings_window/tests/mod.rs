@@ -33,6 +33,7 @@ mod autosave;
 mod choice_redraw;
 mod choice_registry;
 mod font;
+mod group_cleanup;
 mod group_join;
 mod groups;
 mod hand_edits;

@@ -339,7 +339,7 @@ fn joining_the_group_its_link_points_at_turns_the_link_into_a_price() {
                     .unwrap();
                 panel.member_chosen(row as i32, index as i32);
             },
-            copied(Some("qwen3:32b-q4_k_m")),
+            copied(None),
         ),
         (
             "same model",

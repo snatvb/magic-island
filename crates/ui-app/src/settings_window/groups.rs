@@ -49,7 +49,7 @@ impl SettingsPanel {
         };
         members.remove(member);
         if members.is_empty() {
-            groups.remove(&name);
+            self.forget_group(&name, &mut groups);
         }
         self.save_groups(groups);
     }
@@ -69,9 +69,7 @@ impl SettingsPanel {
         else {
             return;
         };
-        let mut groups = self.settings.borrow().model_groups.clone();
-        groups.entry(name).or_default().push(model);
-        self.save_groups(groups);
+        self.move_into_group(&model, &name);
     }
 
     pub(super) fn name_edited(&self, row: i32, text: String) {
@@ -191,11 +189,15 @@ impl SettingsPanel {
 
     pub(super) fn remove_group(&self, model: &str) {
         let mut groups = self.settings.borrow().model_groups.clone();
-        groups.remove(model);
-        if self.table.builtin_file(model).is_none() {
-            self.drop_price_key(model);
-        }
+        self.forget_group(model, &mut groups);
         self.save_groups(groups);
+    }
+
+    pub(super) fn forget_group(&self, name: &str, groups: &mut BTreeMap<String, Vec<String>>) {
+        groups.remove(name);
+        if self.table.builtin_file(name).is_none() {
+            self.drop_price_key(name);
+        }
     }
 
     pub(super) fn drop_price_key(&self, model: &str) {

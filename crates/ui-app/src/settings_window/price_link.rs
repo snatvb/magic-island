@@ -50,17 +50,28 @@ impl SettingsPanel {
         let Some(model) = self.rows.borrow().get(index).map(|row| row.model.clone()) else {
             return;
         };
+        self.move_into_group(&model, &name);
+    }
+
+    pub(super) fn move_into_group(&self, model: &str, name: &str) {
         let mut groups = self.settings.borrow().model_groups.clone();
         for members in groups.values_mut() {
             members.retain(|member| *member != model);
         }
-        groups.retain(|_, members| !members.is_empty());
-        let members = groups.entry(name.clone()).or_default();
-        if !members.contains(&model) {
-            members.push(model.clone());
+        let emptied: Vec<String> = groups
+            .iter()
+            .filter(|(group, members)| *group != name && members.is_empty())
+            .map(|(group, _)| group.clone())
+            .collect();
+        for group in &emptied {
+            self.forget_group(group, &mut groups);
         }
-        self.hand_price_to_group(&model, &name);
-        self.follow_open(&model, &name);
+        let members = groups.entry(name.to_string()).or_default();
+        if !members.contains(&model.to_string()) {
+            members.push(model.to_string());
+        }
+        self.hand_price_to_group(model, name);
+        self.follow_open(model, name);
         self.save_groups(groups);
     }
 
