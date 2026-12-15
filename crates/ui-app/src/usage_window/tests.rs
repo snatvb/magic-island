@@ -18,9 +18,13 @@ mod tabs;
 mod totals;
 use crate::Theme;
 use crate::app_window::Page;
+use crate::chart::{ChartView, level_y};
 use chrono::{DateTime, Utc};
 use magic_island_domain::limits::{LimitKind, PaceVerdict};
-use magic_island_island::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
+use magic_island_domain::session::Provider;
+use magic_island_island::usage::{
+    CostByType, ModelShare, ProviderShare, ProviderUsage, TimeShare, TokenTotals, UsagePoint,
+};
 use magic_island_island::{Collapsed, IslandSnapshot, LimitBar, LimitGroup, LimitRings};
 use magic_island_settings::{SharePeriod, ShareRings};
 use magic_island_ui_island::IslandWindow;

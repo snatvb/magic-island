@@ -8,16 +8,9 @@ use magic_island_island::usage::UsageReport;
 use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-#[cfg(test)]
-use magic_island_domain::session::Provider;
-#[cfg(test)]
-use magic_island_island::usage::{ProviderUsage, UsagePoint};
-
 use crate::{AppWindow, UsageEntry, UsageState};
 use magic_island_protocol::DataEvent;
 
-#[cfg(test)]
-use crate::chart::{ChartView, level_y};
 use crate::chart::{PlotSize, plot_image};
 pub(crate) use crate::chart::{chart_view, hover_index, point_share};
 
