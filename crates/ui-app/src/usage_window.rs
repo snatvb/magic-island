@@ -3,32 +3,40 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-use chrono::NaiveDateTime;
 use magic_island_domain::period::UsagePeriod;
-use magic_island_domain::session::Provider;
-use magic_island_island::usage::{ProviderUsage, UsagePoint, UsageReport};
+use magic_island_island::usage::UsageReport;
 use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{AppWindow, ChartLayer, ChartTick, UsageAgent, UsageEntry, UsageState, UsageType};
+#[cfg(test)]
+use magic_island_domain::session::Provider;
+#[cfg(test)]
+use magic_island_island::usage::{ProviderUsage, UsagePoint};
+
+use crate::{AppWindow, UsageEntry, UsageState};
 use magic_island_protocol::DataEvent;
 
-use crate::chart::{
-    ChartAxis, PlotSize, chart_axis as axis_from_peak, chart_ticks as ticks_with, curve::outline,
-    plot_image, point_x,
-};
-pub(crate) use crate::chart::{ChartView, chart_view, hover_index, level_y, point_share};
+use crate::chart::{PlotSize, plot_image};
+pub(crate) use crate::chart::{chart_view, hover_index, point_share};
+#[cfg(test)]
+use crate::chart::{ChartView, level_y};
 
 mod limit_name;
 mod limits;
 pub use limits::*;
 
 mod palette;
-use palette::{Palette, palette};
+use palette::palette;
 
 mod progress;
 
 mod breakdown;
+
+mod rows;
+mod series;
+use rows::{agent_rows, totals_rows, type_rows};
+use series::x_labels;
+pub(crate) use series::{chart_axis, chart_ticks, chart_layers, provider_value, stamp};
 
 mod tip;
 pub(crate) use tip::chart_tip;
@@ -328,54 +336,6 @@ fn entry(
     }
 }
 
-fn value(usage: &ProviderUsage, tokens: bool) -> f64 {
-    if tokens {
-        usage.processed_tokens as f64
-    } else {
-        usage.usd
-    }
-}
-
-pub(crate) fn provider_value(point: &UsagePoint, provider: Provider, tokens: bool) -> Option<f64> {
-    let providers = point.providers.as_ref()?;
-    Some(
-        providers
-            .iter()
-            .find(|usage| usage.provider == provider)
-            .map(|usage| value(usage, tokens))
-            .unwrap_or_default(),
-    )
-}
-
-fn charted_providers(report: &UsageReport) -> Vec<Provider> {
-    Provider::ALL
-        .into_iter()
-        .filter(|provider| {
-            report
-                .points
-                .iter()
-                .filter_map(|point| point.providers.as_ref())
-                .flatten()
-                .any(|usage| usage.provider == *provider)
-        })
-        .collect()
-}
-
-pub(crate) fn chart_axis(report: &UsageReport, tokens: bool) -> ChartAxis {
-    let peak = report
-        .points
-        .iter()
-        .filter_map(|point| point.providers.as_ref())
-        .flatten()
-        .map(|usage| value(usage, tokens))
-        .fold(0.0f64, f64::max);
-    axis_from_peak(peak)
-}
-
-pub(crate) fn chart_ticks(axis: &ChartAxis, tokens: bool) -> Vec<ChartTick> {
-    ticks_with(axis, |level| axis_amount(level, tokens))
-}
-
 const TOKEN_UNITS: [(u64, char); 3] = [(1_000, 'k'), (1_000_000, 'M'), (1_000_000_000, 'B')];
 
 pub(crate) fn token_count(tokens: u64) -> String {
@@ -412,67 +372,6 @@ fn axis_amount(value: f64, tokens: bool) -> String {
     }
 }
 
-pub(crate) fn chart_layers(report: &UsageReport, tokens: bool, view: ChartView) -> Vec<ChartLayer> {
-    let count = report.points.len();
-    if count == 0 {
-        return Vec::new();
-    }
-    let axis = chart_axis(report, tokens);
-    charted_providers(report)
-        .into_iter()
-        .map(|provider| {
-            let placed: Vec<Option<(f64, f64)>> = report
-                .points
-                .iter()
-                .enumerate()
-                .map(|(index, point)| {
-                    provider_value(point, provider, tokens)
-                        .map(|level| (point_x(index, count, view), level_y(level, &axis, view)))
-                })
-                .collect();
-            let mut fill = Vec::new();
-            let mut stroke = Vec::new();
-            for run in placed.split(Option::is_none).filter(|run| !run.is_empty()) {
-                let run: Vec<(f64, f64)> = run.iter().flatten().copied().collect();
-                let outline = outline(&run, view);
-                fill.push(format!(
-                    "{} L{:.1},{:.1} L{:.1},{:.1} Z",
-                    outline.commands, outline.right, view.height, outline.left, view.height
-                ));
-                stroke.push(outline.commands);
-            }
-            ChartLayer {
-                fill_commands: SharedString::from(fill.join(" ").as_str()),
-                stroke_commands: SharedString::from(stroke.join(" ").as_str()),
-                colour: magic_island_ui_kit::agent_colour::of(provider),
-            }
-        })
-        .collect()
-}
-
-pub(crate) fn stamp(start: NaiveDateTime, period: UsagePeriod) -> String {
-    match period {
-        UsagePeriod::Hours24 => start.format("%b %-d %H:%M").to_string(),
-        _ => start.format("%b %-d").to_string(),
-    }
-}
-
-fn x_labels(report: &UsageReport) -> (String, String, String) {
-    let label = |point: &UsagePoint| match report.period {
-        UsagePeriod::Hours24 => point.start_local.format("%H:00").to_string(),
-        _ => point.start_local.format("%b %-d").to_string(),
-    };
-    (
-        report.points.first().map(label).unwrap_or_default(),
-        report
-            .points
-            .get(report.points.len() / 2)
-            .map(label)
-            .unwrap_or_default(),
-        report.points.last().map(label).unwrap_or_default(),
-    )
-}
-
 fn share_value(part: u64, total: u64) -> f64 {
     if total > 0 {
         part as f64 / total as f64 * 100.0
@@ -488,60 +387,6 @@ fn percent(value: f64) -> String {
         return "<0.1 %".to_string();
     }
     format!("{value:.1} %")
-}
-
-fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> {
-    report
-        .providers
-        .iter()
-        .map(|share| {
-            let money = usd(share.usd);
-            let count = token_count(share.processed_tokens);
-            let usage_percent = percent(if tokens {
-                share_value(share.processed_tokens, report.processed_tokens)
-            } else {
-                share.share_percent
-            });
-            UsageAgent {
-                name: SharedString::from(share.provider.name()),
-                amount: SharedString::from(if tokens { &count } else { &money }.as_str()),
-                secondary: SharedString::from(
-                    if tokens {
-                        format!("{usage_percent} · {money}")
-                    } else {
-                        format!("{usage_percent} · {count} tokens")
-                    }
-                    .as_str(),
-                ),
-                colour: magic_island_ui_kit::agent_colour::of(share.provider),
-            }
-        })
-        .collect()
-}
-
-fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
-    let totals = report.tokens;
-    let processed = totals.input + totals.output + totals.cache_write + totals.cache_read;
-    [
-        ("Processed tokens", token_count(processed)),
-        ("Cached input", token_count(totals.cache_read)),
-        ("Uncached input", token_count(totals.input)),
-        ("Cache write", token_count(totals.cache_write)),
-        ("Output", token_count(totals.output)),
-        ("Cache savings", usd(report.cache_savings_usd)),
-    ]
-    .map(|(label, amount)| {
-        entry(
-            label,
-            &amount,
-            "",
-            "",
-            slint::Color::from_rgb_u8(0, 0, 0),
-            false,
-        )
-    })
-    .into_iter()
-    .collect()
 }
 
 pub(crate) fn usd(dollars: f64) -> String {
@@ -560,54 +405,6 @@ fn thousands(whole: u64) -> String {
         out.push(digit);
     }
     out
-}
-
-fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageType> {
-    let parts: Vec<(&str, f64)> = if tokens {
-        vec![
-            ("Input", report.tokens.input as f64),
-            ("Cache read", report.tokens.cache_read as f64),
-            ("Cache write", report.tokens.cache_write as f64),
-            ("Output", report.tokens.output as f64),
-        ]
-    } else {
-        vec![
-            ("Input", report.cost_by_type.input),
-            ("Cache read", report.cost_by_type.cache_read),
-            ("Cache write", report.cost_by_type.cache_write),
-            ("Output", report.cost_by_type.output),
-            ("Priced by agent", report.cost_by_type.agent_reported),
-        ]
-    };
-    let total = parts.iter().map(|(_, part)| *part).sum::<f64>();
-    let share = |part: f64| if total > 0.0 { part / total } else { 0.0 };
-    let mut start = 0.0;
-    parts
-        .into_iter()
-        .enumerate()
-        .filter(|(_, (_, part))| *part > 0.0)
-        .map(|(index, (label, part))| {
-            let begins = start;
-            start += share(part);
-            (index, label, part, begins)
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|(index, label, part, begins)| UsageType {
-            label: SharedString::from(label),
-            amount: SharedString::from(
-                if tokens {
-                    token_count(part.round() as u64)
-                } else {
-                    usd(part)
-                }
-                .as_str(),
-            ),
-            start: begins as f32,
-            fraction: share(part) as f32,
-            colour: palette.types[index],
-        })
-        .collect()
 }
 
 #[cfg(test)]
