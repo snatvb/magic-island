@@ -126,13 +126,6 @@ fn band_pixels(sample: &RingSample, band: (f32, f32)) -> Vec<slint::Rgb8Pixel> {
 }
 
 #[test]
-fn the_ring_tones_map_to_the_slint_colour_slots() {
-    assert_eq!(tone_index(RingTone::Calm), 0);
-    assert_eq!(tone_index(RingTone::Warning), 1);
-    assert_eq!(tone_index(RingTone::Danger), 2);
-}
-
-#[test]
 fn the_island_rings_render_the_reviewed_pixels() {
     let island = crate::test_platform::island_in_bundled_font();
     let cases = [

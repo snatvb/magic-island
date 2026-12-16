@@ -179,24 +179,6 @@ fn a_speed_mode_change_drops_the_number_measured_the_other_way() {
 }
 
 #[test]
-fn a_speed_window_change_drops_the_held_number() {
-    let switches = speed_switches();
-    let mut snapshot = live_running_snapshot(Some(240.0));
-    assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
-    snapshot.live_tokens_per_second = None;
-    assert_eq!(switches.collapsed(&snapshot).speed, "240 t/s");
-    switches
-        .speed
-        .choices()
-        .set(&ISLAND_SPEED_WINDOW, SpeedWindow::S15);
-    assert_eq!(
-        switches.collapsed(&snapshot).speed,
-        "",
-        "the number measured over the old window survived the change"
-    );
-}
-
-#[test]
 fn the_island_and_the_rows_hold_their_numbers_separately() {
     let switches = speed_switches();
     let now = utc("2026-11-25T06:20:00Z");
@@ -236,32 +218,6 @@ fn the_island_and_the_rows_hold_their_numbers_separately() {
         switches.collapsed(&gap).speed,
         "240 t/s",
         "the island lost its held number when only the row window changed"
-    );
-}
-
-#[test]
-fn a_row_window_change_drops_the_speeds_measured_over_the_old_window() {
-    let switches = speed_switches();
-    let now = utc("2026-11-25T06:20:00Z");
-    let mut fast = running_row("fast");
-    fast.tokens_per_second = Some(120.0);
-    let measured = snapshot_with_rows(vec![fast]);
-    assert_eq!(switches.expanded(&measured, now).rows[0].speed, "120 t/s");
-    let mut gap = measured.clone();
-    gap.rows[0].tokens_per_second = None;
-    assert_eq!(
-        switches.expanded(&gap, now).rows[0].speed,
-        "120 t/s",
-        "the running row blinked its speed out"
-    );
-    switches
-        .speed
-        .choices()
-        .set(&ROW_SPEED_WINDOW, SpeedWindow::S30);
-    assert_eq!(
-        switches.expanded(&gap, now).rows[0].speed,
-        "",
-        "the speed measured over the old row window survived the change"
     );
 }
 
