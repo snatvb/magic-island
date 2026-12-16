@@ -212,6 +212,16 @@ pub(crate) fn ms(instant: &str) -> i64 {
     utc(instant).timestamp_millis()
 }
 
+pub(crate) fn null_attach(
+    _: magic_island_domain::session::Provider,
+    spec: &magic_island_domain::agent::WatchSpec,
+    _: std::sync::mpsc::Sender<DataEvent>,
+) -> Option<Box<dyn notify::Watcher + Send>> {
+    spec.folder
+        .is_dir()
+        .then(|| Box::new(notify::NullWatcher) as Box<dyn notify::Watcher + Send>)
+}
+
 pub(crate) fn opencode_spec(db: PathBuf) -> OpenCodeSpec {
     OpenCodeSpec::new(db).with_busy_timeout(LOCK_WAIT)
 }

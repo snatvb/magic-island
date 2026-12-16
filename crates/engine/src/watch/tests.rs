@@ -5,7 +5,8 @@ use std::time::UNIX_EPOCH;
 
 use super::*;
 use crate::tests::{
-    TempRoot, movable_clock, opencode_db_in, opencode_source, opus_line, prompt, utc, within,
+    TempRoot, movable_clock, null_attach, opencode_db_in, opencode_source, opus_line, prompt, utc,
+    within,
 };
 
 fn claude_spec(root: &TempRoot) -> WatchSpec {
@@ -19,7 +20,7 @@ fn claude_watch(root: &TempRoot) -> (Watch, Sender<DataEvent>) {
         Provider::Claude,
         claude_spec(root),
         events.clone(),
-        attach_watch,
+        null_attach,
     );
     (watch, events)
 }
@@ -32,7 +33,7 @@ fn opencode_watch(root: &TempRoot) -> (Watch, Sender<DataEvent>) {
         .into_iter()
         .find(|(provider, _)| *provider == Provider::OpenCode)
         .expect("the opencode watch is listed");
-    let watch = Watch::attached(Provider::OpenCode, spec, events.clone(), attach_watch);
+    let watch = Watch::attached(Provider::OpenCode, spec, events.clone(), null_attach);
     (watch, events)
 }
 
@@ -91,7 +92,7 @@ fn a_logs_folder_created_after_start_is_scanned_by_refresh() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     let (events, _) = mpsc::channel();
-    let mut watches = Watches::with_attach(source.watch_specs(), events, attach_watch);
+    let mut watches = Watches::with_attach(source.watch_specs(), events, null_attach);
 
     root.write("p/s1.jsonl", &answered_session("msg_w1"), None);
     assert!(within(source.snapshot().today_usd, 0.0));
@@ -112,7 +113,7 @@ fn a_recreated_logs_folder_is_detached_then_scanned_with_its_new_files() {
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
     let (events, _) = mpsc::channel();
-    let mut watches = Watches::with_attach(source.watch_specs(), events, attach_watch);
+    let mut watches = Watches::with_attach(source.watch_specs(), events, null_attach);
     assert!(within(source.snapshot().today_usd, 4.0));
 
     fs::remove_dir_all(&root.path).unwrap();

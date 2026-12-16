@@ -1,6 +1,6 @@
 use crate::backfill::{collect_backfill_days, land_backfill_days_from};
 use crate::tests::*;
-use crate::watch::{Watches, attach_watch};
+use crate::watch::Watches;
 use crate::*;
 use chrono::TimeDelta;
 use magic_island_domain::period::memory_floor;
@@ -129,7 +129,7 @@ fn a_backfill_computed_while_the_folder_was_away_is_not_stored_as_absent_after_i
         memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
-    let mut watch = Watches::with_attach(source.watch_specs(), sender, attach_watch);
+    let mut watch = Watches::with_attach(source.watch_specs(), sender, null_attach);
     source
         .cold_scan()
         .expect("a missing folder reads as no Claude, not as an error");
@@ -199,7 +199,7 @@ fn a_logs_folder_that_appears_after_this_weeks_days_were_captured_is_not_left_at
         memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
-    let mut watch = Watches::with_attach(source.watch_specs(), sender, attach_watch);
+    let mut watch = Watches::with_attach(source.watch_specs(), sender, null_attach);
     source
         .cold_scan()
         .expect("a missing folder reads as no Claude, not as an error");
@@ -240,7 +240,7 @@ fn a_logs_folder_that_appears_after_the_backfill_ran_is_not_left_at_zero() {
         memory_since: memory_floor(start, &Utc),
     });
     let (sender, _receiver) = mpsc::channel();
-    let mut watch = Watches::with_attach(source.watch_specs(), sender, attach_watch);
+    let mut watch = Watches::with_attach(source.watch_specs(), sender, null_attach);
     source
         .cold_scan()
         .expect("a missing folder reads as no Claude, not as an error");
