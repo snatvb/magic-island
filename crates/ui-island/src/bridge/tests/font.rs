@@ -9,11 +9,11 @@ fn rest_pixels_in(family: &str) -> Vec<slint::Rgb8Pixel> {
 }
 
 #[test]
-fn the_bundled_font_draws_other_pixels_than_a_missing_family() {
+fn the_bundled_font_draws_other_pixels_than_the_symbol_font() {
     let bundled = rest_pixels_in(magic_island_ui_kit::test_platform::BUNDLED_FAMILY);
-    let missing = rest_pixels_in("No Such Family");
+    let symbols = rest_pixels_in("Noto Sans Symbols 2");
     assert!(
-        bundled != missing,
-        "the island drew the same pixels in the bundled font as in a missing family"
+        bundled != symbols,
+        "the island drew the same pixels in the bundled font as in the symbol font"
     );
 }

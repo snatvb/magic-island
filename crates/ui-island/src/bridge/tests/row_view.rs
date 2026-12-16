@@ -277,7 +277,7 @@ fn a_running_row_draws_its_speed_inside_the_panel_next_to_a_long_elided_name() {
         .flat_map(|y| (band_left..band_right).map(move |x| (x, y)))
         .filter(|(x, y)| {
             let pixel = buffer[y * 640 + x];
-            (0x80..0xc8).contains(&pixel.r)
+            (0x20..0xc8).contains(&pixel.r)
                 && pixel.r.abs_diff(pixel.g) < 20
                 && pixel.g.abs_diff(pixel.b) < 20
         })

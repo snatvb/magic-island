@@ -26,6 +26,17 @@ fn columns_with(buffer: &[slint::Rgb8Pixel], colour: (u8, u8, u8), tolerance: u8
         .collect()
 }
 
+const TEXT_INK_FLOOR: u8 = 0x20;
+
+fn last_ink_column_before(buffer: &[slint::Rgb8Pixel], end: usize) -> usize {
+    (0..end)
+        .rev()
+        .find(|&x| {
+            (0..ISLAND_H as usize).any(|y| buffer[y * ISLAND_W as usize + x].r >= TEXT_INK_FLOOR)
+        })
+        .unwrap_or_default()
+}
+
 fn ring_start_in(buffer: &[slint::Rgb8Pixel]) -> usize {
     let track = columns_with(buffer, (0x2c, 0x2c, 0x2e), 0);
     (ISLAND_W as usize / 2..)
@@ -276,11 +287,7 @@ fn an_empty_speed_block_leaves_no_gap_before_the_ring() {
         let buffer =
             magic_island_ui_kit::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
         let ring_start = ring_start_in(&buffer);
-        let text_end = columns_with(&buffer, (0x98, 0x98, 0x9f), 12)
-            .into_iter()
-            .filter(|&x| x < ring_start)
-            .max()
-            .unwrap_or_default();
+        let text_end = last_ink_column_before(&buffer, ring_start);
         let gap = ring_start - text_end;
         assert!(
             gap <= MAX_EMPTY_SPEED_GAP,

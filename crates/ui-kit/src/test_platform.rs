@@ -3,6 +3,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use slint::fontique_012::fontique;
+use slint::fontique_012::fontique::ScriptExt;
 use slint::platform::software_renderer::RepaintBufferType;
 
 use magic_island_shared::screen::ScreenRect;
@@ -30,19 +31,37 @@ fn next_repaint() -> RepaintBufferType {
     NEXT_REPAINT.with(|next| next.replace(RepaintBufferType::NewBuffer))
 }
 
-static SCANNED_FONTS: OnceLock<fontique::Collection> = OnceLock::new();
+static TEST_FONTS: OnceLock<fontique::Collection> = OnceLock::new();
 
 pub fn install() {
-    let fonts = SCANNED_FONTS.get_or_init(system_and_bundled_fonts).clone();
+    let fonts = TEST_FONTS.get_or_init(bundled_fonts_only).clone();
     if slint::fontique_012::set_shared_collection(fonts).is_ok() {
         crate::offscreen::install(next_repaint);
     }
 }
 
-fn system_and_bundled_fonts() -> fontique::Collection {
-    let mut collection = fontique::Collection::new(fontique::CollectionOptions::default());
-    for font in BUNDLED_FONTS {
-        collection.register_fonts(fontique::Blob::new(Arc::new(font)), None);
+fn bundled_fonts_only() -> fontique::Collection {
+    let mut collection = fontique::Collection::new(fontique::CollectionOptions {
+        shared: false,
+        system_fonts: false,
+    });
+    let text_families: Vec<fontique::FamilyId> = BUNDLED_FONTS
+        .into_iter()
+        .flat_map(|font| collection.register_fonts(fontique::Blob::new(Arc::new(font)), None))
+        .map(|(family, _)| family)
+        .collect();
+    for (script, _) in fontique::Script::all_samples() {
+        collection.append_fallbacks(
+            fontique::FallbackKey::new(*script, None),
+            text_families.iter().copied(),
+        );
+    }
+    for generic in [
+        fontique::GenericFamily::SansSerif,
+        fontique::GenericFamily::SystemUi,
+        fontique::GenericFamily::UiSansSerif,
+    ] {
+        collection.append_generic_families(generic, text_families.iter().copied());
     }
     let bolt_families = collection
         .register_fonts(fontique::Blob::new(Arc::new(BUNDLED_BOLT_FONT)), None)
