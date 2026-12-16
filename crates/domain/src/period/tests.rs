@@ -133,3 +133,40 @@ fn memory_floor_is_the_start_of_the_seven_day_window() {
         Period::Days7.window(now, &offset(3)).start
     );
 }
+
+fn naive(year: i32, month: u32, day: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(year, month, day).expect("valid date")
+}
+
+#[test]
+fn day_bounds_uses_the_local_midnights_of_the_day() {
+    let (start, end) = day_bounds(naive(2026, 11, 30), &offset(3));
+    assert_eq!(start, utc("2026-11-29T21:00:00Z"));
+    assert_eq!(end, utc("2026-11-30T21:00:00Z"));
+}
+
+#[test]
+fn day_bounds_shortens_the_spring_forward_day() {
+    let seasonal = Seasonal::new("2026-03-28T22:00:00", 2, 3);
+    let (start, end) = day_bounds(naive(2026, 3, 29), &seasonal);
+    assert_eq!(start, utc("2026-03-28T22:00:00Z"));
+    assert_eq!(end, utc("2026-03-29T21:00:00Z"));
+    assert_eq!(
+        (end - start).num_hours(),
+        23,
+        "the spring-forward day is 23 hours"
+    );
+}
+
+#[test]
+fn day_bounds_lengthens_the_autumn_back_day() {
+    let seasonal = Seasonal::new("2026-10-24T22:00:00", 3, 2);
+    let (start, end) = day_bounds(naive(2026, 10, 25), &seasonal);
+    assert_eq!(start, utc("2026-10-24T21:00:00Z"));
+    assert_eq!(end, utc("2026-10-25T22:00:00Z"));
+    assert_eq!(
+        (end - start).num_hours(),
+        25,
+        "the autumn back day is 25 hours"
+    );
+}
