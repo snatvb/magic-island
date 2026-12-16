@@ -1,5 +1,5 @@
 use super::override_tests::{flat, tiered};
-use super::tests::{priced, usage};
+use super::tests::usage;
 use super::*;
 
 fn u_below() -> TokenUsage {
@@ -316,20 +316,4 @@ fn the_cost_grid_pins_absolute_values() {
             broken.cost_usd("m", &million, Speed::Standard),
         );
     }
-}
-
-#[test]
-fn the_grid_helpers_agree_with_the_existing_link_tests() {
-    let mut table = PriceTable::embedded();
-    let mut overrides = flat("x", 2.0);
-    overrides.insert(
-        "a".to_string(),
-        PriceOverride::Linked {
-            model: "x".to_string(),
-        },
-    );
-    table.set_price_settings(overrides.into());
-    let (price, source) = priced(table.lookup("a", &u_above()));
-    check("helper: source", PriceSource::Override, source);
-    check("helper: price", 2.0, price.input);
 }

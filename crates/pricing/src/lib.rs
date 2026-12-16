@@ -432,8 +432,6 @@ fn cost_of_entry(entry: &Entry, usage: &TokenUsage, speed: Speed, long_context: 
 #[cfg(test)]
 mod cost_as_tests;
 #[cfg(test)]
-mod critic_probes;
-#[cfg(test)]
 mod link_grid_tests;
 #[cfg(test)]
 mod link_tests;

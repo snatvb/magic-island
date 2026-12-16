@@ -261,6 +261,22 @@ fn a_group_of_only_broken_members_has_no_name() {
 }
 
 #[test]
+fn a_broken_member_leaves_the_rest_priced() {
+    let mut table = table();
+    let mut settings = local_group();
+    settings
+        .groups
+        .get_mut("local")
+        .unwrap()
+        .extend(["".to_string(), "free-model".to_string()]);
+    table.set_price_settings(settings);
+    let (price, source) = priced(table.lookup("gpt-a", &TokenUsage::default()));
+    assert_eq!(price.input, 10.0);
+    assert_eq!(source, PriceSource::Override);
+    assert_eq!(table.group_of("gpt-b"), Some("local"));
+}
+
+#[test]
 fn group_names_are_offered_models() {
     let mut table = table();
     table.set_price_settings(grouped(&[("local", &["gpt-a"])]));
