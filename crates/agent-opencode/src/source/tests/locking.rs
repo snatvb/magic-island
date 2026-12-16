@@ -1,5 +1,7 @@
 use super::*;
 
+const LOCK_WAIT: Duration = Duration::from_millis(10);
+
 #[test]
 fn a_write_transaction_neither_blocks_nor_hangs_the_week_read() {
     let dir = TempDir::new("busy");
@@ -59,7 +61,7 @@ fn read_new_reads_the_week_after_a_week_read_that_failed_on_a_locked_database() 
         ),
     );
 
-    let mut reader = OpenCodeReader::new(db.clone(), since());
+    let mut reader = OpenCodeReader::new(db.clone(), since()).with_busy_timeout(LOCK_WAIT);
     assert!(
         reader.read_since(since()).is_err(),
         "a week read during a held write lock must fail"
