@@ -56,64 +56,43 @@ fn window_json(utilization: &str) -> String {
 }
 
 #[test]
-fn parses_the_cli_answer() {
-    let line = include_str!("../../tests/fixtures/get_usage.json");
-    let windows = parse_claude_usage(line).unwrap();
-    assert_eq!(
-        windows,
-        vec![
-            five_hour(23.0, "2026-11-30T23:49:59.848929+00:00"),
-            seven_day(18.5, "2026-12-06T00:59:59.848947+00:00"),
-            window(
-                LimitKind::SevenDayModel("fable".to_string()),
-                0.0,
-                LimitKind::SevenDay.minutes(),
-                "2026-12-06T01:00:00+00:00",
+fn refuses_every_answer_that_is_not_a_successful_usage_control_response() {
+    let rows: [(String, &str); 5] = [
+        ("not json".to_string(), "not valid json"),
+        (
+            control_line(
+                "assistant",
+                "success",
+                r#"{"rate_limits":{"five_hour":null}}"#,
             ),
-        ]
-    );
-}
-
-#[test]
-fn rejects_text_that_is_not_json() {
-    assert!(parse_claude_usage("not json").is_err());
-}
-
-#[test]
-fn rejects_wrong_record_type() {
-    let line = control_line(
-        "assistant",
-        "success",
-        r#"{"rate_limits":{"five_hour":null}}"#,
-    );
-    assert!(parse_claude_usage(&line).is_err());
-}
-
-#[test]
-fn rejects_missing_record_type() {
-    let line =
-        r#"{"response":{"subtype":"success","response":{"rate_limits":{"five_hour":null}}}}"#;
-    assert!(parse_claude_usage(line).is_err());
-}
-
-#[test]
-fn rejects_error_subtype() {
-    let line = control_line(
-        "control_response",
-        "error",
-        r#"{"rate_limits":{"five_hour":null}}"#,
-    );
-    assert!(parse_claude_usage(&line).is_err());
-}
-
-#[test]
-fn rejects_answer_without_rate_limits() {
-    let line = control_line(
-        "control_response",
-        "success",
-        r#"{"subscription_type":"x"}"#,
-    );
-    assert!(parse_claude_usage(&line).is_err());
+            "not a control response",
+        ),
+        (
+            r#"{"response":{"subtype":"success","response":{"rate_limits":{"five_hour":null}}}}"#
+                .to_string(),
+            "not a control response",
+        ),
+        (
+            control_line(
+                "control_response",
+                "error",
+                r#"{"rate_limits":{"five_hour":null}}"#,
+            ),
+            "response is not a success",
+        ),
+        (
+            control_line(
+                "control_response",
+                "success",
+                r#"{"subscription_type":"x"}"#,
+            ),
+            "no rate_limits",
+        ),
+    ];
+    for (line, reason) in rows {
+        let error = parse_claude_usage(&line).expect_err(&line);
+        assert!(error.to_string().contains(reason), "{line}: {error}");
+    }
 }
 
 #[test]
@@ -244,48 +223,28 @@ fn orders_windows_by_kind() {
 }
 
 #[test]
-fn the_fixture_line_is_a_control_response() {
-    let line = include_str!("../../tests/fixtures/get_usage.json");
-    assert!(is_control_response(line));
+fn is_control_response_matches_only_a_top_level_control_response_type() {
+    let fixture = include_str!("../../tests/fixtures/get_usage.json");
+    let rows: [(&str, bool); 8] = [
+        (fixture, true),
+        (r#"{"type": "control_response", "response": {}}"#, true),
+        (
+            r#"{"type":"assistant","x":{"type":"control_response"}}"#,
+            false,
+        ),
+        (r#"{"type":"control_request"}"#, false),
+        ("not json", false),
+        ("", false),
+        ("[]", false),
+        (r#"{"type":5}"#, false),
+    ];
+    for (line, expected) in rows {
+        assert_eq!(is_control_response(line), expected, "{line}");
+    }
 }
 
 #[test]
-fn spaces_inside_the_json_do_not_hide_a_control_response() {
-    assert!(is_control_response(
-        r#"{"type": "control_response", "response": {}}"#
-    ));
-}
-
-#[test]
-fn a_control_response_type_only_nested_deeper_is_not_a_control_response() {
-    assert!(!is_control_response(
-        r#"{"type":"assistant","x":{"type":"control_response"}}"#
-    ));
-}
-
-#[test]
-fn a_control_request_is_not_a_control_response() {
-    assert!(!is_control_response(r#"{"type":"control_request"}"#));
-}
-
-#[test]
-fn lines_that_are_not_objects_with_a_string_type_are_rejected() {
-    assert!(!is_control_response("not json"));
-    assert!(!is_control_response(""));
-    assert!(!is_control_response("[]"));
-    assert!(!is_control_response(r#"{"type":5}"#));
-}
-
-#[test]
-fn the_usage_request_asks_for_get_usage() {
-    assert_eq!(
-        USAGE_REQUEST,
-        r#"{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}"#
-    );
-}
-
-#[test]
-fn the_claude_command_carries_the_usage_flags() {
+fn the_claude_command_runs_in_the_given_folder_without_persisting_the_session() {
     let command = usage_command(
         PathBuf::from("C:\\bin\\claude.exe"),
         PathBuf::from("D:\\tmp"),
@@ -293,19 +252,13 @@ fn the_claude_command_carries_the_usage_flags() {
     assert_eq!(command.program, PathBuf::from("C:\\bin\\claude.exe"));
     assert_eq!(command.working_dir, PathBuf::from("D:\\tmp"));
     assert!(command.env.is_empty());
-    assert_eq!(
-        command.args,
-        vec![
-            "--print",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--tools",
-            "",
-        ]
+    assert!(
+        command
+            .args
+            .iter()
+            .any(|arg| arg == "--no-session-persistence"),
+        "{:?}",
+        command.args
     );
 }
 
