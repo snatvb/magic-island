@@ -12,6 +12,18 @@ pub struct PresenceDriver {
     _frames: Rc<Timer>,
 }
 
+struct PresenceHost {
+    clock: Rc<dyn Fn() -> Instant>,
+}
+
+impl PresenceHost {
+    fn live() -> Self {
+        PresenceHost {
+            clock: Rc::new(Instant::now),
+        }
+    }
+}
+
 pub fn presence_target(shown: bool) -> f32 {
     if shown { 1.0 } else { 0.0 }
 }
@@ -21,8 +33,8 @@ pub fn presence_frame(motion: &mut SpringValue, now: Instant) -> (f32, bool) {
     (value, !motion.is_settled())
 }
 
-fn chase(motion: &Rc<RefCell<SpringValue>>, frames: &Weak<Timer>, target: f32) {
-    motion.borrow_mut().retarget(target, Instant::now());
+fn chase(motion: &Rc<RefCell<SpringValue>>, frames: &Weak<Timer>, now: Instant, target: f32) {
+    motion.borrow_mut().retarget(target, now);
     if let Some(frames) = frames.upgrade()
         && !frames.running()
     {
@@ -32,6 +44,11 @@ fn chase(motion: &Rc<RefCell<SpringValue>>, frames: &Weak<Timer>, target: f32) {
 
 impl PresenceDriver {
     pub fn start(island: &IslandWindow) -> Self {
+        Self::start_with(island, PresenceHost::live())
+    }
+
+    fn start_with(island: &IslandWindow, host: PresenceHost) -> Self {
+        let clock = host.clock;
         let running_rest = presence_target(island.get_running());
         let speed_rest = presence_target(!island.get_speed().is_empty());
         let motion = Rc::new(RefCell::new(SpringValue::new(running_rest)));
@@ -44,11 +61,12 @@ impl PresenceDriver {
         let frame_motion = motion.clone();
         let frame_speed = speed_motion.clone();
         let frame_timer = Rc::downgrade(&frames);
+        let frame_clock = clock.clone();
         frames.start(TimerMode::Repeated, FRAME_EVERY, move || {
             let Some(island) = frame_weak.upgrade() else {
                 return;
             };
-            let now = Instant::now();
+            let now = frame_clock();
             let (value, running_moves) = presence_frame(&mut frame_motion.borrow_mut(), now);
             let (speed_value, speed_moves) = presence_frame(&mut frame_speed.borrow_mut(), now);
             island.set_running_presence(value);
@@ -64,6 +82,7 @@ impl PresenceDriver {
 
         let change_weak = island.as_weak();
         let change_frames = Rc::downgrade(&frames);
+        let change_clock = clock.clone();
         island.on_running_changed(move || {
             let Some(island) = change_weak.upgrade() else {
                 return;
@@ -71,6 +90,7 @@ impl PresenceDriver {
             chase(
                 &motion,
                 &change_frames,
+                change_clock(),
                 presence_target(island.get_running()),
             );
         });
@@ -84,6 +104,7 @@ impl PresenceDriver {
             chase(
                 &speed_motion,
                 &speed_frames,
+                clock(),
                 presence_target(!island.get_speed().is_empty()),
             );
         });
