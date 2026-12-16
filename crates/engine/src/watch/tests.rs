@@ -15,7 +15,12 @@ fn claude_spec(root: &TempRoot) -> WatchSpec {
 
 fn claude_watch(root: &TempRoot) -> (Watch, Sender<DataEvent>) {
     let (events, _) = mpsc::channel();
-    let watch = Watch::attached(Provider::Claude, claude_spec(root), events.clone());
+    let watch = Watch::attached(
+        Provider::Claude,
+        claude_spec(root),
+        events.clone(),
+        attach_watch,
+    );
     (watch, events)
 }
 
@@ -27,7 +32,7 @@ fn opencode_watch(root: &TempRoot) -> (Watch, Sender<DataEvent>) {
         .into_iter()
         .find(|(provider, _)| *provider == Provider::OpenCode)
         .expect("the opencode watch is listed");
-    let watch = Watch::attached(Provider::OpenCode, spec, events.clone());
+    let watch = Watch::attached(Provider::OpenCode, spec, events.clone(), attach_watch);
     (watch, events)
 }
 
@@ -86,7 +91,7 @@ fn a_logs_folder_created_after_start_is_scanned_by_refresh() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root.source(clock);
     let (events, _) = mpsc::channel();
-    let mut watches = Watches::new(source.watch_specs(), events);
+    let mut watches = Watches::with_attach(source.watch_specs(), events, attach_watch);
 
     root.write("p/s1.jsonl", &answered_session("msg_w1"), None);
     assert!(within(source.snapshot().today_usd, 0.0));
@@ -107,7 +112,7 @@ fn a_recreated_logs_folder_is_detached_then_scanned_with_its_new_files() {
     let mut source = root.source(clock);
     source.cold_scan().expect("scan succeeds");
     let (events, _) = mpsc::channel();
-    let mut watches = Watches::new(source.watch_specs(), events);
+    let mut watches = Watches::with_attach(source.watch_specs(), events, attach_watch);
     assert!(within(source.snapshot().today_usd, 4.0));
 
     fs::remove_dir_all(&root.path).unwrap();

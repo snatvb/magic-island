@@ -33,11 +33,14 @@ pub fn kept_paths(event: &notify::Event, filter: &ChangeFilter) -> Vec<PathBuf> 
         .collect()
 }
 
+pub(super) type AttachFn =
+    fn(Provider, &WatchSpec, Sender<DataEvent>) -> Option<Box<dyn Watcher + Send>>;
+
 pub(super) fn attach_watch(
     provider: Provider,
     spec: &WatchSpec,
     events: Sender<DataEvent>,
-) -> Option<notify::RecommendedWatcher> {
+) -> Option<Box<dyn Watcher + Send>> {
     let filter = spec.filter.clone();
     let mode = if spec.recursive {
         notify::RecursiveMode::Recursive
@@ -54,7 +57,7 @@ pub(super) fn attach_watch(
     })
     .and_then(|mut watcher| watcher.watch(&spec.folder, mode).map(|()| watcher));
     match outcome {
-        Ok(watcher) => Some(watcher),
+        Ok(watcher) => Some(Box::new(watcher)),
         Err(error) => {
             log_line!(
                 "watching {} failed: {}: {error}",
@@ -75,17 +78,24 @@ fn folder_birth(root: &Path) -> Option<SystemTime> {
 struct Watch {
     provider: Provider,
     spec: WatchSpec,
-    watcher: Option<notify::RecommendedWatcher>,
+    attach: AttachFn,
+    watcher: Option<Box<dyn Watcher + Send>>,
     birth: Option<SystemTime>,
 }
 
 impl Watch {
-    fn attached(provider: Provider, spec: WatchSpec, events: Sender<DataEvent>) -> Watch {
-        let watcher = attach_watch(provider, &spec, events);
+    fn attached(
+        provider: Provider,
+        spec: WatchSpec,
+        events: Sender<DataEvent>,
+        attach: AttachFn,
+    ) -> Watch {
+        let watcher = attach(provider, &spec, events);
         let birth = watcher.as_ref().and_then(|_| folder_birth(&spec.folder));
         Watch {
             provider,
             spec,
+            attach,
             watcher,
             birth,
         }
@@ -111,7 +121,7 @@ impl Watch {
         if self.watcher.is_some() || !self.spec.folder.is_dir() {
             return false;
         }
-        self.watcher = attach_watch(self.provider, &self.spec, events.clone());
+        self.watcher = (self.attach)(self.provider, &self.spec, events.clone());
         self.birth = self
             .watcher
             .as_ref()
@@ -127,9 +137,17 @@ pub(super) struct Watches {
 
 impl Watches {
     pub(super) fn new(specs: Vec<(Provider, WatchSpec)>, sender: Sender<DataEvent>) -> Watches {
+        Watches::with_attach(specs, sender, attach_watch)
+    }
+
+    pub(super) fn with_attach(
+        specs: Vec<(Provider, WatchSpec)>,
+        sender: Sender<DataEvent>,
+        attach: AttachFn,
+    ) -> Watches {
         let entries = specs
             .into_iter()
-            .map(|(provider, spec)| Watch::attached(provider, spec, sender.clone()))
+            .map(|(provider, spec)| Watch::attached(provider, spec, sender.clone(), attach))
             .collect();
         Watches { sender, entries }
     }
