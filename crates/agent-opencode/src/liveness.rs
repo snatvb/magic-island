@@ -17,20 +17,32 @@ pub fn is_opencode_executable(path: &str) -> bool {
     name.strip_suffix(".exe").unwrap_or(name.as_str()) == "opencode"
 }
 
-#[derive(Default)]
 pub struct Liveness {
     probe: Option<ProcessProbe>,
+    probe_interval: Duration,
     last: Option<(Instant, Option<bool>)>,
     busy_rows: BTreeMap<String, OpenCodeSessionRow>,
+}
+
+impl Default for Liveness {
+    fn default() -> Liveness {
+        Liveness::new(None)
+    }
 }
 
 impl Liveness {
     pub fn new(probe: Option<ProcessProbe>) -> Liveness {
         Liveness {
             probe,
+            probe_interval: PROBE_INTERVAL,
             last: None,
             busy_rows: BTreeMap::new(),
         }
+    }
+
+    pub fn with_probe_interval(mut self, probe_interval: Duration) -> Liveness {
+        self.probe_interval = probe_interval;
+        self
     }
 
     pub fn track(&mut self, row: &OpenCodeSessionRow) {
@@ -57,7 +69,7 @@ impl Liveness {
 
     fn running(&mut self, now: Instant) -> Option<bool> {
         match self.last {
-            Some((asked, answer)) if now.duration_since(asked) < PROBE_INTERVAL => answer,
+            Some((asked, answer)) if now.duration_since(asked) < self.probe_interval => answer,
             _ => {
                 let answer = self.probe.as_ref().and_then(|probe| probe());
                 self.last = Some((now, answer));
