@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use magic_island_island::IslandSnapshot;
 use magic_island_island::LimitSwitchRow;
-use magic_island_pricing::{PriceOverride, PriceSettings, PriceTable};
+pub use magic_island_pricing::PriceTable;
+use magic_island_pricing::{PriceOverride, PriceSettings};
 use magic_island_settings::Settings;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
@@ -26,6 +27,7 @@ mod choices;
 mod groups;
 mod limit_alerts;
 mod panel_limits;
+mod panel_params;
 mod position;
 mod price_collect;
 mod price_format;
@@ -34,6 +36,7 @@ mod price_link;
 mod price_rows;
 mod rings;
 
+pub use panel_params::SettingsPanelParams;
 pub use price_collect::*;
 
 fn state(window: &AppWindow) -> SettingsState<'_> {
@@ -74,22 +77,15 @@ pub struct SettingsPanel {
 }
 
 impl SettingsPanel {
-    pub fn new(
-        island: Rc<dyn IslandControl>,
-        settings: Rc<RefCell<Settings>>,
-        settings_file: Option<PathBuf>,
-        data_events: Sender<DataEvent>,
-        latest: Arc<Mutex<Option<IslandSnapshot>>>,
-        speed: SpeedWindowSwitches,
-    ) -> Rc<SettingsPanel> {
+    pub fn new(params: SettingsPanelParams) -> Rc<SettingsPanel> {
         let panel = Rc::new(SettingsPanel {
-            island,
-            settings,
-            settings_file,
-            data_events,
-            latest,
+            island: params.island,
+            settings: params.settings,
+            settings_file: params.settings_file,
+            data_events: params.data_events,
+            latest: params.latest,
             window: RefCell::new(None),
-            table: PriceTable::embedded(),
+            table: params.table,
             rows: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             open: RefCell::new(None),
@@ -102,7 +98,7 @@ impl SettingsPanel {
             limit_views: Rc::new(VecModel::default()),
             alerts: limit_alerts::AlertCard::default(),
             pending: Timer::default(),
-            speed,
+            speed: params.speed,
             me: RefCell::new(RcWeak::new()),
         });
         *panel.me.borrow_mut() = Rc::downgrade(&panel);

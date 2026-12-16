@@ -169,14 +169,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         clock: magic_island_engine::sources::clock_from_options(&options),
         latest: latest.clone(),
     };
-    let settings_panel = settings_window::SettingsPanel::new(
-        Rc::new(island_link),
-        settings.clone(),
-        magic_island_store::settings_file(&options),
-        data_events.clone(),
-        latest.clone(),
-        switches.speed.clone(),
-    );
+    let settings_panel =
+        settings_window::SettingsPanel::new(settings_window::SettingsPanelParams {
+            island: Rc::new(island_link),
+            settings: settings.clone(),
+            settings_file: magic_island_store::settings_file(&options),
+            data_events: data_events.clone(),
+            latest: latest.clone(),
+            speed: switches.speed.clone(),
+            table: settings_window::PriceTable::embedded(),
+        });
 
     let apply_island = island.as_weak();
     let apply_settings = Rc::clone(&settings_panel);
