@@ -11,11 +11,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 mod about;
-mod refresh;
-mod segmented;
 mod select;
 mod switch;
-mod tabs;
+mod walks;
 
 type Rgb = (u8, u8, u8);
 type Size = (u32, u32);
@@ -121,6 +119,95 @@ fn scaled(colour: Rgb, factor: f32) -> Rgb {
         (colour.1 as f32 * factor).round() as u8,
         (colour.2 as f32 * factor).round() as u8,
     )
+}
+
+#[derive(Clone, Copy)]
+enum Widget {
+    About,
+    Refresh,
+    SelectField,
+    SidebarTab,
+    Segment { dimmed: bool },
+    OffSwitch,
+    OnSwitch,
+}
+
+enum Held {
+    App(AppWindow),
+    About(AboutProbe),
+    Select(SelectProbe),
+    Segmented(SegmentedProbe),
+    Switch(SwitchProbe),
+}
+
+impl Held {
+    fn window(&self) -> &slint::Window {
+        match self {
+            Held::App(probe) => probe.window(),
+            Held::About(probe) => probe.window(),
+            Held::Select(probe) => probe.window(),
+            Held::Segmented(probe) => probe.window(),
+            Held::Switch(probe) => probe.window(),
+        }
+    }
+
+    fn popup_open(&self) -> bool {
+        match self {
+            Held::Select(probe) => probe.get_open(),
+            _ => false,
+        }
+    }
+}
+
+impl Widget {
+    fn open(self) -> Held {
+        match self {
+            Widget::About => Held::About(about_probe()),
+            Widget::Refresh => {
+                let window = app_window();
+                window.set_page(AppPage::Usage);
+                window.global::<crate::UsageState>().set_loading(false);
+                Held::App(window)
+            }
+            Widget::SelectField => Held::Select(select_probe()),
+            Widget::SidebarTab => {
+                let window = app_window();
+                window.set_page(AppPage::Usage);
+                Held::App(window)
+            }
+            Widget::Segment { dimmed } => {
+                let probe = segmented_probe();
+                probe.set_selected(0);
+                probe.set_dimmed(dimmed);
+                Held::Segmented(probe)
+            }
+            Widget::OffSwitch => {
+                let probe = switch_probe();
+                probe.set_off_checked(false);
+                Held::Switch(probe)
+            }
+            Widget::OnSwitch => {
+                let probe = switch_probe();
+                probe.set_on_checked(true);
+                Held::Switch(probe)
+            }
+        }
+    }
+}
+
+fn select_probe() -> SelectProbe {
+    magic_island_ui_kit::test_platform::install();
+    let probe = SelectProbe::new().expect("the select probe on the software platform");
+    probe.set_options(options(3));
+    probe.set_selected(0);
+    probe
+}
+
+fn options(count: usize) -> slint::ModelRc<slint::SharedString> {
+    let labels: Vec<slint::SharedString> = (0..count)
+        .map(|index| slint::SharedString::from(format!("Font {index}")))
+        .collect();
+    slint::ModelRc::new(slint::VecModel::from(labels))
 }
 
 fn segmented_probe() -> SegmentedProbe {
