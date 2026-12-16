@@ -10,7 +10,7 @@ use magic_island_ledger::{LedgerRow, summarize_day};
 
 const MODELS: [&str; 3] = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 const DAYS: u64 = 10;
-const SESSIONS: usize = 200;
+const SESSIONS: usize = 50;
 
 struct Lcg(u64);
 
