@@ -1,5 +1,4 @@
 use super::*;
-use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_domain::period::Period;
 use magic_island_settings::PERIOD;
 use std::sync::Arc;
@@ -89,7 +88,7 @@ fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
     let (seconds, clock) = movable_clock(utc("2026-11-30T00:00:30Z"));
     let mut running = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     running.cold_scan().expect("the Monday start reads");
 
     let done = ms("2026-11-30T00:02:00Z");
@@ -114,9 +113,7 @@ fn k5d_cross_week(name: &str, session_updated: &str) -> (f64, f64) {
     running.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-30T00:03:00Z"));
-    let mut restarted = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut restarted = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     restarted.cold_scan().expect("the restart reads");
 
     (k5d_row_cost(&running), k5d_row_cost(&restarted))
@@ -204,9 +201,7 @@ fn an_own_price_never_moves_a_row_whose_answers_are_outside_the_period() {
     );
     drop(connection);
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut source = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut source = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     source.cold_scan().expect("the scan reads");
     assert!(
         within(k5d_row_cost(&source), 0.0),
@@ -277,9 +272,7 @@ fn models_used_before_the_week_are_not_labelled_priced_by_the_agent() {
     drop(connection);
 
     let (_, clock) = movable_clock(utc("2026-11-30T12:00:00Z"));
-    let mut source = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut source = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     source.cold_scan().expect("both sources read");
     let snapshot = source.snapshot();
     let reported = &snapshot.reported_models;
@@ -322,9 +315,7 @@ fn a_model_priced_only_in_the_session_totals_is_labelled_priced_by_the_agent() {
     drop(connection);
 
     let (_, clock) = movable_clock(utc("2026-11-30T12:00:00Z"));
-    let mut source = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut source = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     source.cold_scan().expect("the scan reads");
     let snapshot = source.snapshot();
     assert!(

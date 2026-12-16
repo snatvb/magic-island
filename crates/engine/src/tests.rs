@@ -32,7 +32,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub(crate) const LOCK_WAIT: Duration = Duration::from_millis(50);
 pub(crate) use support::*;
 pub(super) use temp_root::TempRoot;
 
@@ -165,7 +167,7 @@ fn link_qwen_to_parent(t3: &Path) {
 
 fn linked_source(fixture: &LinkedFixture) -> DataSource<Utc> {
     opencode_source(&fixture.root, &fixture.opencode, "2026-11-25T10:05:00Z")
-        .with_t3(fixture.t3.clone())
+        .with_t3_busy_timeout(fixture.t3.clone(), LOCK_WAIT)
 }
 
 fn assert_one_folded_row(snapshot: &IslandSnapshot) {

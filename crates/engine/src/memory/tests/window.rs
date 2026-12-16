@@ -1,6 +1,5 @@
 use crate::tests::*;
 use crate::*;
-use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_settings::PERIOD;
@@ -79,7 +78,7 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
     let (seconds, clock) = movable_clock(utc("2026-11-29T23:56:00Z"));
     let mut since_sunday = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     since_sunday.cold_scan().expect("the scan succeeds");
     seconds.store(utc("2026-11-30T00:01:00Z").timestamp(), Ordering::SeqCst);
     since_sunday.forget_old();
@@ -102,7 +101,7 @@ fn the_cost_of_an_opencode_row_does_not_depend_on_when_the_island_started() {
     let (_, clock) = movable_clock(utc("2026-11-30T00:05:00Z"));
     let mut since_monday = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     since_monday.cold_scan().expect("the scan succeeds");
 
     let row_cost = |source: &DataSource<Utc>| {
@@ -159,9 +158,7 @@ fn forget_old_drops_an_idle_opencode_session_and_keeps_a_running_one() {
     );
     drop(connection);
     let (seconds, clock) = movable_clock(utc("2026-11-25T06:20:00Z"));
-    let mut source = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut source = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     source.cold_scan().expect("the scan succeeds");
     let before = source.snapshot();
     assert_eq!(before.rows.len(), 2, "{:?}", before.rows);
@@ -213,7 +210,7 @@ fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
     let (seconds, clock) = movable_clock(utc("2026-11-20T10:05:00Z"));
     let mut running = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     running.cold_scan().expect("the scan succeeds");
 
     completed_opus_answer(
@@ -234,9 +231,7 @@ fn an_unpriced_session_inside_the_seven_days_shows_what_a_restart_shows() {
     running.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut restarted = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut restarted = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     restarted.cold_scan().expect("the restart reads");
 
     assert!(
@@ -288,7 +283,7 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
     let (seconds, clock) = movable_clock(utc("2026-11-29T12:00:00Z"));
     let mut source = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     source.cold_scan().expect("the Sunday scan reads");
     let sunday_row = k5d_row_cost(&source);
     assert!(within(sunday_row, 4.0), "Sunday row: {sunday_row:?}");
@@ -323,7 +318,7 @@ fn a_second_read_after_the_rollover_counts_the_sunday_answer_once() {
     let (_, clock) = movable_clock(utc("2026-11-30T09:00:00Z"));
     let mut restarted = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     restarted.cold_scan().expect("the restart reads");
     let restarted_row = k5d_row_cost(&restarted);
     eprintln!(
@@ -379,7 +374,7 @@ fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
     let (seconds, clock) = movable_clock(utc("2026-11-25T09:00:00Z"));
     let mut running = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     running.cold_scan().expect("the Wednesday start reads");
 
     let now = ms("2026-11-25T10:00:00Z");
@@ -404,9 +399,7 @@ fn an_old_session_resumed_mid_week_costs_the_same_running_and_restarted() {
     running.read_all_agents();
 
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let mut restarted = root
-        .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db)));
+    let mut restarted = root.source(clock).with_agent(Arc::new(opencode_spec(db)));
     restarted.cold_scan().expect("the restart reads");
 
     let running_row = k5d_row_cost(&running);

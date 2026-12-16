@@ -1,5 +1,4 @@
 use super::*;
-use magic_island_agent_opencode::OpenCodeSpec;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -166,7 +165,7 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
     let (seconds, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())));
+        .with_agent(Arc::new(opencode_spec(db.clone())));
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
         idle_rebuild: Duration::from_secs(3_600),
@@ -226,7 +225,7 @@ fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
     let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
     let mut source = root
         .source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.clone())))
+        .with_agent(Arc::new(opencode_spec(db.clone())))
         .with_t3(t3_path.clone());
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {

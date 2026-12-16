@@ -4,7 +4,6 @@ use crate::backfill::{
 };
 use chrono::TimeDelta;
 use magic_island_agent_claude::ClaudeSpec;
-use magic_island_agent_opencode::OpenCodeSpec;
 use magic_island_domain::agent::{
     Agent, AgentError, AgentSpec, ChangeKind, History, HistoryRequest, ReadReport, ReadWindow,
     WatchSpec,

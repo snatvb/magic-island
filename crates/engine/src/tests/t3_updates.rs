@@ -1,6 +1,5 @@
 use super::*;
 use crate::t3_source::read_links;
-use magic_island_agent_opencode::BUSY_TIMEOUT;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
@@ -42,7 +41,7 @@ fn lock_exclusively(db: &rusqlite::Connection) {
 
 fn one_locked_read(path: &Path) -> Duration {
     let started = Instant::now();
-    let outcome = read_links(path, utc("2026-11-23T00:00:00Z"), BUSY_TIMEOUT);
+    let outcome = read_links(path, utc("2026-11-23T00:00:00Z"), LOCK_WAIT);
     assert!(outcome.is_err());
     started.elapsed()
 }
@@ -311,6 +310,6 @@ fn a_locked_t3_costs_one_busy_wait_not_one_per_update() {
     t3.execute_batch("rollback").unwrap();
     drop(events);
     handle.join().expect("the loop thread ends");
-    assert!(first >= Duration::from_millis(900), "{first:?}");
-    assert!(later < Duration::from_millis(500), "{later:?}");
+    assert!(first >= LOCK_WAIT, "{first:?}");
+    assert!(later < LOCK_WAIT, "{later:?}");
 }

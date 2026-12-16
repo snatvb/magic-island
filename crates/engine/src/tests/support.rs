@@ -212,6 +212,10 @@ pub(crate) fn ms(instant: &str) -> i64 {
     utc(instant).timestamp_millis()
 }
 
+pub(crate) fn opencode_spec(db: PathBuf) -> OpenCodeSpec {
+    OpenCodeSpec::new(db).with_busy_timeout(LOCK_WAIT)
+}
+
 pub(crate) fn opencode_db_in(root: &TempRoot) -> PathBuf {
     root.path.join("opencode.db")
 }
@@ -219,7 +223,7 @@ pub(crate) fn opencode_db_in(root: &TempRoot) -> PathBuf {
 pub(crate) fn opencode_source(root: &TempRoot, db: &Path, instant: &str) -> DataSource<Utc> {
     let (_, clock) = movable_clock(utc(instant));
     root.source(clock)
-        .with_agent(Arc::new(OpenCodeSpec::new(db.to_path_buf())))
+        .with_agent(Arc::new(opencode_spec(db.to_path_buf())))
 }
 
 pub(crate) fn completed_opus_answer(

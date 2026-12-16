@@ -1,5 +1,4 @@
 use super::*;
-use magic_island_agent_opencode::OpenCodeSpec;
 use std::sync::mpsc::RecvTimeoutError;
 
 #[test]
@@ -41,7 +40,7 @@ fn a_write_to_the_wal_file_reaches_the_loop_as_an_opencode_change() {
     let root = TempRoot::new("opencode-wal-notify");
     let db = opencode_db_in(&root);
     let (events, receiver) = mpsc::channel::<DataEvent>();
-    let spec = OpenCodeSpec::new(db.clone()).open().watch();
+    let spec = opencode_spec(db.clone()).open().watch();
     let watcher =
         attach_watch(Provider::OpenCode, &spec, events).expect("the database folder is watched");
     let wal = root.path.join("opencode.db-wal");
