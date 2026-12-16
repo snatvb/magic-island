@@ -210,20 +210,25 @@ fn every_registered_choice_has_a_control_whose_pixels_follow_its_selection() {
     let scratch = Scratch::new("registry-draws");
     let (_panel, _path, window) = attached_panel(&scratch, "session_filters = []\n");
     let rows = state(&window).get_choices();
-    for row in 0..rows.row_count() {
-        let original = rows.row_data(row).expect("a choice row");
-        let key = original.key.to_string();
-        let options = original.options.row_count() as i32;
-        window.set_page(page_holding(&key));
+    for page in [Page::Settings, Page::Labs] {
+        window.set_page(page);
         let before = magic_island_ui_kit::test_platform::render_last_window_to_buffer(880, 2600);
-        let mut moved = original.clone();
-        moved.selected = (original.selected + 1) % options;
-        rows.set_row_data(row, moved);
-        let after = magic_island_ui_kit::test_platform::render_last_window_to_buffer(880, 2600);
-        rows.set_row_data(row, original);
-        assert!(
-            before != after,
-            "the control for {key} did not change when its selection moved"
-        );
+        for row in 0..rows.row_count() {
+            let original = rows.row_data(row).expect("a choice row");
+            let key = original.key.to_string();
+            if page_holding(&key) != page {
+                continue;
+            }
+            let options = original.options.row_count() as i32;
+            let mut moved = original.clone();
+            moved.selected = (original.selected + 1) % options;
+            rows.set_row_data(row, moved);
+            let after = magic_island_ui_kit::test_platform::render_last_window_to_buffer(880, 2600);
+            rows.set_row_data(row, original);
+            assert!(
+                before != after,
+                "the control for {key} did not change when its selection moved"
+            );
+        }
     }
 }
