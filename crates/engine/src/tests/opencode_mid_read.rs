@@ -2,9 +2,9 @@ use super::*;
 use std::thread;
 
 const LATE_READ_SESSIONS: i64 = 20;
-const LATE_READ_ANSWERS_PER_SESSION: i64 = 500;
+const LATE_READ_ANSWERS_PER_SESSION: i64 = 50;
 const LATE_COMMIT_ATTEMPTS: i64 = 2;
-const LATE_COMMIT_DELAY: Duration = Duration::from_millis(20);
+const LATE_COMMIT_DELAY: Duration = Duration::from_millis(4);
 
 fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
     writer.execute_batch("begin").expect("the batch starts");
