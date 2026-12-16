@@ -166,290 +166,278 @@ mod tests {
         }
     }
 
-    fn snapped(island: ScreenRect, work: ScreenRect) -> Option<Spot> {
-        nearest_snap(island, work, MARGIN, THRESHOLD)
+    #[test]
+    fn snap_spot_matches_its_cases() {
+        let cases = [
+            ("left top", Left, Top, WORK, spot(8, 8, Left, Top)),
+            ("center top", Center, Top, WORK, spot(960, 8, Center, Top)),
+            ("right top", Right, Top, WORK, spot(1912, 8, Right, Top)),
+            (
+                "left bottom",
+                Left,
+                Bottom,
+                WORK,
+                spot(8, 1032, Left, Bottom),
+            ),
+            (
+                "center bottom",
+                Center,
+                Bottom,
+                WORK,
+                spot(960, 1032, Center, Bottom),
+            ),
+            (
+                "right bottom",
+                Right,
+                Bottom,
+                WORK,
+                spot(1912, 1032, Right, Bottom),
+            ),
+            (
+                "center top on side monitor",
+                Center,
+                Top,
+                SIDE_WORK,
+                spot(-960, 8, Center, Top),
+            ),
+            (
+                "left top on side monitor",
+                Left,
+                Top,
+                SIDE_WORK,
+                spot(-1912, 8, Left, Top),
+            ),
+            (
+                "center floors toward negative infinity",
+                Center,
+                Top,
+                rect(-1921, 0, 0, 1040),
+                spot(-961, 8, Center, Top),
+            ),
+            (
+                "center of odd width rounds down",
+                Center,
+                Top,
+                rect(0, 0, 1921, 1040),
+                spot(960, 8, Center, Top),
+            ),
+        ];
+        for (name, horizontal, vertical, work, expected) in cases {
+            assert_eq!(
+                snap_spot(horizontal, vertical, work, MARGIN),
+                expected,
+                "{name}"
+            );
+        }
     }
 
     #[test]
-    fn snap_spot_returns_the_six_margin_points() {
-        assert_eq!(snap_spot(Left, Top, WORK, MARGIN), spot(8, 8, Left, Top));
-        assert_eq!(
-            snap_spot(Center, Top, WORK, MARGIN),
-            spot(960, 8, Center, Top)
-        );
-        assert_eq!(
-            snap_spot(Right, Top, WORK, MARGIN),
-            spot(1912, 8, Right, Top)
-        );
-        assert_eq!(
-            snap_spot(Left, Bottom, WORK, MARGIN),
-            spot(8, 1032, Left, Bottom)
-        );
-        assert_eq!(
-            snap_spot(Center, Bottom, WORK, MARGIN),
-            spot(960, 1032, Center, Bottom)
-        );
-        assert_eq!(
-            snap_spot(Right, Bottom, WORK, MARGIN),
-            spot(1912, 1032, Right, Bottom)
-        );
+    fn nearest_snap_matches_its_cases() {
+        let cases = [
+            (
+                "nearest top center",
+                island_at(887, 8),
+                WORK,
+                Some(spot(960, 8, Center, Top)),
+            ),
+            (
+                "exactly at threshold distance",
+                island_at(40, 8),
+                WORK,
+                Some(spot(8, 8, Left, Top)),
+            ),
+            (
+                "just beyond threshold distance",
+                island_at(41, 8),
+                WORK,
+                None,
+            ),
+            (
+                "diagonal within threshold",
+                island_at(30, 30),
+                WORK,
+                Some(spot(8, 8, Left, Top)),
+            ),
+            ("diagonal beyond threshold", island_at(31, 31), WORK, None),
+            (
+                "exact vertical threshold",
+                island_at(887, 40),
+                WORK,
+                Some(spot(960, 8, Center, Top)),
+            ),
+            (
+                "just beyond vertical threshold",
+                island_at(887, 41),
+                WORK,
+                None,
+            ),
+            (
+                "top right",
+                island_at(1766, 8),
+                WORK,
+                Some(spot(1912, 8, Right, Top)),
+            ),
+            (
+                "bottom left",
+                island_at(8, 996),
+                WORK,
+                Some(spot(8, 1032, Left, Bottom)),
+            ),
+            (
+                "bottom center",
+                island_at(887, 996),
+                WORK,
+                Some(spot(960, 1032, Center, Bottom)),
+            ),
+            (
+                "bottom right",
+                island_at(1766, 996),
+                WORK,
+                Some(spot(1912, 1032, Right, Bottom)),
+            ),
+            (
+                "closest of several candidates",
+                rect(20, 8, 60, 44),
+                rect(0, 0, 100, 1000),
+                Some(spot(50, 8, Center, Top)),
+            ),
+            (
+                "tie breaks toward the earlier spot",
+                rect(19, 8, 59, 44),
+                rect(0, 0, 100, 1000),
+                Some(spot(8, 8, Left, Top)),
+            ),
+            (
+                "snaps on a side monitor work area",
+                rect(-1033, 8, -887, 44),
+                SIDE_WORK,
+                Some(spot(-960, 8, Center, Top)),
+            ),
+            ("middle of the screen", rect(500, 500, 646, 536), WORK, None),
+            (
+                "island center floors toward negative infinity",
+                rect(-1066, 8, -919, 44),
+                SIDE_WORK,
+                None,
+            ),
+        ];
+        for (name, island, work, expected) in cases {
+            assert_eq!(
+                nearest_snap(island, work, MARGIN, THRESHOLD),
+                expected,
+                "{name}"
+            );
+        }
     }
 
     #[test]
-    fn snap_spot_follows_a_side_monitors_work_area() {
-        assert_eq!(
-            snap_spot(Center, Top, SIDE_WORK, MARGIN),
-            spot(-960, 8, Center, Top)
-        );
-        assert_eq!(
-            snap_spot(Left, Top, SIDE_WORK, MARGIN),
-            spot(-1912, 8, Left, Top)
-        );
+    fn free_spot_matches_its_cases() {
+        let halves_work = rect(0, 40, 1920, 1080);
+        let cases = [
+            (
+                "left third",
+                island_at(100, 300),
+                WORK,
+                spot(100, 300, Left, Top),
+            ),
+            (
+                "last center pixel of left third",
+                island_at(566, 300),
+                WORK,
+                spot(566, 300, Left, Top),
+            ),
+            (
+                "first center pixel of middle third",
+                island_at(567, 300),
+                WORK,
+                spot(640, 300, Center, Top),
+            ),
+            (
+                "last center pixel of middle third",
+                island_at(1206, 300),
+                WORK,
+                spot(1279, 300, Center, Top),
+            ),
+            (
+                "first center pixel of right third",
+                island_at(1207, 300),
+                WORK,
+                spot(1353, 300, Right, Top),
+            ),
+            (
+                "last center pixel of top half",
+                island_at(100, 501),
+                WORK,
+                spot(100, 501, Left, Top),
+            ),
+            (
+                "first center pixel of bottom half",
+                island_at(100, 502),
+                WORK,
+                spot(100, 538, Left, Bottom),
+            ),
+            (
+                "side monitor by its own work area",
+                rect(-1873, 300, -1727, 336),
+                SIDE_WORK,
+                spot(-1873, 300, Left, Top),
+            ),
+            (
+                "halves measured from work area top",
+                island_at(100, 541),
+                halves_work,
+                spot(100, 541, Left, Top),
+            ),
+            (
+                "below work area middle is bottom half",
+                island_at(100, 542),
+                halves_work,
+                spot(100, 578, Left, Bottom),
+            ),
+        ];
+        for (name, island, work, expected) in cases {
+            assert_eq!(free_spot(island, work), expected, "{name}");
+        }
     }
 
     #[test]
-    fn snap_spot_centers_floor_toward_negative_infinity() {
-        assert_eq!(
-            snap_spot(Center, Top, rect(0, 0, 1921, 1040), MARGIN),
-            spot(960, 8, Center, Top)
-        );
-        assert_eq!(
-            snap_spot(Center, Top, rect(-1921, 0, 0, 1040), MARGIN),
-            spot(-961, 8, Center, Top)
-        );
-    }
-
-    #[test]
-    fn snaps_to_the_nearest_top_center_point() {
-        assert_eq!(
-            snapped(island_at(887, 8), WORK),
-            Some(spot(960, 8, Center, Top))
-        );
-    }
-
-    #[test]
-    fn snaps_at_exactly_the_threshold_distance() {
-        assert_eq!(snapped(island_at(40, 8), WORK), Some(spot(8, 8, Left, Top)));
-    }
-
-    #[test]
-    fn does_not_snap_just_beyond_the_threshold_distance() {
-        assert_eq!(snapped(island_at(41, 8), WORK), None);
-    }
-
-    #[test]
-    fn snaps_on_a_diagonal_within_the_threshold() {
-        assert_eq!(
-            snapped(island_at(30, 30), WORK),
-            Some(spot(8, 8, Left, Top))
-        );
-    }
-
-    #[test]
-    fn does_not_snap_on_a_diagonal_beyond_the_threshold() {
-        assert_eq!(snapped(island_at(31, 31), WORK), None);
-    }
-
-    #[test]
-    fn snaps_at_an_exact_vertical_threshold() {
-        assert_eq!(
-            snapped(island_at(887, 40), WORK),
-            Some(spot(960, 8, Center, Top))
-        );
-    }
-
-    #[test]
-    fn does_not_snap_just_beyond_the_vertical_threshold() {
-        assert_eq!(snapped(island_at(887, 41), WORK), None);
-    }
-
-    #[test]
-    fn snaps_to_the_top_right_point() {
-        assert_eq!(
-            snapped(island_at(1766, 8), WORK),
-            Some(spot(1912, 8, Right, Top))
-        );
-    }
-
-    #[test]
-    fn snaps_to_the_bottom_left_point() {
-        assert_eq!(
-            snapped(island_at(8, 996), WORK),
-            Some(spot(8, 1032, Left, Bottom))
-        );
-    }
-
-    #[test]
-    fn snaps_to_the_bottom_center_point() {
-        assert_eq!(
-            snapped(island_at(887, 996), WORK),
-            Some(spot(960, 1032, Center, Bottom))
-        );
-    }
-
-    #[test]
-    fn snaps_to_the_bottom_right_point() {
-        assert_eq!(
-            snapped(island_at(1766, 996), WORK),
-            Some(spot(1912, 1032, Right, Bottom))
-        );
-    }
-
-    #[test]
-    fn picks_the_closest_of_several_candidates() {
-        assert_eq!(
-            snapped(rect(20, 8, 60, 44), rect(0, 0, 100, 1000)),
-            Some(spot(50, 8, Center, Top))
-        );
-    }
-
-    #[test]
-    fn breaks_a_tie_toward_the_earlier_spot() {
-        assert_eq!(
-            snapped(rect(19, 8, 59, 44), rect(0, 0, 100, 1000)),
-            Some(spot(8, 8, Left, Top))
-        );
-    }
-
-    #[test]
-    fn snaps_on_a_side_monitors_work_area() {
-        assert_eq!(
-            snapped(rect(-1033, 8, -887, 44), SIDE_WORK),
-            Some(spot(-960, 8, Center, Top))
-        );
-    }
-
-    #[test]
-    fn returns_none_in_the_middle_of_the_screen() {
-        assert_eq!(snapped(rect(500, 500, 646, 536), WORK), None);
-    }
-
-    #[test]
-    fn measures_an_island_center_toward_negative_infinity() {
-        assert_eq!(snapped(rect(-1066, 8, -919, 44), SIDE_WORK), None);
-    }
-
-    #[test]
-    fn classifies_an_island_in_the_left_third_as_left() {
-        assert_eq!(
-            free_spot(island_at(100, 300), WORK),
-            spot(100, 300, Left, Top)
-        );
-    }
-
-    #[test]
-    fn classifies_the_last_center_pixel_of_the_left_third_as_left() {
-        assert_eq!(
-            free_spot(island_at(566, 300), WORK),
-            spot(566, 300, Left, Top)
-        );
-    }
-
-    #[test]
-    fn classifies_the_first_center_pixel_of_the_middle_third_as_center() {
-        assert_eq!(
-            free_spot(island_at(567, 300), WORK),
-            spot(640, 300, Center, Top)
-        );
-    }
-
-    #[test]
-    fn classifies_the_last_center_pixel_of_the_middle_third_as_center() {
-        assert_eq!(
-            free_spot(island_at(1206, 300), WORK),
-            spot(1279, 300, Center, Top)
-        );
-    }
-
-    #[test]
-    fn classifies_the_first_center_pixel_of_the_right_third_as_right() {
-        assert_eq!(
-            free_spot(island_at(1207, 300), WORK),
-            spot(1353, 300, Right, Top)
-        );
-    }
-
-    #[test]
-    fn classifies_the_last_center_pixel_of_the_top_half_as_top() {
-        assert_eq!(
-            free_spot(island_at(100, 501), WORK),
-            spot(100, 501, Left, Top)
-        );
-    }
-
-    #[test]
-    fn classifies_the_first_center_pixel_of_the_bottom_half_as_bottom() {
-        assert_eq!(
-            free_spot(island_at(100, 502), WORK),
-            spot(100, 538, Left, Bottom)
-        );
-    }
-
-    #[test]
-    fn classifies_an_island_on_a_side_monitor_by_its_own_work_area() {
-        assert_eq!(
-            free_spot(rect(-1873, 300, -1727, 336), SIDE_WORK),
-            spot(-1873, 300, Left, Top)
-        );
-    }
-
-    #[test]
-    fn measures_the_halves_from_the_work_area_top() {
-        assert_eq!(
-            free_spot(island_at(100, 541), rect(0, 40, 1920, 1080)),
-            spot(100, 541, Left, Top)
-        );
-    }
-
-    #[test]
-    fn puts_an_island_below_the_work_area_middle_in_the_bottom_half() {
-        assert_eq!(
-            free_spot(island_at(100, 542), rect(0, 40, 1920, 1080)),
-            spot(100, 578, Left, Bottom)
-        );
-    }
-
-    #[test]
-    fn classifies_a_point_in_the_left_third_as_left() {
-        assert_eq!(spot_from_point(639, 519, WORK), spot(639, 519, Left, Top));
-    }
-
-    #[test]
-    fn classifies_a_point_on_both_boundaries_as_center_and_bottom() {
-        assert_eq!(
-            spot_from_point(640, 520, WORK),
-            spot(640, 520, Center, Bottom)
-        );
-    }
-
-    #[test]
-    fn classifies_a_point_at_the_top_edge_as_top() {
-        assert_eq!(spot_from_point(1279, 0, WORK), spot(1279, 0, Center, Top));
-    }
-
-    #[test]
-    fn classifies_a_point_at_the_bottom_right_as_right_and_bottom() {
-        assert_eq!(
-            spot_from_point(1280, 1039, WORK),
-            spot(1280, 1039, Right, Bottom)
-        );
-    }
-
-    #[test]
-    fn classifies_a_point_on_a_side_monitor_by_its_own_work_area() {
-        assert_eq!(
-            spot_from_point(-1281, 10, SIDE_WORK),
-            spot(-1281, 10, Left, Top)
-        );
-    }
-
-    #[test]
-    fn measures_a_point_from_a_right_monitors_work_left() {
+    fn spot_from_point_matches_its_cases() {
         let right_work = rect(1920, 0, 3840, 1040);
-        assert_eq!(
-            spot_from_point(2560, 10, right_work),
-            spot(2560, 10, Center, Top)
-        );
+        let cases = [
+            ("left third", 639, 519, WORK, spot(639, 519, Left, Top)),
+            (
+                "both boundaries are center and bottom",
+                640,
+                520,
+                WORK,
+                spot(640, 520, Center, Bottom),
+            ),
+            ("top edge", 1279, 0, WORK, spot(1279, 0, Center, Top)),
+            (
+                "bottom right",
+                1280,
+                1039,
+                WORK,
+                spot(1280, 1039, Right, Bottom),
+            ),
+            (
+                "side monitor by its own work area",
+                -1281,
+                10,
+                SIDE_WORK,
+                spot(-1281, 10, Left, Top),
+            ),
+            (
+                "right monitor measured from its left",
+                2560,
+                10,
+                right_work,
+                spot(2560, 10, Center, Top),
+            ),
+        ];
+        for (name, x, y, work, expected) in cases {
+            assert_eq!(spot_from_point(x, y, work), expected, "{name}");
+        }
     }
 
     #[test]
