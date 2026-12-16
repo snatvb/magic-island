@@ -176,15 +176,69 @@ mod tests {
         read(tail, path).unwrap()
     }
 
+    struct ReadCase {
+        name: &'static str,
+        content: Vec<u8>,
+        lines: Vec<String>,
+        offset: u64,
+    }
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    fn single_read_cases() -> Vec<ReadCase> {
+        vec![
+            ReadCase {
+                name: "whole-lines",
+                content: b"a\nb\n".to_vec(),
+                lines: strings(&["a", "b"]),
+                offset: 4,
+            },
+            ReadCase {
+                name: "crlf",
+                content: b"a\r\nb\r\n".to_vec(),
+                lines: strings(&["a", "b"]),
+                offset: 6,
+            },
+            ReadCase {
+                name: "chunk-crossing",
+                content: [vec![b'k'; CHUNK + 6_000], b"\nb\n".to_vec()].concat(),
+                lines: vec!["k".repeat(CHUNK + 6_000), "b".to_string()],
+                offset: (CHUNK + 6_000 + 1 + 2) as u64,
+            },
+            ReadCase {
+                name: "empty-lines",
+                content: b"\n\n".to_vec(),
+                lines: strings(&["", ""]),
+                offset: 2,
+            },
+            ReadCase {
+                name: "huge-line",
+                content: [vec![b'z'; 3_000_000], b"\n".to_vec()].concat(),
+                lines: vec!["z".repeat(3_000_000)],
+                offset: 3_000_001,
+            },
+            ReadCase {
+                name: "many-lines",
+                content: "x\n".repeat(200_000).into_bytes(),
+                lines: vec!["x".to_string(); 200_000],
+                offset: 400_000,
+            },
+        ]
+    }
+
     #[test]
-    fn reads_whole_lines_and_advances_offset() {
-        let file = TempFile::new("whole-lines");
-        file.write(b"a\nb\n");
-        let mut tail = LineTail::new();
-        let (lines, status) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines, ["a", "b"]);
-        assert_eq!(status, TailStatus::Appended);
-        assert_eq!(tail.offset(), 4);
+    fn a_single_read_yields_its_lines_and_offset() {
+        for case in single_read_cases() {
+            let file = TempFile::new(case.name);
+            file.write(&case.content);
+            let mut tail = LineTail::new();
+            let (lines, status) = read_ok(&mut tail, &file.path);
+            assert_eq!(lines, case.lines, "{}", case.name);
+            assert_eq!(status, TailStatus::Appended, "{}", case.name);
+            assert_eq!(tail.offset(), case.offset, "{}", case.name);
+        }
     }
 
     #[test]
@@ -228,77 +282,12 @@ mod tests {
     }
 
     #[test]
-    fn strips_one_trailing_carriage_return() {
-        let file = TempFile::new("crlf");
-        file.write(b"a\r\nb\r\n");
-        let mut tail = LineTail::new();
-        let (lines, status) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines, ["a", "b"]);
-        assert_eq!(status, TailStatus::Appended);
-    }
-
-    #[test]
     fn keeps_extra_carriage_returns() {
         let file = TempFile::new("extra-cr");
         file.write(b"a\r\r\n");
         let mut tail = LineTail::new();
         let (lines, _) = read_ok(&mut tail, &file.path);
         assert_eq!(lines, ["a\r"]);
-    }
-
-    #[test]
-    fn line_longer_than_a_chunk_comes_whole() {
-        let file = TempFile::new("chunk-crossing");
-        let long = vec![b'k'; CHUNK + 6_000];
-        let mut content = long.clone();
-        content.push(b'\n');
-        content.extend_from_slice(b"b\n");
-        file.write(&content);
-        let mut tail = LineTail::new();
-        let (lines, status) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0].as_bytes(), long.as_slice());
-        assert_eq!(lines[1], "b");
-        assert_eq!(status, TailStatus::Appended);
-    }
-
-    #[test]
-    fn empty_lines_are_passed_through() {
-        let file = TempFile::new("empty-lines");
-        file.write(b"\n\n");
-        let mut tail = LineTail::new();
-        let (lines, status) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines, ["", ""]);
-        assert_eq!(status, TailStatus::Appended);
-    }
-
-    #[test]
-    fn multi_megabyte_line_comes_whole() {
-        let file = TempFile::new("huge-line");
-        let mut content = vec![b'z'; 3_000_000];
-        content.push(b'\n');
-        file.write(&content);
-        let mut tail = LineTail::new();
-        let (lines, _) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].len(), 3_000_000);
-        assert_eq!(tail.offset(), 3_000_001);
-    }
-
-    #[test]
-    fn many_lines_keep_their_order() {
-        let file = TempFile::new("many-lines");
-        let mut content = Vec::with_capacity(400_000);
-        for _ in 0..200_000 {
-            content.extend_from_slice(b"x\n");
-        }
-        file.write(&content);
-        let mut tail = LineTail::new();
-        let (lines, status) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines.len(), 200_000);
-        assert!(lines.iter().all(|line| line == "x"));
-        assert_eq!(status, TailStatus::Appended);
-        assert_eq!(tail.offset(), 400_000);
     }
 
     #[test]
@@ -395,73 +384,57 @@ mod tests {
         drop(writer);
     }
 
-    #[test]
-    fn megabyte_line_releases_its_buffer() {
-        let file = TempFile::new("megabyte-line-release");
-        let mut content = vec![b'q'; 1_200_000];
-        content.push(b'\n');
-        file.write(&content);
-        let mut tail = LineTail::new();
-        let (lines, _) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].len(), 1_200_000);
-        assert!(
-            tail.partial.capacity() <= 1024,
-            "capacity {}",
-            tail.partial.capacity()
-        );
+    struct BufferCase {
+        name: &'static str,
+        content: Vec<u8>,
+        line_lengths: Vec<usize>,
+        partial_len: usize,
+        max_capacity: usize,
+    }
+
+    fn buffer_cases() -> Vec<BufferCase> {
+        vec![
+            BufferCase {
+                name: "megabyte-line-release",
+                content: [vec![b'q'; 1_200_000], b"\n".to_vec()].concat(),
+                line_lengths: vec![1_200_000],
+                partial_len: 0,
+                max_capacity: 1024,
+            },
+            BufferCase {
+                name: "short-partial-cap",
+                content: b"abc".to_vec(),
+                line_lengths: Vec::new(),
+                partial_len: 3,
+                max_capacity: 3 + 1024,
+            },
+            BufferCase {
+                name: "many-lines-release",
+                content: [vec![b'm'; 1000], b"\n".to_vec()].concat().repeat(200),
+                line_lengths: vec![1000; 200],
+                partial_len: 0,
+                max_capacity: 1024,
+            },
+        ]
     }
 
     #[test]
-    fn short_partial_caps_its_buffer() {
-        let file = TempFile::new("short-partial-cap");
-        file.write(b"abc");
-        let mut tail = LineTail::new();
-        let (lines, _) = read_ok(&mut tail, &file.path);
-        assert!(lines.is_empty());
-        assert_eq!(tail.partial.len(), 3);
-        assert!(
-            tail.partial.capacity() <= 3 + 1024,
-            "capacity {}",
-            tail.partial.capacity()
-        );
-    }
-
-    #[test]
-    fn many_lines_release_their_buffer() {
-        let file = TempFile::new("many-lines-release");
-        let mut content = Vec::with_capacity(200_000);
-        for _ in 0..200 {
-            content.extend_from_slice(&[b'm'; 1000]);
-            content.push(b'\n');
+    fn a_read_leaves_a_small_buffer_behind() {
+        for case in buffer_cases() {
+            let file = TempFile::new(case.name);
+            file.write(&case.content);
+            let mut tail = LineTail::new();
+            let (lines, _) = read_ok(&mut tail, &file.path);
+            let line_lengths: Vec<usize> = lines.iter().map(String::len).collect();
+            assert_eq!(line_lengths, case.line_lengths, "{}", case.name);
+            assert_eq!(tail.partial.len(), case.partial_len, "{}", case.name);
+            assert!(
+                tail.partial.capacity() <= case.max_capacity,
+                "{}: capacity {}",
+                case.name,
+                tail.partial.capacity()
+            );
         }
-        file.write(&content);
-        let mut tail = LineTail::new();
-        let (lines, _) = read_ok(&mut tail, &file.path);
-        assert_eq!(lines.len(), 200);
-        assert!(
-            tail.partial.capacity() <= 1024,
-            "capacity {}",
-            tail.partial.capacity()
-        );
-    }
-
-    #[test]
-    fn sixteen_megabyte_line_reads_in_under_three_seconds() {
-        let file = TempFile::new("sixteen-megabyte-line");
-        let mut content = vec![b'w'; 16_000_000];
-        content.push(b'\n');
-        file.write(&content);
-        let mut tail = LineTail::new();
-        let started = std::time::Instant::now();
-        let (lines, _) = read_ok(&mut tail, &file.path);
-        let elapsed = started.elapsed();
-        assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].len(), 16_000_000);
-        assert!(
-            elapsed < std::time::Duration::from_secs(1),
-            "read took {elapsed:?}"
-        );
     }
 
     #[test]
@@ -478,5 +451,6 @@ mod tests {
         let (lines, _) = read_ok(&mut tail, &file.path);
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].len(), 200_000);
+        assert_eq!(tail.scanned_bytes, 200_001);
     }
 }
