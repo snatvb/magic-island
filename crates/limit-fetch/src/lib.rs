@@ -21,12 +21,11 @@ use magic_island_protocol::DataEvent;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(300);
 
-const EXIT_POLL: Duration = Duration::from_millis(50);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchTimings {
     pub response: Duration,
     pub exit_grace: Duration,
+    pub exit_poll: Duration,
 }
 
 impl Default for FetchTimings {
@@ -34,6 +33,7 @@ impl Default for FetchTimings {
         FetchTimings {
             response: Duration::from_secs(30),
             exit_grace: Duration::from_secs(5),
+            exit_poll: Duration::from_millis(50),
         }
     }
 }
@@ -132,7 +132,7 @@ pub fn fetch_usage(
     let outcome = match receiver.recv_timeout(timings.response) {
         Ok(line) => {
             drop(stdin);
-            wait_for_exit(&mut child, timings.exit_grace, job.as_ref());
+            wait_for_exit(&mut child, timings, job.as_ref());
             probe.parse(&line).map_err(FetchError::Invalid)
         }
         Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -141,7 +141,7 @@ pub fn fetch_usage(
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             drop(stdin);
-            wait_for_exit(&mut child, timings.exit_grace, job.as_ref());
+            wait_for_exit(&mut child, timings, job.as_ref());
             Err(FetchError::NoResponse(probe.name().to_string()))
         }
     };
@@ -191,8 +191,8 @@ fn drain_stdout(stdout: ChildStdout, sender: Sender<String>, probe: &dyn LimitsP
     }
 }
 
-fn wait_for_exit(child: &mut Child, grace: Duration, job: Option<&KillOnCloseJob>) {
-    let deadline = Instant::now() + grace;
+fn wait_for_exit(child: &mut Child, timings: FetchTimings, job: Option<&KillOnCloseJob>) {
+    let deadline = Instant::now() + timings.exit_grace;
     loop {
         if let Ok(Some(_)) = child.try_wait() {
             return;
@@ -200,7 +200,7 @@ fn wait_for_exit(child: &mut Child, grace: Duration, job: Option<&KillOnCloseJob
         if Instant::now() >= deadline {
             break;
         }
-        thread::sleep(EXIT_POLL);
+        thread::sleep(timings.exit_poll);
     }
     kill_tree_and_wait(child, job);
 }

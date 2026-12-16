@@ -27,6 +27,7 @@ fn a_grandchild_holding_stdout_is_killed_on_timeout() {
     let timings = FetchTimings {
         response: FAKE_CLI_START_TIMEOUT,
         exit_grace: Duration::from_secs(1),
+        ..Default::default()
     };
     let started = Instant::now();
     let error = fetch_claude(&command, timings).expect_err("no answer arrives");
@@ -99,6 +100,7 @@ fn a_child_that_leaves_on_its_own_writes_its_exit_note() {
         FetchTimings {
             response: Duration::from_secs(30),
             exit_grace: Duration::from_secs(10),
+            ..Default::default()
         },
     )
     .expect("an answer arrives");
@@ -133,6 +135,7 @@ fn the_reader_keeps_draining_after_the_answer_so_the_child_never_blocks() {
         FetchTimings {
             response: Duration::from_secs(30),
             exit_grace: Duration::from_secs(20),
+            ..Default::default()
         },
     )
     .expect("an answer arrives");
@@ -189,6 +192,7 @@ fn a_silent_cli_times_out_and_is_killed() {
     let timings = FetchTimings {
         response: FAKE_CLI_START_TIMEOUT,
         exit_grace: Duration::from_secs(1),
+        ..Default::default()
     };
     let started = Instant::now();
     let error = fetch_claude(&command, timings).expect_err("no answer arrives");
@@ -219,6 +223,7 @@ fn an_answer_is_returned_even_when_the_cli_refuses_to_exit() {
     let timings = FetchTimings {
         response: Duration::from_secs(10),
         exit_grace: Duration::from_millis(200),
+        ..Default::default()
     };
     let started = Instant::now();
     let windows = fetch_claude(&command, timings).expect("an answer arrives");

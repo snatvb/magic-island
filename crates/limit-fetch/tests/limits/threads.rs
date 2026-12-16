@@ -12,5 +12,6 @@ fn quick_timings() -> FetchTimings {
     FetchTimings {
         response: Duration::from_secs(5),
         exit_grace: Duration::from_millis(500),
+        ..Default::default()
     }
 }
