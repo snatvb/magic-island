@@ -7,7 +7,6 @@ use rusqlite::params;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 type Answer = Arc<Mutex<Option<bool>>>;
@@ -16,7 +15,7 @@ fn answer(value: Option<bool>) -> Answer {
     Arc::new(Mutex::new(value))
 }
 
-fn live_agent(db: &Path, answer: &Answer) -> (OpenCodeAgent, Arc<AtomicUsize>) {
+fn probe(answer: &Answer) -> (ProcessProbe, Arc<AtomicUsize>) {
     let asks = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&asks);
     let answer = Arc::clone(answer);
@@ -24,6 +23,11 @@ fn live_agent(db: &Path, answer: &Answer) -> (OpenCodeAgent, Arc<AtomicUsize>) {
         counted.fetch_add(1, Ordering::SeqCst);
         *answer.lock().expect("the answer lock")
     });
+    (probe, asks)
+}
+
+fn live_agent(db: &Path, answer: &Answer) -> (OpenCodeAgent, Arc<AtomicUsize>) {
+    let (probe, asks) = probe(answer);
     let agent = OpenCodeAgent::new(db.to_path_buf()).with_liveness(Liveness::new(Some(probe)));
     (agent, asks)
 }
@@ -124,14 +128,15 @@ fn a_session_that_starts_again_after_its_process_died_runs_again() {
         ms("2026-11-25T10:00:00Z"),
     );
     let answer = answer(Some(false));
-    let (mut agent, _) = live_agent(&db, &answer);
+    let (probe, _) = probe(&answer);
+    let mut agent = OpenCodeAgent::new(db.clone())
+        .with_liveness(Liveness::new(Some(probe)).with_probe_interval(Duration::ZERO));
     agent
         .read_window(window_at("2026-11-25T10:01:00Z"))
         .expect("the scan succeeds");
     assert_eq!(running_at(&agent, "s1", "2026-11-25T10:02:00Z"), None);
 
     *answer.lock().expect("the answer lock") = Some(true);
-    thread::sleep(Duration::from_millis(2_100));
     connection
         .execute(
             "update session_v2 set time_busy = ?1, time_idle = null, time_updated = ?1 where id = 's1'",
