@@ -43,7 +43,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    const POLL: Duration = Duration::from_millis(50);
+    const POLL: Duration = Duration::from_millis(5);
     const DEADLINE: Duration = Duration::from_secs(5);
 
     struct TempDir {
