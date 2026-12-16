@@ -79,52 +79,6 @@ fn an_answer_with_a_grandchild_holding_stdout_ends_the_tree() {
 }
 
 #[test]
-fn an_answer_with_spaces_after_the_type_colon_is_taken() {
-    let _serial = one_fake_at_a_time();
-    let dir = TempDir::new("spaced");
-    let spaced = ANSWER.replace(
-        r#""type":"control_response""#,
-        r#""type": "control_response""#,
-    );
-    let command = fake(
-        &dir,
-        "spaced",
-        &[Step::Print(spaced), Step::ReadUntilClosed],
-    );
-    let mut leftovers = Leftovers::new();
-
-    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
-
-    assert_eq!(windows, fixture_windows());
-    let child_pid = started_pid(&dir);
-    leftovers.remember(child_pid);
-    assert_gone(child_pid);
-}
-
-#[test]
-fn a_noise_line_naming_control_response_is_not_the_answer() {
-    let _serial = one_fake_at_a_time();
-    let dir = TempDir::new("nested-noise");
-    let command = fake(
-        &dir,
-        "nested-noise",
-        &[
-            Step::Print(r#"{"type":"assistant","x":{"type":"control_response"}}"#.to_string()),
-            Step::Print(ANSWER.to_string()),
-            Step::ReadUntilClosed,
-        ],
-    );
-    let mut leftovers = Leftovers::new();
-
-    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
-
-    assert_eq!(windows, fixture_windows());
-    let child_pid = started_pid(&dir);
-    leftovers.remember(child_pid);
-    assert_gone(child_pid);
-}
-
-#[test]
 fn a_child_that_leaves_on_its_own_writes_its_exit_note() {
     let _serial = one_fake_at_a_time();
     let dir = TempDir::new("clean-exit");

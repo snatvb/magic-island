@@ -1,126 +1,135 @@
 use super::*;
 
-#[test]
-fn a_queued_wake_returns_the_wait_immediately() {
-    let (sender, wake) = mpsc::channel();
-    sender.send(()).expect("the receiver is alive");
-
-    let started = Instant::now();
-    wait_for_wake(&wake, Duration::from_secs(2));
-
-    assert!(
-        started.elapsed() < Duration::from_millis(200),
-        "{:?}",
-        started.elapsed()
-    );
+enum Setup {
+    Queued(usize),
+    Absent,
+    Gone,
+    SentLater(Duration),
 }
 
-#[test]
-fn five_queued_wakes_return_one_wait() {
-    let (sender, wake) = mpsc::channel();
-    for _ in 0..5 {
-        sender.send(()).expect("the receiver is alive");
+enum Elapsed {
+    Under(Duration),
+    AtLeast(Duration),
+}
+
+impl Elapsed {
+    fn holds_for(&self, elapsed: Duration) -> bool {
+        match self {
+            Elapsed::Under(bound) => elapsed < *bound,
+            Elapsed::AtLeast(bound) => elapsed >= *bound,
+        }
     }
-
-    let started = Instant::now();
-    wait_for_wake(&wake, Duration::from_secs(2));
-    let elapsed = started.elapsed();
-
-    assert!(elapsed < Duration::from_millis(200), "{elapsed:?}");
-    assert!(
-        matches!(wake.try_recv(), Err(mpsc::TryRecvError::Empty)),
-        "the queue still holds wakes"
-    );
 }
 
-#[test]
-fn an_absent_wake_waits_the_full_interval() {
-    let (_sender, wake) = mpsc::channel();
-
-    let started = Instant::now();
-    wait_for_wake(&wake, Duration::from_millis(300));
-
-    assert!(
-        started.elapsed() >= Duration::from_millis(300),
-        "{:?}",
-        started.elapsed()
-    );
+struct WakeCase {
+    name: &'static str,
+    setup: Setup,
+    interval: Duration,
+    trigger: FetchTrigger,
+    elapsed: Elapsed,
 }
 
-#[test]
-fn a_wake_from_another_thread_ends_the_wait() {
+fn wake_cases() -> Vec<WakeCase> {
+    vec![
+        WakeCase {
+            name: "one queued wake",
+            setup: Setup::Queued(1),
+            interval: Duration::from_secs(2),
+            trigger: FetchTrigger::Explicit,
+            elapsed: Elapsed::Under(Duration::from_millis(200)),
+        },
+        WakeCase {
+            name: "five queued wakes",
+            setup: Setup::Queued(5),
+            interval: Duration::from_secs(2),
+            trigger: FetchTrigger::Explicit,
+            elapsed: Elapsed::Under(Duration::from_millis(200)),
+        },
+        WakeCase {
+            name: "three queued wakes",
+            setup: Setup::Queued(3),
+            interval: Duration::from_secs(2),
+            trigger: FetchTrigger::Explicit,
+            elapsed: Elapsed::Under(Duration::from_millis(200)),
+        },
+        WakeCase {
+            name: "absent wake",
+            setup: Setup::Absent,
+            interval: Duration::from_millis(300),
+            trigger: FetchTrigger::Background,
+            elapsed: Elapsed::AtLeast(Duration::from_millis(300)),
+        },
+        WakeCase {
+            name: "absent wake, short interval",
+            setup: Setup::Absent,
+            interval: Duration::from_millis(50),
+            trigger: FetchTrigger::Background,
+            elapsed: Elapsed::AtLeast(Duration::from_millis(50)),
+        },
+        WakeCase {
+            name: "gone sender",
+            setup: Setup::Gone,
+            interval: Duration::from_millis(300),
+            trigger: FetchTrigger::Background,
+            elapsed: Elapsed::AtLeast(Duration::from_millis(300)),
+        },
+        WakeCase {
+            name: "gone sender, short interval",
+            setup: Setup::Gone,
+            interval: Duration::from_millis(50),
+            trigger: FetchTrigger::Background,
+            elapsed: Elapsed::AtLeast(Duration::from_millis(50)),
+        },
+        WakeCase {
+            name: "wake sent from another thread",
+            setup: Setup::SentLater(Duration::from_millis(100)),
+            interval: Duration::from_secs(5),
+            trigger: FetchTrigger::Explicit,
+            elapsed: Elapsed::Under(Duration::from_secs(1)),
+        },
+    ]
+}
+
+fn arrange(setup: Setup) -> (Option<mpsc::Sender<()>>, mpsc::Receiver<()>) {
     let (sender, wake) = mpsc::channel();
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(100));
-        let _ = sender.send(());
-    });
-
-    let started = Instant::now();
-    wait_for_wake(&wake, Duration::from_secs(5));
-
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
-}
-
-#[test]
-fn a_gone_sender_still_waits_the_interval() {
-    let (sender, wake) = mpsc::channel();
-    drop(sender);
-
-    let started = Instant::now();
-    wait_for_wake(&wake, Duration::from_millis(300));
-
-    assert!(
-        started.elapsed() >= Duration::from_millis(300),
-        "{:?}",
-        started.elapsed()
-    );
-}
-
-#[test]
-fn a_queued_wake_is_reported_as_an_explicit_trigger() {
-    let (sender, wake) = mpsc::channel();
-    sender.send(()).expect("the receiver is alive");
-
-    let trigger = wait_for_wake(&wake, Duration::from_secs(2));
-
-    assert_eq!(trigger, FetchTrigger::Explicit);
-}
-
-#[test]
-fn three_queued_wakes_are_drained_as_one_explicit_trigger() {
-    let (sender, wake) = mpsc::channel();
-    for _ in 0..3 {
-        sender.send(()).expect("the receiver is alive");
+    match setup {
+        Setup::Queued(count) => {
+            for _ in 0..count {
+                sender.send(()).expect("the receiver is alive");
+            }
+            (Some(sender), wake)
+        }
+        Setup::Absent => (Some(sender), wake),
+        Setup::Gone => (None, wake),
+        Setup::SentLater(delay) => {
+            thread::spawn(move || {
+                thread::sleep(delay);
+                let _ = sender.send(());
+            });
+            (None, wake)
+        }
     }
-
-    let trigger = wait_for_wake(&wake, Duration::from_secs(2));
-
-    assert_eq!(trigger, FetchTrigger::Explicit);
-    assert!(
-        matches!(wake.try_recv(), Err(mpsc::TryRecvError::Empty)),
-        "the queue still holds wakes"
-    );
 }
 
 #[test]
-fn an_absent_wake_is_reported_as_a_background_trigger() {
-    let (_sender, wake) = mpsc::channel();
+fn a_wait_ends_with_its_trigger_and_an_empty_queue() {
+    for case in wake_cases() {
+        let (_sender, wake) = arrange(case.setup);
 
-    let trigger = wait_for_wake(&wake, Duration::from_millis(50));
+        let started = Instant::now();
+        let trigger = wait_for_wake(&wake, case.interval);
+        let elapsed = started.elapsed();
 
-    assert_eq!(trigger, FetchTrigger::Background);
-}
-
-#[test]
-fn a_gone_sender_is_reported_as_a_background_trigger() {
-    let (sender, wake) = mpsc::channel();
-    drop(sender);
-
-    let trigger = wait_for_wake(&wake, Duration::from_millis(50));
-
-    assert_eq!(trigger, FetchTrigger::Background);
+        assert_eq!(trigger, case.trigger, "{}", case.name);
+        assert!(
+            case.elapsed.holds_for(elapsed),
+            "{}: {elapsed:?}",
+            case.name
+        );
+        assert!(
+            !matches!(wake.try_recv(), Ok(())),
+            "{}: a wake is still queued",
+            case.name
+        );
+    }
 }
