@@ -322,10 +322,15 @@ fn the_limits_thread_is_named_limits() {
 fn the_limits_thread_waits_the_interval_between_attempts() {
     let (sink, events) = mpsc::channel();
     let (_wake_sender, wake) = mpsc::channel();
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let started = Arc::clone(&attempts);
 
     let every = Duration::from_millis(300);
     let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, || None)],
+        vec![source(Provider::Claude, move || {
+            started.lock().expect("attempts").push(Instant::now());
+            None
+        })],
         LimitsSchedule {
             every,
             timings: quick_timings(),
@@ -336,21 +341,20 @@ fn the_limits_thread_waits_the_interval_between_attempts() {
     )
     .expect("the thread starts");
 
-    events
-        .recv_timeout(Duration::from_secs(15))
-        .expect("the first event arrives");
-    events
-        .recv_timeout(Duration::from_secs(15))
-        .expect("the second event arrives");
-    let after_second = Instant::now();
-    events
-        .recv_timeout(Duration::from_secs(15))
-        .expect("the third event arrives");
-    let gap = after_second.elapsed();
-    assert!(
-        gap >= Duration::from_millis(250) && gap < every + Duration::from_secs(3),
-        "{gap:?}"
-    );
+    for _ in 0..3 {
+        events
+            .recv_timeout(Duration::from_secs(15))
+            .expect("an event arrives");
+    }
+    let instants = attempts.lock().expect("attempts").clone();
+    assert!(instants.len() >= 3, "{}", instants.len());
+    for pair in instants.windows(2) {
+        let gap = pair[1].duration_since(pair[0]);
+        assert!(
+            gap >= every && gap < every + Duration::from_secs(3),
+            "{gap:?}"
+        );
+    }
     drop(events);
     handle.join().expect("the thread ends");
 }
