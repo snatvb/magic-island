@@ -30,7 +30,7 @@ fn the_first_fetch_reports_pending_background_before_its_event() {
     let (_wake_sender, wake) = mpsc::channel();
     let reports = Arc::new(Mutex::new(Vec::new()));
 
-    let handle = reporting_thread(Duration::from_secs(1), wake, sink, reports.clone());
+    let handle = reporting_thread(Duration::from_millis(100), wake, sink, reports.clone());
 
     events
         .recv_timeout(Duration::from_secs(5))
@@ -84,7 +84,7 @@ fn a_timed_out_pass_reports_pending_background() {
     let (_wake_sender, wake) = mpsc::channel();
     let reports = Arc::new(Mutex::new(Vec::new()));
 
-    let handle = reporting_thread(Duration::from_millis(200), wake, sink, reports.clone());
+    let handle = reporting_thread(Duration::from_millis(50), wake, sink, reports.clone());
 
     events
         .recv_timeout(Duration::from_secs(5))

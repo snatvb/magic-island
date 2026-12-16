@@ -19,7 +19,7 @@ fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
     let handle = spawn_limits_thread(
         vec![source(Provider::Claude, move || Some(command.clone()))],
         LimitsSchedule {
-            every: Duration::from_millis(200),
+            every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
@@ -65,7 +65,7 @@ fn a_lost_cli_keeps_the_last_good_answer() {
             }
         })],
         LimitsSchedule {
-            every: Duration::from_millis(200),
+            every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
@@ -106,7 +106,7 @@ fn a_thread_without_a_cli_sends_empty_limits() {
     let handle = spawn_limits_thread(
         vec![source(Provider::Claude, || None)],
         LimitsSchedule {
-            every: Duration::from_millis(200),
+            every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
@@ -142,7 +142,7 @@ fn two_sources_send_one_event_each_after_one_fetching_pass() {
             source(Provider::OpenCode, || None),
         ],
         LimitsSchedule {
-            every: Duration::from_secs(1),
+            every: Duration::from_millis(100),
             timings: quick_timings(),
         },
         sink,
@@ -196,7 +196,7 @@ fn the_thread_reports_each_fetch_before_sending_its_result() {
     let handle = spawn_limits_thread(
         vec![source(Provider::Claude, || None)],
         LimitsSchedule {
-            every: Duration::from_millis(200),
+            every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
@@ -266,7 +266,7 @@ fn the_thread_returns_when_the_receiver_is_gone() {
     let handle = spawn_limits_thread(
         vec![source(Provider::Claude, move || Some(command.clone()))],
         LimitsSchedule {
-            every: Duration::from_millis(200),
+            every: Duration::from_millis(50),
             timings,
         },
         sink,
@@ -301,7 +301,7 @@ fn the_limits_thread_is_named_limits() {
             None
         })],
         LimitsSchedule {
-            every: Duration::from_millis(200),
+            every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
@@ -325,7 +325,7 @@ fn the_limits_thread_waits_the_interval_between_attempts() {
     let attempts = Arc::new(Mutex::new(Vec::new()));
     let started = Arc::clone(&attempts);
 
-    let every = Duration::from_millis(300);
+    let every = Duration::from_millis(50);
     let handle = spawn_limits_thread(
         vec![source(Provider::Claude, move || {
             started.lock().expect("attempts").push(Instant::now());
@@ -350,10 +350,7 @@ fn the_limits_thread_waits_the_interval_between_attempts() {
     assert!(instants.len() >= 3, "{}", instants.len());
     for pair in instants.windows(2) {
         let gap = pair[1].duration_since(pair[0]);
-        assert!(
-            gap >= every && gap < every + Duration::from_secs(3),
-            "{gap:?}"
-        );
+        assert!(gap >= every && gap < every * 10, "{gap:?}");
     }
     drop(events);
     handle.join().expect("the thread ends");
