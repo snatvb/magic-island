@@ -17,7 +17,7 @@ fn the_tag_table_covers_every_row_state() {
         (
             "linked-ok".to_string(),
             PriceOverride::Linked {
-                model: "claude-opus-5-5".to_string(),
+                model: "acme-large".to_string(),
             },
         ),
         (
@@ -29,8 +29,8 @@ fn the_tag_table_covers_every_row_state() {
     ]);
     let rows = price_rows(
         &seen(&[
-            "claude-opus-5-5",
-            "claude-haiku-5-5",
+            "acme-large",
+            "acme-small",
             "gateway/agent",
             "gateway/noprice",
             "my-custom",
@@ -38,10 +38,10 @@ fn the_tag_table_covers_every_row_state() {
             "linked-bad",
         ]),
         &price_settings(overrides.clone()),
-        &PriceTable::embedded(),
+        &test_prices(),
         &seen(&["gateway/agent"]),
     );
-    let table = PriceTable::embedded();
+    let table = test_prices();
     let view = |model: &str| {
         row_view(
             rows.iter().find(|row| row.model == model).expect("the row"),
@@ -52,7 +52,7 @@ fn the_tag_table_covers_every_row_state() {
         )
     };
 
-    let exact = view("claude-opus-5-5");
+    let exact = view("acme-large");
     assert_eq!(exact.tag.to_string(), "built-in");
     assert_eq!(exact.tag_tone, TagTone::Plain);
     assert_eq!(exact.input_price.to_string(), "4");
@@ -82,7 +82,7 @@ fn the_tag_table_covers_every_row_state() {
     assert_eq!(custom.output_price.to_string(), "2");
 
     let linked = view("linked-ok");
-    assert_eq!(linked.tag.to_string(), "= claude-opus-5-5");
+    assert_eq!(linked.tag.to_string(), "= acme-large");
     assert_eq!(linked.tag_tone, TagTone::Link);
     assert_eq!(linked.input_price.to_string(), "4");
 
@@ -96,33 +96,30 @@ fn the_tag_table_covers_every_row_state() {
 fn only_one_row_is_open_and_a_rebuild_keeps_the_open_model() {
     let scratch = Scratch::new("open-one");
     let path = scratch.file("session_filters = []\n");
-    let (panel, _events) = started_island(
-        &path,
-        Some(path.clone()),
-        &["claude-opus-5-5", "claude-sonnet-5-5"],
-    );
+    let (panel, _events) =
+        started_island(&path, Some(path.clone()), &["acme-large", "acme-medium"]);
     panel.rebuild();
-    let opus = row_of(&panel, "claude-opus-5-5");
-    let sonnet = row_of(&panel, "claude-sonnet-5-5");
+    let opus = row_of(&panel, "acme-large");
+    let sonnet = row_of(&panel, "acme-medium");
 
     panel.row_clicked(opus as i32);
-    assert!(view_of(&panel, "claude-opus-5-5").open);
-    assert!(!view_of(&panel, "claude-sonnet-5-5").open);
-    assert_eq!(panel.open.borrow().as_deref(), Some("claude-opus-5-5"));
+    assert!(view_of(&panel, "acme-large").open);
+    assert!(!view_of(&panel, "acme-medium").open);
+    assert_eq!(panel.open.borrow().as_deref(), Some("acme-large"));
 
     panel.row_clicked(sonnet as i32);
-    assert!(!view_of(&panel, "claude-opus-5-5").open);
-    assert!(view_of(&panel, "claude-sonnet-5-5").open);
-    assert_eq!(panel.open.borrow().as_deref(), Some("claude-sonnet-5-5"));
+    assert!(!view_of(&panel, "acme-large").open);
+    assert!(view_of(&panel, "acme-medium").open);
+    assert_eq!(panel.open.borrow().as_deref(), Some("acme-medium"));
 
     panel.row_clicked(sonnet as i32);
-    assert!(!view_of(&panel, "claude-sonnet-5-5").open);
+    assert!(!view_of(&panel, "acme-medium").open);
     assert_eq!(panel.open.borrow().as_deref(), None);
 
     panel.row_clicked(sonnet as i32);
     panel.rebuild();
-    assert!(view_of(&panel, "claude-sonnet-5-5").open);
-    assert_eq!(panel.open.borrow().as_deref(), Some("claude-sonnet-5-5"));
+    assert!(view_of(&panel, "acme-medium").open);
+    assert_eq!(panel.open.borrow().as_deref(), Some("acme-medium"));
 }
 
 #[test]
@@ -141,48 +138,42 @@ fn segmenting_builtin_removes_the_saved_entry() {
 fn segmenting_custom_on_a_builtin_row_starts_from_the_builtin_values() {
     let scratch = Scratch::new("seg-custom-builtin");
     let path = scratch.file("session_filters = []\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large"]);
     panel.rebuild();
-    let index = row_of(&panel, "claude-opus-5-5");
+    let index = row_of(&panel, "acme-large");
     panel.choose_source(index as i32, PriceSource::Custom);
     let row = panel.rows.borrow()[index].clone();
     assert_eq!(row.fields, ["4", "20", "0.2", "5", "8"]);
     assert_eq!(row.source, Source::Custom { origin: None });
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5-5"],
+        prices_on_disk(&path)["acme-large"],
         price(4.0, 20.0, 0.2, 5.0, 8.0).into()
     );
-    assert_eq!(
-        view_of(&panel, "claude-opus-5-5").source,
-        PriceSource::Custom
-    );
+    assert_eq!(view_of(&panel, "acme-large").source, PriceSource::Custom);
 }
 
 #[test]
 fn segmenting_same_as_on_a_builtin_row_links_to_the_first_offered_model() {
     let scratch = Scratch::new("seg-sameas-builtin");
     let path = scratch.file("session_filters = []\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large"]);
     panel.rebuild();
-    let index = row_of(&panel, "claude-opus-5-5");
+    let index = row_of(&panel, "acme-large");
     panel.choose_source(index as i32, PriceSource::SameAs);
     let row = panel.rows.borrow()[index].clone();
     assert_eq!(
         row.source,
         Source::Linked {
-            target: "claude-fable-5-2".to_string()
+            target: "acme-large-old".to_string()
         }
     );
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5-5"],
+        prices_on_disk(&path)["acme-large"],
         PriceOverride::Linked {
-            model: "claude-fable-5-2".to_string()
+            model: "acme-large-old".to_string()
         }
     );
-    assert_eq!(
-        view_of(&panel, "claude-opus-5-5").source,
-        PriceSource::SameAs
-    );
+    assert_eq!(view_of(&panel, "acme-large").source, PriceSource::SameAs);
 }
 
 #[test]
@@ -213,13 +204,13 @@ fn removing_the_open_row_closes_it() {
 #[test]
 fn custom_then_builtin_shows_builtin_numbers_in_the_collapsed_row() {
     let scratch = Scratch::new("stale-builtin");
-    let path = scratch.file("[prices.\"claude-opus-5-5\"]\ninput = 9.0\noutput = 99.0\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5-5"]);
+    let path = scratch.file("[prices.\"acme-large\"]\ninput = 9.0\noutput = 99.0\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large"]);
     panel.rebuild();
-    let index = row_of(&panel, "claude-opus-5-5");
+    let index = row_of(&panel, "acme-large");
     panel.choose_source(index as i32, PriceSource::BuiltIn);
-    assert!(!prices_on_disk(&path).contains_key("claude-opus-5-5"));
-    let view = view_of(&panel, "claude-opus-5-5");
+    assert!(!prices_on_disk(&path).contains_key("acme-large"));
+    let view = view_of(&panel, "acme-large");
     assert_eq!(view.tag.to_string(), "built-in");
     assert_eq!(view.input_price.to_string(), "4");
     assert_eq!(view.output_price.to_string(), "20");
@@ -228,14 +219,14 @@ fn custom_then_builtin_shows_builtin_numbers_in_the_collapsed_row() {
 #[test]
 fn custom_builtin_custom_starts_fresh_from_builtin_values() {
     let scratch = Scratch::new("fresh-custom");
-    let path = scratch.file("[prices.\"claude-opus-5-5\"]\ninput = 9.0\noutput = 99.0\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5-5"]);
+    let path = scratch.file("[prices.\"acme-large\"]\ninput = 9.0\noutput = 99.0\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large"]);
     panel.rebuild();
-    let index = row_of(&panel, "claude-opus-5-5");
+    let index = row_of(&panel, "acme-large");
     panel.choose_source(index as i32, PriceSource::BuiltIn);
     panel.choose_source(index as i32, PriceSource::Custom);
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5-5"],
+        prices_on_disk(&path)["acme-large"],
         price(4.0, 20.0, 0.2, 5.0, 8.0).into()
     );
 }
@@ -267,18 +258,18 @@ fn a_row_view_selects_the_segment_of_its_source() {
         (
             "follower".to_string(),
             PriceOverride::Linked {
-                model: "claude-haiku-5-5".to_string(),
+                model: "acme-small".to_string(),
             },
         ),
     ]);
-    let table = PriceTable::embedded();
+    let table = test_prices();
     let rows = price_rows(
-        &seen(&["claude-opus-5-5", "own", "follower"]),
+        &seen(&["acme-large", "own", "follower"]),
         &price_settings(overrides.clone()),
         &table,
         &seen(&[]),
     );
-    for (model, segment) in [("claude-opus-5-5", 0), ("own", 1), ("follower", 2)] {
+    for (model, segment) in [("acme-large", 0), ("own", 1), ("follower", 2)] {
         let row = rows.iter().find(|row| row.model == model).expect("the row");
         assert_eq!(
             row_view(row, "", false, &table, &table).segment,

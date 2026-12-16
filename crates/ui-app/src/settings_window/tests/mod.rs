@@ -1,6 +1,7 @@
 use super::*;
 use crate::app_window::Page;
-use crate::island_link_tests::{IslandParts, panel_on_island};
+use crate::island_link_tests::{IslandParts, link_from, panel_on_island};
+use crate::test_prices::test_prices;
 use crate::{PriceSource, TagTone};
 use chrono::{DateTime, Utc};
 use magic_island_agent_opencode::{OpenCodeAnswer, OpenCodeStore};
@@ -115,7 +116,7 @@ fn rows_for(models: &[&str]) -> Vec<PriceRow> {
     price_rows(
         &seen(models),
         &PriceSettings::default(),
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     )
 }
@@ -179,33 +180,51 @@ fn fixed_clock() -> Clock {
     Box::new(move || at)
 }
 
+fn started_parts() -> IslandParts {
+    IslandParts {
+        island: slint::Weak::default(),
+        placed: Rc::new(Cell::new(None)),
+        switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
+            share_rings: ShareRings::Money,
+            share_period: SharePeriod::Week,
+            limit_ring: LimitRingMode::Both,
+            outer_ring: OuterRing::FiveHour,
+            time_mark: TimeMark::On,
+            ..Settings::default()
+        })),
+        clock: fixed_clock(),
+        odometers: Rc::new(bridge::IslandOdometers::default()),
+    }
+}
+
 fn started_island(
     path: &Path,
     settings_file: Option<PathBuf>,
     models: &[&str],
 ) -> (Rc<SettingsPanel>, mpsc::Receiver<DataEvent>) {
+    started_island_priced(path, settings_file, models, test_prices())
+}
+
+fn started_island_priced(
+    path: &Path,
+    settings_file: Option<PathBuf>,
+    models: &[&str],
+    table: PriceTable,
+) -> (Rc<SettingsPanel>, mpsc::Receiver<DataEvent>) {
     let loaded = magic_island_store::load_settings(Some(path));
     let (events, received) = mpsc::channel();
-    let panel = panel_on_island(
-        IslandParts {
-            island: slint::Weak::default(),
-            placed: Rc::new(Cell::new(None)),
-            switches: bridge::DisplaySwitches::new(SpeedWindowSwitches::from_settings(&Settings {
-                share_rings: ShareRings::Money,
-                share_period: SharePeriod::Week,
-                limit_ring: LimitRingMode::Both,
-                outer_ring: OuterRing::FiveHour,
-                time_mark: TimeMark::On,
-                ..Settings::default()
-            })),
-            clock: fixed_clock(),
-            odometers: Rc::new(bridge::IslandOdometers::default()),
-        },
-        Rc::new(RefCell::new(loaded.settings)),
+    let latest = Arc::new(Mutex::new(Some(snapshot_with(models))));
+    let parts = started_parts();
+    let speed = parts.switches.speed.clone();
+    let panel = SettingsPanel::new(SettingsPanelParams {
+        island: Rc::new(link_from(parts, &latest)),
+        settings: Rc::new(RefCell::new(loaded.settings)),
         settings_file,
-        events,
-        Arc::new(Mutex::new(Some(snapshot_with(models)))),
-    );
+        data_events: events,
+        latest,
+        speed,
+        table,
+    });
     (panel, received)
 }
 
@@ -236,8 +255,8 @@ fn prices_on_disk(path: &Path) -> BTreeMap<String, PriceOverride> {
         .prices
 }
 
-const OPUS_OWN: &str = "[prices.\"claude-opus-5\"]\ninput = 5.0\noutput = 25.0\ncache_read = 0.5\ncache_write_5m = 6.25\ncache_write_1h = 10.0\n";
-const SONNET_OWN: &str = "[prices.\"claude-sonnet-5-5\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n";
+const OPUS_OWN: &str = "[prices.\"acme-large-old\"]\ninput = 5.0\noutput = 25.0\ncache_read = 0.5\ncache_write_5m = 6.25\ncache_write_1h = 10.0\n";
+const SONNET_OWN: &str = "[prices.\"acme-medium\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n";
 
 fn hand_edit(path: &Path, from: &str, to: &str) {
     let text = std::fs::read_to_string(path).unwrap();

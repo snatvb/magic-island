@@ -1,8 +1,8 @@
 use super::link_grid::*;
 use super::*;
 
-const LINKED_OPUS: &str = "[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n";
-const COPY_OPUS: &str = "[prices.\"m\"]\ninput = 5.0\noutput = 20.0\ncache_read = 0.2\ncache_write_5m = 5.0\ncache_write_1h = 8.0\nbased_on = \"claude-opus-5-5\"\n";
+const LINKED_OPUS: &str = "[prices.\"m\"]\nsame_as = \"acme-large\"\n";
+const COPY_OPUS: &str = "[prices.\"m\"]\ninput = 5.0\noutput = 20.0\ncache_read = 0.2\ncache_write_5m = 5.0\ncache_write_1h = 8.0\nbased_on = \"acme-large\"\n";
 const M_LINKED_X: &str = "[prices.\"m\"]\nsame_as = \"x\"\n[prices.\"x\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n";
 const CHAIN_M_B_C: &str = "[prices.\"m\"]\nsame_as = \"b\"\n[prices.\"b\"]\nsame_as = \"c\"\n[prices.\"c\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n";
 
@@ -71,7 +71,7 @@ pub(super) fn cells() -> Vec<Cell> {
         },
         Cell {
             name: "linked-tier-on",
-            file: "[prices.\"m\"]\nsame_as = \"claude-haiku-5-5\"\n",
+            file: "[prices.\"m\"]\nsame_as = \"acme-small\"\n",
             models: &["m"],
             run: |case| {
                 case.panel.tier_toggle(case.index("m") as i32, true);
@@ -82,7 +82,7 @@ pub(super) fn cells() -> Vec<Cell> {
         },
         Cell {
             name: "linked-tier-off",
-            file: "[prices.\"m\"]\nsame_as = \"claude-haiku-5-5\"\n",
+            file: "[prices.\"m\"]\nsame_as = \"acme-small\"\n",
             models: &["m"],
             run: |case| {
                 case.panel.tier_toggle(case.index("m") as i32, false);
@@ -91,7 +91,7 @@ pub(super) fn cells() -> Vec<Cell> {
         },
         Cell {
             name: "linked-threshold-edit",
-            file: "[prices.\"m\"]\nsame_as = \"claude-haiku-5-5\"\n",
+            file: "[prices.\"m\"]\nsame_as = \"acme-small\"\n",
             models: &["m"],
             run: |case| {
                 case.tier_edit("m", 0, "150000");
@@ -100,7 +100,7 @@ pub(super) fn cells() -> Vec<Cell> {
         },
         Cell {
             name: "linked-tier-field-edit",
-            file: "[prices.\"m\"]\nsame_as = \"claude-haiku-5-5\"\n",
+            file: "[prices.\"m\"]\nsame_as = \"acme-small\"\n",
             models: &["m"],
             run: |case| {
                 case.tier_edit("m", 1, "9");
@@ -188,7 +188,7 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.pick("m", OPUS);
                 case.expect_disk("m", &lnk(OPUS));
-                case.expect_tag("m", "= claude-opus-5-5");
+                case.expect_tag("m", "= acme-large");
                 case.expect_tone("m", TagTone::Link);
             },
         },
@@ -199,10 +199,10 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.pick("m", OPUS);
                 case.expect_disk("m", &lnk(OPUS));
-                case.expect_tag("m", "= claude-opus-5-5");
+                case.expect_tag("m", "= acme-large");
                 case.expect_tone("m", TagTone::Link);
                 case.expect_fields("m", ["4", "20", "0.2", "5", "8"]);
-                case.expect_line("m", "Same as claude-opus-5-5: $4 input · $20 output");
+                case.expect_line("m", "Same as acme-large: $4 input · $20 output");
             },
         },
         Cell {
@@ -212,7 +212,7 @@ pub(super) fn cells() -> Vec<Cell> {
             run: |case| {
                 case.panel.relink(case.index("m") as i32);
                 case.expect_disk("m", &lnk(OPUS));
-                case.expect_tag("m", "= claude-opus-5-5");
+                case.expect_tag("m", "= acme-large");
                 case.expect_tone("m", TagTone::Link);
                 case.expect_relink("m", false);
                 case.expect_fields("m", ["4", "20", "0.2", "5", "8"]);
@@ -250,7 +250,7 @@ pub(super) fn cells() -> Vec<Cell> {
                 case.panel.add_model("gateway/team-model");
                 case.pick("gateway/team-model", OPUS);
                 case.expect_disk("gateway/team-model", &lnk(OPUS));
-                case.expect_tag("gateway/team-model", "= claude-opus-5-5");
+                case.expect_tag("gateway/team-model", "= acme-large");
                 case.expect_tone("gateway/team-model", TagTone::Link);
                 case.expect_events(1);
             },
@@ -269,32 +269,34 @@ pub(super) fn cells() -> Vec<Cell> {
         Cell {
             name: "builtin-segment-custom",
             file: "session_filters = []\n",
-            models: &["claude-opus-5-5"],
+            models: &["acme-large"],
             run: |case| {
-                case.source("claude-opus-5-5", PriceSource::Custom);
-                case.expect_disk("claude-opus-5-5", &cust(4.0, 20.0, 0.2, 5.0, 8.0));
-                case.expect_source("claude-opus-5-5", PriceSource::Custom);
-                case.expect_tag("claude-opus-5-5", "custom");
+                case.source("acme-large", PriceSource::Custom);
+                case.expect_disk("acme-large", &cust(4.0, 20.0, 0.2, 5.0, 8.0));
+                case.expect_source("acme-large", PriceSource::Custom);
+                case.expect_tag("acme-large", "custom");
             },
         },
         Cell {
             name: "builtin-custom-then-pick",
             file: "session_filters = []\n",
-            models: &["claude-opus-5-5"],
+            models: &["acme-large"],
             run: |case| {
-                case.source("claude-opus-5-5", PriceSource::Custom);
-                case.pick("claude-opus-5-5", "claude-haiku-5-5");
-                case.expect_disk("claude-opus-5-5", &lnk("claude-haiku-5-5"));
+                case.source("acme-large", PriceSource::Custom);
+                case.pick("acme-large", "acme-small");
+                case.expect_disk("acme-large", &lnk("acme-small"));
             },
         },
         Cell {
             name: "dropdown-options",
             file: LINKED_OPUS,
-            models: &["m", "claude-sonnet-5-5", "qwen3.8-flash-next"],
+            models: &["m", "acme-medium", "qwen3.8-flash-next"],
             run: |case| {
                 case.expect(
                     "options",
-                    PriceTable::embedded().builtin_models(),
+                    ["acme-large", "acme-large-old", "acme-medium", "acme-small"]
+                        .map(str::to_string)
+                        .to_vec(),
                     case.view("m")
                         .target_options
                         .iter()
@@ -327,12 +329,12 @@ pub(super) fn cells() -> Vec<Cell> {
         },
         Cell {
             name: "linked-tiered-second-line",
-            file: "[prices.\"m\"]\nsame_as = \"claude-haiku-5-5\"\n",
+            file: "[prices.\"m\"]\nsame_as = \"acme-small\"\n",
             models: &["m"],
             run: |case| {
                 case.expect_line(
                     "m",
-                    "Same as claude-haiku-5-5: $0.1 input · $0.5 output · long context above 100k",
+                    "Same as acme-small: $0.1 input · $0.5 output · long context above 100k",
                 );
             },
         },

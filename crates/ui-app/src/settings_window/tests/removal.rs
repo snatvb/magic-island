@@ -12,7 +12,7 @@ fn only_a_model_the_logs_never_saw_can_be_removed() {
     let rows = price_rows(
         &seen(&["seen-mine", "seen-plain"]),
         &price_settings(overrides.clone()),
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     let removable = |model: &str| {
@@ -24,7 +24,7 @@ fn only_a_model_the_logs_never_saw_can_be_removed() {
     assert!(removable("mine"));
     assert!(!removable("seen-mine"), "a seen model has its own price");
     assert!(!removable("seen-plain"));
-    let added = new_model_row("hand/x", &[], &PriceTable::embedded()).unwrap();
+    let added = new_model_row("hand/x", &[], &test_prices()).unwrap();
     assert!(added.removable);
 }
 
@@ -33,7 +33,7 @@ fn removing_a_price_the_logs_never_saw_deletes_it_from_the_file() {
     let hand = "[prices.\"my-hand-model\"]\ninput = 1.5\noutput = 7.5\ncache_read = 0.2\ncache_write_5m = 2.5\ncache_write_1h = 4.0\n";
     let scratch = Scratch::new("remove-hand-price");
     let path = scratch.file(&format!("{OPUS_OWN}{hand}"));
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     let index = row_of(&panel, "my-hand-model");
     assert!(
@@ -70,9 +70,9 @@ fn removing_a_price_the_logs_never_saw_deletes_it_from_the_file() {
     }
     assert_eq!(
         prices_on_disk(&path).keys().collect::<Vec<_>>(),
-        vec!["claude-opus-5"]
+        vec!["acme-large-old"]
     );
-    let (reopened, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (reopened, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     reopened.rebuild();
     assert!(
         !reopened
@@ -88,7 +88,7 @@ fn removing_a_price_the_logs_never_saw_deletes_it_from_the_file() {
 fn removing_a_row_that_was_added_but_never_saved_writes_nothing() {
     let scratch = Scratch::new("remove-unsaved-add");
     let path = scratch.file("session_filters = []\n");
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.add_model("openrouter/x");
     let before = std::fs::read_to_string(&path).unwrap();
@@ -117,15 +117,15 @@ fn removing_a_row_keeps_another_rows_half_typed_text_and_error() {
     let path = scratch.file(&format!(
         "{OPUS_OWN}[prices.\"my-hand-model\"]\ninput = 1.5\n"
     ));
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
-    let opus = row_of(&panel, "claude-opus-5");
+    let opus = row_of(&panel, "acme-large-old");
     panel.rows.borrow_mut()[opus].fields[0] = "abc".to_string();
     let hand = row_of(&panel, "my-hand-model");
     panel.remove_model(hand as i32);
     panel.autosave();
     panel.pending.stop();
-    let opus = row_of(&panel, "claude-opus-5");
+    let opus = row_of(&panel, "acme-large-old");
     assert_eq!(
         panel.rows.borrow()[opus].fields[0],
         "abc",
@@ -138,7 +138,7 @@ fn removing_a_row_keeps_another_rows_half_typed_text_and_error() {
     let on_disk = prices_on_disk(&path);
     assert!(!on_disk.contains_key("my-hand-model"));
     assert_eq!(
-        on_disk["claude-opus-5"],
+        on_disk["acme-large-old"],
         price(5.0, 25.0, 0.5, 6.25, 10.0).into()
     );
 }
@@ -154,7 +154,7 @@ fn settle(panel: &SettingsPanel) {
 fn a_removal_and_add_of_the_same_model_before_the_save_writes_no_all_zero_price() {
     let scratch = Scratch::new("remove-add-before-save");
     let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.remove_model(row_of(&panel, "my-hand-model") as i32);
     panel.add_model("my-hand-model");
@@ -175,7 +175,7 @@ fn a_removal_and_add_of_the_same_model_before_the_save_writes_no_all_zero_price(
 fn a_removal_and_add_of_the_same_model_after_the_save_writes_nothing() {
     let scratch = Scratch::new("remove-add-after-save");
     let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.remove_model(row_of(&panel, "my-hand-model") as i32);
     settle(&panel);
@@ -213,7 +213,7 @@ fn no_own_price_row_shows_a_removal_before_the_first_snapshot() {
     );
     panel.rebuild();
     assert!(
-        !panel.rows.borrow()[row_of(&panel, "claude-opus-5")].removable,
+        !panel.rows.borrow()[row_of(&panel, "acme-large-old")].removable,
         "with no snapshot yet every own price shows a ×, including the model in use"
     );
 }
@@ -222,7 +222,7 @@ fn no_own_price_row_shows_a_removal_before_the_first_snapshot() {
 fn flushing_the_pending_save_writes_the_removal_before_quit() {
     let scratch = Scratch::new("flush-on-quit");
     let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.remove_model(row_of(&panel, "my-hand-model") as i32);
     assert!(panel.pending.running());
@@ -238,7 +238,7 @@ fn a_removal_is_saved_by_the_timer_without_the_window() {
     slint::platform::update_timers_and_animations();
     let scratch = Scratch::new("removal-timer");
     let path = scratch.file(&format!("{OPUS_OWN}{OWNED_HAND}"));
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.remove_model(row_of(&panel, "my-hand-model") as i32);
     assert!(panel.pending.running());
@@ -254,14 +254,14 @@ fn a_remove_and_add_while_the_file_is_broken_never_writes_an_all_zero_price() {
         "{OPUS_OWN}[prices.\"my-hand-model\"]\ninput = 1.5\noutput = 7.5\ncache_read = 0.2\ncache_write_5m = 2.5\ncache_write_1h = 4.0\n"
     );
     let path = scratch.file(&good);
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.remove_model(row_of(&panel, "my-hand-model") as i32);
     std::fs::write(&path, "this = = is not toml\n").unwrap();
     panel.add_model("my-hand-model");
     panel.pending.stop();
     std::fs::write(&path, &good).unwrap();
-    let opus = row_of(&panel, "claude-opus-5");
+    let opus = row_of(&panel, "acme-large-old");
     panel.edit(opus as i32, 0, "6".to_string());
     panel.pending.stop();
     panel.autosave();

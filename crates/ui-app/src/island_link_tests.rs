@@ -5,7 +5,6 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use magic_island_island::IslandSnapshot;
-use magic_island_pricing::PriceTable;
 use magic_island_protocol::{Clock, DataEvent};
 use magic_island_settings::Settings;
 use magic_island_ui_island::IslandWindow;
@@ -14,6 +13,7 @@ use magic_island_ui_island::control::IslandLink;
 use magic_island_ui_island::placement::Placed;
 
 use crate::settings_window::{SettingsPanel, SettingsPanelParams};
+use crate::test_prices::test_prices;
 
 pub struct IslandParts {
     pub island: slint::Weak<IslandWindow>,
@@ -31,14 +31,7 @@ pub fn panel_on_island(
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
 ) -> Rc<SettingsPanel> {
     let speed = parts.switches.speed.clone();
-    let link = IslandLink {
-        island: parts.island,
-        placed: parts.placed,
-        switches: parts.switches,
-        odometers: parts.odometers,
-        clock: parts.clock,
-        latest: Arc::clone(&latest),
-    };
+    let link = link_from(parts, &latest);
     SettingsPanel::new(SettingsPanelParams {
         island: Rc::new(link),
         settings,
@@ -46,6 +39,17 @@ pub fn panel_on_island(
         data_events,
         latest,
         speed,
-        table: PriceTable::embedded(),
+        table: test_prices(),
     })
+}
+
+pub fn link_from(parts: IslandParts, latest: &Arc<Mutex<Option<IslandSnapshot>>>) -> IslandLink {
+    IslandLink {
+        island: parts.island,
+        placed: parts.placed,
+        switches: parts.switches,
+        odometers: parts.odometers,
+        clock: parts.clock,
+        latest: Arc::clone(latest),
+    }
 }

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn a_linked_row_shows_its_targets_price_and_a_link_tag() {
     let scratch = Scratch::new("link-show");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-large\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
@@ -11,16 +11,13 @@ fn a_linked_row_shows_its_targets_price_and_a_link_tag() {
     assert_eq!(
         row.source,
         Source::Linked {
-            target: "claude-opus-5-5".to_string()
+            target: "acme-large".to_string()
         }
     );
     assert_eq!(row.fields, ["4", "20", "0.2", "5", "8"]);
-    assert_eq!(
-        row.builtin,
-        "Same as claude-opus-5-5: $4 input · $20 output"
-    );
+    assert_eq!(row.builtin, "Same as acme-large: $4 input · $20 output");
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.tag.to_string(), "= claude-opus-5-5");
+    assert_eq!(view.tag.to_string(), "= acme-large");
     assert_eq!(view.tag_tone, TagTone::Link);
     assert_eq!(view.source, PriceSource::SameAs);
 }
@@ -28,14 +25,14 @@ fn a_linked_row_shows_its_targets_price_and_a_link_tag() {
 #[test]
 fn a_linked_row_to_a_tiered_model_shows_the_tier_note() {
     let scratch = Scratch::new("link-tier");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-haiku-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-small\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
     let row = panel.rows.borrow()[index].clone();
     assert_eq!(
         row.builtin,
-        "Same as claude-haiku-5-5: $0.1 input · $0.5 output · long context above 100k"
+        "Same as acme-small: $0.1 input · $0.5 output · long context above 100k"
     );
     assert!(row.long_context);
     assert_eq!(row.tier_threshold, "100000");
@@ -84,7 +81,7 @@ fn a_linked_row_to_a_model_with_no_price_says_so() {
 #[test]
 fn editing_a_linked_row_breaks_the_link_into_a_copy() {
     let scratch = Scratch::new("link-break");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-large\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
@@ -95,7 +92,7 @@ fn editing_a_linked_row_breaks_the_link_into_a_copy() {
     assert_eq!(
         row.source,
         Source::Custom {
-            origin: Some("claude-opus-5-5".to_string())
+            origin: Some("acme-large".to_string())
         }
     );
     assert_eq!(row.fields[0], "5");
@@ -107,7 +104,7 @@ fn editing_a_linked_row_breaks_the_link_into_a_copy() {
         prices_on_disk(&path)["m"],
         PriceOverride::Custom {
             price: price(5.0, 20.0, 0.2, 5.0, 8.0),
-            based_on: Some("claude-opus-5-5".to_string()),
+            based_on: Some("acme-large".to_string()),
         }
     );
 }
@@ -115,7 +112,7 @@ fn editing_a_linked_row_breaks_the_link_into_a_copy() {
 #[test]
 fn relink_makes_a_broken_copy_linked_again_and_drops_the_edits() {
     let scratch = Scratch::new("link-relink");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-large\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
@@ -127,18 +124,18 @@ fn relink_makes_a_broken_copy_linked_again_and_drops_the_edits() {
     assert_eq!(
         row.source,
         Source::Linked {
-            target: "claude-opus-5-5".to_string()
+            target: "acme-large".to_string()
         }
     );
     assert_eq!(row.fields[0], "4");
     assert_eq!(
         prices_on_disk(&path)["m"],
         PriceOverride::Linked {
-            model: "claude-opus-5-5".to_string()
+            model: "acme-large".to_string()
         }
     );
     let view = panel.views.row_data(index).unwrap();
-    assert_eq!(view.tag.to_string(), "= claude-opus-5-5");
+    assert_eq!(view.tag.to_string(), "= acme-large");
     assert_eq!(view.tag_tone, TagTone::Link);
 }
 
@@ -153,21 +150,21 @@ fn picking_a_model_on_an_added_row_saves_same_as_immediately() {
     let choice = panel.rows.borrow()[index]
         .based_options
         .iter()
-        .position(|option| option == "claude-opus-5-5")
+        .position(|option| option == "acme-large")
         .expect("opus is offered");
     panel.target_chosen(index as i32, choice as i32);
     let row = panel.rows.borrow()[index].clone();
     assert_eq!(
         row.source,
         Source::Linked {
-            target: "claude-opus-5-5".to_string()
+            target: "acme-large".to_string()
         }
     );
     assert_eq!(row.fields[0], "4");
     assert_eq!(
         prices_on_disk(&path)["gateway/team-model"],
         PriceOverride::Linked {
-            model: "claude-opus-5-5".to_string()
+            model: "acme-large".to_string()
         }
     );
     assert_eq!(events.try_iter().count(), 1);
@@ -177,7 +174,7 @@ fn picking_a_model_on_an_added_row_saves_same_as_immediately() {
 #[test]
 fn segmenting_custom_on_a_linked_row_keeps_the_numbers_and_the_origin() {
     let scratch = Scratch::new("link-segment-custom");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-large\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
@@ -186,7 +183,7 @@ fn segmenting_custom_on_a_linked_row_keeps_the_numbers_and_the_origin() {
     assert_eq!(
         row.source,
         Source::Custom {
-            origin: Some("claude-opus-5-5".to_string())
+            origin: Some("acme-large".to_string())
         }
     );
     assert_eq!(row.fields[0], "4");
@@ -197,7 +194,7 @@ fn segmenting_custom_on_a_linked_row_keeps_the_numbers_and_the_origin() {
         prices_on_disk(&path)["m"],
         PriceOverride::Custom {
             price: price(4.0, 20.0, 0.2, 5.0, 8.0),
-            based_on: Some("claude-opus-5-5".to_string()),
+            based_on: Some("acme-large".to_string()),
         }
     );
 }
@@ -205,7 +202,7 @@ fn segmenting_custom_on_a_linked_row_keeps_the_numbers_and_the_origin() {
 #[test]
 fn switching_my_price_off_and_on_while_linked_starts_fresh_without_a_link() {
     let scratch = Scratch::new("link-toggle");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-large\"\n");
     let (panel, _events) = started_island(&path, Some(path.clone()), &["m"]);
     panel.rebuild();
     let index = row_of(&panel, "m");
@@ -222,15 +219,15 @@ fn switching_my_price_off_and_on_while_linked_starts_fresh_without_a_link() {
 #[test]
 fn the_dropdown_offers_the_priced_models_without_the_rows_own_or_none() {
     let scratch = Scratch::new("link-options");
-    let path = scratch.file("[prices.\"m\"]\nsame_as = \"claude-opus-5-5\"\n");
+    let path = scratch.file("[prices.\"m\"]\nsame_as = \"acme-large\"\n");
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
         &[
             "m",
-            "claude-sonnet-5-5",
+            "acme-medium",
             "qwen3.8-flash-next",
-            "claude-opus-5-5-20261101",
+            "acme-large-20261101",
         ],
     );
     panel.rebuild();
@@ -246,10 +243,10 @@ fn the_dropdown_offers_the_priced_models_without_the_rows_own_or_none() {
         "a row's own model is in its dropdown"
     );
     assert!(!options.contains(&"None".to_string()), "None is offered");
-    assert!(options.contains(&"claude-opus-5-5".to_string()));
-    assert!(options.contains(&"claude-sonnet-5-5".to_string()));
+    assert!(options.contains(&"acme-large".to_string()));
+    assert!(options.contains(&"acme-medium".to_string()));
     assert!(
-        options.contains(&"claude-opus-5-5-20261101".to_string()),
+        options.contains(&"acme-large-20261101".to_string()),
         "a seen row priced by its family is not offered"
     );
     assert!(
@@ -314,7 +311,7 @@ fn view_options(panel: &SettingsPanel, model: &str) -> Vec<String> {
 fn dropdown_view_matches_the_picked_target_after_a_removal() {
     let scratch = Scratch::new("stale-options");
     let path = scratch.file(
-        "[prices.\"aaa-local\"]\ninput = 1.0\n\n[prices.\"zzz\"]\nsame_as = \"claude-opus-5-5\"\n",
+        "[prices.\"aaa-local\"]\ninput = 1.0\n\n[prices.\"zzz\"]\nsame_as = \"acme-large\"\n",
     );
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     panel.rebuild();
@@ -324,14 +321,14 @@ fn dropdown_view_matches_the_picked_target_after_a_removal() {
     let shown = view_options(&panel, "zzz");
     let pick = shown
         .iter()
-        .position(|option| option == "claude-haiku-5-5")
+        .position(|option| option == "acme-small")
         .expect("haiku is offered");
     let zzz = row_of(&panel, "zzz");
     panel.target_chosen(zzz as i32, pick as i32);
     assert_eq!(
         prices_on_disk(&path)["zzz"],
         PriceOverride::Linked {
-            model: "claude-haiku-5-5".to_string()
+            model: "acme-small".to_string()
         }
     );
 }

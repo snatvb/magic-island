@@ -22,5 +22,7 @@ mod pill_tests;
 mod press_feedback;
 pub mod ring_palette;
 pub mod settings_window;
+#[cfg(test)]
+mod test_prices;
 pub mod update;
 pub mod usage_window;

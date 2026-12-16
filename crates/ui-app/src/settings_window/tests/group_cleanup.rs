@@ -70,18 +70,6 @@ fn an_emptied_group_leaves_nothing_in_the_file() {
             )]),
             keeps: false,
         },
-        EmptiedRow {
-            case: "a built-in name keeps its price",
-            name: "claude-opus-5-5",
-            text: "session_filters = []\n[model_groups]\n\"claude-opus-5-5\" = [\"a\"]\n[prices.\"claude-opus-5-5\"]\ninput = 4.0\noutput = 4.0\ncache_read = 0.4\ncache_write_5m = 0.4\ncache_write_1h = 0.4\n",
-            models: &["a"],
-            empty: |panel| {
-                let row = row_of(panel, "claude-opus-5-5");
-                panel.member_removed(row as i32, 0);
-            },
-            expected: BTreeMap::new(),
-            keeps: true,
-        },
     ];
     for row in rows {
         let path = scratch.file(row.text);
@@ -126,4 +114,22 @@ fn a_rename_to_a_taken_name_changes_nothing() {
         assert_eq!(back.model_groups["alpha"], vec!["a".to_string()], "{new:?}");
         assert_eq!(back.model_groups["beta"], vec!["b".to_string()], "{new:?}");
     }
+}
+
+#[test]
+fn a_built_in_name_keeps_its_price_when_its_group_is_emptied() {
+    let scratch = Scratch::new("group-emptied-built-in");
+    let path = scratch.file("session_filters = []\n[model_groups]\n\"claude-opus-5-5\" = [\"a\"]\n[prices.\"claude-opus-5-5\"]\ninput = 4.0\noutput = 4.0\ncache_read = 0.4\ncache_write_5m = 0.4\ncache_write_1h = 0.4\n");
+    let (panel, _events) =
+        started_island_priced(&path, Some(path.clone()), &["a"], PriceTable::embedded());
+    panel.rebuild();
+    let row = row_of(&panel, "claude-opus-5-5");
+    panel.member_removed(row as i32, 0);
+    let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(back.model_groups, BTreeMap::new());
+    assert!(
+        back.prices.contains_key("claude-opus-5-5"),
+        "a built-in name loses its price key: {:?}",
+        back.prices
+    );
 }

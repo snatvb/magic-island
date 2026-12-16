@@ -10,12 +10,12 @@ fn reset_position_writes_the_default_position_to_the_file() {
         placement: Placement::Free { x: 5, y: 6 },
     };
     magic_island_store::save_position(&path, &dragged).unwrap();
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.reset_position();
     let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(back.position, Position::default());
-    assert!(back.prices.contains_key("claude-opus-5"));
+    assert!(back.prices.contains_key("acme-large-old"));
     assert_eq!(panel.settings.borrow().position, Position::default());
 }
 

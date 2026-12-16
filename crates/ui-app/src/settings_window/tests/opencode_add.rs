@@ -31,7 +31,7 @@ fn island_snapshot(answers: &[OpenCodeAnswer], file: &Path) -> IslandSnapshot {
     for answer in answers {
         store.apply_answer(answer.clone());
     }
-    let mut prices = PriceTable::embedded();
+    let mut prices = test_prices();
     prices.set_price_settings(
         magic_island_store::load_settings(Some(file))
             .settings
@@ -67,7 +67,7 @@ fn panel_with(panel: &SettingsPanel, snapshot: IslandSnapshot) {
 fn adding_a_model_with_only_zeros_writes_nothing_and_the_typed_price_is_saved() {
     let scratch = Scratch::new("add-zeros");
     let path = scratch.file("session_filters = []\n");
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     let before = std::fs::read_to_string(&path).unwrap();
     panel.add_model("openrouter/x");
@@ -99,10 +99,10 @@ fn adding_a_model_with_only_zeros_writes_nothing_and_the_typed_price_is_saved() 
 fn adding_a_model_the_table_knows_saves_it_and_says_so() {
     let scratch = Scratch::new("add-known");
     let path = scratch.file("session_filters = []\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
-    panel.add_model("claude-haiku-5-5");
-    assert!(prices_on_disk(&path).contains_key("claude-haiku-5-5"));
+    panel.add_model("acme-small");
+    assert!(prices_on_disk(&path).contains_key("acme-small"));
     assert_eq!(panel.status.borrow().0, "✓ Saved");
 }
 
@@ -110,10 +110,10 @@ fn adding_a_model_the_table_knows_saves_it_and_says_so() {
 fn adding_a_model_to_an_unwritable_file_keeps_the_error_in_view() {
     let scratch = Scratch::new("add-broken");
     let path = scratch.file("session_filters = []\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     std::fs::write(&path, "session_filters = 5\n").unwrap();
-    panel.add_model("claude-haiku-5-5");
+    panel.add_model("acme-small");
     let status = panel.status.borrow();
     assert!(status.0.starts_with("Not saved"), "{}", status.0);
     assert!(!status.1);
@@ -175,19 +175,19 @@ fn a_model_the_agent_priced_with_my_price_is_not_labelled_priced_by_the_agent() 
 
 #[test]
 fn a_claude_model_missing_from_the_table_with_my_price_is_not_labelled_priced_by_the_agent() {
-    let scratch = Scratch::new("claude-own-price");
+    let scratch = Scratch::new("own-price-model");
     let path = scratch.file(
-        "[prices.\"claude-mystery-9\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
+        "[prices.\"acme-mystery-9\"]\ninput = 1.0\noutput = 2.0\ncache_read = 0.0\ncache_write_5m = 0.0\ncache_write_1h = 0.0\n",
     );
     let mut snapshot = island_snapshot(&[], &path);
-    snapshot.models_seen.insert("claude-mystery-9".to_string());
+    snapshot.models_seen.insert("acme-mystery-9".to_string());
     let (panel, _events) = started_island(&path, Some(path.clone()), &[]);
     panel_with(&panel, snapshot);
     panel.rebuild();
     let rows = panel.rows.borrow();
     let row = rows
         .iter()
-        .find(|row| row.model == "claude-mystery-9")
+        .find(|row| row.model == "acme-mystery-9")
         .expect("the row is present");
     assert_ne!(
         row.builtin, PRICED_BY_AGENT,

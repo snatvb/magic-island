@@ -15,7 +15,7 @@ fn a_group_row_replaces_its_members_without_their_own_price() {
     let rows = price_rows(
         &seen(&["a", "b", "c"]),
         &group_settings(&["a", "b"]),
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     let group = rows
@@ -36,7 +36,7 @@ fn a_member_with_its_own_price_keeps_its_row() {
     let rows = price_rows(
         &seen(&["a", "b"]),
         &settings,
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     assert!(
@@ -49,7 +49,7 @@ fn a_member_with_its_own_price_keeps_its_row() {
 
 #[test]
 fn the_group_tag_agrees_with_the_member_count() {
-    let table = PriceTable::embedded();
+    let table = test_prices();
     for members in [vec!["a"], vec!["a", "b", "c"]] {
         let settings = group_settings(&members);
         let rows = price_rows(&seen(&members), &settings, &table, &BTreeSet::new());
@@ -71,7 +71,7 @@ fn a_group_row_without_a_price_is_unpriced_and_removable() {
     let rows = price_rows(
         &seen(&["a"]),
         &group_settings(&["a"]),
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     let group = rows.iter().find(|row| row.model == "local").unwrap();
@@ -84,7 +84,7 @@ fn a_group_with_a_reported_member_is_priced_by_the_agent() {
     let rows = price_rows(
         &seen(&["a"]),
         &group_settings(&["a"]),
-        &PriceTable::embedded(),
+        &test_prices(),
         &seen(&["a"]),
     );
     let group = rows.iter().find(|row| row.model == "local").unwrap();
@@ -354,19 +354,19 @@ fn joining_the_group_its_link_points_at_turns_the_link_into_a_price() {
     ];
     for (case, group, join, expected) in rows {
         let path = scratch.file(&format!(
-            "session_filters = []\n[model_groups]\n{group} = [\"claude-opus-5-5\"]\n[prices.{group}]\nsame_as = \"qwen3:32b-q4_k_m\"\n[prices.\"qwen3:32b-q4_k_m\"]\n{own}\n"
+            "session_filters = []\n[model_groups]\n{group} = [\"acme-large\"]\n[prices.{group}]\nsame_as = \"qwen3:32b-q4_k_m\"\n[prices.\"qwen3:32b-q4_k_m\"]\n{own}\n"
         ));
         let (panel, _events) = started_island(
             &path,
             Some(path.clone()),
-            &["claude-opus-5-5", "qwen3:32b-q4_k_m"],
+            &["acme-large", "qwen3:32b-q4_k_m"],
         );
         panel.rebuild();
         let options = panel.rows.borrow()[row_of(&panel, group)]
             .based_options
             .clone();
         assert!(
-            !options.contains(&"claude-opus-5-5".to_string()),
+            !options.contains(&"acme-large".to_string()),
             "a group must not offer its own member as Same as: {case} {options:?}"
         );
         join(&panel);

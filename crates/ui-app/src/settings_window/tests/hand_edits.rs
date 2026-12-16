@@ -4,14 +4,14 @@ use super::*;
 fn a_price_added_by_hand_survives_an_autosave_of_another_model() {
     let scratch = Scratch::new("hand-added");
     let path = scratch.file(OPUS_OWN);
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     let mut text = std::fs::read_to_string(&path).unwrap();
     text.push_str("[prices.\"my-local-model\"]\ninput = 1.0\noutput = 2.0\n");
     std::fs::write(&path, &text).unwrap();
     panel.rebuild();
-    type_into(&panel, "claude-opus-5", 0, "6");
+    type_into(&panel, "acme-large-old", 0, "6");
     let on_disk = prices_on_disk(&path);
-    assert_eq!(on_disk["claude-opus-5"].as_custom().unwrap().input, 6.0);
+    assert_eq!(on_disk["acme-large-old"].as_custom().unwrap().input, 6.0);
     assert!(
         on_disk.contains_key("my-local-model"),
         "the hand-added price is gone after an autosave: {}",
@@ -26,18 +26,18 @@ fn a_hand_changed_value_in_another_row_survives_a_switch() {
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     let edited = std::fs::read_to_string(&path)
         .unwrap()
         .replace("input = 5.0", "input = 7.0");
     std::fs::write(&path, edited).unwrap();
     panel.rebuild();
-    switch_on(&panel, "claude-sonnet-5-5");
+    switch_on(&panel, "acme-medium");
     let on_disk = prices_on_disk(&path);
-    assert!(on_disk.contains_key("claude-sonnet-5-5"));
+    assert!(on_disk.contains_key("acme-medium"));
     assert_eq!(
-        on_disk["claude-opus-5"].as_custom().unwrap().input,
+        on_disk["acme-large-old"].as_custom().unwrap().input,
         7.0,
         "the hand edit of opus was reverted by a switch on another row"
     );
@@ -47,18 +47,15 @@ fn a_hand_changed_value_in_another_row_survives_a_switch() {
 fn an_untouched_price_is_never_rounded_by_an_autosave() {
     let scratch = Scratch::new("rounding");
     let path = scratch
-        .file("[prices.\"gemini-cheap\"]\ninput = 0.075\noutput = 0.3\ncache_read = 0.01875\n");
-    let (panel, _events) = started_island(
-        &path,
-        Some(path.clone()),
-        &["gemini-cheap", "claude-opus-5"],
-    );
+        .file("[prices.\"acme-cheap\"]\ninput = 0.075\noutput = 0.3\ncache_read = 0.01875\n");
+    let (panel, _events) =
+        started_island(&path, Some(path.clone()), &["acme-cheap", "acme-large-old"]);
     panel.rebuild();
-    switch_on(&panel, "claude-opus-5");
+    switch_on(&panel, "acme-large-old");
     let on_disk = prices_on_disk(&path);
-    assert!(on_disk.contains_key("claude-opus-5"));
+    assert!(on_disk.contains_key("acme-large-old"));
     assert_eq!(
-        on_disk["gemini-cheap"].as_custom().unwrap().cache_read,
+        on_disk["acme-cheap"].as_custom().unwrap().cache_read,
         Some(0.01875),
         "an untouched row was rewritten from its 4-decimal text"
     );
@@ -68,10 +65,13 @@ fn an_untouched_price_is_never_rounded_by_an_autosave() {
 fn a_hand_written_synthetic_price_survives_an_autosave() {
     let scratch = Scratch::new("synthetic");
     let path = scratch.file("[prices.\"<synthetic>\"]\ninput = 1.0\n");
-    let (panel, _events) =
-        started_island(&path, Some(path.clone()), &["<synthetic>", "claude-opus-5"]);
+    let (panel, _events) = started_island(
+        &path,
+        Some(path.clone()),
+        &["<synthetic>", "acme-large-old"],
+    );
     panel.rebuild();
-    switch_on(&panel, "claude-opus-5");
+    switch_on(&panel, "acme-large-old");
     assert!(
         prices_on_disk(&path).contains_key("<synthetic>"),
         "{}",
@@ -86,28 +86,28 @@ fn a_hand_edit_made_while_the_window_is_open_survives_two_autosaves() {
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     panel.rebuild();
     hand_edit(&path, "input = 5.0", "input = 7.0");
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.5");
+    type_into(&panel, "acme-medium", 0, "1.5");
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"]
+        prices_on_disk(&path)["acme-large-old"]
             .as_custom()
             .unwrap()
             .input,
         7.0
     );
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.75");
+    type_into(&panel, "acme-medium", 0, "1.75");
     assert_eq!(
-        prices_on_disk(&path)["claude-sonnet-5-5"]
+        prices_on_disk(&path)["acme-medium"]
             .as_custom()
             .unwrap()
             .input,
         1.75
     );
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"]
+        prices_on_disk(&path)["acme-large-old"]
             .as_custom()
             .unwrap()
             .input,
@@ -123,14 +123,14 @@ fn a_hand_edit_of_a_model_just_saved_in_the_window_survives_the_next_autosave() 
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     panel.rebuild();
-    type_into(&panel, "claude-opus-5", 0, "6");
+    type_into(&panel, "acme-large-old", 0, "6");
     hand_edit(&path, "input = 6.0", "input = 8.0");
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.5");
+    type_into(&panel, "acme-medium", 0, "1.5");
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"]
+        prices_on_disk(&path)["acme-large-old"]
             .as_custom()
             .unwrap()
             .input,
@@ -146,18 +146,18 @@ fn a_price_added_by_hand_after_the_window_switched_it_off_survives_the_next_auto
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     panel.rebuild();
-    let opus = row_of(&panel, "claude-opus-5");
+    let opus = row_of(&panel, "acme-large-old");
     panel.rows.borrow_mut()[opus].source = Source::BuiltIn;
     panel.autosave();
-    assert!(!prices_on_disk(&path).contains_key("claude-opus-5"));
+    assert!(!prices_on_disk(&path).contains_key("acme-large-old"));
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("{text}{OPUS_OWN}")).unwrap();
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.5");
+    type_into(&panel, "acme-medium", 0, "1.5");
     assert!(
-        prices_on_disk(&path).contains_key("claude-opus-5"),
+        prices_on_disk(&path).contains_key("acme-large-old"),
         "the window removed the opus price again although it was added by hand after the switch-off"
     );
 }
@@ -169,16 +169,16 @@ fn a_hand_added_price_for_a_listed_model_survives_two_autosaves_while_open() {
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     panel.rebuild();
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("{text}{SONNET_OWN}")).unwrap();
-    type_into(&panel, "claude-opus-5", 0, "6");
-    assert!(prices_on_disk(&path).contains_key("claude-sonnet-5-5"));
-    type_into(&panel, "claude-opus-5", 0, "6.5");
+    type_into(&panel, "acme-large-old", 0, "6");
+    assert!(prices_on_disk(&path).contains_key("acme-medium"));
+    type_into(&panel, "acme-large-old", 0, "6.5");
     assert!(
-        prices_on_disk(&path).contains_key("claude-sonnet-5-5"),
+        prices_on_disk(&path).contains_key("acme-medium"),
         "the sonnet row was never touched in the window; its hand-added price was removed: {}",
         std::fs::read_to_string(&path).unwrap()
     );
@@ -191,15 +191,15 @@ fn a_price_removed_by_hand_while_the_window_is_open_stays_removed() {
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     panel.rebuild();
     std::fs::write(&path, SONNET_OWN).unwrap();
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.5");
-    assert!(!prices_on_disk(&path).contains_key("claude-opus-5"));
-    type_into(&panel, "claude-sonnet-5-5", 0, "1.75");
+    type_into(&panel, "acme-medium", 0, "1.5");
+    assert!(!prices_on_disk(&path).contains_key("acme-large-old"));
+    type_into(&panel, "acme-medium", 0, "1.75");
     assert!(
-        !prices_on_disk(&path).contains_key("claude-opus-5"),
+        !prices_on_disk(&path).contains_key("acme-large-old"),
         "the opus row was never touched in the window; the price removed by hand came back"
     );
 }
@@ -208,14 +208,14 @@ fn a_price_removed_by_hand_while_the_window_is_open_stays_removed() {
 fn an_untouched_field_of_an_edited_row_keeps_its_fifth_decimal() {
     let scratch = Scratch::new("field-rounding");
     let path = scratch
-        .file("[prices.\"gemini-cheap\"]\ninput = 0.075\noutput = 0.3\ncache_read = 0.01875\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["gemini-cheap"]);
+        .file("[prices.\"acme-cheap\"]\ninput = 0.075\noutput = 0.3\ncache_read = 0.01875\n");
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-cheap"]);
     panel.rebuild();
-    type_into(&panel, "gemini-cheap", 0, "0.08");
+    type_into(&panel, "acme-cheap", 0, "0.08");
     let on_disk = prices_on_disk(&path);
-    assert_eq!(on_disk["gemini-cheap"].as_custom().unwrap().input, 0.08);
+    assert_eq!(on_disk["acme-cheap"].as_custom().unwrap().input, 0.08);
     assert_eq!(
-        on_disk["gemini-cheap"].as_custom().unwrap().cache_read,
+        on_disk["acme-cheap"].as_custom().unwrap().cache_read,
         Some(0.01875),
         "only Input was edited; Cache read was rewritten from its 4-decimal text"
     );

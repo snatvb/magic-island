@@ -31,7 +31,12 @@ fn critic_removing_a_group_drops_its_price_key_unless_the_name_is_a_model() {
     let path = scratch.file(
         "[prices.\"local\"]\ninput = 3.0\n\n[prices.\"claude-opus-5-5\"]\ninput = 4.0\n\n[model_groups]\nlocal = [\"a\"]\n\"claude-opus-5-5\" = [\"b\"]\n",
     );
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["a", "b"]);
+    let (panel, _events) = started_island_priced(
+        &path,
+        Some(path.clone()),
+        &["a", "b"],
+        PriceTable::embedded(),
+    );
     panel.rebuild();
     panel.remove_group("local");
     panel.remove_group("claude-opus-5-5");
@@ -62,7 +67,7 @@ fn critic_a_group_with_its_own_price_has_exactly_one_row() {
             )]),
             groups: BTreeMap::from([("local".to_string(), vec!["a".to_string()])]),
         },
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     let locals: Vec<&Source> = rows
@@ -94,7 +99,7 @@ fn critic_renaming_by_name_leaves_no_duplicate_group_row() {
             prices: back.prices.clone(),
             groups: back.model_groups.clone(),
         },
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     let renamed_rows: Vec<&Source> = rows

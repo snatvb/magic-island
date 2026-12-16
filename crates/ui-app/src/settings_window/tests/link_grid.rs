@@ -1,8 +1,8 @@
 use super::*;
 use std::fmt::Debug;
 
-pub(super) const OPUS: &str = "claude-opus-5-5";
-pub(super) const HAIKU: &str = "claude-haiku-5-5";
+pub(super) const OPUS: &str = "acme-large";
+pub(super) const HAIKU: &str = "acme-small";
 
 pub(super) fn cust(input: f64, output: f64, cr: f64, w5: f64, w1: f64) -> PriceOverride {
     PriceOverride::Custom {

@@ -4,7 +4,7 @@ use super::*;
 fn reset_after_a_broken_start_still_moves_the_island_and_says_it_was_not_saved() {
     let scratch = Scratch::new("reset-broken");
     let path = scratch.file("session_filters = 5\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     let dragged = Position {
         monitor: None,
         placement: Placement::Free { x: -3000, y: 9000 },
@@ -39,18 +39,18 @@ fn reset_after_a_broken_start_still_moves_the_island_and_says_it_was_not_saved()
 fn an_autosave_on_a_file_broken_while_running_keeps_the_file_and_the_prices() {
     let scratch = Scratch::new("broken-later");
     let path = scratch.file(OPUS_OWN);
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     let half = "session_filters = []\n[prices.other\n";
     std::fs::write(&path, half).unwrap();
     panel.rebuild();
-    type_into(&panel, "claude-opus-5", 0, "6");
+    type_into(&panel, "acme-large-old", 0, "6");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), half);
     assert!(
         events.try_recv().is_err(),
         "the island got prices that were not saved"
     );
     assert_eq!(
-        custom_price(&panel.settings.borrow().prices["claude-opus-5"]).input,
+        custom_price(&panel.settings.borrow().prices["acme-large-old"]).input,
         5.0
     );
 }
@@ -60,12 +60,12 @@ fn an_autosave_on_a_read_only_file_keeps_the_file_and_the_prices() {
     let scratch = Scratch::new("read-only");
     let path = scratch.file(OPUS_OWN);
     let writable = std::fs::metadata(&path).unwrap().permissions();
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     let mut read_only = std::fs::metadata(&path).unwrap().permissions();
     read_only.set_readonly(true);
     std::fs::set_permissions(&path, read_only).unwrap();
     panel.rebuild();
-    type_into(&panel, "claude-opus-5", 0, "6");
+    type_into(&panel, "acme-large-old", 0, "6");
     std::fs::set_permissions(&path, writable).unwrap();
     let after = std::fs::read_to_string(&path).unwrap();
     assert_eq!(after, OPUS_OWN);
@@ -85,10 +85,10 @@ fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
     let (panel, events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "claude-sonnet-5-5"],
+        &["acme-large-old", "acme-medium"],
     );
     panel.rebuild();
-    type_into(&panel, "claude-opus-5", 1, "30");
+    type_into(&panel, "acme-large-old", 1, "30");
     let moved = Position {
         monitor: Some("\\\\.\\DISPLAY2".to_string()),
         placement: Placement::Free { x: 5, y: 6 },
@@ -96,12 +96,12 @@ fn a_drag_save_and_a_hand_edit_and_an_autosave_keep_all_three() {
     magic_island_store::save_position(&path, &moved).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, format!("session_filters = [\"-mine-\"]\n{text}")).unwrap();
-    switch_on(&panel, "claude-sonnet-5-5");
+    switch_on(&panel, "acme-medium");
     let back = Settings::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(back.position, moved);
     assert_eq!(back.session_filters, vec!["-mine-".to_string()]);
-    assert_eq!(custom_price(&back.prices["claude-opus-5"]).output, 30.0);
-    assert!(back.prices.contains_key("claude-sonnet-5-5"));
+    assert_eq!(custom_price(&back.prices["acme-large-old"]).output, 30.0);
+    assert!(back.prices.contains_key("acme-medium"));
     let sent: Vec<DataEvent> = events.try_iter().collect();
     assert_eq!(sent.len(), 2, "{sent:?}");
 }
@@ -112,13 +112,13 @@ fn a_file_fixed_by_hand_after_a_broken_start_takes_prices_again() {
     let path = scratch.file("session_filters = 5\n");
     let loaded = magic_island_store::load_settings(Some(&path));
     std::fs::write(&path, OPUS_OWN).unwrap();
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     *panel.settings.borrow_mut() = loaded.settings;
     panel.rebuild();
-    switch_on(&panel, "claude-opus-5");
-    type_into(&panel, "claude-opus-5", 0, "9");
+    switch_on(&panel, "acme-large-old");
+    type_into(&panel, "acme-large-old", 0, "9");
     assert_eq!(
-        prices_on_disk(&path)["claude-opus-5"]
+        prices_on_disk(&path)["acme-large-old"]
             .as_custom()
             .unwrap()
             .input,
@@ -131,7 +131,7 @@ fn a_file_fixed_by_hand_after_a_broken_start_takes_prices_again() {
 fn a_rebuild_after_a_hand_edit_sends_the_file_prices_once() {
     let scratch = Scratch::new("rebuild-events");
     let path = scratch.file(OPUS_OWN);
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     assert_eq!(events.try_iter().count(), 0);
     let edited = std::fs::read_to_string(&path)
@@ -144,9 +144,9 @@ fn a_rebuild_after_a_hand_edit_sends_the_file_prices_once() {
     let DataEvent::Prices(settings) = &sent[0] else {
         panic!("expected a prices event, got {:?}", sent[0]);
     };
-    assert_eq!(custom_price(&settings.prices["claude-opus-5"]).input, 7.0);
+    assert_eq!(custom_price(&settings.prices["acme-large-old"]).input, 7.0);
     assert_eq!(
-        custom_price(&panel.settings.borrow().prices["claude-opus-5"]).input,
+        custom_price(&panel.settings.borrow().prices["acme-large-old"]).input,
         7.0
     );
     panel.rebuild();
@@ -157,18 +157,12 @@ fn a_rebuild_after_a_hand_edit_sends_the_file_prices_once() {
 fn a_toggle_saves_immediately() {
     let scratch = Scratch::new("toggle-saves");
     let path = scratch.file("session_filters = []\n");
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-sonnet-5-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-medium"]);
     panel.rebuild();
     panel.choose_source(0, PriceSource::Custom);
     let on_disk = prices_on_disk(&path);
-    assert!(on_disk.contains_key("claude-sonnet-5-5"));
-    assert!(
-        panel
-            .settings
-            .borrow()
-            .prices
-            .contains_key("claude-sonnet-5-5")
-    );
+    assert!(on_disk.contains_key("acme-medium"));
+    assert!(panel.settings.borrow().prices.contains_key("acme-medium"));
     assert_eq!(events.try_iter().count(), 1);
 }
 
@@ -176,7 +170,7 @@ fn a_toggle_saves_immediately() {
 fn a_model_added_by_hand_is_saved_when_a_price_is_typed_and_stays_after_the_window_reopens() {
     let scratch = Scratch::new("added-by-hand");
     let path = scratch.file("session_filters = []\n");
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.add_model("openrouter/x");
     assert_eq!(panel.status.borrow().0, "Type the price for openrouter/x");
@@ -219,7 +213,7 @@ fn the_list_puts_the_snapshot_unpriced_model_first_and_calls_the_rest_agent_pric
     let loaded = magic_island_store::load_settings(Some(&path));
     let (events, _received) = mpsc::channel();
     let mut snapshot = snapshot_with(&[
-        "claude-opus-5-5",
+        "acme-large",
         "gateway/qwen3.8-flash-next",
         "gateway/priced-by-agent",
     ]);
@@ -253,7 +247,7 @@ fn the_list_puts_the_snapshot_unpriced_model_first_and_calls_the_rest_agent_pric
             .collect::<Vec<_>>(),
         [
             "gateway/qwen3.8-flash-next",
-            "claude-opus-5-5",
+            "acme-large",
             "gateway/priced-by-agent"
         ]
     );
@@ -267,7 +261,7 @@ fn the_list_puts_the_snapshot_unpriced_model_first_and_calls_the_rest_agent_pric
 fn adding_a_model_that_is_already_listed_writes_nothing_and_says_so() {
     let scratch = Scratch::new("added-twice");
     let path = scratch.file("session_filters = []\n");
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     panel.add_model("openrouter/x");
     let before = std::fs::read_to_string(&path).unwrap();
@@ -295,14 +289,14 @@ fn an_autosave_of_one_row_leaves_other_rows_tags_alone() {
     let (panel, _events) = started_island(
         &path,
         Some(path.clone()),
-        &["claude-opus-5", "gateway/old-unknown"],
+        &["acme-large-old", "gateway/old-unknown"],
     );
     panel.rebuild();
     let before = panel
         .views
         .row_data(row_of(&panel, "gateway/old-unknown"))
         .unwrap();
-    type_into(&panel, "claude-opus-5", 0, "6");
+    type_into(&panel, "acme-large-old", 0, "6");
     let after = panel
         .views
         .row_data(row_of(&panel, "gateway/old-unknown"))
@@ -319,10 +313,10 @@ fn an_autosave_of_one_row_leaves_other_rows_tags_alone() {
 fn a_rebuild_after_a_hand_edit_of_model_groups_alone_sends_the_file_groups_once() {
     let scratch = Scratch::new("rebuild-groups");
     let path = scratch.file(OPUS_OWN);
-    let (panel, events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     panel.rebuild();
     assert_eq!(events.try_iter().count(), 0);
-    let edited = format!("{OPUS_OWN}[model_groups]\nlocal = [\"claude-opus-5\"]\n");
+    let edited = format!("{OPUS_OWN}[model_groups]\nlocal = [\"acme-large-old\"]\n");
     std::fs::write(&path, edited).unwrap();
     panel.rebuild();
     let sent: Vec<DataEvent> = events.try_iter().collect();
@@ -330,10 +324,10 @@ fn a_rebuild_after_a_hand_edit_of_model_groups_alone_sends_the_file_groups_once(
     let DataEvent::Prices(settings) = &sent[0] else {
         panic!("expected a prices event, got {:?}", sent[0]);
     };
-    assert_eq!(settings.groups["local"], vec!["claude-opus-5".to_string()]);
+    assert_eq!(settings.groups["local"], vec!["acme-large-old".to_string()]);
     assert_eq!(
         panel.settings.borrow().model_groups["local"],
-        vec!["claude-opus-5".to_string()]
+        vec!["acme-large-old".to_string()]
     );
     panel.rebuild();
     assert_eq!(events.try_iter().count(), 0);
@@ -343,7 +337,7 @@ fn a_rebuild_after_a_hand_edit_of_model_groups_alone_sends_the_file_groups_once(
 fn a_rebuild_on_a_file_broken_by_hand_says_prices_are_not_saved() {
     let scratch = Scratch::new("rebuild-broken-status");
     let path = scratch.file(OPUS_OWN);
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-opus-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-large-old"]);
     std::fs::write(&path, "session_filters = []\n[prices.other\n").unwrap();
     panel.rebuild();
     let status = panel.status.borrow();

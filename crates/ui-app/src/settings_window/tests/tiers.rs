@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn the_price_line_says_when_a_second_tier_applies() {
-    let rows = rows_for(&["claude-haiku-5-5", "claude-opus-5"]);
+    let rows = rows_for(&["acme-small", "acme-large-old"]);
     let line = |model: &str| {
         rows.iter()
             .find(|row| row.model == model)
@@ -11,10 +11,10 @@ fn the_price_line_says_when_a_second_tier_applies() {
             .clone()
     };
     assert_eq!(
-        line("claude-haiku-5-5"),
+        line("acme-small"),
         "Built-in: $0.1 input · $0.5 output · long context above 100k"
     );
-    assert!(!line("claude-opus-5").contains("long context"));
+    assert!(!line("acme-large-old").contains("long context"));
     let tiered = ModelPrice {
         long_context: Some(Box::new(Tier {
             above_prompt_tokens: 150_000,
@@ -30,21 +30,15 @@ fn the_price_line_says_when_a_second_tier_applies() {
 
 #[test]
 fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
-    let rows = rows_for(&["claude-haiku-5-5", "claude-opus-5"]);
+    let rows = rows_for(&["acme-small", "acme-large-old"]);
     let haiku = rows
         .iter()
-        .find(|row| row.model == "claude-haiku-5-5")
+        .find(|row| row.model == "acme-small")
         .expect("the haiku row");
     assert!(haiku.long_context);
     assert_eq!(haiku.tier_threshold, "100000");
     assert_eq!(haiku.tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
-    let view = row_view(
-        haiku,
-        "",
-        false,
-        &PriceTable::embedded(),
-        &PriceTable::embedded(),
-    );
+    let view = row_view(haiku, "", false, &test_prices(), &test_prices());
     assert_eq!(
         view.source,
         PriceSource::BuiltIn,
@@ -53,20 +47,13 @@ fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
     assert!(view.long_context);
     let opus = rows
         .iter()
-        .find(|row| row.model == "claude-opus-5")
+        .find(|row| row.model == "acme-large-old")
         .expect("the opus row");
     assert!(!opus.long_context);
     assert_eq!(opus.tier_threshold, "200000");
     assert_eq!(opus.tier_fields, [""; FIELDS]);
     assert_eq!(
-        row_view(
-            opus,
-            "",
-            false,
-            &PriceTable::embedded(),
-            &PriceTable::embedded()
-        )
-        .source,
+        row_view(opus, "", false, &test_prices(), &test_prices()).source,
         PriceSource::BuiltIn
     );
 }
@@ -74,7 +61,7 @@ fn a_tiered_built_in_model_shows_the_tier_switch_on_and_read_only() {
 #[test]
 fn an_overridden_tier_shows_the_own_values_editable_and_not_the_built_in_ones() {
     let overrides = BTreeMap::from([(
-        "claude-haiku-5-5".to_string(),
+        "acme-small".to_string(),
         ModelPrice {
             long_context: Some(Box::new(Tier {
                 above_prompt_tokens: 150_000,
@@ -85,46 +72,34 @@ fn an_overridden_tier_shows_the_own_values_editable_and_not_the_built_in_ones() 
         .into(),
     )]);
     let rows = price_rows(
-        &seen(&["claude-haiku-5-5"]),
+        &seen(&["acme-small"]),
         &price_settings(overrides.clone()),
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     assert!(rows[0].long_context);
     assert_eq!(rows[0].tier_threshold, "150000");
     assert_eq!(rows[0].tier_fields, ["0.4", "2.4", "0.04", "0.6", "1.2"]);
-    let view = row_view(
-        &rows[0],
-        "",
-        false,
-        &PriceTable::embedded(),
-        &PriceTable::embedded(),
-    );
+    let view = row_view(&rows[0], "", false, &test_prices(), &test_prices());
     assert_eq!(view.source, PriceSource::Custom);
 }
 
 #[test]
 fn a_custom_price_without_a_tier_offers_the_switch_off_prefilled_with_the_built_in_tier() {
     let overrides = BTreeMap::from([(
-        "claude-haiku-5-5".to_string(),
+        "acme-small".to_string(),
         price(0.1, 0.4, 0.01, 0.125, 0.2).into(),
     )]);
     let rows = price_rows(
-        &seen(&["claude-haiku-5-5"]),
+        &seen(&["acme-small"]),
         &price_settings(overrides.clone()),
-        &PriceTable::embedded(),
+        &test_prices(),
         &BTreeSet::new(),
     );
     assert!(!rows[0].long_context);
     assert_eq!(rows[0].tier_threshold, "100000");
     assert_eq!(rows[0].tier_fields, ["0.5", "2.5", "0.05", "0.625", "1"]);
-    let view = row_view(
-        &rows[0],
-        "",
-        false,
-        &PriceTable::embedded(),
-        &PriceTable::embedded(),
-    );
+    let view = row_view(&rows[0], "", false, &test_prices(), &test_prices());
     assert_eq!(view.source, PriceSource::Custom);
     assert!(!view.long_context);
 }
@@ -135,7 +110,7 @@ fn switching_the_tier_on_collects_the_tier_with_the_typed_values() {
     row.long_context = true;
     row.tier_threshold = "150000".to_string();
     row.tier_fields = ["3", "9", "0.3", "3.75", "6"].map(String::from);
-    let collected = collect_changes(&[row], &BTreeMap::new(), &PriceTable::embedded());
+    let collected = collect_changes(&[row], &BTreeMap::new(), &test_prices());
     let saved = collected.changes["gateway/x"]
         .as_ref()
         .expect("a tier must reach the saved price");
@@ -168,7 +143,7 @@ fn touching_a_row_without_changing_the_tier_produces_no_change() {
     row.long_context = true;
     row.tier_threshold = "200000".to_string();
     row.tier_fields = ["0.05", "0.1", "0.025", "0.0625", "0.2"].map(String::from);
-    let collected = collect_changes(&[row], &base, &PriceTable::embedded());
+    let collected = collect_changes(&[row], &base, &test_prices());
     assert!(
         collected.changes.is_empty(),
         "untouched tier text was rewritten: {:?}",
@@ -188,7 +163,7 @@ fn switching_the_tier_off_collects_a_price_without_the_tier() {
     let base = BTreeMap::from([("gateway/x".to_string(), stored.into())]);
     let mut row = row_with("gateway/x", true, ["1", "2", "0.25", "0.5", "1"]);
     row.long_context = false;
-    let collected = collect_changes(&[row], &base, &PriceTable::embedded());
+    let collected = collect_changes(&[row], &base, &test_prices());
     let saved = collected.changes["gateway/x"]
         .as_ref()
         .expect("switching the tier off must be a change");
@@ -209,7 +184,7 @@ fn an_added_all_zero_row_with_the_tier_on_is_still_saved() {
     let mut row = row_with("gateway/x", true, ["0"; FIELDS]);
     row.added = true;
     row.long_context = true;
-    let collected = collect_changes(&[row], &BTreeMap::new(), &PriceTable::embedded());
+    let collected = collect_changes(&[row], &BTreeMap::new(), &test_prices());
     assert!(
         collected.changes.contains_key("gateway/x"),
         "a switched-on tier on an otherwise empty new row was dropped"
@@ -225,7 +200,7 @@ fn a_bad_tier_threshold_names_the_threshold_and_keeps_the_last_valid_price() {
     let mut row = row_with("gateway/x", true, ["1", "2", "0.25", "0.5", "1"]);
     row.long_context = true;
     row.tier_threshold = "lots".to_string();
-    let collected = collect_changes(&[row], &base, &PriceTable::embedded());
+    let collected = collect_changes(&[row], &base, &test_prices());
     assert!(collected.changes.is_empty());
     assert_eq!(
         collected.errors,
@@ -311,9 +286,9 @@ fn switching_long_context_off_removes_the_tier_from_the_file() {
 fn touching_the_read_only_built_in_tier_of_an_untouched_row_saves_nothing() {
     let scratch = Scratch::new("tier-readonly");
     let path = scratch.file("session_filters = []\n");
-    let (panel, _events) = started_island(&path, Some(path.clone()), &["claude-haiku-5-5"]);
+    let (panel, _events) = started_island(&path, Some(path.clone()), &["acme-small"]);
     panel.rebuild();
-    let index = row_of(&panel, "claude-haiku-5-5");
+    let index = row_of(&panel, "acme-small");
     panel.tier_edit(index as i32, 1, "9".to_string());
     panel.tier_toggle(index as i32, false);
     panel.pending.stop();
