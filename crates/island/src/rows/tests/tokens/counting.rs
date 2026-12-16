@@ -1,46 +1,6 @@
 use super::*;
 
 #[test]
-fn a_row_counts_its_answer_tokens_with_cache_reads_when_they_are_counted() {
-    let session = session_with(
-        "s",
-        &[(
-            utc("2026-11-30T10:00:00Z"),
-            tokens(500, 0, 1_000_000, 5_000, 5_000),
-        )],
-    );
-    let snapshot = snapshot_reads(
-        &[session],
-        "2026-11-30T12:00:00Z",
-        Period::Days7,
-        CacheReads::Counted,
-        ShareWindow::Off,
-    );
-    assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.rows[0].tokens, PROCESSED);
-}
-
-#[test]
-fn a_row_counts_its_answer_tokens_without_cache_reads_when_they_are_skipped() {
-    let session = session_with(
-        "s",
-        &[(
-            utc("2026-11-30T10:00:00Z"),
-            tokens(500, 0, 1_000_000, 5_000, 5_000),
-        )],
-    );
-    let snapshot = snapshot_reads(
-        &[session],
-        "2026-11-30T12:00:00Z",
-        Period::Days7,
-        CacheReads::Skipped,
-        ShareWindow::Off,
-    );
-    assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.rows[0].tokens, WORK);
-}
-
-#[test]
 fn row_tokens_are_the_same_with_and_without_the_weigher() {
     for (cache_reads, expected) in [
         (CacheReads::Counted, PROCESSED),
