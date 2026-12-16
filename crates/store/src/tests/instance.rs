@@ -8,10 +8,7 @@ fn fnv1a_matches_the_reference_values() {
 
 #[test]
 fn instance_name_of_no_file_hashes_default() {
-    assert_eq!(
-        instance_name(None),
-        format!("Local\\magic-island-{:016x}", fnv1a(b"default"))
-    );
+    assert_eq!(instance_name(None), "Local\\magic-island-ebada5168620c5fe");
 }
 
 #[test]

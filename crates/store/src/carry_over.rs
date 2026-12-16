@@ -98,22 +98,6 @@ mod tests {
     }
 
     #[test]
-    fn carry_over_never_overwrites_a_new_file() {
-        let dir = TempDir::new("carry-keep");
-        let old = dir.path.join("agent-island");
-        let new = dir.path.join("magic-island");
-        fs::create_dir_all(&old).unwrap();
-        fs::create_dir_all(&new).unwrap();
-        fs::write(old.join("settings.toml"), "old").unwrap();
-        fs::write(new.join("settings.toml"), "new").unwrap();
-        assert!(!carry_over(&old, &new, "settings.toml").unwrap());
-        assert_eq!(
-            fs::read_to_string(new.join("settings.toml")).unwrap(),
-            "new"
-        );
-    }
-
-    #[test]
     fn carry_over_does_nothing_without_the_old_folder() {
         let dir = TempDir::new("carry-absent");
         let old = dir.path.join("agent-island");

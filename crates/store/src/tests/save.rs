@@ -1,5 +1,23 @@
 use super::*;
 
+type Saver = fn(&Path) -> std::io::Result<()>;
+
+struct FreshRow {
+    name: &'static str,
+    save: Saver,
+    written: &'static [&'static str],
+    expected: Settings,
+}
+
+struct KeepRow {
+    name: &'static str,
+    save: Saver,
+    fixture: &'static str,
+    written: &'static [&'static str],
+    kept: &'static [&'static str],
+    absent: &'static [&'static str],
+}
+
 fn loaded_with(warning: Option<&str>) -> LoadedSettings {
     LoadedSettings {
         settings: Settings::default(),
@@ -29,29 +47,26 @@ fn save_share_rings(path: &Path, rings: ShareRings, period: SharePeriod) -> std:
 }
 
 #[test]
-fn save_target_keeps_the_path_without_a_warning() {
-    let target = save_target(Some(path("D:\\s.toml")), &loaded_with(None));
-    assert_eq!(target, Some(path("D:\\s.toml")));
-}
-
-#[test]
-fn save_target_refuses_to_overwrite_an_unreadable_file() {
-    let warning = "settings D:\\s.toml: broken; using defaults";
-    let target = save_target(Some(path("D:\\s.toml")), &loaded_with(Some(warning)));
-    assert_eq!(target, None);
-}
-
-#[test]
-fn save_target_without_a_path_is_none() {
-    assert_eq!(save_target(None, &loaded_with(None)), None);
-}
-
-#[test]
-fn save_position_creates_a_file_with_defaults_when_it_is_missing() {
-    let dir = TempDir::new("save-new");
-    let file = dir.path.join("settings.toml");
-    save_position(&file, &moved_position()).unwrap();
-    assert_eq!(read_back(&file), settings_at(moved_position()));
+fn save_target_is_the_path_only_when_the_file_read_cleanly() {
+    let broken = "settings D:\\s.toml: broken; using defaults";
+    let rows = [
+        (
+            "a file that read cleanly",
+            Some(path("D:\\s.toml")),
+            None,
+            Some(path("D:\\s.toml")),
+        ),
+        (
+            "a file that did not read",
+            Some(path("D:\\s.toml")),
+            Some(broken),
+            None,
+        ),
+        ("no file", None, None, None),
+    ];
+    for (name, file, warning, want) in rows {
+        assert_eq!(save_target(file, &loaded_with(warning)), want, "{name}");
+    }
 }
 
 #[test]
@@ -86,22 +101,43 @@ fn save_position_keeps_an_unknown_key() {
 }
 
 #[test]
-fn save_position_refuses_a_half_typed_file_without_touching_it() {
-    let dir = TempDir::new("save-half-typed");
-    let half_typed = "session_filters = []\n[prices.other\n".to_string();
-    let file = dir.write("settings.toml", &half_typed);
-    let error = save_position(&file, &moved_position()).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-    assert!(
-        error.to_string().contains("the position was not saved"),
-        "{error}"
-    );
-    assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
-    assert!(
-        tmp_files(&dir.path).is_empty(),
-        "{:?}",
-        tmp_files(&dir.path)
-    );
+fn savers_refuse_a_half_typed_file_and_leave_its_bytes() {
+    const HALF_TYPED: &str = "session_filters = []\n[prices.other\n";
+    let rows: [(&str, Saver, &str); 4] = [
+        (
+            "position",
+            |file| save_position(file, &moved_position()),
+            "the position was not saved",
+        ),
+        (
+            "share_rings",
+            |file| save_share_rings(file, ShareRings::Money, SharePeriod::Week),
+            "the share rings were not saved",
+        ),
+        (
+            "limit_ring",
+            |file| save_choice(file, &LIMIT_RING, LimitRingMode::Both),
+            "the limit ring was not saved",
+        ),
+        (
+            "show_speed",
+            |file| save_show_speed(file, true),
+            "the speed choice was not saved",
+        ),
+    ];
+    for (name, save, not_saved) in rows {
+        let dir = TempDir::new(&format!("half-typed-{name}"));
+        let file = dir.write("settings.toml", HALF_TYPED);
+        let error = save(&file).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{name}");
+        assert!(error.to_string().contains(not_saved), "{name}: {error}");
+        assert_eq!(fs::read(&file).unwrap(), HALF_TYPED.as_bytes(), "{name}");
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{name}: {:?}",
+            tmp_files(&dir.path)
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -161,48 +197,166 @@ fn save_position_removes_the_temporary_file_when_the_rename_fails() {
 }
 
 #[test]
-fn save_share_rings_creates_a_file_with_the_choice_when_it_is_missing() {
-    let dir = TempDir::new("save-rings-new");
-    let file = dir.path.join("settings.toml");
-    save_share_rings(&file, ShareRings::Tokens, SharePeriod::Month).unwrap();
-    let settings = read_back(&file);
-    assert_eq!(settings.share_rings, ShareRings::Tokens);
-    assert_eq!(settings.share_period, SharePeriod::Month);
+fn savers_create_a_missing_file_with_their_choice() {
+    let rows = [
+        FreshRow {
+            name: "position",
+            save: |file| save_position(file, &moved_position()),
+            written: &[],
+            expected: settings_at(moved_position()),
+        },
+        FreshRow {
+            name: "share_rings",
+            save: |file| save_share_rings(file, ShareRings::Tokens, SharePeriod::Month),
+            written: &["share_rings = \"tokens\"", "share_period = \"month\""],
+            expected: Settings {
+                share_rings: ShareRings::Tokens,
+                share_period: SharePeriod::Month,
+                ..Settings::default()
+            },
+        },
+        FreshRow {
+            name: "island_speed_mode",
+            save: |file| save_choice(file, &ISLAND_SPEED_MODE, IslandSpeedMode::Combined),
+            written: &["island_speed_mode = \"combined\""],
+            expected: Settings {
+                island_speed_mode: IslandSpeedMode::Combined,
+                ..Settings::default()
+            },
+        },
+        FreshRow {
+            name: "limit_ring",
+            save: |file| save_choice(file, &LIMIT_RING, LimitRingMode::Week),
+            written: &["limit_ring = \"week\""],
+            expected: Settings {
+                limit_ring: LimitRingMode::Week,
+                ..Settings::default()
+            },
+        },
+        FreshRow {
+            name: "row_speed_window",
+            save: |file| save_choice(file, &ROW_SPEED_WINDOW, SpeedWindow::M2),
+            written: &["row_speed_window = \"2m\"", "island_speed_window = \"60s\""],
+            expected: Settings {
+                row_speed_window: SpeedWindow::M2,
+                ..Settings::default()
+            },
+        },
+        FreshRow {
+            name: "show_speed",
+            save: |file| save_show_speed(file, true),
+            written: &["show_speed = true"],
+            expected: Settings {
+                show_speed: true,
+                ..Settings::default()
+            },
+        },
+    ];
+    for row in rows {
+        let dir = TempDir::new(&format!("fresh-{}", row.name));
+        let file = dir.path.join("settings.toml");
+        (row.save)(&file).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        for line in row.written {
+            assert!(text.contains(line), "{}: {text}", row.name);
+        }
+        assert_eq!(read_back(&file), row.expected, "{}", row.name);
+        assert!(
+            tmp_files(&dir.path).is_empty(),
+            "{}: {:?}",
+            row.name,
+            tmp_files(&dir.path)
+        );
+    }
 }
 
 #[test]
-fn save_share_rings_keeps_prices_position_and_unknown_keys() {
-    let dir = TempDir::new("save-rings-keep");
-    let file = dir.write(
-        "settings.toml",
-        "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
-    );
-    save_share_rings(&file, ShareRings::Off, SharePeriod::Week).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("start_hidden = true"), "{text}");
-    assert!(text.contains("share_rings = \"off\""), "{text}");
-    assert!(text.contains("share_period = \"week\""), "{text}");
-    let settings = read_back(&file);
-    assert_eq!(settings.share_rings, ShareRings::Off);
-    assert_eq!(settings.share_period, SharePeriod::Week);
-    assert_eq!(
-        settings.position.monitor,
-        Some("\\\\.\\DISPLAY1".to_string())
-    );
-    assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
-}
-
-#[test]
-fn save_share_rings_writes_the_thirty_day_choice() {
-    let dir = TempDir::new("save-rings-month");
-    let file = dir.write("settings.toml", "session_filters = []\n");
-    save_share_rings(&file, ShareRings::Money, SharePeriod::Month).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("share_period = \"month\""), "{text}");
-    assert!(text.contains("share_rings = \"money\""), "{text}");
-    let settings = read_back(&file);
-    assert_eq!(settings.share_rings, ShareRings::Money);
-    assert_eq!(settings.share_period, SharePeriod::Month);
+fn savers_keep_the_other_keys_and_write_only_their_own() {
+    let rows = [
+        KeepRow {
+            name: "share_rings",
+            save: |file| save_share_rings(file, ShareRings::Off, SharePeriod::Week),
+            fixture: "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+            written: &["share_rings = \"off\"", "share_period = \"week\""],
+            kept: &["start_hidden = true"],
+            absent: &[],
+        },
+        KeepRow {
+            name: "share_rings_month",
+            save: |file| save_share_rings(file, ShareRings::Money, SharePeriod::Month),
+            fixture: "session_filters = []\n",
+            written: &["share_period = \"month\"", "share_rings = \"money\""],
+            kept: &[],
+            absent: &[],
+        },
+        KeepRow {
+            name: "island_speed_mode",
+            save: |file| save_choice(file, &ISLAND_SPEED_MODE, IslandSpeedMode::Combined),
+            fixture: "start_hidden = true\nshow_speed = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+            written: &["island_speed_mode = \"combined\""],
+            kept: &["start_hidden = true", "show_speed = true"],
+            absent: &[],
+        },
+        KeepRow {
+            name: "limit_ring",
+            save: |file| save_choice(file, &LIMIT_RING, LimitRingMode::Fuller),
+            fixture: "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
+            written: &["limit_ring = \"fuller\""],
+            kept: &["start_hidden = true"],
+            absent: &["outer_ring"],
+        },
+        KeepRow {
+            name: "outer_ring",
+            save: |file| save_choice(file, &OUTER_RING, OuterRing::Week),
+            fixture: "session_filters = []\n",
+            written: &["outer_ring = \"week\""],
+            kept: &[],
+            absent: &["limit_ring"],
+        },
+        KeepRow {
+            name: "island_speed_window",
+            save: |file| save_choice(file, &ISLAND_SPEED_WINDOW, SpeedWindow::S15),
+            fixture: "session_filters = []\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
+            written: &["island_speed_window = \"15s\""],
+            kept: &[],
+            absent: &["row_speed_window"],
+        },
+        KeepRow {
+            name: "show_speed",
+            save: |file| save_show_speed(file, true),
+            fixture: "start_hidden = true\nshare_rings = \"tokens\"\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
+            written: &["show_speed = true"],
+            kept: &["start_hidden = true", "share_rings = \"tokens\""],
+            absent: &[],
+        },
+        KeepRow {
+            name: "show_speed_replaced",
+            save: |file| save_show_speed(file, false),
+            fixture: "show_speed = true\nshare_period = \"month\"\n",
+            written: &["show_speed = false"],
+            kept: &["share_period = \"month\""],
+            absent: &["show_speed = true"],
+        },
+    ];
+    for row in rows {
+        let dir = TempDir::new(&format!("keep-{}", row.name));
+        let file = dir.write("settings.toml", row.fixture);
+        let before = Settings::from_toml(row.fixture).unwrap();
+        (row.save)(&file).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        for line in row.written {
+            assert!(text.contains(line), "{}: {text}", row.name);
+        }
+        for line in row.kept {
+            assert!(text.contains(line), "{} lost {line}: {text}", row.name);
+        }
+        for line in row.absent {
+            assert!(!text.contains(line), "{} wrote {line}: {text}", row.name);
+        }
+        let after = read_back(&file);
+        assert_eq!(after.position, before.position, "{}", row.name);
+        assert_eq!(after.prices, before.prices, "{}", row.name);
+    }
 }
 
 #[test]
@@ -221,126 +375,6 @@ fn save_share_rings_replaces_a_period_word_the_old_version_stored_under_the_ring
     assert!(text.contains("share_period = \"month\""), "{text}");
     assert!(!text.contains("share_rings = \"month\""), "{text}");
     assert_eq!(read_back(&file).prices["m"].as_custom().unwrap().input, 1.0);
-}
-
-#[test]
-fn save_island_speed_mode_creates_a_file_with_the_choice_when_it_is_missing() {
-    let dir = TempDir::new("save-speed-mode-new");
-    let file = dir.path.join("settings.toml");
-    save_choice(&file, &ISLAND_SPEED_MODE, IslandSpeedMode::Combined).unwrap();
-    assert_eq!(
-        read_back(&file).island_speed_mode,
-        IslandSpeedMode::Combined
-    );
-}
-
-#[test]
-fn save_island_speed_mode_keeps_prices_position_and_unknown_keys() {
-    let dir = TempDir::new("save-speed-mode-keep");
-    let file = dir.write(
-        "settings.toml",
-        "start_hidden = true\nshow_speed = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.\"my-model\"]\ninput = 1.0\n",
-    );
-    save_choice(&file, &ISLAND_SPEED_MODE, IslandSpeedMode::Combined).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("start_hidden = true"), "{text}");
-    assert!(text.contains("island_speed_mode = \"combined\""), "{text}");
-    assert_eq!(text.matches("island_speed_mode").count(), 1, "{text}");
-    let settings = read_back(&file);
-    assert_eq!(settings.island_speed_mode, IslandSpeedMode::Combined);
-    assert!(settings.show_speed);
-    assert_eq!(
-        settings.position.monitor,
-        Some("\\\\.\\DISPLAY1".to_string())
-    );
-    assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
-}
-
-#[test]
-fn save_share_rings_refuses_a_half_typed_file_without_touching_it() {
-    let dir = TempDir::new("save-rings-half-typed");
-    let half_typed = "session_filters = []\n[prices.other\n".to_string();
-    let file = dir.write("settings.toml", &half_typed);
-    let error = save_share_rings(&file, ShareRings::Money, SharePeriod::Week).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-    assert!(
-        error.to_string().contains("the share rings were not saved"),
-        "{error}"
-    );
-    assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
-}
-
-#[test]
-fn save_limit_ring_creates_a_file_with_the_choice_when_it_is_missing() {
-    let dir = TempDir::new("save-ring-new");
-    let file = dir.path.join("settings.toml");
-    save_choice(&file, &LIMIT_RING, LimitRingMode::Week).unwrap();
-    assert_eq!(read_back(&file).limit_ring, LimitRingMode::Week);
-}
-
-#[test]
-fn save_limit_ring_keeps_prices_position_and_writes_only_its_own_key() {
-    let dir = TempDir::new("save-ring-keep");
-    let file = dir.write(
-        "settings.toml",
-        "start_hidden = true\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
-    );
-    let before = fs::read_to_string(&file).unwrap();
-    save_choice(&file, &LIMIT_RING, LimitRingMode::Fuller).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("limit_ring = \"fuller\""), "{text}");
-    assert!(!text.contains("outer_ring"), "{text}");
-    assert!(
-        text.contains("[prices.my-model]\ninput = 1.0"),
-        "the prices section changed: {text}"
-    );
-    assert!(
-        before.contains("[prices.my-model]\ninput = 1.0"),
-        "the fixture itself no longer matches the saved bytes: {before}"
-    );
-    let settings = read_back(&file);
-    assert_eq!(settings.limit_ring, LimitRingMode::Fuller);
-    assert_eq!(
-        settings.position.monitor,
-        Some("\\\\.\\DISPLAY1".to_string())
-    );
-    assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
-}
-
-#[test]
-fn save_outer_ring_writes_the_week_choice_and_leaves_the_limit_ring_key_absent() {
-    let dir = TempDir::new("save-outer-week");
-    let file = dir.write("settings.toml", "session_filters = []\n");
-    save_choice(&file, &OUTER_RING, OuterRing::Week).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("outer_ring = \"week\""), "{text}");
-    assert!(!text.contains("limit_ring"), "{text}");
-    assert_eq!(read_back(&file).outer_ring, OuterRing::Week);
-}
-
-#[test]
-fn save_island_speed_window_keeps_the_prices_and_the_position_and_writes_one_key() {
-    let dir = TempDir::new("save-island-window");
-    let file = dir.write(
-        "settings.toml",
-        "session_filters = []\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY2\"\n[prices.\"my-model\"]\ninput = 1.0\n",
-    );
-    save_choice(&file, &ISLAND_SPEED_WINDOW, SpeedWindow::S15).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("island_speed_window = \"15s\""), "{text}");
-    assert!(
-        !text.contains("row_speed_window"),
-        "one control wrote the other key: {text}"
-    );
-    let settings = read_back(&file);
-    assert_eq!(settings.island_speed_window, SpeedWindow::S15);
-    assert_eq!(settings.row_speed_window, SpeedWindow::M5);
-    assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
-    assert_eq!(
-        settings.position.monitor,
-        Some("\\\\.\\DISPLAY2".to_string()),
-        "{text}"
-    );
 }
 
 #[test]
@@ -365,108 +399,4 @@ fn save_island_speed_window_replaces_the_old_pill_key_and_keeps_everything_else(
         Some("\\\\.\\DISPLAY2".to_string()),
         "{text}"
     );
-}
-
-#[test]
-fn save_row_speed_window_creates_a_file_with_the_choice_and_the_default_island() {
-    let dir = TempDir::new("save-row-window");
-    let file = dir.path.join("settings.toml");
-    save_choice(&file, &ROW_SPEED_WINDOW, SpeedWindow::M2).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("row_speed_window = \"2m\""), "{text}");
-    assert!(text.contains("island_speed_window = \"60s\""), "{text}");
-    assert_eq!(read_back(&file).row_speed_window, SpeedWindow::M2);
-    assert!(
-        tmp_files(&dir.path).is_empty(),
-        "{:?}",
-        tmp_files(&dir.path)
-    );
-}
-
-#[test]
-fn save_limit_ring_refuses_a_half_typed_file_without_touching_it() {
-    let dir = TempDir::new("save-ring-half-typed");
-    let half_typed = "session_filters = []\n[prices.other\n".to_string();
-    let file = dir.write("settings.toml", &half_typed);
-    let error = save_choice(&file, &LIMIT_RING, LimitRingMode::Both).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-    assert!(
-        error.to_string().contains("the limit ring was not saved"),
-        "{error}"
-    );
-    assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
-}
-
-#[test]
-fn save_show_speed_creates_a_file_with_the_choice_when_it_is_missing() {
-    let dir = TempDir::new("save-speed-new");
-    let file = dir.path.join("settings.toml");
-    save_show_speed(&file, true).unwrap();
-    assert!(read_back(&file).show_speed);
-    assert!(
-        tmp_files(&dir.path).is_empty(),
-        "{:?}",
-        tmp_files(&dir.path)
-    );
-}
-
-#[test]
-fn save_show_speed_keeps_prices_position_and_writes_only_its_own_key() {
-    let dir = TempDir::new("save-speed-keep");
-    let file = dir.write(
-        "settings.toml",
-        "start_hidden = true\nshare_rings = \"tokens\"\n[position]\nmonitor = \"\\\\\\\\.\\\\DISPLAY1\"\n[prices.my-model]\ninput = 1.0\n",
-    );
-    let before = fs::read_to_string(&file).unwrap();
-    save_show_speed(&file, true).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("show_speed = true"), "{text}");
-    assert_eq!(text.matches("show_speed").count(), 1, "{text}");
-    assert!(
-        text.contains("[prices.my-model]\ninput = 1.0"),
-        "the prices section changed: {text}"
-    );
-    assert!(
-        before.contains("[prices.my-model]\ninput = 1.0"),
-        "the fixture itself no longer matches the saved bytes: {before}"
-    );
-    assert!(text.contains("start_hidden = true"), "{text}");
-    let settings = read_back(&file);
-    assert!(settings.show_speed);
-    assert_eq!(settings.share_rings, ShareRings::Tokens);
-    assert_eq!(
-        settings.position.monitor,
-        Some("\\\\.\\DISPLAY1".to_string())
-    );
-    assert_eq!(settings.prices["my-model"].as_custom().unwrap().input, 1.0);
-}
-
-#[test]
-fn save_show_speed_replaces_the_saved_choice_without_duplicating_it() {
-    let dir = TempDir::new("save-speed-replace");
-    let file = dir.write(
-        "settings.toml",
-        "show_speed = true\nshare_period = \"month\"\n",
-    );
-    save_show_speed(&file, false).unwrap();
-    let text = fs::read_to_string(&file).unwrap();
-    assert!(text.contains("show_speed = false"), "{text}");
-    assert_eq!(text.matches("show_speed").count(), 1, "{text}");
-    let settings = read_back(&file);
-    assert!(!settings.show_speed);
-    assert_eq!(settings.share_period, SharePeriod::Month);
-}
-
-#[test]
-fn save_show_speed_refuses_a_half_typed_file_without_touching_it() {
-    let dir = TempDir::new("save-speed-half-typed");
-    let half_typed = "session_filters = []\n[prices.other\n".to_string();
-    let file = dir.write("settings.toml", &half_typed);
-    let error = save_show_speed(&file, true).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-    assert!(
-        error.to_string().contains("the speed choice was not saved"),
-        "{error}"
-    );
-    assert_eq!(fs::read(&file).unwrap(), half_typed.as_bytes());
 }
