@@ -117,17 +117,8 @@ impl PresenceDriver {
 mod tests {
     use super::*;
     use magic_island_motion::SETTLE;
+    use magic_island_ui_kit::offscreen;
     use std::time::Duration;
-
-    #[test]
-    fn a_running_island_shows_its_marks_fully() {
-        assert_eq!(presence_target(true), 1.0);
-    }
-
-    #[test]
-    fn an_idle_island_hides_its_marks() {
-        assert_eq!(presence_target(false), 0.0);
-    }
 
     #[test]
     fn a_frame_keeps_the_timer_running_while_the_spring_moves() {
@@ -173,5 +164,41 @@ mod tests {
         island.set_running(true);
         PresenceDriver::start(&island);
         assert_eq!(island.get_speed_presence(), 0.0);
+    }
+
+    fn virtual_host() -> PresenceHost {
+        let base = Instant::now();
+        PresenceHost {
+            clock: Rc::new(move || base + offscreen::now()),
+        }
+    }
+
+    fn run_frames_until_settled() {
+        let until = offscreen::now() + SETTLE;
+        while offscreen::now() < until {
+            offscreen::set_virtual_time(offscreen::now() + FRAME_EVERY);
+            slint::platform::update_timers_and_animations();
+        }
+    }
+
+    #[test]
+    fn a_running_or_speed_change_settles_the_speed_mark_on_its_target() {
+        magic_island_ui_kit::test_platform::install();
+        let cases = [(true, "", "240 t/s", 1.0), (true, "240 t/s", "", 0.0)];
+        for (running, speed_before, speed_after, want) in cases {
+            let island = IslandWindow::new().expect("island on the software platform");
+            island.set_speed(speed_before.into());
+            let _driver = PresenceDriver::start_with(&island, virtual_host());
+            island.set_running(running);
+            island.invoke_running_changed();
+            island.set_speed(speed_after.into());
+            island.invoke_speed_changed();
+            run_frames_until_settled();
+            assert_eq!(
+                island.get_speed_presence(),
+                want,
+                "running {running}, speed {speed_before:?} -> {speed_after:?}",
+            );
+        }
     }
 }
