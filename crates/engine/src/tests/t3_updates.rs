@@ -1,5 +1,6 @@
 use super::*;
 use crate::t3_source::read_links;
+use magic_island_agent_opencode::BUSY_TIMEOUT;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
@@ -41,7 +42,7 @@ fn lock_exclusively(db: &rusqlite::Connection) {
 
 fn one_locked_read(path: &Path) -> Duration {
     let started = Instant::now();
-    let outcome = read_links(path, utc("2026-11-23T00:00:00Z"));
+    let outcome = read_links(path, utc("2026-11-23T00:00:00Z"), BUSY_TIMEOUT);
     assert!(outcome.is_err());
     started.elapsed()
 }

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 
@@ -12,18 +12,29 @@ use magic_island_domain::session::{Provider, Session};
 
 use crate::liveness::ProcessProbe;
 use crate::{
-    ChangeStamp, Liveness, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp, read_activity,
+    BUSY_TIMEOUT, ChangeStamp, Liveness, OpenCodeReader, OpenCodeRows, OpenCodeStore, change_stamp,
+    read_activity,
 };
 
 #[derive(Clone)]
 pub struct OpenCodeSpec {
     db: PathBuf,
     probe: Option<ProcessProbe>,
+    busy_timeout: Duration,
 }
 
 impl OpenCodeSpec {
     pub fn new(db: PathBuf) -> OpenCodeSpec {
-        OpenCodeSpec { db, probe: None }
+        OpenCodeSpec {
+            db,
+            probe: None,
+            busy_timeout: BUSY_TIMEOUT,
+        }
+    }
+
+    pub fn with_busy_timeout(mut self, busy_timeout: Duration) -> OpenCodeSpec {
+        self.busy_timeout = busy_timeout;
+        self
     }
 
     pub fn with_process_probe(mut self, probe: ProcessProbe) -> OpenCodeSpec {
@@ -39,7 +50,9 @@ impl AgentSpec for OpenCodeSpec {
 
     fn open(&self) -> Box<dyn Agent> {
         Box::new(
-            OpenCodeAgent::new(self.db.clone()).with_liveness(Liveness::new(self.probe.clone())),
+            OpenCodeAgent::new(self.db.clone())
+                .with_busy_timeout(self.busy_timeout)
+                .with_liveness(Liveness::new(self.probe.clone())),
         )
     }
 
@@ -48,6 +61,7 @@ impl AgentSpec for OpenCodeSpec {
             db: self.db.clone(),
             since: request.since,
             pending: self.db.is_file(),
+            busy_timeout: self.busy_timeout,
         };
         Ok(History {
             absent: false,
@@ -60,6 +74,7 @@ struct OpenCodeWalk {
     db: PathBuf,
     since: DateTime<Utc>,
     pending: bool,
+    busy_timeout: Duration,
 }
 
 impl HistoryWalk for OpenCodeWalk {
@@ -72,6 +87,7 @@ impl HistoryWalk for OpenCodeWalk {
             return Ok(());
         }
         let rows = OpenCodeReader::new(self.db.clone(), self.since)
+            .with_busy_timeout(self.busy_timeout)
             .read_since(self.since)
             .map_err(|error| AgentError::new(error.to_string()))?;
         let mut store = OpenCodeStore::default();
@@ -97,6 +113,7 @@ pub struct OpenCodeAgent {
     warned: bool,
     warning: Option<String>,
     liveness: Liveness,
+    busy_timeout: Duration,
     #[cfg(test)]
     reads: usize,
 }
@@ -117,6 +134,7 @@ impl OpenCodeAgent {
             warned: false,
             warning: None,
             liveness: Liveness::default(),
+            busy_timeout: BUSY_TIMEOUT,
             #[cfg(test)]
             reads: 0,
         }
@@ -127,12 +145,20 @@ impl OpenCodeAgent {
         self
     }
 
+    pub fn with_busy_timeout(mut self, busy_timeout: Duration) -> OpenCodeAgent {
+        self.busy_timeout = busy_timeout;
+        self
+    }
+
     fn read(&mut self, window: ReadWindow, mode: ReadMode) {
         if self.reader.is_none() {
             if !self.db.is_file() {
                 return;
             }
-            self.reader = Some(OpenCodeReader::new(self.db.clone(), window.since));
+            self.reader = Some(
+                OpenCodeReader::new(self.db.clone(), window.since)
+                    .with_busy_timeout(self.busy_timeout),
+            );
         }
         let stamp = change_stamp(&self.db);
         #[cfg(test)]
@@ -185,7 +211,7 @@ impl OpenCodeAgent {
         if runs.is_empty() {
             return;
         }
-        match read_activity(&self.db, &runs) {
+        match read_activity(&self.db, &runs, self.busy_timeout) {
             Ok(activity) => {
                 for session in activity {
                     self.store.apply_activity(session);

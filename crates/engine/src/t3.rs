@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
 
+use magic_island_agent_opencode::BUSY_TIMEOUT;
 use magic_island_domain::period::memory_floor;
 use magic_island_island::SessionLink;
 
@@ -14,6 +15,7 @@ pub(super) struct T3Part {
     db: PathBuf,
     pub(super) links: Vec<SessionLink>,
     unlinked: HashMap<SessionKey, Instant>,
+    busy_timeout: Duration,
     warned: bool,
 }
 
@@ -27,11 +29,16 @@ impl T3Part {
 
 impl<Tz: TimeZone> DataSource<Tz> {
     pub fn with_t3(self, db: PathBuf) -> DataSource<Tz> {
+        self.with_t3_busy_timeout(db, BUSY_TIMEOUT)
+    }
+
+    pub fn with_t3_busy_timeout(self, db: PathBuf, busy_timeout: Duration) -> DataSource<Tz> {
         DataSource {
             t3: Some(T3Part {
                 db,
                 links: Vec::new(),
                 unlinked: HashMap::new(),
+                busy_timeout,
                 warned: false,
             }),
             ..self
@@ -47,7 +54,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             part.links.clear();
             return;
         }
-        match read_links(&part.db, floor) {
+        match read_links(&part.db, floor, part.busy_timeout) {
             Ok(links) => {
                 part.links = links;
                 part.forget_linked();

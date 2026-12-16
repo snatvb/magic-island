@@ -3,6 +3,7 @@ use std::fs;
 use chrono::{DateTime, Utc};
 
 use super::{BusyRun, OpenCodeActivity, read_activity};
+use crate::BUSY_TIMEOUT;
 use crate::fixtures::{FixturePart, create_fixture_db, insert_part};
 
 const BUSY: i64 = 1_796_000_000_000;
@@ -104,7 +105,7 @@ fn a_turn_reports_its_newest_part_and_whether_a_tool_still_runs() {
             id: "s1".to_string(),
             since: utc(BUSY),
         };
-        let activity = read_activity(&db, &[run]).expect("the parts read");
+        let activity = read_activity(&db, &[run], BUSY_TIMEOUT).expect("the parts read");
         assert_eq!(
             activity,
             [OpenCodeActivity {

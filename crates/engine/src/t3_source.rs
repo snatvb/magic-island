@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::params;
@@ -45,8 +46,12 @@ type RawLink = (
     Option<String>,
 );
 
-pub fn read_links(path: &Path, since: DateTime<Utc>) -> rusqlite::Result<Vec<SessionLink>> {
-    let connection = open_read_only(path)?;
+pub fn read_links(
+    path: &Path,
+    since: DateTime<Utc>,
+    busy_timeout: Duration,
+) -> rusqlite::Result<Vec<SessionLink>> {
+    let connection = open_read_only(path, busy_timeout)?;
     let mut statement = connection.prepare(&links_since_sql())?;
     let since = since.to_rfc3339_opts(SecondsFormat::Millis, true);
     let rows = statement.query_map(params![since], |row| {
@@ -138,6 +143,7 @@ pub(crate) mod fixtures {
 mod tests {
     use super::fixtures::{Thread, create_t3_db, insert_link};
     use super::*;
+    use magic_island_agent_opencode::BUSY_TIMEOUT;
     use std::fs;
     use std::path::PathBuf;
 
@@ -212,7 +218,7 @@ mod tests {
             "2026-11-29T23:59:59.999Z",
         );
         drop(db);
-        let mut links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
+        let mut links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).unwrap();
         links.sort_by(|a, b| a.child.cmp(&b.child));
         assert_eq!(
             links,
@@ -250,7 +256,7 @@ mod tests {
             at,
         );
         drop(db);
-        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
+        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).unwrap();
         assert!(links.is_empty(), "{links:?}");
     }
 
@@ -263,7 +269,7 @@ mod tests {
         )
         .unwrap();
         drop(db);
-        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
+        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).unwrap();
         assert!(links.is_empty(), "{links:?}");
     }
 
@@ -277,7 +283,7 @@ mod tests {
         )
         .unwrap();
         drop(db);
-        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
+        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).unwrap();
         assert!(links.is_empty());
     }
 
@@ -307,7 +313,8 @@ mod tests {
         )
         .unwrap();
         drop(db);
-        read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).expect("one odd thread costs no link")
+        read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT)
+            .expect("one odd thread costs no link")
     }
 
     fn only_the_good_link() -> Vec<SessionLink> {
@@ -369,7 +376,7 @@ mod tests {
             AT,
         );
         drop(db);
-        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap();
+        let links = read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).unwrap();
         assert!(links.is_empty(), "{links:?}");
     }
 
@@ -391,7 +398,7 @@ mod tests {
             insert_link(&db, parent, &child, at);
         }
         drop(db);
-        read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).unwrap()
+        read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).unwrap()
     }
 
     #[test]
@@ -407,7 +414,7 @@ mod tests {
     #[test]
     fn read_links_on_a_missing_file_is_an_error() {
         let dir = TempDir::new("missing");
-        assert!(read_links(&dir.db(), utc("2026-11-30T00:00:00Z")).is_err());
+        assert!(read_links(&dir.db(), utc("2026-11-30T00:00:00Z"), BUSY_TIMEOUT).is_err());
         assert!(!dir.db().exists());
     }
 }

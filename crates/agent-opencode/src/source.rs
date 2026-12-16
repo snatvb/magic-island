@@ -14,7 +14,7 @@ use magic_island_domain::session::SessionTotals;
 const SESSIONS_SINCE: &str = "select id, parent_id, directory, title, time_busy, time_idle, time_updated, cost, model from session_v2 where time_updated >= ?1";
 const WEEK_ANSWERS: &str = "select id, session_id, time_created, time_updated, data from session_message where type = 'assistant' and time_created >= ?1";
 const ANSWERS_AFTER: &str = "select id, session_id, time_created, time_updated, data from session_message where time_created >= ?1 and type = 'assistant' and time_updated >= ?2";
-const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
+pub const BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 const ABANDONED_AFTER_MS: i64 = 60 * 60 * 1000;
 const WAL_HEADER_BYTES: usize = 48;
 
@@ -51,6 +51,7 @@ struct FetchedAnswer {
 pub struct OpenCodeReader {
     path: PathBuf,
     read_once: bool,
+    busy_timeout: Duration,
     since: i64,
     session_updated: Option<i64>,
     answer_updated: Option<i64>,
@@ -58,12 +59,12 @@ pub struct OpenCodeReader {
     streaming: BTreeMap<(String, String), i64>,
 }
 
-pub fn open_read_only(path: &Path) -> rusqlite::Result<Connection> {
+pub fn open_read_only(path: &Path, busy_timeout: Duration) -> rusqlite::Result<Connection> {
     let connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.busy_timeout(busy_timeout)?;
     Ok(connection)
 }
 
@@ -72,12 +73,18 @@ impl OpenCodeReader {
         OpenCodeReader {
             path,
             read_once: false,
+            busy_timeout: BUSY_TIMEOUT,
             since: since.timestamp_millis(),
             session_updated: None,
             answer_updated: None,
             newest_created: None,
             streaming: BTreeMap::new(),
         }
+    }
+
+    pub fn with_busy_timeout(mut self, busy_timeout: Duration) -> OpenCodeReader {
+        self.busy_timeout = busy_timeout;
+        self
     }
 
     pub fn read_since(&mut self, since: DateTime<Utc>) -> rusqlite::Result<OpenCodeRows> {
@@ -91,7 +98,7 @@ impl OpenCodeReader {
         let floor = self.floor();
         let session_from = self.session_updated.unwrap_or(self.since);
         let answer_from = self.answer_updated.unwrap_or(self.since);
-        let connection = open_read_only(&self.path)?;
+        let connection = open_read_only(&self.path, self.busy_timeout)?;
         let sessions = fetch_sessions(&connection, session_from)?;
         let answers = fetch_new_answers(&connection, floor, answer_from)?;
         drop(connection);
@@ -103,7 +110,7 @@ impl OpenCodeReader {
     }
 
     fn read_since_from(&mut self, from: i64) -> rusqlite::Result<OpenCodeRows> {
-        let connection = open_read_only(&self.path)?;
+        let connection = open_read_only(&self.path, self.busy_timeout)?;
         let sessions = fetch_sessions(&connection, from)?;
         let answers = fetch_week_answers(&connection, from)?;
         drop(connection);

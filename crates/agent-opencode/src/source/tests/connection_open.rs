@@ -18,7 +18,7 @@ fn a_connection_open_costs_less_than_a_millisecond() {
     drop(writer);
 
     for _ in 0..3 {
-        let connection = open_read_only(&db).expect("the fixture opens");
+        let connection = open_read_only(&db, BUSY_TIMEOUT).expect("the fixture opens");
         let rows: i64 = connection
             .query_row("select count(*) from session_message", [], |row| row.get(0))
             .expect("the warm-up query reads");
@@ -32,7 +32,7 @@ fn a_connection_open_costs_less_than_a_millisecond() {
     for _ in 0..BATCHES {
         let started = Instant::now();
         for _ in 0..BATCH_OPENS {
-            drop(open_read_only(&db).expect("the fixture opens"));
+            drop(open_read_only(&db, BUSY_TIMEOUT).expect("the fixture opens"));
         }
         fastest_open = fastest_open.min(started.elapsed() / BATCH_OPENS as u32);
     }
@@ -40,7 +40,7 @@ fn a_connection_open_costs_less_than_a_millisecond() {
 
     let started = Instant::now();
     for _ in 0..100 {
-        let connection = open_read_only(&db).expect("the fixture opens");
+        let connection = open_read_only(&db, BUSY_TIMEOUT).expect("the fixture opens");
         let rows: i64 = connection
             .query_row("select count(*) from session_message", [], |row| row.get(0))
             .expect("the query reads");

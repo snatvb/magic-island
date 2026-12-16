@@ -3,6 +3,8 @@ use std::path::Path;
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, params};
 
+use std::time::Duration;
+
 use crate::open_read_only;
 
 pub const QUIET_LIMIT: TimeDelta = TimeDelta::minutes(5);
@@ -31,8 +33,12 @@ pub fn quiet_limit(tool_running: bool) -> TimeDelta {
     }
 }
 
-pub fn read_activity(db: &Path, runs: &[BusyRun]) -> rusqlite::Result<Vec<OpenCodeActivity>> {
-    let connection = open_read_only(db)?;
+pub fn read_activity(
+    db: &Path,
+    runs: &[BusyRun],
+    busy_timeout: Duration,
+) -> rusqlite::Result<Vec<OpenCodeActivity>> {
+    let connection = open_read_only(db, busy_timeout)?;
     runs.iter()
         .map(|run| fetch_activity(&connection, run))
         .collect()
