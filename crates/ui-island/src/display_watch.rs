@@ -113,82 +113,98 @@ mod tests {
     }
 
     #[test]
-    fn needs_replace_is_false_on_the_first_tick_with_the_same_scale() {
-        assert!(!needs_replace(None, &[first()], 1.0, 1.0));
+    fn needs_replace_follows_display_and_scale_changes() {
+        let rows = [
+            (
+                "first tick, same scale",
+                None,
+                vec![first()],
+                1.0,
+                1.0,
+                false,
+            ),
+            (
+                "nothing changed",
+                Some(vec![first()]),
+                vec![first()],
+                1.0,
+                1.0,
+                false,
+            ),
+            (
+                "work area changed",
+                Some(vec![first()]),
+                vec![resized()],
+                1.0,
+                1.0,
+                true,
+            ),
+            (
+                "monitor disappeared",
+                Some(vec![first()]),
+                vec![],
+                1.0,
+                1.0,
+                true,
+            ),
+            (
+                "monitor appeared",
+                Some(vec![first()]),
+                vec![first(), second()],
+                1.0,
+                1.0,
+                true,
+            ),
+            (
+                "scale changed on first tick",
+                None,
+                vec![first()],
+                1.5,
+                1.0,
+                true,
+            ),
+            (
+                "scale change below epsilon",
+                Some(vec![first()]),
+                vec![first()],
+                1.0000001,
+                1.0,
+                false,
+            ),
+        ];
+        for (name, seen, current, scale, placed_scale, expected) in rows {
+            assert_eq!(
+                needs_replace(seen.as_deref(), &current, scale, placed_scale),
+                expected,
+                "{name}"
+            );
+        }
     }
 
     #[test]
-    fn needs_replace_is_false_when_nothing_changed() {
-        assert!(!needs_replace(Some(&[first()]), &[first()], 1.0, 1.0));
-    }
-
-    #[test]
-    fn needs_replace_replaces_after_a_work_area_change() {
-        assert!(needs_replace(Some(&[first()]), &[resized()], 1.0, 1.0));
-    }
-
-    #[test]
-    fn needs_replace_replaces_when_a_monitor_disappears() {
-        assert!(needs_replace(Some(&[first()]), &[], 1.0, 1.0));
-    }
-
-    #[test]
-    fn needs_replace_replaces_when_a_monitor_appears() {
-        assert!(needs_replace(
-            Some(&[first()]),
-            &[first(), second()],
-            1.0,
-            1.0
-        ));
-    }
-
-    #[test]
-    fn needs_replace_replaces_when_the_scale_changes() {
-        assert!(needs_replace(None, &[first()], 1.5, 1.0));
-    }
-
-    #[test]
-    fn needs_replace_ignores_a_scale_change_below_the_epsilon() {
-        assert!(!needs_replace(Some(&[first()]), &[first()], 1.0000001, 1.0));
-    }
-
-    #[test]
-    fn shown_change_keeps_a_shown_island_when_not_full_screen() {
-        assert_eq!(shown_change(true, false, false), None);
-    }
-
-    #[test]
-    fn shown_change_hides_the_island_on_full_screen() {
-        assert_eq!(shown_change(true, true, false), Some(false));
-    }
-
-    #[test]
-    fn shown_change_keeps_a_hidden_island_during_full_screen() {
-        assert_eq!(shown_change(false, true, false), None);
-    }
-
-    #[test]
-    fn shown_change_shows_the_island_when_full_screen_ends() {
-        assert_eq!(shown_change(false, false, false), Some(true));
-    }
-
-    #[test]
-    fn shown_change_hides_a_shown_island_the_user_hidden() {
-        assert_eq!(shown_change(true, false, true), Some(false));
-    }
-
-    #[test]
-    fn shown_change_keeps_a_hidden_island_the_user_hidden() {
-        assert_eq!(shown_change(false, false, true), None);
-    }
-
-    #[test]
-    fn shown_change_hides_a_shown_island_the_user_hidden_on_full_screen() {
-        assert_eq!(shown_change(true, true, true), Some(false));
-    }
-
-    #[test]
-    fn shown_change_keeps_a_hidden_island_the_user_hidden_on_full_screen() {
-        assert_eq!(shown_change(false, true, true), None);
+    fn shown_change_follows_full_screen_and_user_hide() {
+        let rows = [
+            ("shown, not full screen", true, false, false, None),
+            ("shown, full screen", true, true, false, Some(false)),
+            ("hidden, full screen", false, true, false, None),
+            ("hidden, full screen ends", false, false, false, Some(true)),
+            ("shown, user hid it", true, false, true, Some(false)),
+            ("hidden, user hid it", false, false, true, None),
+            (
+                "shown, full screen, user hid it",
+                true,
+                true,
+                true,
+                Some(false),
+            ),
+            ("hidden, full screen, user hid it", false, true, true, None),
+        ];
+        for (name, shown, full_screen, user_hidden, expected) in rows {
+            assert_eq!(
+                shown_change(shown, full_screen, user_hidden),
+                expected,
+                "{name}"
+            );
+        }
     }
 }
