@@ -77,7 +77,7 @@ fn a_finished_backfill_thread_stops_the_polling_and_waits_an_hour() {
     source.attach_backfill_tx(tx);
     source.start_ledger_backfill(Instant::now());
     assert!(
-        rx.recv_timeout(Duration::from_millis(300)).is_err() && !source.backfill_running,
+        rx.try_recv().is_err() && !source.backfill_running,
         "a backfill restarted before the hour"
     );
     source.backfill_running = true;

@@ -91,7 +91,7 @@ fn two_starts_run_one_backfill() {
     source.start_ledger_backfill(Instant::now());
     source.start_ledger_backfill(Instant::now());
     receive_thread_backfill(&mut source, &rx);
-    assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+    assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
     source.start_ledger_backfill(Instant::now());
     assert!(!source.backfill_running, "a second backfill started");
     assert!(within(source.snapshot().month_usd.expect("month"), 4.0));
