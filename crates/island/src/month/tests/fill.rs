@@ -23,13 +23,7 @@ fn fill_month_adds_complete_ledger_days_to_the_week_money() {
         },
         "2026-12-02T12:00:00Z",
     );
-    let expected = snapshot.week_usd
-        + ledger.cost(
-            &share_prices(),
-            add_days(utc("2026-12-02T12:00:00Z").date_naive(), -29),
-            utc("2026-11-30T00:00:00Z").date_naive(),
-        );
-    assert!(within(snapshot.month_usd.unwrap(), expected));
+    assert!(within(snapshot.month_usd.unwrap(), 4.0));
     assert!(within(
         share_sum(&snapshot.month_models),
         snapshot.month_usd.unwrap()
@@ -111,13 +105,7 @@ fn fill_month_ignores_days_outside_the_month_window() {
         },
         "2026-12-02T12:00:00Z",
     );
-    let expected = snapshot.week_usd
-        + ledger.cost(
-            &share_prices(),
-            add_days(utc("2026-12-02T12:00:00Z").date_naive(), -29),
-            utc("2026-11-30T00:00:00Z").date_naive(),
-        );
-    assert!(within(snapshot.month_usd.unwrap(), expected));
+    assert!(within(snapshot.month_usd.unwrap(), 4.0));
 }
 
 #[test]
