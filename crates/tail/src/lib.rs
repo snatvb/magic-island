@@ -18,6 +18,7 @@ pub struct LineTail {
     offset: u64,
     partial: Vec<u8>,
     search_from: usize,
+    scanned_bytes: u64,
 }
 
 impl LineTail {
@@ -93,10 +94,12 @@ impl LineTail {
             .position(|&b| b == b'\n')
         {
             let newline = self.search_from + at;
+            self.scanned_bytes += (at + 1) as u64;
             emit_line(&self.partial[start..newline], on_line);
             start = newline + 1;
             self.search_from = start;
         }
+        self.scanned_bytes += (self.partial.len() - self.search_from) as u64;
         if start > 0 {
             self.partial.drain(..start);
         }
