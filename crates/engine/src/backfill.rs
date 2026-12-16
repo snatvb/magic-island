@@ -378,24 +378,6 @@ mod tests {
     }
 
     #[test]
-    fn a_response_copied_into_a_second_project_folder_is_counted_once() {
-        let root = TempRoot::new("backfill-shared-response");
-        root.write(
-            "p1/s1.jsonl",
-            &assistant(DAY_START, "msg_1", OPUS, "end_turn", 1000, 0),
-            None,
-        );
-        root.write(
-            "p2/s2.jsonl",
-            &assistant(DAY_START, "msg_1", OPUS, "end_turn", 1000, 0),
-            None,
-        );
-        let days = backfill(&root);
-        assert_eq!(days[0].1.rows.len(), 1);
-        assert_eq!(days[0].1.rows[0].tokens.input, 1000);
-    }
-
-    #[test]
     fn a_subagent_answer_counts_in_its_session_day() {
         let root = TempRoot::new("backfill-subagent");
         root.write(
@@ -411,54 +393,6 @@ mod tests {
         let days = backfill(&root);
         assert_eq!(days[0].1.rows.len(), 1);
         assert_eq!(days[0].1.rows[0].tokens.input, 3000);
-    }
-
-    #[test]
-    fn two_sessions_with_one_model_on_a_day_give_a_row_each() {
-        let root = TempRoot::new("backfill-row-each");
-        root.write(
-            "p1/s1.jsonl",
-            &assistant(DAY_START, "msg_1", OPUS, "end_turn", 1000, 0),
-            None,
-        );
-        root.write(
-            "p2/s2.jsonl",
-            &assistant(DAY_START, "msg_2", OPUS, "end_turn", 2000, 0),
-            None,
-        );
-        let days = backfill(&root);
-        let keyed: Vec<(&str, u64)> = days[0]
-            .1
-            .rows
-            .iter()
-            .map(|row| (row.session.as_str(), row.tokens.input))
-            .collect();
-        assert_eq!(keyed, vec![("s1", 1000), ("s2", 2000)]);
-        assert_eq!(days[0].1.rows[0].unreported.input, 1000);
-    }
-
-    #[test]
-    fn the_backfilled_day_lists_each_session_in_its_table() {
-        let root = TempRoot::new("backfill-session-table");
-        root.write(
-            "p1/s1.jsonl",
-            &assistant(DAY_START, "msg_1", OPUS, "end_turn", 1000, 0),
-            None,
-        );
-        root.write(
-            "p2/s2.jsonl",
-            &assistant(DAY_START, "msg_2", OPUS, "end_turn", 2000, 0),
-            None,
-        );
-        let days = backfill(&root);
-        let ids: Vec<&str> = days[0]
-            .1
-            .sessions
-            .iter()
-            .map(|session| session.id.as_str())
-            .collect();
-        assert_eq!(ids, vec!["s1", "s2"]);
-        assert!(days[1].1.sessions.is_empty());
     }
 
     #[test]

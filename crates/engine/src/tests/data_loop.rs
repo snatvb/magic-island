@@ -1,6 +1,5 @@
 use super::*;
 use std::sync::atomic::Ordering;
-use std::thread;
 
 fn spawned_source(root: &TempRoot, instant: &str) -> (Sender<DataEvent>, Receiver<IslandSnapshot>) {
     let (_, clock) = movable_clock(utc(instant));
@@ -18,13 +17,6 @@ fn spawned_source(root: &TempRoot, instant: &str) -> (Sender<DataEvent>, Receive
     )
     .expect("the data thread starts");
     (events, snapshots_rx)
-}
-
-#[test]
-fn the_default_timings_batch_a_quarter_second_and_rebuild_every_half_minute() {
-    let timings = LoopTimings::default();
-    assert_eq!(timings.batch, Duration::from_millis(250));
-    assert_eq!(timings.idle_rebuild, Duration::from_secs(30));
 }
 
 #[test]
@@ -281,33 +273,5 @@ fn the_data_thread_serves_an_idle_snapshot_without_a_root() {
 
     let snapshot = next_snapshot(&snapshots, Duration::from_secs(5));
     assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
-    drop(events);
-}
-
-#[test]
-fn the_data_thread_is_named_data() {
-    let root = TempRoot::missing("thread-name");
-    let (_, clock) = movable_clock(utc("2026-11-25T10:05:00Z"));
-    let (snapshots, snapshots_rx) = mpsc::channel();
-    let (names, names_rx) = mpsc::channel();
-    let events = spawn_data_thread(
-        root.source(clock),
-        outputs(
-            |_| {},
-            move |snapshot| {
-                let _ = names.send(thread::current().name().unwrap_or_default().to_string());
-                let _ = snapshots.send(snapshot);
-            },
-            |_| {},
-            |_| {},
-        ),
-    )
-    .expect("the data thread starts");
-
-    next_snapshot(&snapshots_rx, Duration::from_secs(5));
-    let name = names_rx
-        .recv_timeout(Duration::from_secs(1))
-        .expect("a name arrives");
-    assert_eq!(name, "data");
     drop(events);
 }

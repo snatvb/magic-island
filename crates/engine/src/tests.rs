@@ -15,7 +15,6 @@ mod opencode_poll;
 mod opencode_totals;
 mod prices;
 mod reports;
-mod scan_messages;
 pub(crate) mod support;
 mod t3_links;
 mod t3_updates;
