@@ -169,14 +169,36 @@ fn winding(polygons: &[Vec<(f64, f64)>], point: (f64, f64)) -> i32 {
     total
 }
 
+fn row_crossings(polygons: &[Vec<(f64, f64)>], y: f64) -> Vec<(f64, i32)> {
+    let mut crossings = Vec::new();
+    for polygon in polygons {
+        for index in 0..polygon.len() {
+            let a = polygon[index];
+            let b = polygon[(index + 1) % polygon.len()];
+            if (a.1 <= y) != (b.1 <= y) {
+                let x = a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1);
+                let direction = if b.1 > a.1 { 1 } else { -1 };
+                crossings.push((x, direction));
+            }
+        }
+    }
+    crossings
+}
+
 fn filled_area(commands: &str) -> f64 {
     let traced = trace(commands);
     let step = 0.25;
     let mut count = 0usize;
-    for ix in 0..160 {
-        for iy in 0..160 {
-            let point = ((ix as f64 + 0.5) * step, (iy as f64 + 0.5) * step);
-            if winding(&traced.polygons, point) != 0 {
+    for iy in 0..160 {
+        let crossings = row_crossings(&traced.polygons, (iy as f64 + 0.5) * step);
+        for ix in 0..160 {
+            let x = (ix as f64 + 0.5) * step;
+            let winding: i32 = crossings
+                .iter()
+                .filter(|(edge_x, _)| *edge_x > x)
+                .map(|(_, direction)| direction)
+                .sum();
+            if winding != 0 {
                 count += 1;
             }
         }
