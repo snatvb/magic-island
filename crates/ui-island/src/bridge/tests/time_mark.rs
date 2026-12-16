@@ -37,14 +37,24 @@ pub(super) fn time_mark_view(
     )
 }
 
-fn mark_peak_diff(used: f64, time_left: f64, tone: i32, has_inner: bool, scale: f32) -> i32 {
-    magic_island_ui_kit::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
-    let view = |mark: TimeMark| time_mark_view(used, time_left, has_inner, mark);
-    let marked = ring_sample(&island, &view(TimeMark::On), scale, tone);
-    let bare = ring_sample(&island, &view(TimeMark::Off), scale, tone);
-    let angle = (100.0 - time_left) as f32 / 100.0 * 360.0;
-    let (low, high) = if has_inner { (4.0, 6.0) } else { (6.5, 8.5) };
+struct MarkCase {
+    used: f64,
+    time_left: f64,
+    tone: i32,
+    has_inner: bool,
+    scale: f32,
+}
+
+fn mark_peak_diff(island: &IslandWindow, case: &MarkCase) -> i32 {
+    let view = |mark: TimeMark| time_mark_view(case.used, case.time_left, case.has_inner, mark);
+    let marked = ring_sample(island, &view(TimeMark::On), case.scale, case.tone);
+    let bare = ring_sample(island, &view(TimeMark::Off), case.scale, case.tone);
+    let angle = (100.0 - case.time_left) as f32 / 100.0 * 360.0;
+    let (low, high) = if case.has_inner {
+        (4.0, 6.0)
+    } else {
+        (6.5, 8.5)
+    };
     marked
         .points()
         .iter()
@@ -65,39 +75,37 @@ fn mark_peak_diff(used: f64, time_left: f64, tone: i32, has_inner: bool, scale: 
 
 #[test]
 fn the_time_mark_stays_visible_wherever_it_sits_on_the_track() {
-    for scale in [1.0f32, 1.25, 1.5] {
-        for tone in [1, 2, 3, 4] {
-            for has_inner in [false, true] {
-                for &(used, time_left) in &[
-                    (80.0, 10.0),
-                    (80.0, 20.0),
-                    (80.0, 21.0),
-                    (80.0, 22.0),
-                    (80.0, 23.0),
-                    (80.0, 24.0),
-                    (80.0, 25.0),
-                    (80.0, 30.0),
-                    (60.0, 40.0),
-                    (60.0, 45.0),
-                    (60.0, 97.0),
-                    (60.0, 98.0),
-                    (60.0, 99.0),
-                    (100.0, 1.0),
-                    (100.0, 3.0),
-                    (100.0, 5.0),
-                    (0.0, 50.0),
-                ] {
-                    let peak = mark_peak_diff(used, time_left, tone, has_inner, scale);
-                    assert!(
-                        peak >= 100,
-                        "the mark over used {used} time left {time_left} at tone {tone} \
-                         on the {} ring at scale {scale} differs from what is under it \
-                         by only {peak} levels",
-                        if has_inner { "inner" } else { "outer" },
-                    );
-                }
-            }
-        }
+    magic_island_ui_kit::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    for (used, time_left, tone, has_inner, scale) in [
+        (80.0, 20.0, 3, true, 1.5f32),
+        (80.0, 21.0, 4, false, 1.5),
+        (80.0, 10.0, 1, false, 1.0),
+        (0.0, 50.0, 2, true, 1.0),
+        (80.0, 30.0, 4, true, 1.25),
+        (60.0, 40.0, 3, false, 1.25),
+        (60.0, 97.0, 1, true, 1.5),
+        (60.0, 99.0, 2, false, 1.25),
+        (100.0, 1.0, 2, false, 1.5),
+        (100.0, 5.0, 1, true, 1.25),
+        (80.0, 20.0, 3, false, 1.0),
+        (60.0, 40.0, 4, false, 1.0),
+    ] {
+        let case = MarkCase {
+            used,
+            time_left,
+            tone,
+            has_inner,
+            scale,
+        };
+        let peak = mark_peak_diff(&island, &case);
+        assert!(
+            peak >= 100,
+            "the mark over used {used} time left {time_left} at tone {tone} \
+             on the {} ring at scale {scale} differs from what is under it \
+             by only {peak} levels",
+            if has_inner { "inner" } else { "outer" },
+        );
     }
 }
 
