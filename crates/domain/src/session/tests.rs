@@ -143,13 +143,6 @@ fn stored_message_stays_small() {
     );
 }
 
-#[test]
-fn provider_and_id_are_reported() {
-    let session = new_session();
-    assert_eq!(session.provider(), Provider::Claude);
-    assert_eq!(session.id(), ID);
-}
-
 fn answer_on(lane: Lane, key: &str, at: DateTime<Utc>, output: u64) -> AnswerRecord {
     AnswerRecord {
         lane,

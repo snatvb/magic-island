@@ -221,29 +221,21 @@ mod tests {
     }
 
     #[test]
-    fn gap_of_exactly_five_or_minus_five_is_on_track() {
+    fn gap_edges_at_five_points() {
         let half = "2026-11-30T14:30:00+00:00";
-        assert_eq!(
-            pace(&five_hour(55.0, half), now()).verdict,
-            PaceVerdict::OnTrack
-        );
-        assert_eq!(
-            pace(&five_hour(45.0, half), now()).verdict,
-            PaceVerdict::OnTrack
-        );
-    }
-
-    #[test]
-    fn gap_just_past_five_leaves_on_track() {
-        let half = "2026-11-30T14:30:00+00:00";
-        assert_eq!(
-            pace(&five_hour(55.01, half), now()).verdict,
-            PaceVerdict::Ahead
-        );
-        assert_eq!(
-            pace(&five_hour(44.99, half), now()).verdict,
-            PaceVerdict::Under
-        );
+        let rows = [
+            (55.0, PaceVerdict::OnTrack),
+            (45.0, PaceVerdict::OnTrack),
+            (55.01, PaceVerdict::Ahead),
+            (44.99, PaceVerdict::Under),
+        ];
+        for (used_percent, verdict) in rows {
+            assert_eq!(
+                pace(&five_hour(used_percent, half), now()).verdict,
+                verdict,
+                "used {used_percent}%"
+            );
+        }
     }
 
     #[test]
@@ -313,11 +305,6 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_window_is_thirty_minutes() {
-        assert_eq!(KEEP_LAST_GOOD, TimeDelta::minutes(30));
-    }
-
-    #[test]
     fn an_empty_cache_has_nothing_to_show() {
         assert_eq!(
             LimitsCache::default().current(cache_at()),
@@ -326,38 +313,29 @@ mod tests {
     }
 
     #[test]
-    fn the_answer_is_held_from_the_moment_it_arrives() {
-        let mut cache = LimitsCache::default();
-        cache.record_success(cache_at(), vec![cache_window(60.0)]);
-        assert_eq!(cache.current(cache_at()), vec![cache_window(60.0)]);
-    }
-
-    #[test]
-    fn the_answer_is_held_until_the_last_second() {
-        let mut cache = LimitsCache::default();
-        cache.record_success(cache_at(), vec![cache_window(60.0)]);
-        let last_second = cache_at() + TimeDelta::minutes(29) + TimeDelta::seconds(59);
-        assert_eq!(cache.current(last_second), vec![cache_window(60.0)]);
-    }
-
-    #[test]
-    fn the_answer_is_dropped_at_thirty_minutes() {
-        let mut cache = LimitsCache::default();
-        cache.record_success(cache_at(), vec![cache_window(60.0)]);
-        assert_eq!(
-            cache.current(cache_at() + TimeDelta::minutes(30)),
-            Vec::<LimitWindow>::new()
-        );
-    }
-
-    #[test]
-    fn a_clock_behind_the_answer_keeps_it() {
-        let mut cache = LimitsCache::default();
-        cache.record_success(cache_at(), vec![cache_window(60.0)]);
-        assert_eq!(
-            cache.current(cache_at() - TimeDelta::minutes(1)),
-            vec![cache_window(60.0)]
-        );
+    fn the_answer_is_kept_for_thirty_minutes_from_its_arrival() {
+        let rows = [
+            (TimeDelta::zero(), true),
+            (TimeDelta::minutes(29) + TimeDelta::seconds(59), true),
+            (TimeDelta::minutes(30), false),
+            (TimeDelta::minutes(-1), true),
+            (TimeDelta::minutes(-31), true),
+        ];
+        for (offset, kept) in rows {
+            let mut cache = LimitsCache::default();
+            cache.record_success(cache_at(), vec![cache_window(60.0)]);
+            let want = if kept {
+                vec![cache_window(60.0)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                cache.current(cache_at() + offset),
+                want,
+                "offset {}s",
+                offset.num_seconds()
+            );
+        }
     }
 
     #[test]
@@ -382,16 +360,6 @@ mod tests {
         assert_eq!(
             cache.current(cache_at() + TimeDelta::minutes(50)),
             vec![cache_window(70.0)]
-        );
-    }
-
-    #[test]
-    fn a_clock_far_behind_the_answer_keeps_it() {
-        let mut cache = LimitsCache::default();
-        cache.record_success(cache_at(), vec![cache_window(60.0)]);
-        assert_eq!(
-            cache.current(cache_at() - TimeDelta::minutes(31)),
-            vec![cache_window(60.0)]
         );
     }
 }
