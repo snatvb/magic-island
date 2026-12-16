@@ -216,151 +216,134 @@ fn outside_wish_on_collapsed_is_settled() {
 }
 
 #[test]
-fn inside_at_top_left_corner() {
-    assert!(pointer_inside(
-        (100, 8),
-        collapsed(23.0, 0.0, 146.0, 36.0),
-        1.0,
-        (123, 8)
-    ));
-}
-
-#[test]
-fn inside_at_last_pixel_before_edges() {
-    assert!(pointer_inside(
-        (100, 8),
-        collapsed(23.0, 0.0, 146.0, 36.0),
-        1.0,
-        (268, 43)
-    ));
-}
-
-#[test]
-fn outside_at_right_edge() {
-    assert!(!pointer_inside(
-        (100, 8),
-        collapsed(23.0, 0.0, 146.0, 36.0),
-        1.0,
-        (269, 8)
-    ));
-}
-
-#[test]
-fn outside_before_left_edge() {
-    assert!(!pointer_inside(
-        (100, 8),
-        collapsed(23.0, 0.0, 146.0, 36.0),
-        1.0,
-        (122, 8)
-    ));
-}
-
-#[test]
-fn outside_at_bottom_edge() {
-    assert!(!pointer_inside(
-        (100, 8),
-        collapsed(23.0, 0.0, 146.0, 36.0),
-        1.0,
-        (123, 44)
-    ));
-}
-
-#[test]
-fn outside_above_top_edge() {
-    assert!(!pointer_inside(
-        (100, 8),
-        collapsed(23.0, 0.0, 146.0, 36.0),
-        1.0,
-        (123, 7)
-    ));
-}
-
-#[test]
-fn inside_scaled_at_top_left() {
-    assert!(pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 100.0, 36.0),
-        1.5,
-        (15, 0)
-    ));
-}
-
-#[test]
-fn outside_scaled_before_left_edge() {
-    assert!(!pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 100.0, 36.0),
-        1.5,
-        (14, 0)
-    ));
-}
-
-#[test]
-fn inside_scaled_at_last_pixel() {
-    assert!(pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 100.0, 36.0),
-        1.5,
-        (164, 53)
-    ));
-}
-
-#[test]
-fn outside_scaled_at_right_edge() {
-    assert!(!pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 100.0, 36.0),
-        1.5,
-        (165, 0)
-    ));
-}
-
-#[test]
-fn outside_scaled_at_bottom_edge() {
-    assert!(!pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 100.0, 36.0),
-        1.5,
-        (15, 54)
-    ));
-}
-
-#[test]
-fn inside_on_monitor_left_of_primary() {
-    assert!(pointer_inside(
-        (-1920, 8),
-        collapsed(0.0, 0.0, 146.0, 36.0),
-        1.0,
-        (-1920, 8)
-    ));
-}
-
-#[test]
-fn outside_left_of_monitor_on_secondary_monitor() {
-    assert!(!pointer_inside(
-        (-1920, 8),
-        collapsed(0.0, 0.0, 146.0, 36.0),
-        1.0,
-        (-1921, 8)
-    ));
-}
-
-#[test]
-fn zero_width_collapsed_rect_contains_nothing() {
-    assert!(!pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 0.0, 36.0),
-        1.0,
-        (10, 0)
-    ));
-}
-
-#[test]
-fn zero_height_collapsed_rect_contains_nothing() {
-    assert!(!pointer_inside(
-        (0, 0),
-        collapsed(10.0, 0.0, 100.0, 0.0),
-        1.0,
-        (10, 0)
-    ));
+fn pointer_inside_matches_its_cases() {
+    let cases = [
+        (
+            "inside at top left corner",
+            (100, 8),
+            collapsed(23.0, 0.0, 146.0, 36.0),
+            1.0,
+            (123, 8),
+            true,
+        ),
+        (
+            "inside at last pixel before edges",
+            (100, 8),
+            collapsed(23.0, 0.0, 146.0, 36.0),
+            1.0,
+            (268, 43),
+            true,
+        ),
+        (
+            "outside at right edge",
+            (100, 8),
+            collapsed(23.0, 0.0, 146.0, 36.0),
+            1.0,
+            (269, 8),
+            false,
+        ),
+        (
+            "outside before left edge",
+            (100, 8),
+            collapsed(23.0, 0.0, 146.0, 36.0),
+            1.0,
+            (122, 8),
+            false,
+        ),
+        (
+            "outside at bottom edge",
+            (100, 8),
+            collapsed(23.0, 0.0, 146.0, 36.0),
+            1.0,
+            (123, 44),
+            false,
+        ),
+        (
+            "outside above top edge",
+            (100, 8),
+            collapsed(23.0, 0.0, 146.0, 36.0),
+            1.0,
+            (123, 7),
+            false,
+        ),
+        (
+            "inside scaled at top left",
+            (0, 0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
+            1.5,
+            (15, 0),
+            true,
+        ),
+        (
+            "outside scaled before left edge",
+            (0, 0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
+            1.5,
+            (14, 0),
+            false,
+        ),
+        (
+            "inside scaled at last pixel",
+            (0, 0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
+            1.5,
+            (164, 53),
+            true,
+        ),
+        (
+            "outside scaled at right edge",
+            (0, 0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
+            1.5,
+            (165, 0),
+            false,
+        ),
+        (
+            "outside scaled at bottom edge",
+            (0, 0),
+            collapsed(10.0, 0.0, 100.0, 36.0),
+            1.5,
+            (15, 54),
+            false,
+        ),
+        (
+            "inside on monitor left of primary",
+            (-1920, 8),
+            collapsed(0.0, 0.0, 146.0, 36.0),
+            1.0,
+            (-1920, 8),
+            true,
+        ),
+        (
+            "outside left of monitor on secondary",
+            (-1920, 8),
+            collapsed(0.0, 0.0, 146.0, 36.0),
+            1.0,
+            (-1921, 8),
+            false,
+        ),
+        (
+            "zero width rect contains nothing",
+            (0, 0),
+            collapsed(10.0, 0.0, 0.0, 36.0),
+            1.0,
+            (10, 0),
+            false,
+        ),
+        (
+            "zero height rect contains nothing",
+            (0, 0),
+            collapsed(10.0, 0.0, 100.0, 0.0),
+            1.0,
+            (10, 0),
+            false,
+        ),
+    ];
+    for (name, window_origin, rect, scale, cursor, inside) in cases {
+        assert_eq!(
+            pointer_inside(window_origin, rect, scale, cursor),
+            inside,
+            "{name}"
+        );
+    }
 }
