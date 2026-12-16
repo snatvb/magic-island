@@ -164,18 +164,14 @@ fn island_window_segment_x(window: &AppWindow, index: f32) -> f32 {
 
 fn period_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = period_segment_x(window, 2.0);
-    for step in 0..400 {
-        let y = 80.0 + step as f32 * 2.0;
+    find_row_y(80.0, 880.0, |y| {
         click(window, x, y);
         if panel.settings.borrow().share_rings != ShareRings::Money {
             state(window)
                 .invoke_choice_changed("share_rings".into(), ShareRings::Money.index() as i32);
         }
-        if panel.settings.borrow().share_period == SharePeriod::Month {
-            return Some(y);
-        }
-    }
-    None
+        panel.settings.borrow().share_period == SharePeriod::Month
+    })
 }
 
 #[test]
@@ -250,18 +246,14 @@ fn a_click_on_the_dimmed_period_control_changes_nothing() {
 
 fn outer_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = outer_segment_x(window, 1.0);
-    for step in 0..200 {
-        let y = 40.0 + step as f32 * 2.0;
+    find_row_y(40.0, 440.0, |y| {
         click(window, x, y);
         if panel.settings.borrow().limit_ring != LimitRingMode::Both {
             state(window)
                 .invoke_choice_changed("limit_ring".into(), LimitRingMode::Both.index() as i32);
         }
-        if panel.settings.borrow().outer_ring == OuterRing::Week {
-            return Some(y);
-        }
-    }
-    None
+        panel.settings.borrow().outer_ring == OuterRing::Week
+    })
 }
 
 #[test]
@@ -290,16 +282,7 @@ fn a_click_on_the_dimmed_outer_ring_control_changes_nothing() {
 }
 
 fn island_window_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
-    let x = island_window_segment_x(window, 5.0);
-    for step in 0..300 {
-        let y = 40.0 + step as f32 * 2.0;
-        click(window, x, y);
-        keep_island_window_live(window, panel);
-        if panel.speed.choices().get(&ISLAND_SPEED_WINDOW) == SpeedWindow::M5 {
-            return Some(y);
-        }
-    }
-    None
+    island_window_row_y_at(window, panel, island_window_segment_x(window, 5.0))
 }
 
 fn keep_island_window_live(window: &AppWindow, panel: &SettingsPanel) {
@@ -315,15 +298,11 @@ fn keep_island_window_live(window: &AppWindow, panel: &SettingsPanel) {
 }
 
 fn island_window_row_y_at(window: &AppWindow, panel: &SettingsPanel, x: f32) -> Option<f32> {
-    for step in 0..300 {
-        let y = 40.0 + step as f32 * 2.0;
+    find_row_y(40.0, 640.0, |y| {
         click(window, x, y);
         keep_island_window_live(window, panel);
-        if panel.speed.choices().get(&ISLAND_SPEED_WINDOW) == SpeedWindow::M5 {
-            return Some(y);
-        }
-    }
-    None
+        panel.speed.choices().get(&ISLAND_SPEED_WINDOW) == SpeedWindow::M5
+    })
 }
 
 fn window_options(list: slint::ModelRc<slint::SharedString>) -> Vec<String> {

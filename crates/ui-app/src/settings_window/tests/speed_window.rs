@@ -286,19 +286,18 @@ fn the_island_speed_control_is_dim_and_inert_while_the_speed_is_off() {
 
 fn speed_mode_row_y(window: &AppWindow, panel: &SettingsPanel) -> Option<f32> {
     let x = speed_mode_segment_x(window, 1.0);
-    for step in 0..240 {
-        let y = 40.0 + step as f32 * 2.0;
+    find_row_y(40.0, 520.0, |y| {
         click(window, x, y);
         if !panel.settings.borrow().show_speed {
             state(window).invoke_show_speed_changed(1);
         }
-        if panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined {
+        let combined = panel.settings.borrow().island_speed_mode == IslandSpeedMode::Combined;
+        if combined {
             state(window).invoke_choice_changed(
                 "island_speed_mode".into(),
                 IslandSpeedMode::Throughput.index() as i32,
             );
-            return Some(y);
         }
-    }
-    None
+        combined
+    })
 }

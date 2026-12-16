@@ -286,6 +286,16 @@ fn segment_x(x: f32, width: f32, segments: f32, index: f32) -> f32 {
     x + width * (index + 0.5) / segments
 }
 
+const CONTROL_ROW_PX: f32 = 32.0;
+const ROW_PROBE_STEP_PX: f32 = CONTROL_ROW_PX / 4.0;
+
+fn find_row_y(from: f32, to: f32, mut clicking_reaches: impl FnMut(f32) -> bool) -> Option<f32> {
+    let steps = ((to - from) / ROW_PROBE_STEP_PX) as usize;
+    (0..steps)
+        .map(|step| from + step as f32 * ROW_PROBE_STEP_PX)
+        .find(|&y| clicking_reaches(y))
+}
+
 fn speed_mode_segment_x(window: &AppWindow, index: f32) -> f32 {
     segment_x(
         window.get_speed_mode_control_x(),
