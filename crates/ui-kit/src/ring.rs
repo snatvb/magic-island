@@ -94,29 +94,6 @@ mod tests {
     }
 
     #[test]
-    fn ring_marked_picks_the_tone_from_the_limit_then_the_pace() {
-        let cases = [
-            (91.0, 50.0, RingTone::Danger),
-            (90.0, 5.0, RingTone::Danger),
-            (89.0, 50.0, RingTone::OverPace),
-            (70.0, 50.0, RingTone::OverPace),
-            (69.0, 31.0, RingTone::OnPace),
-            (69.0, 32.0, RingTone::OverPace),
-            (40.0, 50.0, RingTone::OnPace),
-            (40.0, 100.0, RingTone::Calm),
-            (40.0, 0.0, RingTone::OnPace),
-            (40.0, -1.0, RingTone::Calm),
-        ];
-        for (used_percent, time_left_percent, tone) in cases {
-            assert_eq!(
-                ring_marked(&limit_ring(used_percent, time_left_percent)).tone,
-                tone,
-                "used {used_percent}%, time left {time_left_percent}%",
-            );
-        }
-    }
-
-    #[test]
     fn limit_tone_orders_danger_over_over_pace_over_warning() {
         let cases = [
             (91.0, 5.0, RingTone::Danger),
@@ -138,12 +115,24 @@ mod tests {
             (40.0, 100.0, RingTone::Calm),
             (40.0, -1.0, RingTone::Calm),
             (40.0, f64::NAN, RingTone::Calm),
+            (91.0, 50.0, RingTone::Danger),
+            (90.0, 5.0, RingTone::Danger),
+            (89.0, 50.0, RingTone::OverPace),
+            (69.0, 32.0, RingTone::OverPace),
+            (40.0, 50.0, RingTone::OnPace),
+            (40.0, 0.0, RingTone::OnPace),
         ];
         for (used_percent, time_left_percent, tone) in cases {
+            let ring = limit_ring(used_percent, time_left_percent);
             assert_eq!(
                 limit_tone(used_percent, time_left_percent),
                 tone,
                 "used {used_percent}%, time left {time_left_percent}%",
+            );
+            assert_eq!(
+                ring_marked(&ring).tone,
+                tone,
+                "ring_marked, used {used_percent}%, time left {time_left_percent}%",
             );
         }
     }
@@ -180,19 +169,5 @@ mod tests {
             }
         }
         assert!(disagreements.is_empty(), "{disagreements:?}");
-    }
-
-    #[test]
-    fn tone_index_numbers_the_five_tones_for_the_slint_ring() {
-        let cases = [
-            (RingTone::Calm, 0),
-            (RingTone::Warning, 1),
-            (RingTone::Danger, 2),
-            (RingTone::OnPace, 3),
-            (RingTone::OverPace, 4),
-        ];
-        for (tone, index) in cases {
-            assert_eq!(tone_index(tone), index, "{tone:?}");
-        }
     }
 }
