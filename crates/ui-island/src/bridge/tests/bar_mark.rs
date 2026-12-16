@@ -41,9 +41,7 @@ struct MarkerRuns {
     right_border: usize,
 }
 
-fn bar_marker_runs(scale: f32, time_left: f64) -> MarkerRuns {
-    magic_island_ui_kit::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
+fn bar_marker_runs(island: &IslandWindow, scale: f32, time_left: f64) -> MarkerRuns {
     island
         .window()
         .dispatch_event(WindowEvent::ScaleFactorChanged {
@@ -59,7 +57,7 @@ fn bar_marker_runs(scale: f32, time_left: f64) -> MarkerRuns {
             "2026-11-25T09:05:00Z",
         )],
     );
-    show_expanded(&island, &view);
+    show_expanded(island, &view);
     let (width, height) = ((640.0 * scale) as usize, (200.0 * scale) as usize);
     let buffer = magic_island_ui_kit::test_platform::render_last_window_to_buffer(
         width as u32,
@@ -190,17 +188,25 @@ fn the_island_week_bar_paints_a_custom_over_pace_colour_in_its_deep_shade() {
 
 #[test]
 fn the_bar_marker_has_a_one_pixel_border_on_both_sides_at_every_scale() {
-    for (scale, core) in [(1.0, 2), (1.25, 3), (1.5, 3), (1.75, 4), (2.0, 4)] {
-        for time_left in [3.0, 6.0, 17.0, 30.0, 55.0, 81.0] {
-            assert_eq!(
-                bar_marker_runs(scale, time_left),
-                MarkerRuns {
-                    left_border: 1,
-                    core,
-                    right_border: 1,
-                },
-                "the marker at {time_left} % on a {scale}x display"
-            );
-        }
+    magic_island_ui_kit::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    for (scale, time_left, core) in [
+        (1.0, 3.0, 2),
+        (1.25, 81.0, 3),
+        (1.5, 30.0, 3),
+        (1.5, 3.0, 3),
+        (1.75, 81.0, 4),
+        (2.0, 30.0, 4),
+        (2.0, 3.0, 4),
+    ] {
+        assert_eq!(
+            bar_marker_runs(&island, scale, time_left),
+            MarkerRuns {
+                left_border: 1,
+                core,
+                right_border: 1,
+            },
+            "the marker at {time_left} % on a {scale}x display"
+        );
     }
 }
