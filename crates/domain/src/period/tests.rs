@@ -85,6 +85,34 @@ fn the_windows_follow_local_midnights_and_the_local_hour_floor() {
             "2026-11-04T21:00:00Z",
             "2026-12-04T21:00:00Z",
         ),
+        (
+            Period::Today,
+            0,
+            "2026-12-02T12:00:00Z",
+            "2026-12-02T00:00:00Z",
+            "2026-12-03T00:00:00Z",
+        ),
+        (
+            Period::Today,
+            3,
+            "2026-12-01T08:00:00Z",
+            "2026-11-30T21:00:00Z",
+            "2026-12-01T21:00:00Z",
+        ),
+        (
+            Period::Days7,
+            0,
+            "2026-12-02T12:00:00Z",
+            "2026-11-26T00:00:00Z",
+            "2026-12-03T00:00:00Z",
+        ),
+        (
+            Period::Days7,
+            0,
+            "2026-12-06T12:00:00Z",
+            "2026-11-30T00:00:00Z",
+            "2026-12-07T00:00:00Z",
+        ),
     ];
     for (period, hours, now, start, end) in cases {
         let window = period.window(utc(now), &offset(hours));
@@ -125,13 +153,23 @@ fn a_dst_change_keeps_the_24_hour_window_on_the_local_hour_grid() {
 }
 
 #[test]
-fn memory_floor_is_the_start_of_the_seven_day_window() {
-    let now = utc("2026-12-04T10:30:00Z");
-    assert_eq!(memory_floor(now, &offset(0)), utc("2026-11-28T00:00:00Z"));
-    assert_eq!(
-        memory_floor(now, &offset(3)),
-        Period::Days7.window(now, &offset(3)).start
-    );
+fn memory_floor_is_local_midnight_six_days_back() {
+    let cases = [
+        ("2026-12-04T10:30:00Z", 0, "2026-11-28T00:00:00Z"),
+        ("2026-12-04T10:30:00Z", 3, "2026-11-27T21:00:00Z"),
+        ("2026-11-25T06:20:00Z", 0, "2026-11-19T00:00:00Z"),
+        ("2026-11-23T00:00:00Z", 0, "2026-11-17T00:00:00Z"),
+        ("2026-11-29T23:59:59Z", 0, "2026-11-23T00:00:00Z"),
+        ("2026-11-22T22:00:00Z", 3, "2026-11-16T21:00:00Z"),
+        ("2026-11-23T03:00:00Z", -5, "2026-11-16T05:00:00Z"),
+    ];
+    for (now, hours, floor) in cases {
+        assert_eq!(
+            memory_floor(utc(now), &offset(hours)),
+            utc(floor),
+            "{now} in UTC{hours:+}"
+        );
+    }
 }
 
 fn naive(year: i32, month: u32, day: u32) -> NaiveDate {

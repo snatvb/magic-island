@@ -3,7 +3,6 @@ use crate::fixtures::{
     push_subagent, random_prices, running, snapshot, tz, usage, utc, within,
 };
 use crate::*;
-use magic_island_domain::period::memory_floor;
 use magic_island_domain::session::script::reported_events;
 use magic_island_domain::session::script::{Script, Step};
 use magic_island_domain::session::{AnswerRecord, Lane};
@@ -116,108 +115,15 @@ fn unpriced_models_union_over_the_last_seven_days() {
 }
 
 #[test]
-fn activity_exactly_at_local_midnight_is_today() {
-    let edge = finished("edge", OPUS, utc("2026-12-02T00:00:00Z"), 3);
-    let snapshot = snapshot(&[edge], &[], "2026-12-02T12:00:00Z", 0);
+fn a_message_inside_today_and_one_before_it_land_in_today_and_week() {
+    let today_in_zone = finished("today", OPUS, utc("2026-11-30T22:30:00Z"), 2);
+    let yesterday = finished("yesterday", OPUS, utc("2026-11-30T10:00:00Z"), 4);
+    let snapshot = snapshot(&[today_in_zone, yesterday], &[], "2026-12-01T08:00:00Z", 3);
     assert_eq!(snapshot.rows.len(), 1);
-    assert!(within(snapshot.today_usd, 3.0));
-}
-
-#[test]
-fn activity_at_yesterday_2359_is_not_today() {
-    let edge = finished("edge", OPUS, utc("2026-12-01T23:59:00Z"), 5);
-    let snapshot = snapshot(&[edge], &[], "2026-12-02T12:00:00Z", 0);
-    assert!(snapshot.rows.is_empty());
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(0.0) });
-    assert!(within(snapshot.week_usd, 5.0));
-}
-
-#[test]
-fn the_local_timezone_moves_the_day_boundary() {
-    let early = finished("early", OPUS, utc("2026-11-30T22:30:00Z"), 2);
-    let snapshot = snapshot(&[early], &[], "2026-12-01T08:00:00Z", 3);
-    assert_eq!(snapshot.rows.len(), 1);
+    assert_eq!(snapshot.rows[0].id, "today");
     assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(2.0) });
-}
-
-#[test]
-fn today_is_the_local_date_when_utc_is_still_yesterday() {
-    let early = finished("early", OPUS, utc("2026-11-30T21:30:00Z"), 2);
-    let snapshot = snapshot(&[early], &[], "2026-11-30T22:30:00Z", 3);
-    assert_eq!(snapshot.rows.len(), 1);
-    assert_eq!(snapshot.collapsed, Collapsed::Idle { usd: Some(2.0) });
-}
-
-#[test]
-fn a_sunday_message_stays_in_the_seven_days_on_a_monday() {
-    let sun = finished("sun", OPUS, utc("2026-11-29T23:00:00Z"), 3);
-    let snapshot = snapshot(&[sun], &[], "2026-11-30T10:00:00Z", 0);
-    assert!(within(snapshot.week_usd, 3.0), "{:?}", snapshot.week_usd);
-    assert!(snapshot.rows.is_empty());
-}
-
-#[test]
-fn the_seven_day_window_opens_at_local_midnight_six_days_back() {
-    let one_second_early = finished("early", OPUS, utc("2026-11-25T23:59:59Z"), 2);
-    let at_start = finished("start", OPUS, utc("2026-11-26T00:00:00Z"), 4);
-    let snapshot = snapshot(
-        &[one_second_early, at_start],
-        &[],
-        "2026-12-02T12:00:00Z",
-        0,
-    );
-    assert!(within(snapshot.week_usd, 4.0), "{:?}", snapshot.week_usd);
-}
-
-#[test]
-fn a_monday_midnight_message_is_in_the_week() {
-    let mon = finished("mon", OPUS, utc("2026-11-30T00:00:00Z"), 4);
-    let snapshot = snapshot(&[mon], &[], "2026-12-06T12:00:00Z", 0);
-    assert!(within(snapshot.week_usd, 4.0), "{:?}", snapshot.week_usd);
-}
-
-#[test]
-fn memory_floor_is_local_midnight_six_days_back() {
-    let cases = [
-        ("2026-11-25T06:20:00Z", 0, "2026-11-19T00:00:00Z"),
-        ("2026-11-23T00:00:00Z", 0, "2026-11-17T00:00:00Z"),
-        ("2026-11-29T23:59:59Z", 0, "2026-11-23T00:00:00Z"),
-        ("2026-11-22T22:00:00Z", 3, "2026-11-16T21:00:00Z"),
-        ("2026-11-23T03:00:00Z", -5, "2026-11-16T05:00:00Z"),
-    ];
-    for (now, hours, floor) in cases {
-        assert_eq!(
-            memory_floor(utc(now), &tz(hours)),
-            utc(floor),
-            "{now} in UTC{hours:+}"
-        );
-    }
-}
-
-#[test]
-fn a_message_exactly_at_the_seven_day_and_day_start_is_counted() {
-    let at_week_start = finished("cl", OPUS, utc("2026-11-26T00:00:00Z"), 2);
-    let at_day_start = finished("cl2", OPUS, utc("2026-12-02T00:00:00Z"), 1);
-    let snapshot = build_snapshot(
-        &[at_week_start, at_day_start],
-        SnapshotInput {
-            links: &[],
-            prices: &random_prices(),
-            limits: SnapshotLimits::default(),
-            now: utc("2026-12-02T12:00:00Z"),
-            tz: &tz(0),
-            windows: SpeedWindows::default(),
-            period: Period::default(),
-            ledger: None,
-            memory: Memory::empty(),
-            cache_reads: CacheReads::default(),
-        },
-    );
-    assert!(
-        (snapshot.week_usd - 3.0).abs() < 1e-9,
-        "{}",
-        snapshot.week_usd
-    );
+    assert!(within(snapshot.today_usd, 2.0), "{}", snapshot.today_usd);
+    assert!(within(snapshot.week_usd, 6.0), "{}", snapshot.week_usd);
     assert_shares_well_formed(&snapshot.week_models, snapshot.week_usd, "week");
     assert_shares_well_formed(&snapshot.today_models, snapshot.today_usd, "today");
 }
