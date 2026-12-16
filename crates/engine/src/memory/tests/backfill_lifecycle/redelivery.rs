@@ -37,8 +37,21 @@ impl AgentSpec for GatedHistory {
     }
 }
 
-#[derive(Clone)]
-struct StalledHistory;
+struct StalledHistory {
+    gate: Mutex<mpsc::Receiver<()>>,
+}
+
+impl StalledHistory {
+    fn new() -> (StalledHistory, mpsc::Sender<()>) {
+        let (release, gate) = mpsc::channel();
+        (
+            StalledHistory {
+                gate: Mutex::new(gate),
+            },
+            release,
+        )
+    }
+}
 
 impl AgentSpec for StalledHistory {
     fn provider(&self) -> Provider {
@@ -46,7 +59,11 @@ impl AgentSpec for StalledHistory {
     }
 
     fn history(&self, _request: HistoryRequest) -> Result<History, AgentError> {
-        std::thread::sleep(Duration::from_secs(1));
+        let _ = self
+            .gate
+            .lock()
+            .expect("the gate lock")
+            .recv_timeout(GATE_LIMIT);
         Err(AgentError::new("history stalled"))
     }
 
@@ -157,8 +174,9 @@ fn a_period_switch_before_the_backfill_lands_redelivers_the_new_period() {
 fn a_backfill_end_that_stores_no_day_redelivers_the_report_that_moved_on() {
     let now = utc("2026-12-02T12:00:00Z");
     let (seconds, clock) = movable_clock(now);
+    let (stalled, release) = StalledHistory::new();
     let source = DataSource::new(PriceTable::embedded(), clock, Utc)
-        .with_agent(Arc::new(StalledHistory))
+        .with_agent(Arc::new(stalled))
         .with_ledger(LedgerConfig {
             path: None,
             ledger: preseeded_ledger(now, &[far_day()]),
@@ -178,6 +196,9 @@ fn a_backfill_end_that_stores_no_day_redelivers_the_report_that_moved_on() {
         "the missing day makes the report incomplete"
     );
     seconds.store((now + TimeDelta::days(1)).timestamp(), Ordering::SeqCst);
+    release
+        .send(())
+        .expect("the stalled backfill waits for the release");
     let second = time.keep_pace_until_received(&reports_rx, BACKFILL_POLL);
     assert!(!second.complete);
     assert_ne!(second, first);
