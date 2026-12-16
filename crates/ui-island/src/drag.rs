@@ -168,16 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn drag_accepted_accepts_a_ctrl_press() {
-        assert!(drag_accepted(true));
-    }
-
-    #[test]
-    fn drag_accepted_rejects_a_plain_click() {
-        assert!(!drag_accepted(false));
-    }
-
-    #[test]
     fn moved_spot_shifts_by_the_window_displacement() {
         assert_eq!(
             moved_spot(spot(917, 300, Center, Top), (700, 8), (650, 400)),

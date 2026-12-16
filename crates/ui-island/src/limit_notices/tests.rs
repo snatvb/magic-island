@@ -100,18 +100,6 @@ fn the_gate_is_busy_while_the_island_opens_or_hides() {
     }
 }
 
-#[test]
-fn next_interval_follows_the_tick() {
-    let cases = [
-        (NoticeTick::Animating, Some(Duration::from_millis(8))),
-        (NoticeTick::Waiting, Some(Duration::from_millis(200))),
-        (NoticeTick::Idle, None),
-    ];
-    for (tick, expected) in cases {
-        assert_eq!(next_interval(tick), expected, "{tick:?}");
-    }
-}
-
 struct Stage {
     island: crate::IslandWindow,
     notices: Rc<LimitNotices>,

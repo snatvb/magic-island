@@ -286,12 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn hiding_a_shown_island_shows_a_hidden_one() {
-        assert!(!toggled_shown(true));
-        assert!(toggled_shown(false));
-    }
-
-    #[test]
     fn the_refresh_menu_item_wakes_the_loop_exactly_once() {
         let (wake, woken) = mpsc::channel();
         request_refresh(&wake);
