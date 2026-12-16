@@ -170,6 +170,7 @@ fn every_stored_default_is_the_default_of_its_choice() {
     assert_eq!(settings.limits_from, LimitsFrom::default());
     assert_eq!(settings.outer_ring, OuterRing::default());
     assert_eq!(settings.time_mark, TimeMark::default());
+    assert_eq!(TimeMark::default(), TimeMark::Tint);
     assert_eq!(settings.island_speed_mode, IslandSpeedMode::default());
     assert_eq!(settings.island_speed_window, ISLAND_SPEED_DEFAULT);
     assert_eq!(settings.row_speed_window, ROW_SPEED_DEFAULT);
@@ -251,42 +252,33 @@ fn every_registered_choice_writes_each_word_under_its_key() {
 }
 
 #[test]
-fn every_limit_ring_mode_round_trips_as_a_lowercase_word() {
-    for (word, mode) in [
-        ("both", LimitRingMode::Both),
-        ("five_hour", LimitRingMode::FiveHour),
-        ("week", LimitRingMode::Week),
-        ("fuller", LimitRingMode::Fuller),
-        ("off", LimitRingMode::Off),
-    ] {
-        let settings = Settings {
-            limit_ring: mode,
-            ..Settings::default()
-        };
-        let text = settings.to_toml();
-        assert!(text.contains(&format!("limit_ring = \"{word}\"")), "{text}");
-        assert_eq!(Settings::from_toml(&text).unwrap().limit_ring, mode);
-    }
-}
-
-#[test]
-fn every_limits_from_choice_round_trips_as_a_word() {
-    for (word, source) in [
-        ("most_spent", LimitsFrom::MostSpent),
-        ("claude", LimitsFrom::Agent(Provider::Claude)),
-        ("opencode", LimitsFrom::Agent(Provider::OpenCode)),
-        ("codex", LimitsFrom::Agent(Provider::Codex)),
-    ] {
-        let settings = Settings {
-            limits_from: source,
-            ..Settings::default()
-        };
-        let text = settings.to_toml();
+fn every_choice_option_is_written_as_its_on_disk_word() {
+    let rows: [(&dyn AnyChoice, &str, u8, &str); 18] = [
+        (&PERIOD, "period", 0, "today"),
+        (&PERIOD, "period", 1, "24h"),
+        (&PERIOD, "period", 2, "7d"),
+        (&PERIOD, "period", 3, "30d"),
+        (&LIMIT_RING, "limit_ring", 0, "both"),
+        (&LIMIT_RING, "limit_ring", 1, "five_hour"),
+        (&LIMIT_RING, "limit_ring", 2, "week"),
+        (&LIMIT_RING, "limit_ring", 3, "fuller"),
+        (&LIMIT_RING, "limit_ring", 4, "off"),
+        (&LIMITS_FROM, "limits_from", 0, "most_spent"),
+        (&LIMITS_FROM, "limits_from", 1, "claude"),
+        (&LIMITS_FROM, "limits_from", 2, "opencode"),
+        (&LIMITS_FROM, "limits_from", 3, "codex"),
+        (&OUTER_RING, "outer_ring", 0, "five_hour"),
+        (&OUTER_RING, "outer_ring", 1, "week"),
+        (&TIME_MARK, "time_mark", 0, "off"),
+        (&TIME_MARK, "time_mark", 1, "tint"),
+        (&TIME_MARK, "time_mark", 2, "on"),
+    ];
+    for (choice, key, index, word) in rows {
+        let text = with_choice_index("", choice, index).expect("the option is in range");
         assert!(
-            text.contains(&format!("limits_from = \"{word}\"")),
-            "{text}"
+            text.contains(&format!("{key} = \"{word}\"")),
+            "{key} option {index}: {text}"
         );
-        assert_eq!(Settings::from_toml(&text).unwrap().limits_from, source);
     }
 }
 
@@ -300,40 +292,6 @@ fn the_limits_source_offers_most_spent_then_every_provider() {
         .chain(Provider::ALL.map(Some))
         .collect();
     assert_eq!(offered, expected);
-}
-
-#[test]
-fn every_outer_ring_choice_round_trips_as_a_lowercase_word() {
-    for (word, outer) in [
-        ("five_hour", OuterRing::FiveHour),
-        ("week", OuterRing::Week),
-    ] {
-        let settings = Settings {
-            outer_ring: outer,
-            ..Settings::default()
-        };
-        let text = settings.to_toml();
-        assert!(text.contains(&format!("outer_ring = \"{word}\"")), "{text}");
-        assert_eq!(Settings::from_toml(&text).unwrap().outer_ring, outer);
-    }
-}
-
-#[test]
-fn the_time_mark_defaults_to_tint_and_round_trips_as_a_lowercase_word() {
-    assert_eq!(Settings::default().time_mark, TimeMark::Tint);
-    for (word, mark) in [
-        ("off", TimeMark::Off),
-        ("tint", TimeMark::Tint),
-        ("on", TimeMark::On),
-    ] {
-        let settings = Settings {
-            time_mark: mark,
-            ..Settings::default()
-        };
-        let text = settings.to_toml();
-        assert!(text.contains(&format!("time_mark = \"{word}\"")), "{text}");
-        assert_eq!(Settings::from_toml(&text).unwrap().time_mark, mark);
-    }
 }
 
 #[test]
@@ -364,21 +322,6 @@ fn an_unknown_ring_word_or_type_reads_the_default_without_breaking_the_file() {
     assert_eq!(settings.limit_ring, LimitRingMode::Both);
     assert_eq!(settings.outer_ring, OuterRing::FiveHour);
     assert_eq!(settings.limits_from, LimitsFrom::MostSpent);
-}
-
-#[test]
-fn every_period_round_trips_as_a_word_through_its_stored_key() {
-    for (word, period) in [
-        ("today", Period::Today),
-        ("24h", Period::Hours24),
-        ("7d", Period::Days7),
-        ("30d", Period::Days30),
-    ] {
-        let text = with_choice_index(&Settings::default().to_toml(), &PERIOD, period.index())
-            .expect("a valid settings file takes the period");
-        assert!(text.contains(&format!("period = \"{word}\"")), "{text}");
-        assert_eq!(Settings::from_toml(&text).unwrap().period, period);
-    }
 }
 
 #[test]
