@@ -1,5 +1,6 @@
 use super::rings::{ALMOST_OUT, LITTLE_LEFT, ON_PACE, OVER_PACE, Rig, color, rgb, rig};
 use super::*;
+use magic_island_shared::color::Rgb;
 use slint::Color;
 
 const PAGE_WIDTH: u32 = 880;
@@ -110,22 +111,23 @@ const BLUE_SHADE: &str = "#075AAD";
 const PIXEL_TOLERANCE: u8 = 8;
 const CARD: &str = "#1C1C1E";
 
-fn near(pixel: &slint::Rgb8Pixel, hex: &str) -> bool {
-    let want = rgb(hex);
+fn near(pixel: &slint::Rgb8Pixel, want: Rgb) -> bool {
     pixel.r.abs_diff(want.red) <= PIXEL_TOLERANCE
         && pixel.g.abs_diff(want.green) <= PIXEL_TOLERANCE
         && pixel.b.abs_diff(want.blue) <= PIXEL_TOLERANCE
 }
 
 fn count_near(buffer: &[slint::Rgb8Pixel], hex: &str) -> usize {
-    buffer.iter().filter(|pixel| near(pixel, hex)).count()
+    let want = rgb(hex);
+    buffer.iter().filter(|pixel| near(pixel, want)).count()
 }
 
 fn count_near_left(buffer: &[slint::Rgb8Pixel], hex: &str, limit_x: usize) -> usize {
+    let want = rgb(hex);
     buffer
         .iter()
         .enumerate()
-        .filter(|(index, pixel)| index % PAGE_WIDTH as usize <= limit_x && near(pixel, hex))
+        .filter(|(index, pixel)| index % PAGE_WIDTH as usize <= limit_x && near(pixel, want))
         .count()
 }
 
@@ -149,16 +151,17 @@ fn solid_bbox(
     hex: &str,
     min_run: usize,
 ) -> (usize, usize, usize, usize) {
+    let want = rgb(hex);
     let width = PAGE_WIDTH as usize;
     let height = PAGE_HEIGHT as usize;
     let mut found: Option<(usize, usize, usize, usize)> = None;
     for x in 0..width {
         for y in 0..height {
-            if !near(&buffer[y * width + x], hex) {
+            if !near(&buffer[y * width + x], want) {
                 continue;
             }
             let mut run = 0;
-            while y + run < height && near(&buffer[(y + run) * width + x], hex) {
+            while y + run < height && near(&buffer[(y + run) * width + x], want) {
                 run += 1;
             }
             if run < min_run {
@@ -246,19 +249,23 @@ fn the_over_pace_swatch_pill_shows_the_colour_and_its_deep_shade() {
     assert!(
         near(
             &pixel_at(&buffer, ((x_min + x_max) / 2, centre_y)),
-            OVER_PACE
+            rgb(OVER_PACE)
         ),
         "the left half of the pill is not the colour"
     );
     assert!(
-        near(&pixel_at(&buffer, (x_max + 9, centre_y)), OVER_PACE_SHADE),
+        near(
+            &pixel_at(&buffer, (x_max + 9, centre_y)),
+            rgb(OVER_PACE_SHADE)
+        ),
         "the right half of the pill is not the deep shade"
     );
 }
 
 fn preview_bar_widths(buffer: &[slint::Rgb8Pixel], y: usize) -> Vec<usize> {
     let row = &buffer[y * PAGE_WIDTH as usize..(y + 1) * PAGE_WIDTH as usize];
-    let card = |pixel: &slint::Rgb8Pixel| near(pixel, CARD);
+    let card_rgb = rgb(CARD);
+    let card = |pixel: &slint::Rgb8Pixel| near(pixel, card_rgb);
     let (Some(first), Some(last)) = (row.iter().position(card), row.iter().rposition(card)) else {
         return Vec::new();
     };
