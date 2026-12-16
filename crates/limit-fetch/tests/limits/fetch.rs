@@ -5,7 +5,11 @@ use super::*;
 
 const PROBE_VAR: &str = "MAGIC_ISLAND_PROBE_HOME";
 
-// The fake writes its pid file about 15 ms after spawn here; 1 s leaves margin for slower Windows startup.
+// sh writes its pid files 5-7 ms after spawn on an idle Mac; 100 ms leaves margin for a loaded one.
+#[cfg(unix)]
+const FAKE_CLI_START_TIMEOUT: Duration = Duration::from_millis(100);
+// powershell.exe starts slower than sh, so Windows keeps the former 1 s.
+#[cfg(windows)]
 const FAKE_CLI_START_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[test]
@@ -27,7 +31,7 @@ fn a_grandchild_holding_stdout_is_killed_on_timeout() {
     let timings = FetchTimings {
         response: FAKE_CLI_START_TIMEOUT,
         exit_grace: Duration::from_secs(1),
-        ..Default::default()
+        exit_poll: FAKE_EXIT_POLL,
     };
     let started = Instant::now();
     let error = fetch_claude(&command, timings).expect_err("no answer arrives");
@@ -61,7 +65,7 @@ fn an_answer_with_a_grandchild_holding_stdout_ends_the_tree() {
     );
     let mut leftovers = Leftovers::new();
 
-    let timings = FetchTimings::default();
+    let timings = fake_timings();
     let started = Instant::now();
     let windows = fetch_claude(&command, timings).expect("an answer arrives");
 
@@ -100,7 +104,7 @@ fn a_child_that_leaves_on_its_own_writes_its_exit_note() {
         FetchTimings {
             response: Duration::from_secs(30),
             exit_grace: Duration::from_secs(10),
-            ..Default::default()
+            exit_poll: FAKE_EXIT_POLL,
         },
     )
     .expect("an answer arrives");
@@ -135,7 +139,7 @@ fn the_reader_keeps_draining_after_the_answer_so_the_child_never_blocks() {
         FetchTimings {
             response: Duration::from_secs(30),
             exit_grace: Duration::from_secs(20),
-            ..Default::default()
+            exit_poll: FAKE_EXIT_POLL,
         },
     )
     .expect("an answer arrives");
@@ -168,7 +172,7 @@ fn fetch_writes_the_request_reads_the_answer_and_exits_cleanly() {
     );
     command.env = vec![(PROBE_VAR.to_string(), "probe home".into())];
 
-    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
+    let windows = fetch_claude(&command, fake_timings()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     let env = fs::read_to_string(&env_file).expect("the variable was saved");
@@ -192,7 +196,7 @@ fn a_silent_cli_times_out_and_is_killed() {
     let timings = FetchTimings {
         response: FAKE_CLI_START_TIMEOUT,
         exit_grace: Duration::from_secs(1),
-        ..Default::default()
+        exit_poll: FAKE_EXIT_POLL,
     };
     let started = Instant::now();
     let error = fetch_claude(&command, timings).expect_err("no answer arrives");
@@ -222,8 +226,8 @@ fn an_answer_is_returned_even_when_the_cli_refuses_to_exit() {
 
     let timings = FetchTimings {
         response: Duration::from_secs(10),
-        exit_grace: Duration::from_millis(200),
-        ..Default::default()
+        exit_grace: Duration::from_millis(50),
+        exit_poll: FAKE_EXIT_POLL,
     };
     let started = Instant::now();
     let windows = fetch_claude(&command, timings).expect("an answer arrives");
@@ -243,8 +247,8 @@ fn a_cli_that_quits_without_printing_gives_no_response() {
     let dir = TempDir::new("quit");
     let command = fake(&dir, "quit", &[Step::ReadRequest]);
 
-    let error = fetch_claude(&command, FetchTimings::default())
-        .expect_err("the cli quits without an answer");
+    let error =
+        fetch_claude(&command, fake_timings()).expect_err("the cli quits without an answer");
 
     assert!(matches!(error, FetchError::NoResponse(_)), "{error:?}");
     assert_gone(started_pid(&dir));
@@ -265,8 +269,8 @@ fn an_error_control_response_is_invalid() {
         ],
     );
 
-    let error = fetch_claude(&command, FetchTimings::default())
-        .expect_err("the answer is an error response");
+    let error =
+        fetch_claude(&command, fake_timings()).expect_err("the answer is an error response");
 
     assert!(matches!(error, FetchError::Invalid(_)), "{error:?}");
     assert_gone(started_pid(&dir));
@@ -304,7 +308,7 @@ fn the_child_gets_no_console_window() {
     );
     let mut leftovers = Leftovers::new();
 
-    let windows = fetch_claude(&command, FetchTimings::default()).expect("an answer arrives");
+    let windows = fetch_claude(&command, fake_timings()).expect("an answer arrives");
 
     assert_eq!(windows, fixture_windows());
     let reported = fs::read_to_string(&console).expect("the child reported its console");

@@ -17,6 +17,14 @@ mod fetch;
 mod threads;
 
 const ANSWER: &str = include_str!("../../../agent-claude/tests/fixtures/get_usage.json");
+const FAKE_EXIT_POLL: Duration = Duration::from_millis(5);
+
+fn fake_timings() -> FetchTimings {
+    FetchTimings {
+        exit_poll: FAKE_EXIT_POLL,
+        ..FetchTimings::default()
+    }
+}
 
 fn fixture_windows() -> Vec<LimitWindow> {
     parse_claude_usage(ANSWER).expect("the fixture parses")
