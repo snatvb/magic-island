@@ -111,9 +111,12 @@ export component RowTipLayer inherits Rectangle {
     property <int> generation: UsageState.row-tip-generation;
     property <length> below: root.content-top + root.tip-top + root.tip-height + root.gap;
     property <length> above: root.content-top + root.tip-top - root.gap - card.height;
-    property <length> placed-y: root.below + card.height <= root.view-bottom
+    property <length> room-below: root.view-bottom - root.below;
+    property <length> room-above: root.above + card.height - root.view-top;
+    property <length> roomier-y: root.room-above > root.room-below ? root.above : root.below;
+    property <length> placed-y: root.room-below >= card.height
         ? root.below
-        : root.above >= root.view-top ? root.above : max(root.below, root.view-top);
+        : root.room-above >= card.height ? root.above : max(root.view-top, min(root.roomier-y, root.view-bottom - card.height));
     property <length> rise-offset: root.shown ? RowTipTiming.rise * (1 - card.opacity) : 0px;
 
     changed generation => {

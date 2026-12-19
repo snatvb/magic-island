@@ -208,6 +208,65 @@ impl Table {
         }
     }
 
+    fn short(height: u32, limits: &[LimitGroup]) -> Table {
+        let (window, panel) = attached(&tip_report(), 0);
+        push_limits(&panel.handle, limits, clock());
+        let timing = timing(&window);
+        let table = Table {
+            window,
+            panel,
+            timing,
+            height,
+        };
+        table.wait(0);
+        let position = (
+            table.window.get_content_x() + 60.0,
+            table.window.get_view_bottom() - 20.0,
+        );
+        table
+            .window
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(position.0, position.1),
+                delta_x: 0.0,
+                delta_y: table.window.get_view_top() - table.window.get_rows_top(),
+            });
+        table.wait(0);
+        table
+    }
+
+    fn fully_visible_rows(&self) -> Vec<usize> {
+        (0..MODEL_ROWS)
+            .filter(|&index| index != ZERO_ROW)
+            .filter(|&index| {
+                self.row_top(index) >= self.window.get_view_top()
+                    && self.row_bottom(index) <= self.window.get_view_bottom()
+            })
+            .collect()
+    }
+
+    fn room_above(&self, index: usize) -> f32 {
+        self.row_top(index) - 4.0 - self.window.get_view_top()
+    }
+
+    fn room_below(&self, index: usize) -> f32 {
+        self.window.get_view_bottom() - self.row_bottom(index) - 4.0
+    }
+
+    fn let_go(&self) {
+        pointer_to(&self.window, (5.0, 5.0));
+        self.wait(0);
+        self.wait(self.timing.grace);
+        self.wait(self.timing.fade_out);
+        self.wait(self.timing.fade_out);
+        self.assert_hidden("after letting go");
+    }
+
+    fn card_span(&self) -> (f32, f32) {
+        let top = self.window.get_row_tip_y();
+        (top, top + self.window.get_row_tip_height())
+    }
+
     fn wait(&self, ms: u64) {
         advance(ms);
         magic_island_ui_kit::test_platform::render_last_window(SCREEN_WIDTH, self.height);
@@ -508,4 +567,113 @@ fn a_new_report_hides_the_card_at_once() {
         |table| deliver(&table.panel.handle, tip_report()),
         "a new report",
     );
+}
+
+fn two_limit_groups() -> Vec<LimitGroup> {
+    let mut groups = limit_groups();
+    groups.push(LimitGroup {
+        provider: Provider::Codex,
+        bars: groups[0].bars.clone(),
+    });
+    groups
+}
+
+#[test]
+fn every_card_stays_inside_a_short_view() {
+    for height in [520, 660] {
+        let table = Table::short(height, &two_limit_groups());
+        let rows = table.fully_visible_rows();
+        assert!(!rows.is_empty(), "no row is visible at {height} px");
+        for index in rows {
+            table.show(index);
+            let (top, bottom) = table.card_span();
+            let at = format!(
+                "row {index} at {height} px: card {top}..{bottom}, view {}..{}",
+                table.window.get_view_top(),
+                table.window.get_view_bottom()
+            );
+            assert!(top >= table.window.get_view_top() - 0.5, "{at}");
+            assert!(bottom <= table.window.get_view_bottom() + 0.5, "{at}");
+            assert!(bottom <= height as f32, "{at}");
+            table.let_go();
+        }
+    }
+}
+
+fn cramped_rows(table: &Table, card_height: f32) -> Vec<usize> {
+    table
+        .fully_visible_rows()
+        .into_iter()
+        .filter(|&index| {
+            table.room_above(index) < card_height && table.room_below(index) < card_height
+        })
+        .collect()
+}
+
+struct Placement {
+    row: usize,
+    card: (f32, f32),
+    view: (f32, f32),
+}
+
+fn cramped_placements(roomier_above: bool) -> Vec<Placement> {
+    let table = Table::short(520, &two_limit_groups());
+    table.show(table.fully_visible_rows()[0]);
+    let card_height = table.window.get_row_tip_height();
+    table.let_go();
+    let picked: Vec<usize> = cramped_rows(&table, card_height)
+        .into_iter()
+        .filter(|&index| (table.room_above(index) > table.room_below(index)) == roomier_above)
+        .collect();
+    assert!(!picked.is_empty(), "no cramped row with that side roomier");
+    picked
+        .into_iter()
+        .map(|row| {
+            table.show(row);
+            let card = table.card_span();
+            table.let_go();
+            Placement {
+                row,
+                card,
+                view: (table.window.get_view_top(), table.window.get_view_bottom()),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_cramped_row_with_more_room_above_gets_its_card_at_the_view_top() {
+    for placement in cramped_placements(true) {
+        assert_eq!(placement.card.0, placement.view.0, "row {}", placement.row);
+    }
+}
+
+#[test]
+fn a_cramped_row_with_more_room_below_gets_its_card_at_the_view_bottom() {
+    for placement in cramped_placements(false) {
+        assert_eq!(placement.card.1, placement.view.1, "row {}", placement.row);
+    }
+}
+
+#[test]
+fn at_the_minimum_window_height_a_card_taller_than_the_view_pins_to_its_top() {
+    for limits in [Vec::new(), two_limit_groups()] {
+        let table = Table::short(420, &limits);
+        let rows = table.fully_visible_rows();
+        assert!(!rows.is_empty(), "no row is visible at 420 px");
+        for index in rows {
+            table.show(index);
+            let (top, bottom) = table.card_span();
+            let view_top = table.window.get_view_top();
+            let view_bottom = table.window.get_view_bottom();
+            let at = format!("row {index}: card {top}..{bottom}, view {view_top}..{view_bottom}");
+            if bottom - top > view_bottom - view_top {
+                assert_eq!(top, view_top, "{at}");
+            } else {
+                assert!(top >= view_top - 0.5 && bottom <= view_bottom + 0.5, "{at}");
+            }
+            assert!(bottom <= 420.0 || top == view_top, "{at}");
+            table.let_go();
+        }
+    }
 }
