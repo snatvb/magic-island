@@ -4,7 +4,6 @@ import { TipCard } from "tip_card.slint";
 
 export global RowTipTiming {
     out property <duration> delay: 300ms;
-    out property <duration> grace: 120ms;
     out property <duration> fade-in: 120ms;
     out property <duration> fade-out: 100ms;
     out property <length> rise: 4px;
@@ -85,26 +84,30 @@ component RowTipCard inherits TipCard {
     }
 }
 
-enum RowTipPhase { idle, waiting, shown, leaving, fading }
+enum RowTipPhase { idle, waiting, shown, fading }
 
 export component RowTipLayer inherits Rectangle {
+    in property <length> rows-left;
     in property <length> rows-right;
     in property <length> content-top;
     in property <length> view-top;
     in property <length> view-bottom;
-    out property <bool> shown: root.phase == RowTipPhase.shown || root.phase == RowTipPhase.leaving;
-    out property <int> lit-row: root.shown ? root.tip-row : -1;
+    out property <bool> shown: root.phase == RowTipPhase.shown;
+    out property <int> card-row: root.shown ? root.tip-row : -1;
     out property <float> card-opacity: card.opacity;
     out property <length> card-x: card.absolute-position.x;
     out property <length> card-y: card.absolute-position.y;
     out property <length> card-width: card.width;
     out property <length> card-height: card.height;
     property <length> gap: 4px;
+    property <length> pointer-lead: 16px;
     property <RowTipPhase> phase: RowTipPhase.idle;
     property <int> pointer-row: -1;
+    property <length> pointer-x;
     property <length> pointer-top;
     property <length> pointer-height;
     property <int> tip-row: -1;
+    property <length> tip-x;
     property <length> tip-top;
     property <length> tip-height;
     property <bool> fresh;
@@ -117,13 +120,15 @@ export component RowTipLayer inherits Rectangle {
     property <length> placed-y: root.room-below >= card.height
         ? root.below
         : root.room-above >= card.height ? root.above : max(root.view-top, min(root.roomier-y, root.view-bottom - card.height));
+    property <length> placed-x: max(root.rows-left, min(root.tip-x - root.pointer-lead, root.rows-right - card.width));
     property <length> rise-offset: root.shown ? RowTipTiming.rise * (1 - card.opacity) : 0px;
 
     changed generation => {
         root.hide-now();
     }
 
-    public function enter(index: int, top: length, height: length) {
+    public function pointer-moved(index: int, x: length, top: length, height: length) {
+        root.pointer-x = x - root.absolute-position.x;
         if index == root.pointer-row && root.phase != RowTipPhase.idle {
             return;
         }
@@ -156,14 +161,15 @@ export component RowTipLayer inherits Rectangle {
         if root.phase == RowTipPhase.waiting {
             root.phase = RowTipPhase.idle;
         } else if root.phase == RowTipPhase.shown {
-            root.phase = RowTipPhase.leaving;
-            grace.restart();
+            root.phase = RowTipPhase.fading;
+            fade.restart();
         }
     }
 
     function show-pointer-row(appearing: bool) {
         if UsageState.row-tip-for(root.pointer-row) {
             root.tip-row = root.pointer-row;
+            root.tip-x = root.pointer-x;
             root.tip-top = root.pointer-top;
             root.tip-height = root.pointer-height;
             root.fresh = appearing;
@@ -183,17 +189,6 @@ export component RowTipLayer inherits Rectangle {
         }
     }
 
-    grace := Timer {
-        interval: RowTipTiming.grace;
-        running: root.phase == RowTipPhase.leaving;
-        triggered => {
-            if root.phase == RowTipPhase.leaving {
-                root.phase = RowTipPhase.fading;
-                fade.restart();
-            }
-        }
-    }
-
     fade := Timer {
         interval: RowTipTiming.fade-out;
         running: root.phase == RowTipPhase.fading;
@@ -205,7 +200,7 @@ export component RowTipLayer inherits Rectangle {
     }
 
     card := RowTipCard {
-        x: root.rows-right - self.width;
+        x: root.placed-x;
         y: root.placed-y + root.rise-offset;
         visible: root.shown || self.opacity > 0;
         opacity: root.shown ? 1 : 0;

@@ -156,7 +156,6 @@ fn a_row_without_any_split_or_out_of_the_table_has_no_tip() {
 
 struct Timing {
     delay: u64,
-    grace: u64,
     fade_in: u64,
     fade_out: u64,
     rise: f32,
@@ -167,7 +166,6 @@ fn timing(window: &AppWindow) -> Timing {
     let millis = |value: i64| u64::try_from(value).expect("a positive duration");
     Timing {
         delay: millis(global.get_delay()),
-        grace: millis(global.get_grace()),
         fade_in: millis(global.get_fade_in()),
         fade_out: millis(global.get_fade_out()),
         rise: global.get_rise(),
@@ -208,7 +206,25 @@ impl Table {
         }
     }
 
+    fn at(height: u32, scroll: f32) -> Table {
+        let (window, panel) = attached(&tip_report(), 0);
+        let timing = timing(&window);
+        let table = Table {
+            window,
+            panel,
+            timing,
+            height,
+        };
+        state(&table.window).set_scroll_y(scroll);
+        table.wait(0);
+        table
+    }
+
     fn short(height: u32, limits: &[LimitGroup]) -> Table {
+        Table::scrolled(height, limits, 0.0)
+    }
+
+    fn scrolled(height: u32, limits: &[LimitGroup], rows_above_view: f32) -> Table {
         let (window, panel) = attached(&tip_report(), 0);
         push_limits(&panel.handle, limits, clock());
         let timing = timing(&window);
@@ -229,7 +245,9 @@ impl Table {
             .dispatch_event(WindowEvent::PointerScrolled {
                 position: slint::LogicalPosition::new(position.0, position.1),
                 delta_x: 0.0,
-                delta_y: table.window.get_view_top() - table.window.get_rows_top(),
+                delta_y: table.window.get_view_top()
+                    - table.window.get_rows_top()
+                    - rows_above_view,
             });
         table.wait(0);
         table
@@ -256,7 +274,6 @@ impl Table {
     fn let_go(&self) {
         pointer_to(&self.window, (5.0, 5.0));
         self.wait(0);
-        self.wait(self.timing.grace);
         self.wait(self.timing.fade_out);
         self.wait(self.timing.fade_out);
         self.assert_hidden("after letting go");
@@ -290,6 +307,28 @@ impl Table {
     fn hover(&self, index: usize) {
         pointer_to(&self.window, self.row_point(index));
         self.wait(0);
+    }
+
+    fn hover_at(&self, index: usize, x: f32) {
+        pointer_to(&self.window, (x, self.row_point(index).1));
+        self.wait(0);
+    }
+
+    fn highlight(&self, index: usize) -> f32 {
+        let theme = self.window.global::<Theme>();
+        let full = f32::from(theme.get_fill().red()) * theme.get_hover_alpha();
+        let ground = f32::from(theme.get_ground().red());
+        let x = (self.window.get_content_x() + 40.0) as usize;
+        let y = (self.row_top(index) - 2.0) as usize;
+        let pixels = magic_island_ui_kit::test_platform::render_last_window_to_buffer(
+            SCREEN_WIDTH,
+            self.height,
+        );
+        (f32::from(pixels[y * SCREEN_WIDTH as usize + x].r) - ground) / (full - ground)
+    }
+
+    fn card_left(&self) -> f32 {
+        self.window.get_row_tip_x()
     }
 
     fn leave_rows(&self) {
@@ -395,34 +434,26 @@ fn a_visible_card_switches_rows_at_once() {
 }
 
 #[test]
-fn the_card_waits_out_the_grace_then_fades_away() {
+fn leaving_the_rows_fades_the_card_out_at_once() {
     let table = Table::open(0);
     table.show(0);
     table.leave_rows();
-    table.wait(table.timing.grace - 1);
-    assert!(table.shown(), "gone inside the grace");
-    assert_eq!(table.opacity(), 1.0);
-    table.wait(1);
-    assert!(!table.shown(), "still settled after the grace");
+    assert!(!table.shown(), "the card waits before fading");
     table.wait(table.timing.fade_out / 2);
     let fading = table.opacity();
     assert!(fading > 0.0 && fading < 1.0, "no fade out: {fading}");
     table.wait(table.timing.fade_out);
-    table.assert_hidden("after the grace and the fade");
+    table.assert_hidden("after the fade");
 }
 
 #[test]
-fn coming_back_inside_the_grace_keeps_the_card() {
+fn coming_back_while_the_card_fades_restores_it_without_a_new_delay() {
     let table = Table::open(0);
     table.show(0);
     table.leave_rows();
-    table.wait(table.timing.grace - 10);
+    table.wait(table.timing.fade_out / 2);
     table.hover(0);
-    table.wait(table.timing.grace + table.timing.fade_out);
-    assert!(
-        table.shown(),
-        "the card left although the pointer came back"
-    );
+    assert!(table.shown(), "the card waits for a new delay");
     assert_eq!(table.opacity(), 1.0);
     assert_eq!(table.row(), 0);
 }
@@ -442,32 +473,141 @@ fn the_card_never_blocks_the_rows_under_it() {
 }
 
 #[test]
-fn the_hovered_row_is_highlighted_while_its_card_is_shown() {
+fn the_card_sits_under_its_row_starting_just_left_of_the_pointer() {
     let table = Table::open(0);
-    let x = (table.window.get_content_x() + 40.0) as usize;
-    let y = (table.row_top(0) - 2.0) as usize;
-    let pixel = || {
-        magic_island_ui_kit::test_platform::render_last_window_to_buffer(SCREEN_WIDTH, table.height)
-            [y * SCREEN_WIDTH as usize + x]
-    };
-    let plain = pixel();
-    table.hover(0);
-    assert_eq!(pixel(), plain, "highlighted before the card");
+    let pointer_x = table.window.get_content_x() + 200.0;
+    table.hover_at(0, pointer_x);
     table.wait(table.timing.delay);
-    assert_ne!(pixel(), plain, "no highlight under the card");
+    table.wait(table.timing.fade_in);
+    assert_eq!(table.card_left(), pointer_x - 16.0);
+    assert_eq!(table.window.get_row_tip_y(), table.row_bottom(0) + 4.0);
 }
 
 #[test]
-fn the_card_sits_under_its_row_at_the_right_edge_of_the_table() {
+fn the_card_stays_within_the_table_at_both_edges() {
+    let table = Table::open(0);
+    table.hover_at(0, table.window.get_content_x() + 5.0);
+    table.wait(table.timing.delay);
+    assert_eq!(table.card_left(), table.window.get_content_x());
+    table.hover_at(2, table.window.get_content_right() - 5.0);
+    let right = table.card_left() + table.window.get_row_tip_width();
+    assert_eq!(right, table.window.get_content_right());
+}
+
+#[test]
+fn the_card_holds_still_while_the_pointer_moves_inside_its_row() {
+    let table = Table::open(0);
+    let first_x = table.window.get_content_x() + 120.0;
+    table.hover_at(0, first_x);
+    table.wait(table.timing.delay);
+    table.wait(table.timing.fade_in);
+    let left = table.card_left();
+    table.hover_at(0, first_x + 150.0);
+    table.wait(table.timing.fade_in);
+    assert_eq!(table.card_left(), left, "the card followed the pointer");
+    let switch_x = first_x + 60.0;
+    table.hover_at(2, switch_x);
+    assert_eq!(
+        table.card_left(),
+        switch_x - 16.0,
+        "a row switch kept the old x"
+    );
+}
+
+#[test]
+fn the_highlight_starts_on_entering_a_row_before_any_card() {
+    for index in [0, ZERO_ROW] {
+        let table = Table::open(0);
+        assert_eq!(table.highlight(index), 0.0);
+        table.hover(index);
+        table.wait(table.timing.fade_in / 4);
+        assert!(
+            table.highlight(index) > 0.25,
+            "row {index} is not lit right away: {}",
+            table.highlight(index)
+        );
+        table.wait(table.timing.fade_in - table.timing.fade_in / 4);
+        assert!(
+            (table.highlight(index) - 1.0).abs() < 0.08,
+            "row {index} is not fully lit after the fade-in: {}",
+            table.highlight(index)
+        );
+        assert!(!table.shown(), "a card came with the highlight");
+    }
+}
+
+fn card_fade_in(table: &Table, index: usize, steps: u64) -> Vec<f32> {
+    table.hover(index);
+    table.wait(table.timing.delay);
+    (0..=steps)
+        .map(|step| {
+            if step > 0 {
+                table.wait(table.timing.fade_in / steps);
+            }
+            table.opacity()
+        })
+        .collect()
+}
+
+#[test]
+fn the_highlight_fades_in_like_the_card() {
+    let steps = 6;
+    let table = Table::open(0);
+    let card = card_fade_in(&table, 0, steps);
+    let lit = Table::open(0);
+    lit.hover(2);
+    let highlight: Vec<f32> = (0..=steps)
+        .map(|step| {
+            if step > 0 {
+                lit.wait(lit.timing.fade_in / steps);
+            }
+            lit.highlight(2)
+        })
+        .collect();
+    for (step, (card, highlight)) in card.iter().zip(&highlight).enumerate() {
+        assert!(
+            (card - highlight).abs() < 0.08,
+            "step {step}: card {card:?}, highlight {highlight:?}"
+        );
+    }
+}
+
+#[test]
+fn the_card_and_the_highlight_fade_out_together() {
+    let steps = 5;
     let table = Table::open(0);
     table.show(0);
-    let right = table.window.get_row_tip_x() + table.window.get_row_tip_width();
-    assert!(
-        (right - table.window.get_content_right()).abs() < 0.01,
-        "card ends at {right}, rows at {}",
-        table.window.get_content_right()
-    );
-    assert_eq!(table.window.get_row_tip_y(), table.row_bottom(0) + 4.0);
+    table.leave_rows();
+    for step in 0..=steps {
+        let card = table.opacity();
+        let highlight = table.highlight(0);
+        assert!(
+            (card - highlight).abs() < 0.08,
+            "step {step}: card {card}, highlight {highlight}"
+        );
+        table.wait(table.timing.fade_out / steps);
+    }
+    table.assert_hidden("after the fade");
+}
+
+#[test]
+fn crossing_from_row_to_row_never_passes_through_no_row() {
+    let table = Table::open(0);
+    table.show(2);
+    let x = table.row_point(2).0;
+    let from = table.row_point(2).1 as i32;
+    let to = table.row_point(3).1 as i32;
+    for y in from..=to {
+        pointer_to(&table.window, (x, y as f32));
+        table.wait(0);
+        assert!(table.shown(), "the card fades at y {y}");
+        assert!(
+            [2, 3].contains(&table.row()),
+            "no row under the pointer at y {y}: {}",
+            table.row()
+        );
+    }
+    assert_eq!(table.row(), 3);
 }
 
 #[test]
@@ -676,4 +816,95 @@ fn at_the_minimum_window_height_a_card_taller_than_the_view_pins_to_its_top() {
             table.let_go();
         }
     }
+}
+
+#[test]
+fn a_card_that_exactly_fills_the_room_below_goes_below() {
+    let row = 5;
+    let probe = Table::at(TALL, 0.0);
+    probe.show(row);
+    let card_height = probe.window.get_row_tip_height();
+    let height = TALL as f32 + card_height - probe.room_below(row);
+    assert_eq!(
+        height.fract(),
+        0.0,
+        "no whole window height fits the card exactly"
+    );
+    let table = Table::at(height as u32, 0.0);
+    assert_eq!(table.room_below(row), card_height);
+    assert!(table.room_above(row) >= card_height);
+    table.show(row);
+    assert_eq!(table.window.get_row_tip_y(), table.row_bottom(row) + 4.0);
+}
+
+#[test]
+fn a_card_that_exactly_fills_the_room_above_goes_above() {
+    let row = 5;
+    let probe = Table::at(TALL, 0.0);
+    probe.show(row);
+    let card_height = probe.window.get_row_tip_height();
+    let scroll = probe.room_above(row) - card_height;
+    let below_view = TALL as f32 - probe.window.get_view_bottom();
+    let height = (probe.row_bottom(row) - scroll + 20.0 + below_view).ceil() as u32;
+    let table = Table::at(height, scroll);
+    assert_eq!(table.room_above(row), card_height);
+    assert!(table.room_below(row) < card_height);
+    assert!(table.row_bottom(row) <= table.window.get_view_bottom());
+    table.show(row);
+    let (_, bottom) = table.card_span();
+    assert_eq!(bottom, table.row_top(row) - 4.0);
+}
+
+#[test]
+fn the_card_appears_after_300_ms() {
+    let table = Table::open(0);
+    table.hover(0);
+    table.wait(299);
+    table.assert_hidden("at 299 ms");
+    table.wait(1);
+    assert!(table.shown(), "no card at 300 ms");
+}
+
+fn samples(table: &Table, count: usize) -> Vec<(f32, f32)> {
+    (0..count)
+        .map(|step| {
+            if step > 0 {
+                table.wait(10);
+            }
+            (table.opacity(), table.window.get_row_tip_y())
+        })
+        .collect()
+}
+
+#[test]
+fn the_card_fades_in_over_120_ms_easing_out_and_rises_4_px() {
+    let table = Table::open(0);
+    table.hover(2);
+    table.wait(300);
+    let samples = samples(&table, 13);
+    assert!(samples[0].0 < 0.01, "{samples:?}");
+    assert!(samples[11].0 < 1.0, "done before 120 ms: {samples:?}");
+    assert_eq!(samples[12].0, 1.0, "not done at 120 ms: {samples:?}");
+    assert!(samples[3].0 > 0.3, "no ease-out: {samples:?}");
+    assert!(
+        (samples[0].1 - samples[12].1 - 4.0).abs() < 0.01,
+        "{samples:?}"
+    );
+}
+
+#[test]
+fn the_card_fades_out_over_100_ms_easing_in_without_moving() {
+    let table = Table::open(0);
+    table.show(2);
+    let rest_y = table.window.get_row_tip_y();
+    table.leave_rows();
+    let samples = samples(&table, 11);
+    assert!(samples[0].0 > 0.99, "{samples:?}");
+    assert!(samples[9].0 > 0.0, "gone before 100 ms: {samples:?}");
+    assert_eq!(samples[10].0, 0.0, "not gone at 100 ms: {samples:?}");
+    assert!(samples[3].0 > 0.7, "no ease-in: {samples:?}");
+    assert!(
+        samples.iter().all(|(_, y)| *y == rest_y),
+        "moved: {samples:?}"
+    );
 }

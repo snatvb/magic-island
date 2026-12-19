@@ -4,7 +4,7 @@ import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { UsageStatus } from "usage_status.slint";
-import { TypeStrip, RowTipLayer } from "usage_row_tip.slint";
+import { TypeStrip, RowTipLayer, RowTipTiming } from "usage_row_tip.slint";
 export { ChartGeometry } from "usage_chart.slint";
 export { RowTipTiming } from "usage_row_tip.slint";
 
@@ -186,7 +186,7 @@ export component UsagePage inherits Rectangle {
     out property <length> view-top: scroll.absolute-position.y;
     out property <length> view-bottom: scroll.absolute-position.y + scroll.visible-height;
     out property <bool> row-tip-shown: row-tip.shown;
-    out property <int> row-tip-row: row-tip.lit-row;
+    out property <int> row-tip-row: row-tip.card-row;
     out property <float> row-tip-opacity: row-tip.card-opacity;
     out property <length> row-tip-x: row-tip.card-x;
     out property <length> row-tip-y: row-tip.card-y;
@@ -477,17 +477,23 @@ export component UsagePage inherits Rectangle {
                                     height: parent.height + 8px;
                                     border-radius: 6px;
                                     background: Theme.fill.with-alpha(Theme.hover-alpha);
-                                    visible: row-tip.lit-row == index;
+                                    opacity: zone.has-hover ? 1 : 0;
+                                    animate opacity {
+                                        duration: zone.has-hover ? RowTipTiming.fade-in : RowTipTiming.fade-out;
+                                        easing: zone.has-hover ? ease-out : ease-in;
+                                    }
                                 }
                                 entry-line := EntryLine {
                                     width: parent.width;
                                     height: parent.height;
                                     entry: row;
                                 }
-                                TouchArea {
+                                zone := TouchArea {
+                                    y: index == 0 ? 0px : -table.spacing / 2;
+                                    height: parent.height - self.y + (index == UsageState.breakdown.length - 1 ? 0px : table.spacing / 2);
                                     pointer-event(event) => {
                                         if event.kind == PointerEventKind.move {
-                                            row-tip.enter(index, parent.absolute-position.y - content-col.absolute-position.y, parent.height);
+                                            row-tip.pointer-moved(index, self.absolute-position.x + self.mouse-x, parent.absolute-position.y - content-col.absolute-position.y, parent.height);
                                         }
                                     }
                                     changed has-hover => {
@@ -507,7 +513,8 @@ export component UsagePage inherits Rectangle {
     row-tip := RowTipLayer {
         width: 100%;
         height: 100%;
-        rows-right: content-col.absolute-position.x - root.absolute-position.x + content-col.width;
+        rows-left: content-col.absolute-position.x - root.absolute-position.x;
+        rows-right: self.rows-left + content-col.width;
         content-top: content-col.absolute-position.y - root.absolute-position.y;
         view-top: scroll.absolute-position.y - root.absolute-position.y;
         view-bottom: self.view-top + scroll.visible-height;
