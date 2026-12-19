@@ -2,7 +2,7 @@ use slint::SharedString;
 
 use crate::usage_window::palette::Palette;
 use crate::{UsageAgent, UsageEntry, UsageType};
-use magic_island_island::usage::UsageReport;
+use magic_island_island::usage::{TypeSplit, UsageReport};
 
 use super::{entry, percent, share_value, token_count, usd};
 
@@ -61,22 +61,37 @@ pub(super) fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
 }
 
 pub(super) fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageType> {
-    let parts: Vec<(&str, f64)> = if tokens {
+    split_rows(&report_split(report), tokens, palette)
+}
+
+fn report_split(report: &UsageReport) -> TypeSplit {
+    TypeSplit {
+        cost: report.cost_by_type,
+        tokens: report.tokens,
+    }
+}
+
+fn type_parts(split: &TypeSplit, tokens: bool) -> Vec<(&'static str, f64)> {
+    if tokens {
         vec![
-            ("Input", report.tokens.input as f64),
-            ("Cache read", report.tokens.cache_read as f64),
-            ("Cache write", report.tokens.cache_write as f64),
-            ("Output", report.tokens.output as f64),
+            ("Input", split.tokens.input as f64),
+            ("Cache read", split.tokens.cache_read as f64),
+            ("Cache write", split.tokens.cache_write as f64),
+            ("Output", split.tokens.output as f64),
         ]
     } else {
         vec![
-            ("Input", report.cost_by_type.input),
-            ("Cache read", report.cost_by_type.cache_read),
-            ("Cache write", report.cost_by_type.cache_write),
-            ("Output", report.cost_by_type.output),
-            ("Priced by agent", report.cost_by_type.agent_reported),
+            ("Input", split.cost.input),
+            ("Cache read", split.cost.cache_read),
+            ("Cache write", split.cost.cache_write),
+            ("Output", split.cost.output),
+            ("Priced by agent", split.cost.agent_reported),
         ]
-    };
+    }
+}
+
+pub(super) fn split_rows(split: &TypeSplit, tokens: bool, palette: &Palette) -> Vec<UsageType> {
+    let parts = type_parts(split, tokens);
     let total = parts.iter().map(|(_, part)| *part).sum::<f64>();
     let share = |part: f64| if total > 0.0 { part / total } else { 0.0 };
     let mut start = 0.0;
@@ -87,23 +102,21 @@ pub(super) fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -
         .map(|(index, (label, part))| {
             let begins = start;
             start += share(part);
-            (index, label, part, begins)
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|(index, label, part, begins)| UsageType {
-            label: SharedString::from(label),
-            amount: SharedString::from(
-                if tokens {
-                    token_count(part.round() as u64)
-                } else {
-                    usd(part)
-                }
-                .as_str(),
-            ),
-            start: begins as f32,
-            fraction: share(part) as f32,
-            colour: palette.types[index],
+            UsageType {
+                label: SharedString::from(label),
+                amount: SharedString::from(
+                    if tokens {
+                        token_count(part.round() as u64)
+                    } else {
+                        usd(part)
+                    }
+                    .as_str(),
+                ),
+                share: SharedString::from(percent(share(part) * 100.0).as_str()),
+                start: begins as f32,
+                fraction: share(part) as f32,
+                colour: palette.types[index],
+            }
         })
         .collect()
 }

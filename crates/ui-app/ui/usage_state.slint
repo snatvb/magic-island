@@ -17,6 +17,7 @@ export struct UsageAgent {
 export struct UsageType {
     label: string,
     amount: string,
+    share: string,
     start: float,
     fraction: float,
     colour: color,
@@ -98,6 +99,10 @@ export global UsageState {
     in property <[string]> breakdown-harnesses;
     in-out property <int> breakdown-harness-index;
     in property <bool> breakdown-empty;
+    in property <int> row-tip-generation;
+    in property <string> row-tip-label;
+    in property <string> row-tip-amount;
+    in property <[UsageType]> row-tip-types;
     in property <string> amount-header: "Cost";
     in property <string> last-header: "Tokens";
     in property <[UsageLimitGroup]> limit-groups;
@@ -110,6 +115,7 @@ export global UsageState {
     callback breakdown-harness-chosen(int);
     callback hovered-at(float);
     callback hover-ended();
+    callback row-tip-for(int) -> bool;
     callback refresh();
     pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
 }

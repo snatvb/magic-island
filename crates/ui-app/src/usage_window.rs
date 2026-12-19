@@ -34,6 +34,9 @@ pub(crate) use series::{chart_axis, chart_layers, chart_ticks, provider_value, s
 mod tip;
 pub(crate) use tip::chart_tip;
 
+mod type_tip;
+use type_tip::row_tip;
+
 fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
 }
@@ -153,6 +156,12 @@ impl UsagePanel {
                 state(&window).set_hovered(false);
             }
         });
+        let for_row_tip = Rc::clone(self);
+        state(window).on_row_tip_for(move |index| {
+            for_row_tip
+                .window()
+                .is_some_and(|window| for_row_tip.fill_row_tip(&window, index))
+        });
         let for_refresh = Rc::clone(self);
         state(window).on_refresh(move || {
             for_refresh.refresh();
@@ -172,6 +181,7 @@ impl UsagePanel {
         state(window).set_requested_period(state(window).get_period());
         state(window).set_loading(true);
         state(window).set_hovered(false);
+        hide_row_tip(window);
         state(window).set_scroll_y(0.0);
         if let Some(sender) = self.sender.borrow().as_ref() {
             let _ = sender.send(DataEvent::UsageRequested(
@@ -209,6 +219,31 @@ impl UsagePanel {
         state(window).set_tip_rows(model(tip.rows));
         state(window).set_tip_total(SharedString::from(tip.total.as_str()));
     }
+
+    fn fill_row_tip(&self, window: &AppWindow, index: i32) -> bool {
+        let shared = self.handle.lock().unwrap();
+        let Some(report) = shared.report.as_ref() else {
+            return false;
+        };
+        let Ok(index) = usize::try_from(index) else {
+            return false;
+        };
+        let tokens = state(window).get_tab() == 1;
+        let Some(tip) = breakdown::shown_row(window, report, index)
+            .and_then(|row| row_tip(&row, tokens, &palette(window)))
+        else {
+            return false;
+        };
+        state(window).set_row_tip_label(tip.label);
+        state(window).set_row_tip_amount(tip.amount);
+        state(window).set_row_tip_types(model(tip.types));
+        true
+    }
+}
+
+fn hide_row_tip(window: &AppWindow) {
+    let generation = state(window).get_row_tip_generation();
+    state(window).set_row_tip_generation(generation.wrapping_add(1));
 }
 
 pub fn deliver(handle: &UsageHandle, report: UsageReport) {

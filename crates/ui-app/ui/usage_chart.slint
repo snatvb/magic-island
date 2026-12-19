@@ -1,5 +1,6 @@
 import { Theme, AgentIcon } from "@kit/common.slint";
 import { ChartBand, ChartLayer, ChartTipRow, ChartTick } from "usage_state.slint";
+import { TipCard } from "tip_card.slint";
 
 export global ChartGeometry {
     out property <length> line-width: 1.5px;
@@ -7,75 +8,66 @@ export global ChartGeometry {
     out property <float> view-height: 150;
 }
 
-component ChartCard inherits Rectangle {
+component ChartCard inherits TipCard {
     in property <string> title;
     in property <[ChartTipRow]> rows;
     in property <string> total;
     in property <bool> total-shown: true;
-    width: max(160px, card-rows.preferred-width);
-    height: card-rows.preferred-height;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: Theme.usage-separator;
-    background: Theme.card;
-    card-rows := VerticalLayout {
-        padding: 10px;
-        spacing: 5px;
+    least-width: 160px;
+    Text {
+        text: root.title;
+        color: Theme.secondary;
+        font-size: 12px;
+    }
+    for row in root.rows : HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            AgentIcon {
+                provider: row.provider;
+                width: 12px;
+                height: 12px;
+            }
+        }
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - 8px) / 2;
+            border-radius: 4px;
+            background: row.colour;
+        }
         Text {
-            text: root.title;
+            text: row.name;
+            color: Theme.label;
+            font-size: 12px;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: row.amount;
+            color: Theme.label;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: right;
+        }
+    }
+    if root.total-shown : Rectangle {
+        height: 1px;
+        background: Theme.usage-separator;
+    }
+    if root.total-shown : HorizontalLayout {
+        spacing: 6px;
+        Text {
+            text: "Total";
             color: Theme.secondary;
             font-size: 12px;
+            horizontal-stretch: 1;
         }
-        for row in root.rows : HorizontalLayout {
-            spacing: 6px;
-            VerticalLayout {
-                alignment: center;
-                AgentIcon {
-                    provider: row.provider;
-                    width: 12px;
-                    height: 12px;
-                }
-            }
-            Rectangle {
-                width: 8px;
-                height: 8px;
-                y: (parent.height - 8px) / 2;
-                border-radius: 4px;
-                background: row.colour;
-            }
-            Text {
-                text: row.name;
-                color: Theme.label;
-                font-size: 12px;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: row.amount;
-                color: Theme.label;
-                font-size: 12px;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
-        }
-        if root.total-shown : Rectangle {
-            height: 1px;
-            background: Theme.usage-separator;
-        }
-        if root.total-shown : HorizontalLayout {
-            spacing: 6px;
-            Text {
-                text: "Total";
-                color: Theme.secondary;
-                font-size: 12px;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: root.total;
-                color: Theme.label;
-                font-size: 12px;
-                font-weight: 600;
-                horizontal-alignment: right;
-            }
+        Text {
+            text: root.total;
+            color: Theme.label;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: right;
         }
     }
 }

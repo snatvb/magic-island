@@ -99,12 +99,14 @@ fn number_columns_of_the_breakdown_share_one_right_edge() {
             start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
             usd: 123.45,
             processed_tokens: 100_000,
+            split: TypeSplit::default(),
         },
         TimeShare {
             start: utc("2026-11-27T00:00:00Z"),
             start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
             usd: 1.0,
             processed_tokens: 999,
+            split: TypeSplit::default(),
         },
     ];
     let window = fresh_window();

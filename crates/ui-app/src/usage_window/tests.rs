@@ -13,6 +13,7 @@ mod notes;
 mod pixel_parity;
 mod progress;
 mod refresh;
+mod row_tip;
 mod scroll;
 mod tabs;
 mod totals;
@@ -23,7 +24,8 @@ use chrono::{DateTime, Utc};
 use magic_island_domain::limits::{LimitKind, PaceVerdict};
 use magic_island_domain::session::Provider;
 use magic_island_island::usage::{
-    CostByType, ModelShare, ProviderShare, ProviderUsage, TimeShare, TokenTotals, UsagePoint,
+    CostByType, ModelShare, ProviderShare, ProviderUsage, TimeShare, TokenTotals, TypeSplit,
+    UsagePoint,
 };
 use magic_island_island::{Collapsed, IslandSnapshot, LimitBar, LimitGroup, LimitRings};
 use magic_island_settings::{SharePeriod, ShareRings};
@@ -48,6 +50,7 @@ fn used(provider: Provider, usd: f64, processed_tokens: u64) -> ProviderUsage {
         provider,
         usd,
         processed_tokens,
+        split: TypeSplit::default(),
     }
 }
 
@@ -113,6 +116,7 @@ fn report() -> UsageReport {
                 usd: 5610.20,
                 processed_tokens: 330_000_000,
                 share_percent: 99.995,
+                split: TypeSplit::default(),
             },
             ModelShare {
                 label: "qwen".to_string(),
@@ -120,6 +124,7 @@ fn report() -> UsageReport {
                 usd: 0.31,
                 processed_tokens: 12_345,
                 share_percent: 0.0055,
+                split: TypeSplit::default(),
             },
         ],
         breakdown: vec![
@@ -128,12 +133,14 @@ fn report() -> UsageReport {
                 start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                 usd: 5200.31,
                 processed_tokens: 300_012_345,
+                split: TypeSplit::default(),
             },
             TimeShare {
                 start: utc("2026-11-27T00:00:00Z"),
                 start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                 usd: 410.20,
                 processed_tokens: 30_000_000,
+                split: TypeSplit::default(),
             },
         ],
     }

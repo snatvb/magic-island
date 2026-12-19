@@ -7,7 +7,9 @@ import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { UsageStatus } from "usage_status.slint";
 import { BreakdownList } from "usage_breakdown.slint";
+import { TypeStrip, RowTipLayer } from "usage_row_tip.slint";
 export { ChartGeometry } from "usage_chart.slint";
+export { RowTipTiming } from "usage_row_tip.slint";
 
 component TotalsRow inherits Rectangle {
     in property <[UsageEntry]> rows;
@@ -76,19 +78,6 @@ component UsageAgentRow inherits Rectangle {
 }
 
 
-component TypeStrip inherits Rectangle {
-    in property <[UsageType]> types;
-    height: 10px;
-    border-radius: 5px;
-    clip: true;
-    background: Theme.fill;
-    for kind in root.types : Rectangle {
-        x: Math.round(kind.start * root.width / 1px) * 1px;
-        width: Math.round((kind.start + kind.fraction) * root.width / 1px) * 1px - self.x;
-        background: kind.colour;
-    }
-}
-
 component TypeLegend inherits Rectangle {
     in property <[UsageType]> types;
     property <length> row-height: 20px;
@@ -155,6 +144,18 @@ export component UsagePage inherits Rectangle {
     out property <length> totals-y: totals-row.absolute-position.y;
     out property <length> totals-width: totals-row.width;
     out property <length> totals-height: totals-row.height;
+    out property <length> rows-top: breakdown-list.absolute-position.y;
+    out property <length> row-pitch: breakdown-list.row-pitch;
+    out property <length> row-height: breakdown-list.row-pitch - breakdown-list.spacing;
+    out property <length> view-top: scroll.absolute-position.y;
+    out property <length> view-bottom: scroll.absolute-position.y + scroll.height;
+    out property <bool> row-tip-shown: row-tip.shown;
+    out property <int> row-tip-row: row-tip.card-row;
+    out property <float> row-tip-opacity: row-tip.card-opacity;
+    out property <length> row-tip-x: row-tip.card-x;
+    out property <length> row-tip-y: row-tip.card-y;
+    out property <length> row-tip-width: row-tip.card-width;
+    out property <length> row-tip-height: row-tip.card-height;
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
@@ -478,14 +479,34 @@ export component UsagePage inherits Rectangle {
                                 horizontal-alignment: right;
                             }
                         }
-                        BreakdownList {
+                        breakdown-list := BreakdownList {
                             rows: UsageState.breakdown;
                             dim: root.dim-opacity;
+                            pointer-moved(index, x, top, height) => {
+                                row-tip.pointer-moved(index, x, top - content-col.absolute-position.y, height);
+                            }
+                            pointer-left(index) => {
+                                row-tip.leave(index);
+                            }
                         }
                         if UsageState.breakdown-empty : SelectEmpty { }
                     }
                 }
             }
         }
+    }
+
+    row-tip := RowTipLayer {
+        width: 100%;
+        height: 100%;
+        rows-left: content-col.absolute-position.x - root.absolute-position.x;
+        rows-right: self.rows-left + content-col.width;
+        content-top: content-col.absolute-position.y - root.absolute-position.y;
+        view-top: scroll.absolute-position.y - root.absolute-position.y;
+        view-bottom: self.view-top + scroll.height;
+    }
+
+    changed scrolled-by => {
+        row-tip.hide-now();
     }
 }

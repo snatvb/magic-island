@@ -3,7 +3,7 @@ use crate::AppWindow;
 use chrono::{DateTime, Utc};
 use magic_island_domain::session::Provider;
 use magic_island_island::usage::{
-    ModelShare, ProviderShare, ProviderUsage, TimeShare, UsagePoint, UsageReport,
+    ModelShare, ProviderShare, ProviderUsage, TimeShare, TypeSplit, UsagePoint, UsageReport,
 };
 use slint::Model;
 
@@ -27,6 +27,7 @@ fn used(provider: Provider, usd: f64, processed_tokens: u64) -> ProviderUsage {
         provider,
         usd,
         processed_tokens,
+        split: TypeSplit::default(),
     }
 }
 
@@ -78,6 +79,7 @@ fn report() -> UsageReport {
                 usd: 30.0,
                 processed_tokens: 3000,
                 share_percent: 71.4,
+                split: TypeSplit::default(),
             },
             ModelShare {
                 label: "haiku".to_string(),
@@ -85,6 +87,7 @@ fn report() -> UsageReport {
                 usd: 5.0,
                 processed_tokens: 500,
                 share_percent: 11.9,
+                split: TypeSplit::default(),
             },
             ModelShare {
                 label: "qwen".to_string(),
@@ -92,6 +95,7 @@ fn report() -> UsageReport {
                 usd: 7.0,
                 processed_tokens: 700,
                 share_percent: 16.7,
+                split: TypeSplit::default(),
             },
         ],
         breakdown: vec![
@@ -100,18 +104,21 @@ fn report() -> UsageReport {
                 start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                 usd: 4.0,
                 processed_tokens: 400,
+                split: TypeSplit::default(),
             },
             TimeShare {
                 start: utc("2026-11-28T00:00:00Z"),
                 start_local: utc("2026-11-28T00:00:00Z").naive_utc(),
                 usd: 23.0,
                 processed_tokens: 2300,
+                split: TypeSplit::default(),
             },
             TimeShare {
                 start: utc("2026-11-27T00:00:00Z"),
                 start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                 usd: 10.0,
                 processed_tokens: 1000,
+                split: TypeSplit::default(),
             },
         ],
     }

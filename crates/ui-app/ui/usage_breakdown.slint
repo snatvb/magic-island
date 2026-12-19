@@ -1,5 +1,6 @@
 import { Theme } from "@kit/common.slint";
 import { UsageEntry } from "usage_state.slint";
+import { RowTipTiming } from "usage_row_tip.slint";
 
 component Cell inherits Rectangle {
     in property <string> value;
@@ -43,15 +44,43 @@ component EntryLine inherits HorizontalLayout {
 export component BreakdownList inherits VerticalLayout {
     in property <[UsageEntry]> rows;
     in property <float> dim;
+    out property <length> row-pitch: (root.height + root.spacing) / max(1, root.rows.length);
+    callback pointer-moved(int, length, length, length);
+    callback pointer-left(int);
     spacing: 14px;
-    for row in root.rows : Rectangle {
+    for row[index] in root.rows : Rectangle {
         height: entry-line.preferred-height;
         opacity: root.dim;
         animate opacity { duration: 300ms; }
+        Rectangle {
+            y: -4px;
+            height: parent.height + 8px;
+            border-radius: 6px;
+            background: Theme.fill.with-alpha(Theme.hover-alpha);
+            opacity: zone.has-hover ? 1 : 0;
+            animate opacity {
+                duration: zone.has-hover ? RowTipTiming.fade-in : RowTipTiming.fade-out;
+                easing: zone.has-hover ? ease-out : ease-in;
+            }
+        }
         entry-line := EntryLine {
             width: parent.width;
             height: parent.height;
             entry: row;
+        }
+        zone := TouchArea {
+            y: index == 0 ? 0px : -root.spacing / 2;
+            height: parent.height - self.y + (index == root.rows.length - 1 ? 0px : root.spacing / 2);
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.move {
+                    root.pointer-moved(index, self.absolute-position.x + self.mouse-x, parent.absolute-position.y, parent.height);
+                }
+            }
+            changed has-hover => {
+                if !self.has-hover {
+                    root.pointer-left(index);
+                }
+            }
         }
     }
 }

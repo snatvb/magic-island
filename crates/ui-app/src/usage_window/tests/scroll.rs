@@ -10,6 +10,7 @@ fn the_last_breakdown_row_is_reachable_by_scrolling() {
                 start,
                 usd: day as f64,
                 processed_tokens: 1_000,
+                split: TypeSplit::default(),
             }
         })
         .collect();
@@ -46,6 +47,7 @@ fn a_redelivered_report_keeps_the_scroll_and_a_requested_one_goes_to_the_top() {
                 start,
                 usd: day as f64,
                 processed_tokens: 1_000,
+                split: TypeSplit::default(),
             }
         })
         .collect();
