@@ -7,7 +7,9 @@ use crate::Theme;
 use crate::app_window::Page;
 use chrono::{DateTime, Utc};
 use magic_island_domain::limits::{LimitKind, PaceVerdict};
-use magic_island_island::usage::{CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals};
+use magic_island_island::usage::{
+    CostByType, ModelShare, ProviderShare, TimeShare, TokenTotals, TypeSplit,
+};
 use magic_island_island::{Collapsed, IslandSnapshot, LimitBar, LimitGroup, LimitRings};
 use magic_island_settings::{SharePeriod, ShareRings};
 use magic_island_ui_island::IslandWindow;
@@ -96,6 +98,7 @@ fn report() -> UsageReport {
                 usd: 5610.20,
                 processed_tokens: 330_000_000,
                 share_percent: 99.995,
+                split: TypeSplit::default(),
             },
             ModelShare {
                 label: "qwen".to_string(),
@@ -103,6 +106,7 @@ fn report() -> UsageReport {
                 usd: 0.31,
                 processed_tokens: 12_345,
                 share_percent: 0.0055,
+                split: TypeSplit::default(),
             },
         ],
         breakdown: vec![
@@ -111,12 +115,14 @@ fn report() -> UsageReport {
                 start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
                 usd: 5200.31,
                 processed_tokens: 300_012_345,
+                split: TypeSplit::default(),
             },
             TimeShare {
                 start: utc("2026-11-27T00:00:00Z"),
                 start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
                 usd: 410.20,
                 processed_tokens: 30_000_000,
+                split: TypeSplit::default(),
             },
         ],
     }
@@ -1155,6 +1161,7 @@ fn the_last_breakdown_row_is_reachable_by_scrolling() {
                 start,
                 usd: day as f64,
                 processed_tokens: 1_000,
+                split: TypeSplit::default(),
             }
         })
         .collect();
@@ -1191,6 +1198,7 @@ fn a_redelivered_report_keeps_the_scroll_and_a_requested_one_goes_to_the_top() {
                 start,
                 usd: day as f64,
                 processed_tokens: 1_000,
+                split: TypeSplit::default(),
             }
         })
         .collect();
@@ -1352,12 +1360,14 @@ fn number_columns_of_the_breakdown_share_one_right_edge() {
             start_local: utc("2026-11-29T00:00:00Z").naive_utc(),
             usd: 123.45,
             processed_tokens: 100_000,
+            split: TypeSplit::default(),
         },
         TimeShare {
             start: utc("2026-11-27T00:00:00Z"),
             start_local: utc("2026-11-27T00:00:00Z").naive_utc(),
             usd: 1.0,
             processed_tokens: 999,
+            split: TypeSplit::default(),
         },
     ];
     let window = fresh_window();

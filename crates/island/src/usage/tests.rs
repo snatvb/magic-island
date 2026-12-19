@@ -3,6 +3,7 @@ mod cache_savings;
 mod days;
 mod hours;
 mod links;
+mod split;
 mod totals;
 
 use super::*;
