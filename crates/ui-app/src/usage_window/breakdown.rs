@@ -2,9 +2,9 @@ use slint::SharedString;
 
 use crate::{AppWindow, UsageEntry};
 use magic_island_domain::session::Provider;
-use magic_island_island::usage::UsageReport;
+use magic_island_island::usage::{ModelShare, TimeShare, TypeSplit, UsageReport};
 
-use super::{entry, model, percent, share_value, stamp, state, token_count, usd};
+use super::{entry, hide_row_tip, model, percent, share_value, stamp, state, token_count, usd};
 
 const ALL: &str = "All";
 
@@ -13,7 +13,24 @@ pub(super) struct BreakdownQuery<'a> {
     pub(super) harness: Option<Provider>,
 }
 
+pub(super) enum RowOrigin {
+    Model {
+        provider: Provider,
+        share_percent: f64,
+    },
+    Day,
+}
+
+pub(super) struct SourceRow {
+    pub(super) label: String,
+    pub(super) origin: RowOrigin,
+    pub(super) usd: f64,
+    pub(super) processed_tokens: u64,
+    pub(super) split: TypeSplit,
+}
+
 pub(super) fn show(window: &AppWindow, report: &UsageReport) {
+    hide_row_tip(window);
     let harnesses = harness_options(report);
     let index = state(window)
         .get_breakdown_harness_index()
@@ -26,13 +43,12 @@ pub(super) fn show(window: &AppWindow, report: &UsageReport) {
             .map(|provider| SharedString::from(provider.name())),
     );
     state(window).set_breakdown_harnesses(model(options));
-    let harness = (index > 0).then(|| harnesses[index as usize - 1]);
     let search = state(window).get_breakdown_search();
     let by_model = state(window).get_breakdown_choice() == 0;
     let tokens = state(window).get_tab() == 1;
     let query = BreakdownQuery {
         search: search.as_str(),
-        harness,
+        harness: harness_at(report, index),
     };
     let rows = breakdown_rows(report, by_model, tokens, &query);
     let had_rows = if by_model {
@@ -46,6 +62,19 @@ pub(super) fn show(window: &AppWindow, report: &UsageReport) {
     state(window).set_breakdown(model(rows));
 }
 
+pub(super) fn shown_row(
+    window: &AppWindow,
+    report: &UsageReport,
+    index: usize,
+) -> Option<SourceRow> {
+    let search = state(window).get_breakdown_search();
+    let query = BreakdownQuery {
+        search: search.as_str(),
+        harness: harness_at(report, state(window).get_breakdown_harness_index()),
+    };
+    source_rows(report, state(window).get_breakdown_choice() == 0, &query).nth(index)
+}
+
 fn harness_options(report: &UsageReport) -> Vec<Provider> {
     report
         .providers
@@ -54,94 +83,131 @@ fn harness_options(report: &UsageReport) -> Vec<Provider> {
         .collect()
 }
 
+fn harness_at(report: &UsageReport, index: i32) -> Option<Provider> {
+    let position = usize::try_from(index).ok()?.checked_sub(1)?;
+    report.providers.get(position).map(|share| share.provider)
+}
+
 pub(super) fn breakdown_rows(
     report: &UsageReport,
     by_model: bool,
     tokens: bool,
     query: &BreakdownQuery,
 ) -> Vec<UsageEntry> {
+    source_rows(report, by_model, query)
+        .map(|row| row_entry(report, &row, tokens))
+        .collect()
+}
+
+pub(super) fn source_rows<'a>(
+    report: &'a UsageReport,
+    by_model: bool,
+    query: &BreakdownQuery,
+) -> Box<dyn Iterator<Item = SourceRow> + 'a> {
     let needle = query.search.to_lowercase();
+    let harness = query.harness;
     if by_model {
-        model_rows(report, tokens, query, &needle)
+        Box::new(
+            report
+                .models
+                .iter()
+                .filter(move |share| harness.is_none_or(|harness| share.provider == harness))
+                .filter(move |share| {
+                    needle.is_empty() || share.label.to_lowercase().contains(&needle)
+                })
+                .map(model_source),
+        )
     } else {
-        day_rows(report, tokens, query, &needle)
+        Box::new(
+            report
+                .breakdown
+                .iter()
+                .filter_map(move |day| day_source(report, day, harness, &needle)),
+        )
     }
 }
 
-fn model_rows(
-    report: &UsageReport,
-    tokens: bool,
-    query: &BreakdownQuery,
-    needle: &str,
-) -> Vec<UsageEntry> {
-    report
-        .models
-        .iter()
-        .filter(|share| {
-            query
-                .harness
-                .is_none_or(|harness| share.provider == harness)
-        })
-        .filter(|share| needle.is_empty() || share.label.to_lowercase().contains(needle))
-        .map(|share| {
-            let money = usd(share.usd);
-            let count = token_count(share.processed_tokens);
-            let share_text = percent(if tokens {
-                share_value(share.processed_tokens, report.processed_tokens)
-            } else {
-                share.share_percent
-            });
-            entry(
-                &share.label,
-                if tokens { &count } else { &money },
-                &share_text,
-                if tokens { &money } else { &count },
-                magic_island_ui_kit::agent_colour::of(share.provider),
-                true,
-            )
-        })
-        .collect()
+fn model_source(share: &ModelShare) -> SourceRow {
+    SourceRow {
+        label: share.label.clone(),
+        origin: RowOrigin::Model {
+            provider: share.provider,
+            share_percent: share.share_percent,
+        },
+        usd: share.usd,
+        processed_tokens: share.processed_tokens,
+        split: share.split,
+    }
 }
 
-fn day_rows(
+fn day_source(
     report: &UsageReport,
-    tokens: bool,
-    query: &BreakdownQuery,
+    day: &TimeShare,
+    harness: Option<Provider>,
     needle: &str,
-) -> Vec<UsageEntry> {
-    report
-        .breakdown
+) -> Option<SourceRow> {
+    let label = stamp(day.start_local, report.period);
+    if !needle.is_empty() && !label.to_lowercase().contains(needle) {
+        return None;
+    }
+    let Some(harness) = harness else {
+        return Some(SourceRow {
+            label,
+            origin: RowOrigin::Day,
+            usd: day.usd,
+            processed_tokens: day.processed_tokens,
+            split: day.split,
+        });
+    };
+    let point = report
+        .points
         .iter()
-        .filter_map(|day| {
-            let leading = stamp(day.start_local, report.period);
-            if !needle.is_empty() && !leading.to_lowercase().contains(needle) {
-                return None;
-            }
-            let (day_usd, day_tokens) = match query.harness {
-                None => (day.usd, day.processed_tokens),
-                Some(harness) => {
-                    let point = report
-                        .points
-                        .iter()
-                        .find(|point| point.start == day.start)?;
-                    let usage = point
-                        .providers
-                        .as_ref()?
-                        .iter()
-                        .find(|usage| usage.provider == harness)?;
-                    (usage.usd, usage.processed_tokens)
-                }
-            };
-            let money = usd(day_usd);
-            let count = token_count(day_tokens);
-            Some(entry(
-                &leading,
-                if tokens { &count } else { &money },
-                "",
-                if tokens { &money } else { &count },
-                slint::Color::from_rgb_u8(0, 0, 0),
-                false,
-            ))
-        })
-        .collect()
+        .find(|point| point.start == day.start)?;
+    let usage = point
+        .providers
+        .as_ref()?
+        .iter()
+        .find(|usage| usage.provider == harness)?;
+    Some(SourceRow {
+        label,
+        origin: RowOrigin::Day,
+        usd: usage.usd,
+        processed_tokens: usage.processed_tokens,
+        split: usage.split,
+    })
+}
+
+fn row_entry(report: &UsageReport, row: &SourceRow, tokens: bool) -> UsageEntry {
+    let money = usd(row.usd);
+    let count = token_count(row.processed_tokens);
+    let amount = if tokens { &count } else { &money };
+    let last = if tokens { &money } else { &count };
+    match row.origin {
+        RowOrigin::Model {
+            provider,
+            share_percent,
+        } => {
+            let share_text = percent(if tokens {
+                share_value(row.processed_tokens, report.processed_tokens)
+            } else {
+                share_percent
+            });
+            entry(
+                &row.label,
+                amount,
+                &share_text,
+                last,
+                magic_island_ui_kit::agent_colour::of(provider),
+                true,
+            )
+        }
+        RowOrigin::Day => entry(
+            &row.label,
+            amount,
+            "",
+            last,
+            slint::Color::from_rgb_u8(0, 0, 0),
+            false,
+        ),
+    }
 }

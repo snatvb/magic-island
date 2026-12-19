@@ -15,6 +15,7 @@ pub struct ProviderUsage {
     pub provider: Provider,
     pub usd: f64,
     pub processed_tokens: u64,
+    pub split: TypeSplit,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +42,46 @@ pub struct CostByType {
     pub agent_reported: f64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TypeSplit {
+    pub cost: CostByType,
+    pub tokens: TokenTotals,
+}
+
+impl TokenTotals {
+    fn add(&mut self, other: &TokenTotals) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_write += other.cache_write;
+        self.cache_read += other.cache_read;
+    }
+}
+
+impl CostByType {
+    fn add(&mut self, other: &CostByType) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_write += other.cache_write;
+        self.cache_read += other.cache_read;
+        self.agent_reported += other.agent_reported;
+    }
+}
+
+impl TypeSplit {
+    fn add(&mut self, other: &TypeSplit) {
+        self.cost.add(&other.cost);
+        self.tokens.add(&other.tokens);
+    }
+}
+
+fn summed_splits<'a>(splits: impl Iterator<Item = &'a TypeSplit>) -> TypeSplit {
+    let mut total = TypeSplit::default();
+    for split in splits {
+        total.add(split);
+    }
+    total
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderShare {
     pub provider: Provider,
@@ -56,6 +97,7 @@ pub struct ModelShare {
     pub usd: f64,
     pub processed_tokens: u64,
     pub share_percent: f64,
+    pub split: TypeSplit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +106,7 @@ pub struct TimeShare {
     pub start_local: NaiveDateTime,
     pub usd: f64,
     pub processed_tokens: u64,
+    pub split: TypeSplit,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,33 +126,37 @@ pub struct UsageReport {
 }
 
 #[derive(Default)]
+struct ModelTotal {
+    usd: f64,
+    processed_tokens: u64,
+    split: TypeSplit,
+}
+
+#[derive(Default)]
 struct Totals {
     usd: f64,
     processed_tokens: u64,
-    tokens: TokenTotals,
-    cost: CostByType,
+    split: TypeSplit,
     cache_savings_usd: f64,
     providers: BTreeMap<Provider, (f64, u64)>,
-    models: BTreeMap<(Provider, String), (f64, u64)>,
+    models: BTreeMap<(Provider, String), ModelTotal>,
 }
 
 impl Totals {
-    fn add_rows(&mut self, prices: &PriceTable, rows: &[LedgerRow], costs: &[f64]) {
+    fn add_rows(
+        &mut self,
+        prices: &PriceTable,
+        rows: &[LedgerRow],
+        costs: &[f64],
+    ) -> Vec<TypeSplit> {
+        let mut splits = Vec::with_capacity(rows.len());
         for (row, &usd) in rows.iter().zip(costs) {
             let tokens = row.tokens.processed_tokens();
+            let overridden = prices.priced_by_user(&row.model);
+            let split = row_split(prices, row, overridden);
             self.usd += usd;
             self.processed_tokens += tokens;
-            self.tokens.input += row.tokens.input;
-            self.tokens.output += row.tokens.output;
-            self.tokens.cache_write += row.tokens.cache_write_5m + row.tokens.cache_write_1h;
-            self.tokens.cache_read += row.tokens.cache_read;
-            let overridden = prices.priced_by_user(&row.model);
-            let priced = if overridden {
-                &row.tokens
-            } else {
-                &row.unreported
-            };
-            self.add_cost(prices, row, overridden, priced);
+            self.split.add(&split);
             self.cache_savings_usd += cache_savings_usd(prices, row, overridden);
             let provider = self.providers.entry(row.provider).or_default();
             provider.0 += usd;
@@ -118,26 +165,36 @@ impl Totals {
                 .models
                 .entry((row.provider, model_label(prices, &row.model)))
                 .or_default();
-            model.0 += usd;
-            model.1 += tokens;
+            model.usd += usd;
+            model.processed_tokens += tokens;
+            model.split.add(&split);
+            splits.push(split);
         }
+        splits
     }
+}
 
-    fn add_cost(
-        &mut self,
-        prices: &PriceTable,
-        row: &LedgerRow,
-        overridden: bool,
-        priced: &TokenUsage,
-    ) {
-        if !overridden {
-            self.cost.agent_reported += row.reported_usd;
-        }
-        let costs = piece_costs(prices, row, overridden, priced);
-        self.cost.input += costs[0];
-        self.cost.output += costs[1];
-        self.cost.cache_write += costs[2];
-        self.cost.cache_read += costs[3];
+fn row_split(prices: &PriceTable, row: &LedgerRow, overridden: bool) -> TypeSplit {
+    let priced = if overridden {
+        &row.tokens
+    } else {
+        &row.unreported
+    };
+    let [input, output, cache_write, cache_read] = piece_costs(prices, row, overridden, priced);
+    TypeSplit {
+        cost: CostByType {
+            input,
+            output,
+            cache_write,
+            cache_read,
+            agent_reported: if overridden { 0.0 } else { row.reported_usd },
+        },
+        tokens: TokenTotals {
+            input: row.tokens.input,
+            output: row.tokens.output,
+            cache_write: row.tokens.cache_write_5m + row.tokens.cache_write_1h,
+            cache_read: row.tokens.cache_read,
+        },
     }
 }
 
@@ -227,14 +284,15 @@ fn build_report<Tz: TimeZone>(
         let providers = match &rows {
             Some(rows) => {
                 let costs: Vec<f64> = rows.iter().map(|row| row_cost(prices, row)).collect();
-                totals.add_rows(prices, rows, &costs);
+                let splits = totals.add_rows(prices, rows, &costs);
                 breakdown.push(TimeShare {
                     start,
                     start_local,
                     usd: costs.iter().sum(),
                     processed_tokens: rows.iter().map(|row| row.tokens.processed_tokens()).sum(),
+                    split: summed_splits(splits.iter()),
                 });
-                Some(provider_usages(rows, &costs))
+                Some(provider_usages(rows, &costs, &splits))
             }
             None => {
                 complete = false;
@@ -258,28 +316,37 @@ fn build_report<Tz: TimeZone>(
         usd: totals.usd,
         processed_tokens: totals.processed_tokens,
         providers,
-        tokens: totals.tokens,
-        cost_by_type: totals.cost,
+        tokens: totals.split.tokens,
+        cost_by_type: totals.split.cost,
         cache_savings_usd: totals.cache_savings_usd,
         models,
         breakdown,
     }
 }
 
-fn provider_usages(rows: &[LedgerRow], costs: &[f64]) -> Vec<ProviderUsage> {
-    let mut totals: BTreeMap<Provider, (f64, u64)> = BTreeMap::new();
-    for (row, &usd) in rows.iter().zip(costs) {
+#[derive(Default)]
+struct ProviderTotal {
+    usd: f64,
+    processed_tokens: u64,
+    split: TypeSplit,
+}
+
+fn provider_usages(rows: &[LedgerRow], costs: &[f64], splits: &[TypeSplit]) -> Vec<ProviderUsage> {
+    let mut totals: BTreeMap<Provider, ProviderTotal> = BTreeMap::new();
+    for ((row, &usd), split) in rows.iter().zip(costs).zip(splits) {
         let entry = totals.entry(row.provider).or_default();
-        entry.0 += usd;
-        entry.1 += row.tokens.processed_tokens();
+        entry.usd += usd;
+        entry.processed_tokens += row.tokens.processed_tokens();
+        entry.split.add(split);
     }
     totals
         .into_iter()
-        .filter(|(_, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|(provider, (usd, processed_tokens))| ProviderUsage {
+        .filter(|(_, total)| total.usd > 0.0 || total.processed_tokens > 0)
+        .map(|(provider, total)| ProviderUsage {
             provider,
-            usd,
-            processed_tokens,
+            usd: total.usd,
+            processed_tokens: total.processed_tokens,
+            split: total.split,
         })
         .collect()
 }
@@ -304,18 +371,19 @@ fn provider_shares(totals: &BTreeMap<Provider, (f64, u64)>, total_usd: f64) -> V
 }
 
 fn model_shares(
-    totals: &BTreeMap<(Provider, String), (f64, u64)>,
+    totals: &BTreeMap<(Provider, String), ModelTotal>,
     total_usd: f64,
 ) -> Vec<ModelShare> {
     let mut shares: Vec<ModelShare> = totals
         .iter()
-        .filter(|(_, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|((provider, label), (usd, processed_tokens))| ModelShare {
+        .filter(|(_, model)| model.usd > 0.0 || model.processed_tokens > 0)
+        .map(|((provider, label), model)| ModelShare {
             label: label.clone(),
             provider: *provider,
-            usd: *usd,
-            processed_tokens: *processed_tokens,
-            share_percent: percent(*usd, total_usd),
+            usd: model.usd,
+            processed_tokens: model.processed_tokens,
+            share_percent: percent(model.usd, total_usd),
+            split: model.split,
         })
         .collect();
     shares.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.label.cmp(&b.label)));
