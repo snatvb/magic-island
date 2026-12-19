@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use chrono::NaiveDateTime;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
-use magic_island_island::usage::{ProviderUsage, UsagePoint, UsageReport};
+use magic_island_island::usage::{ProviderUsage, TypeSplit, UsagePoint, UsageReport};
 use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -134,6 +134,12 @@ impl UsagePanel {
                 state(&window).set_hovered(false);
             }
         });
+        let for_row_tip = Rc::clone(self);
+        state(window).on_row_tip_for(move |index| {
+            for_row_tip
+                .window()
+                .is_some_and(|window| for_row_tip.fill_row_tip(&window, index))
+        });
         let for_refresh = Rc::clone(self);
         state(window).on_refresh(move || {
             for_refresh.refresh();
@@ -153,6 +159,7 @@ impl UsagePanel {
         state(window).set_requested_period(state(window).get_period());
         state(window).set_loading(true);
         state(window).set_hovered(false);
+        hide_row_tip(window);
         state(window).set_scroll_y(0.0);
         if let Some(sender) = self.sender.borrow().as_ref() {
             let _ = sender.send(DataEvent::UsageRequested(
@@ -183,6 +190,27 @@ impl UsagePanel {
         state(window).set_tip_rows(model(tip.rows));
         state(window).set_tip_total(SharedString::from(tip.total.as_str()));
     }
+
+    fn fill_row_tip(&self, window: &AppWindow, index: i32) -> bool {
+        let shared = self.handle.lock().unwrap();
+        let Some(report) = shared.report.as_ref() else {
+            return false;
+        };
+        let by_model = state(window).get_breakdown_choice() == 0;
+        let tokens = state(window).get_tab() == 1;
+        let Some(tip) = row_tip(report, index, by_model, tokens, &palette(window)) else {
+            return false;
+        };
+        state(window).set_row_tip_label(SharedString::from(tip.label.as_str()));
+        state(window).set_row_tip_amount(SharedString::from(tip.amount.as_str()));
+        state(window).set_row_tip_types(model(tip.types));
+        true
+    }
+}
+
+fn hide_row_tip(window: &AppWindow) {
+    let generation = state(window).get_row_tip_generation();
+    state(window).set_row_tip_generation(generation.wrapping_add(1));
 }
 
 pub fn deliver(handle: &UsageHandle, report: UsageReport) {
@@ -217,6 +245,7 @@ pub fn new_usage_window() -> Result<AppWindow, slint::PlatformError> {
 }
 
 fn render(window: &AppWindow, report: &UsageReport) {
+    hide_row_tip(window);
     let tokens = state(window).get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
     let amount = if tokens {
@@ -252,7 +281,7 @@ fn render(window: &AppWindow, report: &UsageReport) {
     state(window).set_x_middle_share(point_share(report.points.len() / 2, report.points.len()));
     state(window).set_x_right(SharedString::from(labels.2.as_str()));
     state(window).set_totals(model(totals_rows(report)));
-    state(window).set_types(model(type_rows(report, tokens, &colours)));
+    state(window).set_types(model(type_rows(&report_split(report), tokens, &colours)));
     state(window).set_breakdown(model(breakdown_rows(
         report,
         state(window).get_breakdown_choice() == 0,
@@ -751,23 +780,34 @@ fn thousands(whole: u64) -> String {
     out
 }
 
-fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<UsageType> {
-    let parts: Vec<(&str, f64)> = if tokens {
+fn report_split(report: &UsageReport) -> TypeSplit {
+    TypeSplit {
+        cost: report.cost_by_type,
+        tokens: report.tokens,
+    }
+}
+
+fn type_parts(split: &TypeSplit, tokens: bool) -> Vec<(&'static str, f64)> {
+    if tokens {
         vec![
-            ("Input", report.tokens.input as f64),
-            ("Cache read", report.tokens.cache_read as f64),
-            ("Cache write", report.tokens.cache_write as f64),
-            ("Output", report.tokens.output as f64),
+            ("Input", split.tokens.input as f64),
+            ("Cache read", split.tokens.cache_read as f64),
+            ("Cache write", split.tokens.cache_write as f64),
+            ("Output", split.tokens.output as f64),
         ]
     } else {
         vec![
-            ("Input", report.cost_by_type.input),
-            ("Cache read", report.cost_by_type.cache_read),
-            ("Cache write", report.cost_by_type.cache_write),
-            ("Output", report.cost_by_type.output),
-            ("Priced by agent", report.cost_by_type.agent_reported),
+            ("Input", split.cost.input),
+            ("Cache read", split.cost.cache_read),
+            ("Cache write", split.cost.cache_write),
+            ("Output", split.cost.output),
+            ("Priced by agent", split.cost.agent_reported),
         ]
-    };
+    }
+}
+
+fn type_rows(split: &TypeSplit, tokens: bool, palette: &Palette) -> Vec<UsageType> {
+    let parts = type_parts(split, tokens);
     let total = parts.iter().map(|(_, part)| *part).sum::<f64>();
     let share = |part: f64| if total > 0.0 { part / total } else { 0.0 };
     let mut start = 0.0;
@@ -778,25 +818,72 @@ fn type_rows(report: &UsageReport, tokens: bool, palette: &Palette) -> Vec<Usage
         .map(|(index, (label, part))| {
             let begins = start;
             start += share(part);
-            (index, label, part, begins)
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .map(|(index, label, part, begins)| UsageType {
-            label: SharedString::from(label),
-            amount: SharedString::from(
-                if tokens {
-                    token_count(part.round() as u64)
-                } else {
-                    usd(part)
-                }
-                .as_str(),
-            ),
-            start: begins as f32,
-            fraction: share(part) as f32,
-            colour: palette.types[index],
+            UsageType {
+                label: SharedString::from(label),
+                amount: SharedString::from(amount(part, tokens).as_str()),
+                share: SharedString::from(percent(share(part) * 100.0).as_str()),
+                start: begins as f32,
+                fraction: share(part) as f32,
+                colour: palette.types[index],
+            }
         })
         .collect()
+}
+
+#[derive(Debug, PartialEq)]
+struct RowTip {
+    label: String,
+    amount: String,
+    types: Vec<UsageType>,
+}
+
+struct TableRow {
+    label: String,
+    usd: f64,
+    processed_tokens: u64,
+    split: TypeSplit,
+}
+
+fn table_row(report: &UsageReport, index: usize, by_model: bool) -> Option<TableRow> {
+    if by_model {
+        let share = report.models.get(index)?;
+        return Some(TableRow {
+            label: share.label.clone(),
+            usd: share.usd,
+            processed_tokens: share.processed_tokens,
+            split: share.split,
+        });
+    }
+    let day = report.breakdown.get(index)?;
+    Some(TableRow {
+        label: stamp(day.start_local, report.period),
+        usd: day.usd,
+        processed_tokens: day.processed_tokens,
+        split: day.split,
+    })
+}
+
+fn row_tip(
+    report: &UsageReport,
+    index: i32,
+    by_model: bool,
+    tokens: bool,
+    palette: &Palette,
+) -> Option<RowTip> {
+    let row = table_row(report, usize::try_from(index).ok()?, by_model)?;
+    let types = type_rows(&row.split, tokens, palette);
+    if types.is_empty() {
+        return None;
+    }
+    Some(RowTip {
+        label: row.label,
+        amount: if tokens {
+            token_count(row.processed_tokens)
+        } else {
+            usd(row.usd)
+        },
+        types,
+    })
 }
 
 fn breakdown_rows(report: &UsageReport, by_model: bool, tokens: bool) -> Vec<UsageEntry> {

@@ -4,7 +4,9 @@ import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
 import { UsageStatus } from "usage_status.slint";
+import { TypeStrip, RowTipLayer } from "usage_row_tip.slint";
 export { ChartGeometry } from "usage_chart.slint";
+export { RowTipTiming } from "usage_row_tip.slint";
 
 component Cell inherits Rectangle {
     in property <string> value;
@@ -112,19 +114,6 @@ component UsageAgentRow inherits Rectangle {
 }
 
 
-component TypeStrip inherits Rectangle {
-    in property <[UsageType]> types;
-    height: 10px;
-    border-radius: 5px;
-    clip: true;
-    background: Theme.fill;
-    for kind in root.types : Rectangle {
-        x: Math.round(kind.start * root.width / 1px) * 1px;
-        width: Math.round((kind.start + kind.fraction) * root.width / 1px) * 1px - self.x;
-        background: kind.colour;
-    }
-}
-
 component TypeLegend inherits Rectangle {
     in property <[UsageType]> types;
     property <length> row-height: 20px;
@@ -191,6 +180,18 @@ export component UsagePage inherits Rectangle {
     out property <length> totals-y: totals-row.absolute-position.y;
     out property <length> totals-width: totals-row.width;
     out property <length> totals-height: totals-row.height;
+    out property <length> rows-top: columns.absolute-position.y + columns.height + table.spacing;
+    out property <length> row-pitch: (table.height - columns.height) / max(1, UsageState.breakdown.length);
+    out property <length> row-height: root.row-pitch - table.spacing;
+    out property <length> view-top: scroll.absolute-position.y;
+    out property <length> view-bottom: scroll.absolute-position.y + scroll.visible-height;
+    out property <bool> row-tip-shown: row-tip.shown;
+    out property <int> row-tip-row: row-tip.lit-row;
+    out property <float> row-tip-opacity: row-tip.card-opacity;
+    out property <length> row-tip-x: row-tip.card-x;
+    out property <length> row-tip-y: row-tip.card-y;
+    out property <length> row-tip-width: row-tip.card-width;
+    out property <length> row-tip-height: row-tip.card-height;
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
@@ -434,50 +435,85 @@ export component UsagePage inherits Rectangle {
                                 }
                             }
                         }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle { width: 10px; }
-                            Text {
-                                text: UsageState.breakdown-choice == 0 ? "Model" : "Day";
-                                color: Theme.tertiary;
-                                font-size: 11px;
-                                horizontal-stretch: 1;
+                        table := VerticalLayout {
+                            spacing: 14px;
+                            columns := HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle { width: 10px; }
+                                Text {
+                                    text: UsageState.breakdown-choice == 0 ? "Model" : "Day";
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    width: 88px;
+                                    text: UsageState.amount-header;
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                    horizontal-alignment: right;
+                                }
+                                Text {
+                                    width: 52px;
+                                    text: "Share";
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                    horizontal-alignment: right;
+                                }
+                                Text {
+                                    width: 72px;
+                                    text: UsageState.last-header;
+                                    color: Theme.tertiary;
+                                    font-size: 11px;
+                                    horizontal-alignment: right;
+                                }
                             }
-                            Text {
-                                width: 88px;
-                                text: UsageState.amount-header;
-                                color: Theme.tertiary;
-                                font-size: 11px;
-                                horizontal-alignment: right;
-                            }
-                            Text {
-                                width: 52px;
-                                text: "Share";
-                                color: Theme.tertiary;
-                                font-size: 11px;
-                                horizontal-alignment: right;
-                            }
-                            Text {
-                                width: 72px;
-                                text: UsageState.last-header;
-                                color: Theme.tertiary;
-                                font-size: 11px;
-                                horizontal-alignment: right;
-                            }
-                        }
-                        for row in UsageState.breakdown : Rectangle {
-                            height: entry-line.preferred-height;
-                            opacity: root.dim-opacity;
-                            animate opacity { duration: 300ms; }
-                            entry-line := EntryLine {
-                                width: parent.width;
-                                height: parent.height;
-                                entry: row;
+                            for row[index] in UsageState.breakdown : Rectangle {
+                                height: entry-line.preferred-height;
+                                opacity: root.dim-opacity;
+                                animate opacity { duration: 300ms; }
+                                Rectangle {
+                                    y: -4px;
+                                    height: parent.height + 8px;
+                                    border-radius: 6px;
+                                    background: Theme.fill.with-alpha(Theme.hover-alpha);
+                                    visible: row-tip.lit-row == index;
+                                }
+                                entry-line := EntryLine {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    entry: row;
+                                }
+                                TouchArea {
+                                    pointer-event(event) => {
+                                        if event.kind == PointerEventKind.move {
+                                            row-tip.enter(index, parent.absolute-position.y - content-col.absolute-position.y, parent.height);
+                                        }
+                                    }
+                                    changed has-hover => {
+                                        if !self.has-hover {
+                                            row-tip.leave(index);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    row-tip := RowTipLayer {
+        width: 100%;
+        height: 100%;
+        rows-right: content-col.absolute-position.x - root.absolute-position.x + content-col.width;
+        content-top: content-col.absolute-position.y - root.absolute-position.y;
+        view-top: scroll.absolute-position.y - root.absolute-position.y;
+        view-bottom: self.view-top + scroll.visible-height;
+    }
+
+    changed scrolled-by => {
+        row-tip.hide-now();
     }
 }

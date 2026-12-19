@@ -3,6 +3,7 @@ use limit_strip::limit_groups;
 
 mod limit_strip;
 mod progress;
+mod row_tip;
 use crate::Theme;
 use crate::app_window::Page;
 use chrono::{DateTime, Utc};
@@ -353,7 +354,7 @@ fn agent_colours_come_from_the_agent_table_and_type_colours_from_the_theme() {
     let agents = agent_rows(&report(), false);
     assert_eq!(agents[0].colour, claude, "the Claude dot");
     assert_eq!(agents[1].colour, opencode, "the OpenCode dot");
-    let types = type_rows(&report(), false, &colours);
+    let types = type_rows(&report_split(&report()), false, &colours);
     assert_eq!(types[0].colour, theme.get_speed(), "input");
     assert_eq!(types[1].colour, theme.get_green(), "cache read");
     assert_eq!(types[2].colour, theme.get_purple(), "cache write");

@@ -1,0 +1,214 @@
+import { Theme } from "@kit/common.slint";
+import { UsageState, UsageType } from "usage_state.slint";
+import { TipCard } from "tip_card.slint";
+
+export global RowTipTiming {
+    out property <duration> delay: 300ms;
+    out property <duration> grace: 120ms;
+    out property <duration> fade-in: 120ms;
+    out property <duration> fade-out: 100ms;
+    out property <length> rise: 4px;
+}
+
+export component TypeStrip inherits Rectangle {
+    in property <[UsageType]> types;
+    in property <length> thickness: 10px;
+    height: root.thickness;
+    border-radius: root.thickness / 2;
+    clip: true;
+    background: Theme.fill;
+    for kind in root.types : Rectangle {
+        x: Math.round(kind.start * root.width / 1px) * 1px;
+        width: Math.round((kind.start + kind.fraction) * root.width / 1px) * 1px - self.x;
+        background: kind.colour;
+    }
+}
+
+component TypeLine inherits HorizontalLayout {
+    in property <UsageType> kind;
+    spacing: 6px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 2px;
+            background: root.kind.colour;
+        }
+    }
+    Text {
+        text: root.kind.label;
+        color: Theme.secondary;
+        font-size: 12px;
+        horizontal-stretch: 1;
+    }
+    Text {
+        text: root.kind.amount;
+        color: Theme.label;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: right;
+    }
+    Text {
+        width: 38px;
+        text: root.kind.share;
+        color: Theme.tertiary;
+        font-size: 12px;
+        horizontal-alignment: right;
+    }
+}
+
+component RowTipCard inherits TipCard {
+    least-width: 220px;
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: UsageState.row-tip-label;
+            color: Theme.secondary;
+            font-size: 12px;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: UsageState.row-tip-amount;
+            color: Theme.label;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: right;
+        }
+    }
+    TypeStrip {
+        thickness: 6px;
+        types: UsageState.row-tip-types;
+    }
+    for kind in UsageState.row-tip-types : TypeLine {
+        kind: kind;
+    }
+}
+
+enum RowTipPhase { idle, waiting, shown, leaving, fading }
+
+export component RowTipLayer inherits Rectangle {
+    in property <length> rows-right;
+    in property <length> content-top;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    out property <bool> shown: root.phase == RowTipPhase.shown || root.phase == RowTipPhase.leaving;
+    out property <int> lit-row: root.shown ? root.tip-row : -1;
+    out property <float> card-opacity: card.opacity;
+    out property <length> card-x: card.absolute-position.x;
+    out property <length> card-y: card.absolute-position.y;
+    out property <length> card-width: card.width;
+    out property <length> card-height: card.height;
+    property <length> gap: 4px;
+    property <RowTipPhase> phase: RowTipPhase.idle;
+    property <int> pointer-row: -1;
+    property <length> pointer-top;
+    property <length> pointer-height;
+    property <int> tip-row: -1;
+    property <length> tip-top;
+    property <length> tip-height;
+    property <bool> fresh;
+    property <int> generation: UsageState.row-tip-generation;
+    property <length> below: root.content-top + root.tip-top + root.tip-height + root.gap;
+    property <length> above: root.content-top + root.tip-top - root.gap - card.height;
+    property <length> placed-y: root.below + card.height <= root.view-bottom
+        ? root.below
+        : root.above >= root.view-top ? root.above : max(root.below, root.view-top);
+    property <length> rise-offset: root.shown ? RowTipTiming.rise * (1 - card.opacity) : 0px;
+
+    changed generation => {
+        root.hide-now();
+    }
+
+    public function enter(index: int, top: length, height: length) {
+        if index == root.pointer-row && root.phase != RowTipPhase.idle {
+            return;
+        }
+        root.pointer-row = index;
+        root.pointer-top = top;
+        root.pointer-height = height;
+        if root.phase == RowTipPhase.idle || root.phase == RowTipPhase.waiting {
+            root.phase = RowTipPhase.waiting;
+            wait.restart();
+        } else {
+            root.show-pointer-row(false);
+        }
+    }
+
+    public function leave(index: int) {
+        if index != root.pointer-row {
+            return;
+        }
+        root.pointer-row = -1;
+        root.let-go();
+    }
+
+    public function hide-now() {
+        root.phase = RowTipPhase.idle;
+        root.pointer-row = -1;
+        root.tip-row = -1;
+    }
+
+    function let-go() {
+        if root.phase == RowTipPhase.waiting {
+            root.phase = RowTipPhase.idle;
+        } else if root.phase == RowTipPhase.shown {
+            root.phase = RowTipPhase.leaving;
+            grace.restart();
+        }
+    }
+
+    function show-pointer-row(appearing: bool) {
+        if UsageState.row-tip-for(root.pointer-row) {
+            root.tip-row = root.pointer-row;
+            root.tip-top = root.pointer-top;
+            root.tip-height = root.pointer-height;
+            root.fresh = appearing;
+            root.phase = RowTipPhase.shown;
+        } else {
+            root.let-go();
+        }
+    }
+
+    wait := Timer {
+        interval: RowTipTiming.delay;
+        running: root.phase == RowTipPhase.waiting;
+        triggered => {
+            if root.phase == RowTipPhase.waiting {
+                root.show-pointer-row(true);
+            }
+        }
+    }
+
+    grace := Timer {
+        interval: RowTipTiming.grace;
+        running: root.phase == RowTipPhase.leaving;
+        triggered => {
+            if root.phase == RowTipPhase.leaving {
+                root.phase = RowTipPhase.fading;
+                fade.restart();
+            }
+        }
+    }
+
+    fade := Timer {
+        interval: RowTipTiming.fade-out;
+        running: root.phase == RowTipPhase.fading;
+        triggered => {
+            if root.phase == RowTipPhase.fading {
+                root.hide-now();
+            }
+        }
+    }
+
+    card := RowTipCard {
+        x: root.rows-right - self.width;
+        y: root.placed-y + root.rise-offset;
+        visible: root.shown || self.opacity > 0;
+        opacity: root.shown ? 1 : 0;
+        animate opacity {
+            duration: root.shown ? (root.fresh ? RowTipTiming.fade-in : 0ms) : (root.phase == RowTipPhase.fading ? RowTipTiming.fade-out : 0ms);
+            easing: root.shown ? ease-out : ease-in;
+        }
+    }
+}
