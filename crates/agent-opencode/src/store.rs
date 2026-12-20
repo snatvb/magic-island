@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use magic_island_domain::session::{
     AnswerRecord, Lane, Provider, Session, SessionEvent, SessionTotals,
@@ -67,8 +68,36 @@ fn model_name(model: &Value) -> Option<String> {
     }
 }
 
-fn is_aborted(answer: &Value) -> bool {
-    answer.pointer("/error/type").and_then(Value::as_str) == Some("aborted")
+fn is_aborted(error: Option<&Value>) -> bool {
+    error
+        .and_then(|error| error.get("type"))
+        .and_then(Value::as_str)
+        == Some("aborted")
+}
+
+struct AnswerFields {
+    time: Option<Value>,
+    model: Option<Value>,
+    tokens: Option<Value>,
+    cost: Option<Value>,
+    error: Option<Value>,
+}
+
+impl AnswerFields {
+    fn parse(data: &[u8]) -> Option<AnswerFields> {
+        let mut raw: BTreeMap<String, &RawValue> = serde_json::from_slice(data).ok()?;
+        let mut field = |name: &str| {
+            raw.remove(name)
+                .and_then(|raw| serde_json::from_str::<Value>(raw.get()).ok())
+        };
+        Some(AnswerFields {
+            time: field("time"),
+            model: field("model"),
+            tokens: field("tokens"),
+            cost: field("cost"),
+            error: field("error"),
+        })
+    }
 }
 
 pub fn parse_session_model(data: &str) -> Option<String> {
@@ -77,12 +106,16 @@ pub fn parse_session_model(data: &str) -> Option<String> {
         .and_then(|model| model_name(&model))
 }
 
-pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<OpenCodeAnswer> {
-    let parsed: Value = serde_json::from_str(data).ok()?;
-    let time = parsed.get("time").filter(|time| time.is_object())?;
+pub fn parse_answer(
+    session_id: &str,
+    message_id: &str,
+    data: impl AsRef<[u8]>,
+) -> Option<OpenCodeAnswer> {
+    let fields = AnswerFields::parse(data.as_ref())?;
+    let time = fields.time.as_ref().filter(|time| time.is_object())?;
     let at = timestamp(time.get("created"))?;
-    let name = model_name(parsed.get("model")?)?;
-    let tokens = parsed.get("tokens").filter(|tokens| tokens.is_object());
+    let name = model_name(fields.model.as_ref()?)?;
+    let tokens = fields.tokens.as_ref().filter(|tokens| tokens.is_object());
     let usage = TokenUsage {
         input: token_count(tokens, &["input"]),
         output: token_count(tokens, &["output"]) + token_count(tokens, &["reasoning"]),
@@ -90,8 +123,9 @@ pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<Op
         cache_write_5m: token_count(tokens, &["cache", "write"]),
         cache_write_1h: 0,
     };
-    let reported_cost = parsed
-        .get("cost")
+    let reported_cost = fields
+        .cost
+        .as_ref()
         .and_then(Value::as_f64)
         .filter(|cost| cost.is_finite() && *cost > 0.0)
         .unwrap_or_default();
@@ -103,7 +137,7 @@ pub fn parse_answer(session_id: &str, message_id: &str, data: &str) -> Option<Op
         model: name,
         usage,
         reported_cost,
-        aborted: is_aborted(&parsed),
+        aborted: is_aborted(fields.error.as_ref()),
     })
 }
 
