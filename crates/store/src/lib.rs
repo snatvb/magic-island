@@ -16,6 +16,7 @@ pub use carry_over::carry_over_old_data;
 pub use paths::*;
 pub use save::*;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use magic_island_ledger::Ledger;
@@ -57,19 +58,35 @@ pub fn settings_from_options(options: &Options) -> LoadedSettings {
     load_settings(settings_file(options).as_deref())
 }
 
-pub fn load_ledger(path: &Path, prices: &PriceTable, filters: &[String]) -> Ledger {
-    stored_ledger(path)
-        .filter(|ledger| ledger.fits(&prices.tiers(), filters))
-        .unwrap_or_else(|| Ledger::new(prices.tiers(), filters.to_vec()))
+#[derive(Debug)]
+pub struct LoadedLedgers {
+    pub ledger: Ledger,
+    pub provisional: Option<Ledger>,
 }
 
-pub fn load_provisional_ledger(
-    path: &Path,
-    prices: &PriceTable,
-    filters: &[String],
-) -> Option<Ledger> {
-    stored_ledger(path)
-        .filter(|ledger| !ledger.is_empty() && !ledger.fits(&prices.tiers(), filters))
+impl LoadedLedgers {
+    fn fresh(tiers: BTreeMap<String, u64>, filters: &[String]) -> LoadedLedgers {
+        LoadedLedgers {
+            ledger: Ledger::new(tiers, filters.to_vec()),
+            provisional: None,
+        }
+    }
+}
+
+pub fn load_ledgers(path: &Path, prices: &PriceTable, filters: &[String]) -> LoadedLedgers {
+    let tiers = prices.tiers();
+    match stored_ledger(path) {
+        None => LoadedLedgers::fresh(tiers, filters),
+        Some(stored) if stored.fits(&tiers, filters) => LoadedLedgers {
+            ledger: stored,
+            provisional: None,
+        },
+        Some(stored) if stored.is_empty() => LoadedLedgers::fresh(tiers, filters),
+        Some(stored) => LoadedLedgers {
+            ledger: Ledger::new(tiers, filters.to_vec()),
+            provisional: Some(stored),
+        },
+    }
 }
 
 fn stored_ledger(path: &Path) -> Option<Ledger> {
