@@ -164,8 +164,8 @@ impl DayTotals {
                 continue;
             }
             self.remember_session(session, prices);
-            for answer in answers {
-                self.fold(session.id(), &answer, prices);
+            for (key, group) in group_answers(answers, prices) {
+                self.fold_group(session, key, &group);
             }
         }
     }
@@ -183,30 +183,28 @@ impl DayTotals {
             });
     }
 
-    fn fold(&mut self, session_id: &str, answer: &Answer<'_>, prices: &PriceTable) {
-        let long_context = prices.long_context(answer.model, answer.usage);
-        let key = (
-            answer.provider,
-            session_id.to_string(),
-            answer.model.to_string(),
-            answer.speed,
+    fn fold_group(&mut self, session: &Session, key: GroupKey<'_>, group: &AnswerGroup) {
+        let (model, speed, long_context) = key;
+        let row_key = (
+            session.provider(),
+            session.id().to_string(),
+            model.to_string(),
+            speed,
             long_context,
         );
-        let row = self.rows.entry(key).or_insert_with(|| LedgerRow {
-            provider: answer.provider,
-            session: session_id.to_string(),
-            model: answer.model.to_string(),
-            speed: answer.speed,
+        let row = self.rows.entry(row_key).or_insert_with(|| LedgerRow {
+            provider: session.provider(),
+            session: session.id().to_string(),
+            model: model.to_string(),
+            speed,
             long_context,
             tokens: TokenUsage::default(),
             unreported: TokenUsage::default(),
             reported_usd: 0.0,
         });
-        row.tokens = sum_tokens(row.tokens, *answer.usage);
-        match answer.reported {
-            Some(reported) => row.reported_usd += reported,
-            None => row.unreported = sum_tokens(row.unreported, *answer.usage),
-        }
+        row.tokens = sum_tokens(row.tokens, group.tokens);
+        row.unreported = sum_tokens(row.unreported, group.unreported);
+        row.reported_usd += group.reported_usd;
     }
 
     pub fn finish(self) -> LedgerDay {
@@ -218,6 +216,40 @@ impl DayTotals {
             sessions: self.sessions.into_values().collect(),
         }
     }
+}
+
+type GroupKey<'a> = (&'a str, Speed, bool);
+
+#[derive(Default)]
+struct AnswerGroup {
+    tokens: TokenUsage,
+    unreported: TokenUsage,
+    reported_usd: f64,
+}
+
+impl AnswerGroup {
+    fn add(&mut self, answer: &Answer<'_>) {
+        self.tokens = sum_tokens(self.tokens, *answer.usage);
+        match answer.reported {
+            Some(reported) => self.reported_usd += reported,
+            None => self.unreported = sum_tokens(self.unreported, *answer.usage),
+        }
+    }
+}
+
+fn group_answers<'a>(
+    answers: impl Iterator<Item = Answer<'a>>,
+    prices: &PriceTable,
+) -> BTreeMap<GroupKey<'a>, AnswerGroup> {
+    let mut groups: BTreeMap<GroupKey<'a>, AnswerGroup> = BTreeMap::new();
+    for answer in answers {
+        let long_context = prices.long_context(answer.model, answer.usage);
+        groups
+            .entry((answer.model, answer.speed, long_context))
+            .or_default()
+            .add(&answer);
+    }
+    groups
 }
 
 pub fn summarize_day<'a>(
