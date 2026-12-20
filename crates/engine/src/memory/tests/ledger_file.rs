@@ -214,7 +214,7 @@ fn a_ledger_saved_by_version_2_is_rebuilt_from_its_first_day() {
     root.write("old-days.json", VERSION_2_LEDGER, None);
     let prices = magic_island_pricing::PriceTable::embedded();
     let path = ledger_file(&root, "old");
-    let ledger = magic_island_store::load_ledger(&path, &prices, &[]);
+    let ledger = magic_island_store::load_ledgers(&path, &prices, &[]).ledger;
     assert_eq!(
         ledger.missing(
             day_of("2026-11-30T00:00:00Z"),
@@ -223,5 +223,9 @@ fn a_ledger_saved_by_version_2_is_rebuilt_from_its_first_day() {
         ),
         vec![day_of("2026-11-30T00:00:00Z")]
     );
-    assert!(magic_island_store::load_provisional_ledger(&path, &prices, &[]).is_none());
+    assert!(
+        magic_island_store::load_ledgers(&path, &prices, &[])
+            .provisional
+            .is_none()
+    );
 }

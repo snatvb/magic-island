@@ -11,7 +11,7 @@ use magic_island_pricing::{PriceSettings, PriceTable};
 use magic_island_protocol::{Clock, SpeedWindowSwitches};
 use magic_island_settings::Settings;
 use magic_island_store::cli::Options;
-use magic_island_store::{environment, ledger_file, load_ledger, load_provisional_ledger, t3_db};
+use magic_island_store::{environment, ledger_file, load_ledgers, t3_db};
 
 use crate::{DataSource, LedgerConfig};
 
@@ -38,14 +38,17 @@ pub fn source_from_options(
         )
         .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
     let (ledger, provisional) = match ledger_file(options) {
-        Some(path) => (
-            LedgerConfig {
-                path: Some(path.clone()),
-                ledger: load_ledger(&path, &prices, &settings.session_filters),
-                memory_since,
-            },
-            load_provisional_ledger(&path, &prices, &settings.session_filters),
-        ),
+        Some(path) => {
+            let loaded = load_ledgers(&path, &prices, &settings.session_filters);
+            (
+                LedgerConfig {
+                    path: Some(path),
+                    ledger: loaded.ledger,
+                    memory_since,
+                },
+                loaded.provisional,
+            )
+        }
         None => (
             LedgerConfig {
                 path: None,
