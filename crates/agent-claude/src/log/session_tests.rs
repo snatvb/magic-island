@@ -1,7 +1,8 @@
 use super::*;
 use chrono::{DateTime, Utc};
-use magic_island_domain::session::{Provider, Session};
-use magic_island_pricing::{Speed, TokenUsage};
+use magic_island_domain::period::PeriodWindow;
+use magic_island_domain::session::{Provider, Session, TallyWindows, WindowTally};
+use magic_island_pricing::{CacheReads, PriceTable, Speed, TokenUsage};
 
 mod answers;
 mod cost;
@@ -27,6 +28,18 @@ fn at(hour: u32, minute: u32, second: u32) -> DateTime<Utc> {
 
 fn new_session() -> Session {
     Session::new(Provider::Claude, ID.to_string())
+}
+
+fn tally_with_floor(session: &Session, prices: &PriceTable, floor: DateTime<Utc>) -> WindowTally {
+    let window = PeriodWindow {
+        start: floor,
+        end: floor,
+    };
+    let windows = TallyWindows {
+        today: window,
+        week: window,
+    };
+    session.window_tally(prices, windows, CacheReads::default())
 }
 
 fn line(record: ClaudeRecord) -> ClaudeLine {

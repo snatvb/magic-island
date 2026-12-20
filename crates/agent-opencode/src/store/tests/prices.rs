@@ -30,7 +30,11 @@ fn reported_price_is_used_when_the_model_is_unpriced() {
     let prices = PriceTable::embedded();
     let cost = session.cost_total(&prices);
     assert!(within(cost, 0.5), "{cost:?}");
-    assert!(session.unpriced_models(&prices, at(0, 0)).is_empty());
+    assert!(
+        tally_with_floor(session, &prices, at(0, 0))
+            .unpriced_models
+            .is_empty()
+    );
 }
 
 #[test]
@@ -79,7 +83,7 @@ fn zero_reported_price_on_an_unknown_model_costs_nothing_and_is_unpriced() {
     let cost = session.cost_total(&prices);
     assert!(within(cost, 0.0), "{cost:?}");
     assert_eq!(
-        session.unpriced_models(&prices, at(0, 0)),
+        tally_with_floor(session, &prices, at(0, 0)).unpriced_models,
         std::collections::BTreeSet::from(["gateway/unknown-x".to_string()])
     );
 }

@@ -1,6 +1,8 @@
 use super::*;
+use crate::period::PeriodWindow;
 use crate::session::script::reported_events;
 use crate::turn::TurnEvent;
+use magic_island_pricing::CacheReads;
 
 const ID: &str = "abcdef0123456789";
 
@@ -224,11 +226,24 @@ fn group_members_merge_into_one_name_and_the_sum_is_preserved() {
             completed: Some(at(10, 0, n)),
         }));
     }
-    let shares = session.cost_by_model_between(&prices, at(9, 0, 0), at(11, 0, 0));
+    let window = PeriodWindow {
+        start: at(9, 0, 0),
+        end: at(11, 0, 0),
+    };
+    let shares = session
+        .window_tally(
+            &prices,
+            TallyWindows {
+                today: window,
+                week: window,
+            },
+            CacheReads::default(),
+        )
+        .today_labels;
     assert_eq!(shares.len(), 1, "{shares:?}");
-    assert_eq!(shares[0].0, "local");
-    assert!(within(shares[0].1, 2.0), "{:?}", shares[0]);
-    assert!(within(shares[0].1, session.cost_total(&prices)));
+    assert_eq!(shares[0].label, "local");
+    assert!(within(shares[0].spend.usd, 2.0), "{:?}", shares[0]);
+    assert!(within(shares[0].spend.usd, session.cost_total(&prices)));
 }
 
 #[test]
@@ -299,4 +314,122 @@ fn forgetting_answers_drops_the_sub_session_links_to_them() {
         .map(|usage| usage.output)
         .collect();
     assert_eq!(linked, Vec::<u64>::new());
+}
+
+#[test]
+fn window_labels_list_only_models_with_an_answer_in_that_window() {
+    let mut session = new_session();
+    for (n, model, hour) in [(0, "claude-sonnet-5-5", 8), (1, OPUS, 10)] {
+        session.apply_event(SessionEvent::Answer(AnswerRecord {
+            lane: Lane::Main,
+            key: format!("m{n}"),
+            at: at(hour, 0, 0),
+            model: model.to_string(),
+            speed: Speed::Standard,
+            usage: usage(1_000_000, 0),
+            reported_cost: None,
+            started: Some(at(hour, 0, 0)),
+            completed: Some(at(hour, 0, 0)),
+        }));
+    }
+    let today = PeriodWindow {
+        start: at(9, 0, 0),
+        end: at(11, 0, 0),
+    };
+    let week = PeriodWindow {
+        start: at(7, 0, 0),
+        end: at(11, 0, 0),
+    };
+    let tally = session.window_tally(
+        &PriceTable::embedded(),
+        TallyWindows { today, week },
+        CacheReads::default(),
+    );
+    let today_labels: Vec<&str> = tally
+        .today_labels
+        .iter()
+        .map(|label| label.label.as_str())
+        .collect();
+    let week_labels: Vec<&str> = tally
+        .week_labels
+        .iter()
+        .map(|label| label.label.as_str())
+        .collect();
+    assert_eq!(
+        today_labels,
+        [magic_island_pricing::model_name::model_label(
+            &PriceTable::embedded(),
+            OPUS
+        )]
+    );
+    assert_eq!(week_labels.len(), 2, "{week_labels:?}");
+}
+
+#[test]
+fn models_seen_include_a_model_known_only_from_session_totals() {
+    let mut session = new_session();
+    session.apply_event(SessionEvent::Totals {
+        lane: Lane::Main,
+        totals: Some(SessionTotals {
+            model: Some(OPUS.to_string()),
+            reported_cost: 0.0,
+        }),
+    });
+    let window = PeriodWindow {
+        start: at(9, 0, 0),
+        end: at(11, 0, 0),
+    };
+    let tally = session.window_tally(
+        &PriceTable::embedded(),
+        TallyWindows {
+            today: window,
+            week: window,
+        },
+        CacheReads::default(),
+    );
+    assert_eq!(tally.models_seen, BTreeSet::from([OPUS.to_string()]));
+    assert!(tally.today_labels.is_empty(), "{:?}", tally.today_labels);
+}
+
+#[test]
+fn week_labels_skip_a_model_with_no_answer_in_the_week() {
+    let mut session = new_session();
+    for (n, model, hour) in [(0, OPUS, 6), (1, "claude-sonnet-5-5", 10)] {
+        session.apply_event(SessionEvent::Answer(AnswerRecord {
+            lane: Lane::Main,
+            key: format!("m{n}"),
+            at: at(hour, 0, 0),
+            model: model.to_string(),
+            speed: Speed::Standard,
+            usage: usage(1_000_000, 0),
+            reported_cost: None,
+            started: Some(at(hour, 0, 0)),
+            completed: Some(at(hour, 0, 0)),
+        }));
+    }
+    let today = PeriodWindow {
+        start: at(9, 0, 0),
+        end: at(11, 0, 0),
+    };
+    let week = PeriodWindow {
+        start: at(7, 0, 0),
+        end: at(11, 0, 0),
+    };
+    let tally = session.window_tally(
+        &PriceTable::embedded(),
+        TallyWindows { today, week },
+        CacheReads::default(),
+    );
+    let week_labels: Vec<&str> = tally
+        .week_labels
+        .iter()
+        .map(|label| label.label.as_str())
+        .collect();
+    assert_eq!(
+        week_labels,
+        [magic_island_pricing::model_name::model_label(
+            &PriceTable::embedded(),
+            "claude-sonnet-5-5"
+        )]
+    );
 }

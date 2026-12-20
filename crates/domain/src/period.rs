@@ -19,6 +19,12 @@ pub struct PeriodWindow {
     pub end: DateTime<Utc>,
 }
 
+impl PeriodWindow {
+    pub fn contains_timestamp(self, at: i64) -> bool {
+        at >= self.start.timestamp() && at < self.end.timestamp()
+    }
+}
+
 impl Period {
     pub fn window<Tz: TimeZone>(self, now: DateTime<Utc>, tz: &Tz) -> PeriodWindow {
         match self {

@@ -2,22 +2,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 
+use crate::period::PeriodWindow;
 use crate::turn::TurnState;
-use magic_island_pricing::{PriceLookup, PriceTable, Speed, TokenUsage};
+use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 
 mod activity;
 mod answers;
 mod event;
 mod message;
-mod model_shares;
 mod provider;
 #[cfg(any(test, feature = "script"))]
 pub mod script;
+mod window_tally;
 
 use answers::AnswerLane;
 pub use event::*;
 use message::*;
 pub use provider::*;
+pub use window_tally::{LabelSpend, Spend, TallyWindows, WindowTally};
 
 const ID_NAME_PREFIX: usize = 8;
 const SUB_SESSION_NAME: &str = "sub-session";
@@ -268,8 +270,11 @@ impl Session {
     }
 
     pub fn cost_between(&self, prices: &PriceTable, from: DateTime<Utc>, to: DateTime<Utc>) -> f64 {
-        let (from, to) = (from.timestamp(), to.timestamp());
-        self.total_between(prices, |at| at >= from && at < to)
+        let window = PeriodWindow {
+            start: from,
+            end: to,
+        };
+        self.total_between(prices, |at| window.contains_timestamp(at))
     }
 
     pub fn answers_between(
@@ -277,9 +282,12 @@ impl Session {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> impl Iterator<Item = Answer<'_>> {
-        let (from, to) = (from.timestamp(), to.timestamp());
+        let window = PeriodWindow {
+            start: from,
+            end: to,
+        };
         self.stored_messages()
-            .filter(move |message| message.at >= from && message.at < to)
+            .filter(move |message| window.contains_timestamp(message.at))
             .map(|message| Answer {
                 provider: self.provider,
                 model: &self.model_ids[message.model as usize],
@@ -337,42 +345,6 @@ impl Session {
         self.stored_messages()
             .map(|message| message.window_output(from, to))
             .sum()
-    }
-
-    pub fn models_seen(&self) -> BTreeSet<String> {
-        self.stored_messages()
-            .map(|message| self.model_ids[message.model as usize].clone())
-            .chain(self.all_totals().filter_map(|totals| totals.model.clone()))
-            .collect()
-    }
-
-    pub fn reported_models(&self, memory_floor: DateTime<Utc>) -> BTreeSet<String> {
-        self.stored_messages()
-            .filter(|message| message.at >= memory_floor.timestamp())
-            .filter(|message| message.cost.agent_priced())
-            .map(|message| self.model_ids[message.model as usize].clone())
-            .chain(
-                self.all_totals()
-                    .filter(|totals| totals.reported_cost > 0.0)
-                    .filter_map(|totals| totals.model.clone()),
-            )
-            .collect()
-    }
-
-    pub fn unpriced_models(
-        &self,
-        prices: &PriceTable,
-        memory_floor: DateTime<Utc>,
-    ) -> BTreeSet<String> {
-        self.stored_messages()
-            .filter(|message| message.at >= memory_floor.timestamp())
-            .filter(|message| {
-                message.reported_cost().is_none()
-                    && prices.lookup(&self.model_ids[message.model as usize], &message.usage)
-                        == PriceLookup::Unknown
-            })
-            .map(|message| self.model_ids[message.model as usize].clone())
-            .collect()
     }
 
     pub fn message_count(&self) -> usize {

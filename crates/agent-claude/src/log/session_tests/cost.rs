@@ -30,7 +30,7 @@ fn unpriced_model_is_listed_and_costs_nothing() {
         ],
     );
     assert_eq!(
-        session.unpriced_models(&prices, at(0, 0, 0)),
+        tally_with_floor(&session, &prices, at(0, 0, 0)).unpriced_models,
         BTreeSet::from(["qwen3.8-flash-next".to_string()])
     );
     assert!(
@@ -108,7 +108,7 @@ fn cost_between_includes_from_and_excludes_to() {
 }
 
 #[test]
-fn cost_by_model_between_groups_the_window_money_by_model() {
+fn window_tally_groups_the_window_money_by_model() {
     let prices = PriceTable::embedded();
     let mut session = new_session();
     let mut log = SessionLog::default();
@@ -142,10 +142,23 @@ fn cost_by_model_between_groups_the_window_money_by_model() {
             ),
         ],
     );
-    let by_model = session.cost_by_model_between(&prices, at(10, 0, 0), at(12, 0, 0));
+    let window = PeriodWindow {
+        start: at(10, 0, 0),
+        end: at(12, 0, 0),
+    };
+    let by_model = session
+        .window_tally(
+            &prices,
+            TallyWindows {
+                today: window,
+                week: window,
+            },
+            CacheReads::default(),
+        )
+        .today_labels;
     assert_eq!(by_model.len(), 2, "{by_model:?}");
-    assert_eq!(by_model[0].0, "opus");
-    assert!(within(by_model[0].1, 4.0), "{:?}", by_model[0]);
-    assert_eq!(by_model[1].0, "sonnet");
-    assert!(within(by_model[1].1, 2.0), "{:?}", by_model[1]);
+    assert_eq!(by_model[0].label, "opus");
+    assert!(within(by_model[0].spend.usd, 4.0), "{:?}", by_model[0]);
+    assert_eq!(by_model[1].label, "sonnet");
+    assert!(within(by_model[1].spend.usd, 2.0), "{:?}", by_model[1]);
 }

@@ -28,8 +28,9 @@ fn synthetic_message_keeps_model_but_shows_in_models_seen() {
         ],
     );
     assert_eq!(session.model(), Some(OPUS));
+    let prices = PriceTable::embedded();
     assert_eq!(
-        session.models_seen(),
+        tally_with_floor(&session, &prices, at(0, 0, 0)).models_seen,
         BTreeSet::from([OPUS.to_string(), "<synthetic>".to_string()])
     );
 }

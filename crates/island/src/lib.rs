@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, TimeZone, Utc};
 
 use magic_island_domain::period::{Period, PeriodWindow};
-use magic_island_domain::session::{Provider, Session};
+use magic_island_domain::session::{LabelSpend, Provider, Session, Spend, TallyWindows};
 use magic_island_ledger::{Ledger, Memory};
 use magic_island_pricing::CacheReads;
 use magic_island_pricing::PriceTable;
@@ -196,37 +196,24 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     );
     let mut members: Vec<Vec<&Session>> = vec![Vec::new(); visible.len()];
     for session in &all {
-        let today_shares =
-            session.cost_by_model_between(prices, today_window.start, today_window.end);
-        let week_shares = session.cost_by_model_between(prices, week_window.start, week_window.end);
-        let today_tokens = session.tokens_by_model_between(
+        let tally = session.window_tally(
             prices,
-            today_window.start,
-            today_window.end,
+            TallyWindows {
+                today: today_window,
+                week: week_window,
+            },
             cache_reads,
         );
-        let week_tokens = session.tokens_by_model_between(
-            prices,
-            week_window.start,
-            week_window.end,
-            cache_reads,
-        );
-        let today: f64 = today_shares.iter().map(|(_, usd)| usd).sum();
-        let week: f64 = week_shares.iter().map(|(_, usd)| usd).sum();
-        let today_agent_tokens: u64 = today_tokens.iter().map(|(_, tokens)| tokens).sum();
-        let week_agent_tokens: u64 = week_tokens.iter().map(|(_, tokens)| tokens).sum();
-        today_usd += today;
-        week_usd += week;
+        today_usd += tally.today.usd;
+        week_usd += tally.week.usd;
         let agent = session.provider().name();
-        add_agent_share(&mut today_by_agent, agent, today, today_agent_tokens);
-        add_agent_share(&mut week_by_agent, agent, week, week_agent_tokens);
-        add_model_shares(&mut today_by_model, &today_shares);
-        add_model_shares(&mut week_by_model, &week_shares);
-        add_model_tokens(&mut today_by_model, &today_tokens);
-        add_model_tokens(&mut week_by_model, &week_tokens);
-        unpriced_models.extend(session.unpriced_models(prices, week_window.start));
-        models_seen.extend(session.models_seen());
-        reported_models.extend(session.reported_models(week_window.start));
+        add_agent_share(&mut today_by_agent, agent, tally.today);
+        add_agent_share(&mut week_by_agent, agent, tally.week);
+        add_label_shares(&mut today_by_model, &tally.today_labels);
+        add_label_shares(&mut week_by_model, &tally.week_labels);
+        unpriced_models.extend(tally.unpriced_models);
+        models_seen.extend(tally.models_seen);
+        reported_models.extend(tally.reported_models);
     }
     for (session, root) in visible.iter().zip(roots) {
         if let Some(root) = root {
@@ -344,29 +331,22 @@ fn window_usd(sessions: &[&Session], prices: &PriceTable, window: PeriodWindow) 
         .sum()
 }
 
-fn add_model_shares(totals: &mut BTreeMap<String, (f64, u64)>, shares: &[(String, f64)]) {
-    for (model, usd) in shares {
-        let entry = totals.entry(model.clone()).or_default();
-        entry.0 += usd;
-    }
-}
-
-fn add_model_tokens(totals: &mut BTreeMap<String, (f64, u64)>, shares: &[(String, u64)]) {
-    for (model, tokens) in shares {
-        let entry = totals.entry(model.clone()).or_default();
-        entry.1 += tokens;
+fn add_label_shares(totals: &mut BTreeMap<String, (f64, u64)>, shares: &[LabelSpend]) {
+    for share in shares {
+        let entry = totals.entry(share.label.clone()).or_default();
+        entry.0 += share.spend.usd;
+        entry.1 += share.spend.tokens;
     }
 }
 
 fn add_agent_share(
     totals: &mut BTreeMap<&'static str, (f64, u64)>,
     agent: &'static str,
-    usd: f64,
-    tokens: u64,
+    spend: Spend,
 ) {
     let entry = totals.entry(agent).or_default();
-    entry.0 += usd;
-    entry.1 += tokens;
+    entry.0 += spend.usd;
+    entry.1 += spend.tokens;
 }
 
 fn sorted_shares<K>(totals: BTreeMap<K, (f64, u64)>) -> Vec<Share>

@@ -110,12 +110,9 @@ fn session_totals_without_a_model_use_the_reported_cost_and_never_a_price() {
     let session = session(&store, "s1");
     let cost = session.cost_total(&prices);
     assert!(within(cost, 3.0), "{cost:?}");
-    assert!(
-        session.models_seen().is_empty(),
-        "{:?}",
-        session.models_seen()
-    );
-    assert!(session.reported_models(at(0, 0)).is_empty());
+    let tally = tally_with_floor(session, &prices, at(0, 0));
+    assert!(tally.models_seen.is_empty(), "{:?}", tally.models_seen);
+    assert!(tally.reported_models.is_empty());
 }
 
 #[test]
@@ -133,16 +130,17 @@ fn a_model_priced_only_in_the_session_totals_is_seen_and_reported() {
     let session = session(&store, "s1");
     let prices = PriceTable::embedded();
     assert!(within(session.cost_total(&prices), 6.5));
+    let tally = tally_with_floor(session, &prices, at(0, 0));
     assert_eq!(
-        session.models_seen(),
+        tally.models_seen,
         std::collections::BTreeSet::from(["mystery-1".to_string()])
     );
     assert_eq!(
-        session.reported_models(at(0, 0)),
+        tally.reported_models,
         std::collections::BTreeSet::from(["mystery-1".to_string()])
     );
     assert!(
-        session.unpriced_models(&prices, at(0, 0)).is_empty(),
+        tally.unpriced_models.is_empty(),
         "the model has no answer this week, so it must not be flagged unpriced"
     );
 }
@@ -162,8 +160,9 @@ fn an_unreported_totals_model_is_seen_but_not_reported() {
     let session = session(&store, "s1");
     let prices = PriceTable::embedded();
     assert!(within(session.cost_total(&prices), 0.0));
-    assert!(session.models_seen().contains("mystery-1"));
-    assert!(session.reported_models(at(0, 0)).is_empty());
+    let tally = tally_with_floor(session, &prices, at(0, 0));
+    assert!(tally.models_seen.contains("mystery-1"));
+    assert!(tally.reported_models.is_empty());
 }
 
 #[test]
