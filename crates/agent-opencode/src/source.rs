@@ -251,15 +251,16 @@ fn answer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<FetchedAn
     let session_id = row.get::<_, Option<String>>(1)?;
     let created = row.get::<_, Option<i64>>(2)?;
     let updated = row.get::<_, Option<i64>>(3)?;
-    let data = row.get::<_, Option<String>>(4)?;
+    let data = row.get_ref(4)?;
     let (Some(id), Some(session_id), Some(created), Some(updated)) =
         (id, session_id, created, updated)
     else {
         return Ok(None);
     };
-    let answer = data
-        .as_deref()
-        .and_then(|data| parse_answer(&session_id, &id, data));
+    let answer = match data {
+        ValueRef::Text(data) => parse_answer(&session_id, &id, data),
+        _ => None,
+    };
     let completed = answer
         .as_ref()
         .is_some_and(|answer| answer.completed.is_some())
