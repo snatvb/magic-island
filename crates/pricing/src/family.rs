@@ -8,15 +8,24 @@ impl PriceTable {
     }
 
     pub(super) fn family_match(&self, model_id: &str) -> Option<(&str, &Entry)> {
-        let lowered = model_id.to_lowercase();
-        let tokens: Vec<&str> = lowered.split(MODEL_ID_SEPARATORS).collect();
         self.families
             .iter()
-            .filter(|(family, _target)| tokens.contains(&family.as_str()))
+            .filter(|(family, _target)| {
+                model_id
+                    .split(MODEL_ID_SEPARATORS)
+                    .any(|token| lowercase_equals(token, family.as_str()))
+            })
             .find_map(|(family, target)| {
                 self.models
                     .get(target)
                     .map(|entry| (family.as_str(), entry))
             })
     }
+}
+
+fn lowercase_equals(token: &str, family: &str) -> bool {
+    token
+        .chars()
+        .flat_map(char::to_lowercase)
+        .eq(family.chars())
 }

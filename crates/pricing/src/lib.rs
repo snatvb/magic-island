@@ -121,6 +121,13 @@ impl ModelPrice {
         }
     }
 
+    fn tier_ref(&self, long_context: bool) -> &ModelPrice {
+        match &self.long_context {
+            Some(tier) if long_context => &tier.price,
+            _ => self,
+        }
+    }
+
     pub fn price_for(&self, usage: &TokenUsage) -> ModelPrice {
         self.tier_price(self.tier_applies(usage))
     }
@@ -271,8 +278,7 @@ impl PriceTable {
     }
 
     pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
-        self.resolve(model_id)
-            .cost(usage, speed, self.long_context(model_id, usage))
+        self.resolve(model_id).cost_for(usage, speed)
     }
 
     pub fn cost_of_tokens(
@@ -284,7 +290,7 @@ impl PriceTable {
     ) -> Option<f64> {
         match self.resolve_table(model_id) {
             Resolved::Free => Some(0.0),
-            Resolved::Override { price } => Some(price.tier_price(long_context).subtotal(usage)),
+            Resolved::Override { price } => Some(price.tier_ref(long_context).subtotal(usage)),
             Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
             _ => None,
         }
@@ -366,11 +372,7 @@ impl PriceTable {
     }
 
     pub fn long_context(&self, model_id: &str, usage: &TokenUsage) -> bool {
-        match self.resolve(model_id).resolved {
-            Resolved::Override { price } => price.tier_applies(usage),
-            Resolved::Table { entry, .. } => entry.base.tier_applies(usage),
-            Resolved::Free | Resolved::Miss => false,
-        }
+        self.resolve(model_id).long_context(usage)
     }
 
     pub fn builtin_tier(&self, model_id: &str) -> Option<Tier> {
@@ -389,11 +391,11 @@ impl PriceTable {
     ) -> Option<f64> {
         let resolution = self.resolve(model_id);
         if resolution.chosen_by_user() {
-            return resolution.cost(usage, speed, self.long_context(model_id, usage));
+            return resolution.cost_for(usage, speed);
         }
         match reported {
             Some(reported) if reported > 0.0 => Some(reported),
-            _ => self.cost_usd(model_id, usage, speed),
+            _ => resolution.cost_for(usage, speed),
         }
     }
 
@@ -426,11 +428,13 @@ fn cost_of_entry(entry: &Entry, usage: &TokenUsage, speed: Speed, long_context: 
     } else {
         1.0
     };
-    entry.base.tier_price(long_context).subtotal(usage) * fast
+    entry.base.tier_ref(long_context).subtotal(usage) * fast
 }
 
 #[cfg(test)]
 mod cost_as_tests;
+#[cfg(test)]
+mod grid_lock_tests;
 #[cfg(test)]
 mod link_grid_tests;
 #[cfg(test)]

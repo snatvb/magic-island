@@ -93,30 +93,45 @@ impl<'de> Deserialize<'de> for PriceOverride {
     }
 }
 
+enum LinkStep<'a> {
+    Settled(Resolved<'a>),
+    Follow(&'a str),
+}
+
+fn routes_to(key: &str, model_id: &str) -> bool {
+    key.strip_suffix(model_id)
+        .is_some_and(|provider| provider.ends_with('/'))
+}
+
 pub(super) struct Resolution<'a> {
     pub(super) resolved: Resolved<'a>,
     pub(super) linked: bool,
 }
 
 impl Resolution<'_> {
-    fn unlinked(resolved: Resolved<'_>) -> Resolution<'_> {
-        Resolution {
-            resolved,
-            linked: false,
-        }
-    }
-
     pub(super) fn chosen_by_user(&self) -> bool {
         self.linked || matches!(self.resolved, Resolved::Override { .. })
     }
 
     pub(super) fn cost(&self, usage: &TokenUsage, speed: Speed, long_context: bool) -> Option<f64> {
         match self.resolved {
-            Resolved::Override { price } => Some(price.tier_price(long_context).subtotal(usage)),
+            Resolved::Override { price } => Some(price.tier_ref(long_context).subtotal(usage)),
             Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
             Resolved::Free => Some(0.0),
             Resolved::Miss => None,
         }
+    }
+
+    pub(super) fn long_context(&self, usage: &TokenUsage) -> bool {
+        match self.resolved {
+            Resolved::Override { price } => price.tier_applies(usage),
+            Resolved::Table { entry, .. } => entry.base.tier_applies(usage),
+            Resolved::Free | Resolved::Miss => false,
+        }
+    }
+
+    pub(super) fn cost_for(&self, usage: &TokenUsage, speed: Speed) -> Option<f64> {
+        self.cost(usage, speed, self.long_context(usage))
     }
 
     pub(super) fn base(&self) -> Option<&ModelPrice> {
@@ -164,49 +179,38 @@ impl PriceTable {
     }
 
     pub(super) fn resolve<'a>(&'a self, model_id: &'a str) -> Resolution<'a> {
-        let mut chain = vec![model_id];
-        self.resolve_target(model_id, &mut chain)
-    }
-
-    fn resolve_target<'a>(&'a self, model_id: &'a str, chain: &mut Vec<&'a str>) -> Resolution<'a> {
-        match self.user_entry(model_id) {
-            Some(PriceOverride::Custom { price, .. }) => {
-                Resolution::unlinked(Resolved::Override { price })
-            }
-            Some(PriceOverride::Linked { model }) => {
-                let resolved = if chain.contains(&model.as_str()) {
-                    Resolved::Miss
-                } else {
-                    chain.push(model);
-                    self.resolve_target(model, chain).resolved
-                };
-                Resolution {
-                    resolved,
-                    linked: true,
+        let mut node = model_id;
+        let mut linked = false;
+        for _ in 0..=self.link_steps_before_cycle() {
+            match self.link_step(node) {
+                LinkStep::Settled(resolved) => return Resolution { resolved, linked },
+                LinkStep::Follow(next) => {
+                    linked = true;
+                    node = next;
                 }
             }
-            None => self.resolve_unlinked(model_id, chain),
+        }
+        Resolution {
+            resolved: Resolved::Miss,
+            linked: true,
         }
     }
 
-    fn resolve_unlinked<'a>(
-        &'a self,
-        model_id: &'a str,
-        chain: &mut Vec<&'a str>,
-    ) -> Resolution<'a> {
-        if let Some(name) = self.groups.group_of(model_id) {
-            let resolved = if chain.contains(&name) {
-                Resolved::Miss
-            } else {
-                chain.push(name);
-                self.resolve_target(name, chain).resolved
-            };
-            return Resolution {
-                resolved,
-                linked: true,
-            };
+    fn link_steps_before_cycle(&self) -> usize {
+        self.overrides.len() + self.groups.names().count()
+    }
+
+    fn link_step<'a>(&'a self, model_id: &'a str) -> LinkStep<'a> {
+        match self.user_entry(model_id) {
+            Some(PriceOverride::Custom { price, .. }) => {
+                LinkStep::Settled(Resolved::Override { price })
+            }
+            Some(PriceOverride::Linked { model }) => LinkStep::Follow(model.as_str()),
+            None => match self.groups.group_of(model_id) {
+                Some(name) => LinkStep::Follow(name),
+                None => LinkStep::Settled(self.resolve_table(model_id)),
+            },
         }
-        Resolution::unlinked(self.resolve_table(model_id))
     }
 
     fn user_entry(&self, model_id: &str) -> Option<&PriceOverride> {
@@ -219,11 +223,14 @@ impl PriceTable {
         if !matches!(self.resolve_table(model_id), Resolved::Miss) {
             return None;
         }
-        let suffix = format!("/{model_id}");
+        self.routed_entry(model_id)
+    }
+
+    fn routed_entry(&self, model_id: &str) -> Option<&PriceOverride> {
         let mut routed = self
             .overrides
             .iter()
-            .filter(|(key, _)| key.ends_with(&suffix));
+            .filter(|(key, _)| routes_to(key, model_id));
         match (routed.next(), routed.next()) {
             (Some((_, entry)), None) => Some(entry),
             _ => None,
