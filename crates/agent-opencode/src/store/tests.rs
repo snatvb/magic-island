@@ -1,6 +1,7 @@
 use super::*;
 use chrono::Utc;
-use magic_island_domain::period::Period;
+use magic_island_domain::period::{Period, PeriodWindow};
+use magic_island_domain::session::{Session, TallyWindows, WindowTally};
 use magic_island_island::{SnapshotInput, SnapshotLimits, build_snapshot};
 use magic_island_ledger::Memory;
 use magic_island_pricing::CacheReads;
@@ -22,6 +23,18 @@ fn stamp(text: &str) -> DateTime<Utc> {
 
 fn at(hour: u32, minute: u32) -> DateTime<Utc> {
     stamp(&format!("2026-11-30T{hour:02}:{minute:02}:00.000Z"))
+}
+
+fn tally_with_floor(session: &Session, prices: &PriceTable, floor: DateTime<Utc>) -> WindowTally {
+    let window = PeriodWindow {
+        start: floor,
+        end: floor,
+    };
+    let windows = TallyWindows {
+        today: window,
+        week: window,
+    };
+    session.window_tally(prices, windows, CacheReads::default())
 }
 
 const FULL: &str = r#"{"time":{"created":1764670000000,"firstToken":1764670001000,"streamed":1764670002000,"completed":1764670003000},
