@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 
 use crate::period::PeriodWindow;
 use crate::turn::TurnState;
-use magic_island_pricing::{PriceTable, Speed, TokenUsage};
+use magic_island_pricing::{ModelPricing, PriceTable, Speed, TokenUsage};
 
 mod activity;
 mod answers;
@@ -322,8 +322,9 @@ impl Session {
     }
 
     pub fn subagent_cost(&self, agent: &str, prices: &PriceTable) -> f64 {
+        let pricing = self.model_pricings(prices);
         self.lane_messages(Lane::Subagent(agent.to_string()))
-            .map(|message| self.message_cost(prices, message))
+            .map(|message| message_cost(pricing[message.model as usize], message))
             .sum()
     }
 
@@ -408,15 +409,11 @@ impl Session {
             .sum()
     }
 
-    fn message_cost(&self, prices: &PriceTable, message: &StoredMessage) -> f64 {
-        prices
-            .cost_with_report(
-                &self.model_ids[message.model as usize],
-                &message.usage,
-                message.speed,
-                message.reported_cost(),
-            )
-            .unwrap_or_default()
+    fn model_pricings<'a>(&self, prices: &'a PriceTable) -> Vec<ModelPricing<'a>> {
+        self.model_ids
+            .iter()
+            .map(|model| prices.model_pricing(model))
+            .collect()
     }
 
     fn costs_by_model(
@@ -424,13 +421,18 @@ impl Session {
         prices: &PriceTable,
         within: impl Fn(i64) -> bool,
     ) -> Vec<(&str, f64)> {
-        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
+        let mut totals: BTreeMap<&str, (ModelPricing<'_>, f64)> = BTreeMap::new();
         for message in self.stored_messages().filter(|message| within(message.at)) {
             let model = self.model_ids[message.model as usize].as_str();
-            let cost = self.message_cost(prices, message);
-            *totals.entry(model).or_default() += cost;
+            let (pricing, total) = totals
+                .entry(model)
+                .or_insert_with(|| (prices.model_pricing(model), 0.0));
+            *total += message_cost(*pricing, message);
         }
-        totals.into_iter().collect()
+        totals
+            .into_iter()
+            .map(|(model, (_, usd))| (model, usd))
+            .collect()
     }
 
     pub fn absorb(&mut self, child: &Session) {
@@ -461,6 +463,12 @@ fn unpriced_totals() -> SessionTotals {
         model: None,
         reported_cost: 0.0,
     }
+}
+
+fn message_cost(pricing: ModelPricing<'_>, message: &StoredMessage) -> f64 {
+    pricing
+        .cost_with_report(&message.usage, message.speed, message.reported_cost())
+        .unwrap_or_default()
 }
 
 fn last_path_component(cwd: &str) -> Option<&str> {

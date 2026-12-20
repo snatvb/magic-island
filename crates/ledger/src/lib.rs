@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use magic_island_domain::period::{day_bounds, next_day};
 use magic_island_domain::session::{Answer, Provider, Session};
 use magic_island_pricing::model_name::model_label;
-use magic_island_pricing::{PriceTable, Speed, TokenUsage};
+use magic_island_pricing::{ModelPricing, PriceTable, Speed, TokenUsage};
 
 mod progress;
 mod sync;
@@ -158,13 +158,14 @@ impl DayTotals {
     }
 
     pub fn add<'a>(&mut self, sessions: impl Iterator<Item = &'a Session>, prices: &PriceTable) {
+        let mut pricing: BTreeMap<&'a str, ModelPricing<'_>> = BTreeMap::new();
         for session in sessions {
             let mut answers = session.answers_between(self.start, self.end).peekable();
             if answers.peek().is_none() {
                 continue;
             }
             self.remember_session(session, prices);
-            for (key, group) in group_answers(answers, prices) {
+            for (key, group) in group_answers(answers, &mut pricing, prices) {
                 self.fold_group(session, key, &group);
             }
         }
@@ -237,13 +238,17 @@ impl AnswerGroup {
     }
 }
 
-fn group_answers<'a>(
+fn group_answers<'a, 'p>(
     answers: impl Iterator<Item = Answer<'a>>,
-    prices: &PriceTable,
+    pricing: &mut BTreeMap<&'a str, ModelPricing<'p>>,
+    prices: &'p PriceTable,
 ) -> BTreeMap<GroupKey<'a>, AnswerGroup> {
     let mut groups: BTreeMap<GroupKey<'a>, AnswerGroup> = BTreeMap::new();
     for answer in answers {
-        let long_context = prices.long_context(answer.model, answer.usage);
+        let model_pricing = *pricing
+            .entry(answer.model)
+            .or_insert_with(|| prices.model_pricing(answer.model));
+        let long_context = model_pricing.long_context(answer.usage);
         groups
             .entry((answer.model, answer.speed, long_context))
             .or_default()
@@ -274,8 +279,11 @@ fn sum_tokens(left: TokenUsage, right: TokenUsage) -> TokenUsage {
 }
 
 pub fn row_cost(prices: &PriceTable, row: &LedgerRow) -> f64 {
-    prices.cost_of_row(
-        &row.model,
+    row_cost_with(prices.model_pricing(&row.model), row)
+}
+
+pub fn row_cost_with(pricing: ModelPricing<'_>, row: &LedgerRow) -> f64 {
+    pricing.cost_of_row(
         &row.tokens,
         &row.unreported,
         row.speed,

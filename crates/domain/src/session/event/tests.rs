@@ -328,3 +328,27 @@ fn reset_subagent_lane_keeps_the_other_subagent() {
     assert_eq!(names, vec!["b"]);
     assert_eq!(session.message_count(), 0);
 }
+
+fn two_priced_models() -> PriceTable {
+    PriceTable::from_json(
+        r#"{"models":{"claude-opus-5-5":{"input":1.0,"output":0.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0},"claude-haiku-5-5":{"input":2.0,"output":0.0,"cache_read":0.0,"cache_write_5m":0.0,"cache_write_1h":0.0}},"families":{}}"#,
+    )
+    .expect("valid price table")
+}
+
+#[test]
+fn subagent_cost_uses_the_subagents_own_model_price() {
+    let mut session = fresh();
+    session.apply_events([
+        SessionEvent::Answer(answer("m1", 0, None)),
+        SessionEvent::Answer(AnswerRecord {
+            lane: subagent("a"),
+            model: "claude-haiku-5-5".to_string(),
+            started: Some(at(0)),
+            completed: Some(at(2)),
+            ..answer("m2", 0, None)
+        }),
+    ]);
+    let cost = session.subagent_cost("a", &two_priced_models());
+    assert!((cost - 2.0).abs() < 1e-9, "{cost}");
+}
