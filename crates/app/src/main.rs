@@ -136,7 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             on_maintenance: |_source: &mut DataSource<Local>| {},
             on_snapshot: move |snapshot: IslandSnapshot| {
                 if let Ok(mut guard) = latest_for_data.lock() {
-                    *guard = Some(snapshot.clone());
+                    *guard = Some(snapshot);
                 }
                 pending_for_data.store(true, Ordering::Relaxed);
                 let weak = weak.clone();
