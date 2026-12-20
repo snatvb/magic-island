@@ -30,7 +30,7 @@ pub use limit_share::LimitShare;
 use limit_share::{LimitShares, ShareInput};
 pub use limit_switches::*;
 pub(crate) use month::day_rows;
-use month::{DayRule, MonthScan};
+use month::{DayRule, MonthScan, SessionMap};
 pub use rows::*;
 use rows::{Candidate, RowContext, RowCost, ordered_rows, thread_candidate};
 use speed::{member_speeds, window_delta};
@@ -255,10 +255,10 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         .map(|candidate| candidate.running_agents)
         .sum();
     if period == Period::Days30 {
-        let remembered = all
-            .iter()
-            .map(|session| (session.provider(), session.id().to_string()))
-            .collect();
+        let mut remembered = SessionMap::default();
+        for session in &all {
+            remembered.insert(session.provider(), session.id(), ());
+        }
         candidates.extend(month.cold_candidates(&remembered, row_window, &limit_shares));
     }
     let collapsed = if running_count > 0 {

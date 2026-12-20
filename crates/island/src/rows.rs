@@ -102,13 +102,44 @@ pub(super) struct Candidate {
     pub(super) running_providers: BTreeSet<Provider>,
 }
 
-impl Candidate {
-    pub(super) fn listed_in(&self, window: PeriodWindow) -> bool {
+#[derive(Clone, Copy)]
+pub(super) struct RowKey<'a> {
+    running: bool,
+    cost_usd: f64,
+    last_activity: Option<DateTime<Utc>>,
+    name: &'a str,
+}
+
+impl<'a> RowKey<'a> {
+    pub(super) fn idle(session: &'a LedgerSession) -> RowKey<'a> {
+        RowKey {
+            running: false,
+            cost_usd: 0.0,
+            last_activity: session.last_activity,
+            name: &session.name,
+        }
+    }
+
+    pub(super) fn listed_in(self, window: PeriodWindow) -> bool {
         self.running
             || self
-                .row
                 .last_activity
                 .is_some_and(|at| at >= window.start && at < window.end)
+    }
+}
+
+impl Candidate {
+    fn key(&self) -> RowKey<'_> {
+        RowKey {
+            running: self.running,
+            cost_usd: self.row.cost_usd,
+            last_activity: self.row.last_activity,
+            name: &self.row.name,
+        }
+    }
+
+    pub(super) fn listed_in(&self, window: PeriodWindow) -> bool {
+        self.key().listed_in(window)
     }
 }
 
@@ -312,7 +343,7 @@ pub(super) fn cold_candidate(session: &LedgerSession, spend: RowSpend) -> Candid
 }
 
 pub(super) fn ordered_rows(mut candidates: Vec<Candidate>) -> Vec<SessionRow> {
-    candidates.sort_by(row_order);
+    candidates.sort_by(|a, b| row_order(a.key(), b.key()));
     candidates.truncate(MAX_ROWS);
     candidates
         .into_iter()
@@ -320,12 +351,12 @@ pub(super) fn ordered_rows(mut candidates: Vec<Candidate>) -> Vec<SessionRow> {
         .collect()
 }
 
-fn row_order(a: &Candidate, b: &Candidate) -> Ordering {
+pub(super) fn row_order(a: RowKey<'_>, b: RowKey<'_>) -> Ordering {
     match (a.running, b.running) {
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
-        (true, true) => b.row.cost_usd.total_cmp(&a.row.cost_usd),
-        (false, false) => b.row.last_activity.cmp(&a.row.last_activity),
+        (true, true) => b.cost_usd.total_cmp(&a.cost_usd),
+        (false, false) => b.last_activity.cmp(&a.last_activity),
     }
-    .then_with(|| a.row.name.cmp(&b.row.name))
+    .then_with(|| a.name.cmp(b.name))
 }
