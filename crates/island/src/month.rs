@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 
@@ -14,7 +14,7 @@ use magic_island_pricing::PriceTable;
 use magic_island_pricing::model_name::model_label;
 
 use super::limit_share::{LimitShares, Weigher};
-use super::rows::{Candidate, RowSpend, cold_candidate};
+use super::rows::{Candidate, MAX_ROWS, RowKey, RowSpend, cold_candidate, row_order};
 use super::{Share, sorted_shares};
 
 #[cfg(test)]
@@ -25,12 +25,71 @@ thread_local! {
     static SUMMARIZE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub(super) type MonthKey = (Provider, String);
-
 #[derive(Clone, Copy, Default)]
 struct SessionSpend {
     usd: f64,
     tokens: u64,
+}
+
+pub(super) struct SessionMap<V> {
+    providers: BTreeMap<Provider, BTreeMap<String, V>>,
+}
+
+impl<V> Default for SessionMap<V> {
+    fn default() -> Self {
+        SessionMap {
+            providers: BTreeMap::new(),
+        }
+    }
+}
+
+impl<V> SessionMap<V> {
+    pub(super) fn get(&self, provider: Provider, id: &str) -> Option<&V> {
+        self.providers.get(&provider)?.get(id)
+    }
+
+    pub(super) fn contains(&self, provider: Provider, id: &str) -> bool {
+        self.get(provider, id).is_some()
+    }
+
+    pub(super) fn insert(&mut self, provider: Provider, id: &str, value: V) {
+        let sessions = self.providers.entry(provider).or_default();
+        match sessions.get_mut(id) {
+            Some(slot) => *slot = value,
+            None => {
+                sessions.insert(id.to_string(), value);
+            }
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.providers.values().map(BTreeMap::len).sum()
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = (Provider, &str, &V)> {
+        self.providers.iter().flat_map(|(provider, sessions)| {
+            sessions
+                .iter()
+                .map(move |(id, value)| (*provider, id.as_str(), value))
+        })
+    }
+}
+
+impl<V: Default> SessionMap<V> {
+    fn entry(&mut self, provider: Provider, id: &str) -> &mut V {
+        entry_with(self.providers.entry(provider).or_default(), id, V::default)
+    }
+}
+
+fn entry_with<'m, V>(
+    map: &'m mut BTreeMap<String, V>,
+    key: &str,
+    value: impl FnOnce() -> V,
+) -> &'m mut V {
+    if !map.contains_key(key) {
+        map.insert(key.to_string(), value());
+    }
+    map.get_mut(key).expect("the key was inserted above")
 }
 
 pub(super) struct DayRule<'a, Tz: TimeZone> {
@@ -66,9 +125,9 @@ impl<'a, Tz: TimeZone> DayRule<'a, Tz> {
 
 pub(super) struct MonthScan {
     complete: bool,
-    spends: BTreeMap<MonthKey, SessionSpend>,
-    weighted_costs: BTreeMap<MonthKey, f64>,
-    ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
+    spends: SessionMap<SessionSpend>,
+    weighted_costs: SessionMap<f64>,
+    ledger_sessions: SessionMap<LedgerSession>,
     models: Vec<Share>,
     agents: Vec<Share>,
 }
@@ -76,11 +135,12 @@ pub(super) struct MonthScan {
 #[derive(Default)]
 struct Tally {
     cache_reads: CacheReads,
-    spends: BTreeMap<MonthKey, SessionSpend>,
-    weighted_costs: BTreeMap<MonthKey, f64>,
-    ledger_sessions: BTreeMap<MonthKey, LedgerSession>,
+    spends: SessionMap<SessionSpend>,
+    weighted_costs: SessionMap<f64>,
+    ledger_sessions: SessionMap<LedgerSession>,
+    labels: BTreeMap<String, String>,
     models: BTreeMap<String, (f64, u64)>,
-    agents: BTreeMap<String, (f64, u64)>,
+    agents: BTreeMap<&'static str, (f64, u64)>,
 }
 
 impl Tally {
@@ -95,52 +155,47 @@ impl Tally {
             return;
         };
         for row in &day.rows {
-            *self
-                .weighted_costs
-                .entry((row.provider, row.session.clone()))
-                .or_default() += weigher.ledger_row(row);
+            *self.weighted_costs.entry(row.provider, &row.session) += weigher.ledger_row(row);
         }
     }
 
     fn remember(&mut self, session: &LedgerSession) {
-        let key = (session.provider, session.id.clone());
         let newer = self
             .ledger_sessions
-            .get(&key)
+            .get(session.provider, &session.id)
             .is_none_or(|known| known.last_activity < session.last_activity);
         if newer {
-            self.ledger_sessions.insert(key, session.clone());
+            self.ledger_sessions
+                .insert(session.provider, &session.id, session.clone());
         }
     }
 
     fn add_row(&mut self, row: &LedgerRow, prices: &PriceTable) {
         let usd = row_cost(prices, row);
         let tokens = self.cache_reads.tokens(&row.tokens);
-        let spend = self
-            .spends
-            .entry((row.provider, row.session.clone()))
-            .or_default();
+        let spend = self.spends.entry(row.provider, &row.session);
         spend.usd += usd;
         spend.tokens += tokens;
+        let label = entry_with(&mut self.labels, &row.model, || {
+            model_label(prices, &row.model)
+        })
+        .as_str();
         add_share(
-            &mut self.models,
-            model_label(prices, &row.model),
+            entry_with(&mut self.models, label, || (0.0, 0)),
             usd,
             tokens,
         );
         add_share(
-            &mut self.agents,
-            row.provider.name().to_string(),
+            self.agents.entry(row.provider.name()).or_default(),
             usd,
             tokens,
         );
     }
 }
 
-fn add_share(totals: &mut BTreeMap<String, (f64, u64)>, label: String, usd: f64, tokens: u64) {
-    let entry = totals.entry(label).or_default();
-    entry.0 += usd;
-    entry.1 += tokens;
+fn add_share(share: &mut (f64, u64), usd: f64, tokens: u64) {
+    share.0 += usd;
+    share.1 += tokens;
 }
 
 impl MonthScan {
@@ -181,20 +236,24 @@ impl MonthScan {
 
     pub(super) fn total_usd(&self) -> Option<f64> {
         self.complete
-            .then(|| self.spends.values().map(|spend| spend.usd).sum())
+            .then(|| self.spends.iter().map(|(_, _, spend)| spend.usd).sum())
     }
 
     pub(super) fn spend_of(&self, session: &Session, shares: &LimitShares<'_>) -> RowSpend {
-        self.spend_of_key(&(session.provider(), session.id().to_string()), shares)
+        self.spend_of_parts(session.provider(), session.id(), shares)
     }
 
-    fn spend_of_key(&self, key: &MonthKey, shares: &LimitShares<'_>) -> RowSpend {
-        let weighted_usd = self.weighted_costs.get(key).copied().unwrap_or(0.0);
-        let spend = self.spends.get(key).copied().unwrap_or_default();
+    fn spend_of_parts(&self, provider: Provider, id: &str, shares: &LimitShares<'_>) -> RowSpend {
+        let weighted_usd = self
+            .weighted_costs
+            .get(provider, id)
+            .copied()
+            .unwrap_or(0.0);
+        let spend = self.spends.get(provider, id).copied().unwrap_or_default();
         RowSpend {
             usd: spend.usd,
             tokens: spend.tokens,
-            share: shares.of_spend(key.0, weighted_usd),
+            share: shares.of_spend(provider, weighted_usd),
         }
     }
 
@@ -208,15 +267,28 @@ impl MonthScan {
 
     pub(super) fn cold_candidates(
         &self,
-        remembered: &BTreeSet<MonthKey>,
+        remembered: &SessionMap<()>,
         window: PeriodWindow,
         shares: &LimitShares<'_>,
     ) -> Vec<Candidate> {
-        self.ledger_sessions
-            .iter()
-            .filter(|(key, session)| !session.hidden && !remembered.contains(*key))
-            .map(|(key, session)| cold_candidate(session, self.spend_of_key(key, shares)))
-            .filter(|candidate| candidate.listed_in(window))
+        let mut listed: Vec<(Provider, &str, &LedgerSession)> =
+            Vec::with_capacity(self.ledger_sessions.len());
+        listed.extend(
+            self.ledger_sessions
+                .iter()
+                .filter(|(provider, id, session)| {
+                    !session.hidden
+                        && !remembered.contains(*provider, id)
+                        && RowKey::idle(session).listed_in(window)
+                }),
+        );
+        listed.sort_by(|a, b| row_order(RowKey::idle(a.2), RowKey::idle(b.2)));
+        listed.truncate(MAX_ROWS);
+        listed
+            .into_iter()
+            .map(|(provider, id, session)| {
+                cold_candidate(session, self.spend_of_parts(provider, id, shares))
+            })
             .collect()
     }
 }
