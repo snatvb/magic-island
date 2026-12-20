@@ -17,6 +17,7 @@ mod share_roll;
 mod share_totals;
 mod shares;
 mod shares_row;
+mod shown_models;
 mod slice_geometry;
 mod speed_fade;
 mod speed_island;

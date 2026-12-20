@@ -9,7 +9,7 @@ use magic_island_pricing::money::format_usd;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::odometer::OdometerModel;
-use crate::{IslandWindow, LegendEntry, RowView};
+use crate::{IslandWindow, LegendEntry, LimitGroupView, RowView, ShareSlice};
 use magic_island_ui_kit::ring::*;
 
 mod collapsed;
@@ -18,6 +18,7 @@ mod hover;
 mod limit_groups;
 mod rows;
 mod share_flip;
+mod shown_model;
 mod switches;
 pub use collapsed::*;
 pub use expanded::*;
@@ -26,9 +27,13 @@ pub use limit_groups::*;
 pub use rows::*;
 pub use switches::*;
 
+use shown_model::ShownModel;
+
 use share_flip::{FlipFrames, blend_sweeps, flip_frame};
 
 const FLIP_TICK: Duration = Duration::from_millis(16);
+
+type SliceRows = ShownModel<SliceView, ShareSlice>;
 
 pub const UNKNOWN_TOTAL: &str = "—";
 
@@ -97,6 +102,12 @@ pub struct IslandOdometers {
     held: RefCell<Vec<RowHeld>>,
     bound: Cell<bool>,
     flip: Rc<RefCell<FlipState>>,
+    providers: ShownModel<String, SharedString>,
+    limit_groups: ShownModel<PanelGroup, LimitGroupView>,
+    model_slices: SliceRows,
+    agent_slices: SliceRows,
+    model_legend: ShownModel<LegendEntry, LegendEntry>,
+    agent_legend: ShownModel<LegendEntry, LegendEntry>,
 }
 
 impl IslandOdometers {
@@ -107,12 +118,9 @@ impl IslandOdometers {
         island.set_speed(view.speed.as_str().into());
         if view.running {
             island.set_count(view.count);
-            let providers: Vec<SharedString> = view
-                .providers
-                .iter()
-                .map(|provider| SharedString::from(provider.as_str()))
-                .collect();
-            island.set_providers(ModelRc::from(Rc::new(VecModel::from(providers))));
+            self.providers.sync(&view.providers, |provider| {
+                SharedString::from(provider.as_str())
+            });
         }
         island.set_ring_visible(view.ring_visible);
         island.set_ring_scale(island.window().scale_factor());
@@ -150,7 +158,7 @@ impl IslandOdometers {
         island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
         island.set_rows_share_column(view.rows.iter().any(|row| !row.limit_share.is_empty()));
         island.set_rows_empty_text(view.empty_text.as_str().into());
-        island.set_limit_groups(model_of(&view.limits.groups, slint_group));
+        self.limit_groups.sync(&view.limits.groups, slint_group);
         island.set_limits_reported(view.limits.reported);
         self.today.update(&view.today);
         self.week.update(&view.week);
@@ -165,20 +173,30 @@ impl IslandOdometers {
             state.agent_to = view.agent_sweeps.clone();
             state.model_colours = legend_colours(&view.model_legend);
             state.agent_colours = legend_colours(&view.agent_legend);
-            island.set_model_legend(legend_model(&view.model_legend, &state.model_previous));
-            island.set_agent_legend(legend_model(&view.agent_legend, &state.agent_previous));
+            sync_legend(
+                &self.model_legend,
+                &view.model_legend,
+                &state.model_previous,
+            );
+            sync_legend(
+                &self.agent_legend,
+                &view.agent_legend,
+                &state.agent_previous,
+            );
             return;
         }
-        island.set_model_slices(model_of(&view.model_slices, slint_slice));
-        island.set_agent_slices(model_of(&view.agent_slices, slint_slice));
-        island.set_model_legend(legend_model(
+        self.model_slices.sync(&view.model_slices, slint_slice);
+        self.agent_slices.sync(&view.agent_slices, slint_slice);
+        sync_legend(
+            &self.model_legend,
             &view.model_legend,
             &current_texts(&view.model_legend),
-        ));
-        island.set_agent_legend(legend_model(
+        );
+        sync_legend(
+            &self.agent_legend,
             &view.agent_legend,
             &current_texts(&view.agent_legend),
-        ));
+        );
         island.set_model_previous_total(view.model_total.as_str().into());
         island.set_agent_previous_total(view.agent_total.as_str().into());
         let mut state = self.flip.borrow_mut();
@@ -206,6 +224,8 @@ impl IslandOdometers {
         }
         island.set_share_roll(0.0);
         let state = Rc::clone(&self.flip);
+        let model_slices = self.model_slices.clone();
+        let agent_slices = self.agent_slices.clone();
         let weak = island.as_weak();
         let timer = Rc::clone(&self.flip.borrow().timer);
         timer.start(TimerMode::Repeated, FLIP_TICK, move || {
@@ -213,7 +233,7 @@ impl IslandOdometers {
                 state.borrow().timer.stop();
                 return;
             };
-            advance_flip(&state, &island);
+            advance_flip(&state, &island, &model_slices, &agent_slices);
         });
     }
 
@@ -227,6 +247,12 @@ impl IslandOdometers {
         island.set_week_glyphs(self.week.glyphs());
         island.set_month_glyphs(self.month.glyphs());
         island.set_rows(ModelRc::from(self.rows.clone()));
+        island.set_providers(self.providers.model());
+        island.set_limit_groups(self.limit_groups.model());
+        island.set_model_slices(self.model_slices.model());
+        island.set_agent_slices(self.agent_slices.model());
+        island.set_model_legend(self.model_legend.model());
+        island.set_agent_legend(self.agent_legend.model());
         island.set_share_total_room(TOTAL_ROOM);
         self.bound.set(true);
     }
@@ -273,17 +299,23 @@ impl IslandOdometers {
     }
 }
 
-fn legend_model(legend: &[LegendView], previous: &[(String, String)]) -> ModelRc<LegendEntry> {
-    ModelRc::from(Rc::new(VecModel::from(
-        legend
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let (amount, percent) = previous.get(index).cloned().unwrap_or_default();
-                slint_legend(entry, &amount, &percent)
-            })
-            .collect::<Vec<LegendEntry>>(),
-    )))
+fn sync_legend(
+    model: &ShownModel<LegendEntry, LegendEntry>,
+    legend: &[LegendView],
+    previous: &[(String, String)],
+) {
+    model.sync(&legend_entries(legend, previous), Clone::clone);
+}
+
+fn legend_entries(legend: &[LegendView], previous: &[(String, String)]) -> Vec<LegendEntry> {
+    legend
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let (amount, percent) = previous.get(index).cloned().unwrap_or_default();
+            slint_legend(entry, &amount, &percent)
+        })
+        .collect()
 }
 
 fn current_texts(legend: &[LegendView]) -> Vec<(String, String)> {
@@ -308,7 +340,12 @@ fn shown_texts(model: &ModelRc<LegendEntry>) -> Vec<(String, String)> {
         .collect()
 }
 
-fn advance_flip(state: &RefCell<FlipState>, island: &IslandWindow) {
+fn advance_flip(
+    state: &RefCell<FlipState>,
+    island: &IslandWindow,
+    model_slices: &SliceRows,
+    agent_slices: &SliceRows,
+) {
     let mut state = state.borrow_mut();
     if !state.running {
         return;
@@ -324,12 +361,12 @@ fn advance_flip(state: &RefCell<FlipState>, island: &IslandWindow) {
         agent_to: state.agent_to.clone(),
         agent_colours: state.agent_colours.clone(),
     };
-    let (model_slices, agent_slices, roll) = flip_frame(&frames, started.elapsed());
+    let (model_frame, agent_frame, roll) = flip_frame(&frames, started.elapsed());
     let progress = f64::from(roll);
     state.model_current = blend_sweeps(&state.model_from, &state.model_to, progress);
     state.agent_current = blend_sweeps(&state.agent_from, &state.agent_to, progress);
-    island.set_model_slices(model_of(&model_slices, slint_slice));
-    island.set_agent_slices(model_of(&agent_slices, slint_slice));
+    model_slices.sync(&model_frame, slint_slice);
+    agent_slices.sync(&agent_frame, slint_slice);
     island.set_share_roll(roll);
     if roll >= 1.0 {
         state.running = false;
