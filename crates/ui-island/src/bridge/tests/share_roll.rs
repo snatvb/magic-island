@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 
 fn flip_island() -> IslandWindow {
     let island = crate::test_platform::island_in_bundled_font();
@@ -140,6 +141,79 @@ fn a_shown_view_without_a_flip_keeps_the_roll_finished() {
     assert_eq!(
         island.get_model_previous_total().to_string(),
         island.get_model_total().to_string()
+    );
+}
+
+fn agent_flip_snapshot() -> IslandSnapshot {
+    let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
+    snapshot.week_models = [("A", 10.0, 100_u64), ("B", 5.0, 300), ("C", 1.0, 200)]
+        .into_iter()
+        .map(|(label, usd, tokens)| Share {
+            label: label.to_string(),
+            usd,
+            tokens,
+        })
+        .collect();
+    snapshot.week_agents = [("Claude", 5.0, 50_u64), ("OpenCode", 3.0, 70)]
+        .into_iter()
+        .map(|(label, usd, tokens)| Share {
+            label: label.to_string(),
+            usd,
+            tokens,
+        })
+        .collect();
+    snapshot
+}
+
+#[test]
+fn every_frame_of_a_flip_moves_the_agent_ring_like_the_model_ring() {
+    let island = flip_island();
+    let odometers = IslandOdometers::default();
+    let snapshot = agent_flip_snapshot();
+    let from = rings(&snapshot, ShareRings::Tokens, SharePeriod::Week);
+    let target = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
+    odometers.show_expanded(&island, &from);
+    odometers.flip_expanded(&island, &target);
+    let mut shown_model = slice_commands(&island.get_model_slices());
+    let mut shown_agent = slice_commands(&island.get_agent_slices());
+    for elapsed in [45, 90, 135] {
+        let elapsed = Duration::from_millis(elapsed);
+        odometers.flip.borrow_mut().started = Some(Instant::now() - elapsed);
+        advance_flip(
+            &odometers.flip,
+            &island,
+            &odometers.model_slices,
+            &odometers.agent_slices,
+        );
+        let model = slice_commands(&island.get_model_slices());
+        let agent = slice_commands(&island.get_agent_slices());
+        assert_ne!(
+            model, shown_model,
+            "the model ring must move at {elapsed:?}"
+        );
+        assert_ne!(
+            agent, shown_agent,
+            "the agent ring must move at {elapsed:?}, like the model ring"
+        );
+        shown_model = model;
+        shown_agent = agent;
+    }
+    odometers.flip.borrow_mut().started = Some(Instant::now() - Duration::from_secs(1));
+    advance_flip(
+        &odometers.flip,
+        &island,
+        &odometers.model_slices,
+        &odometers.agent_slices,
+    );
+    assert!(!odometers.flip_running(), "the flip must finish");
+    assert_eq!(
+        slice_commands(&island.get_agent_slices()),
+        target
+            .agent_slices
+            .iter()
+            .map(|slice| slice.commands.clone())
+            .collect::<Vec<String>>(),
+        "the finished flip must show the target agent slices"
     );
 }
 
