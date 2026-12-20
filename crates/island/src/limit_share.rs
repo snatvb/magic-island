@@ -5,8 +5,8 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use magic_island_domain::limits::{LimitKind, LimitWindow};
 use magic_island_domain::session::{Answer, Provider, Session};
-use magic_island_ledger::{LedgerRow, Memory, row_cost};
-use magic_island_pricing::PriceTable;
+use magic_island_ledger::{LedgerRow, Memory, row_cost_with};
+use magic_island_pricing::{BuiltinPricing, ModelPricing, PriceTable};
 use magic_island_settings::ShareWindow;
 
 use super::SnapshotLimits;
@@ -126,7 +126,7 @@ fn units_per_cost(
         };
         let cost: f64 = session
             .answers_between(start, input.now)
-            .map(|answer| weigher.answer(&answer))
+            .map(|answer| weigher.answer_cost(&answer).weighted)
             .sum();
         windows.entry(provider).or_insert((used_percent, 0.0)).1 += cost;
     }
@@ -149,61 +149,92 @@ fn limit_window<'a>(
         .find(|window| window.kind == *kind)
 }
 
+#[derive(Clone, Copy)]
+struct ModelCost<'p> {
+    plain: ModelPricing<'p>,
+    weighted: Option<WeightedCost<'p>>,
+}
+
+#[derive(Clone, Copy)]
+struct WeightedCost<'p> {
+    factor: f64,
+    answer_priced: ModelPricing<'p>,
+    row_priced: BuiltinPricing<'p>,
+}
+
+impl<'p> ModelCost<'p> {
+    fn new(prices: &'p PriceTable, model: &str) -> ModelCost<'p> {
+        ModelCost {
+            plain: prices.model_pricing(model),
+            weighted: limit_weight(prices, model).map(|weight| WeightedCost {
+                factor: weight.weight,
+                answer_priced: prices.model_pricing(weight.priced_as),
+                row_priced: prices.builtin_model_pricing(weight.priced_as),
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct AnswerCost {
+    pub(super) plain: f64,
+    pub(super) weighted: f64,
+}
+
 pub(super) struct Weigher<'p> {
     prices: &'p PriceTable,
-    weights: RefCell<HashMap<String, Option<&'static LimitWeight>>>,
+    models: RefCell<HashMap<String, ModelCost<'p>>>,
 }
 
 impl<'p> Weigher<'p> {
     fn new(prices: &'p PriceTable) -> Weigher<'p> {
         Weigher {
             prices,
-            weights: RefCell::new(HashMap::new()),
+            models: RefCell::new(HashMap::new()),
         }
     }
 
-    fn weight(&self, model: &str) -> Option<&'static LimitWeight> {
-        if let Some(weight) = self.weights.borrow().get(model) {
-            return *weight;
+    fn model(&self, model: &str) -> ModelCost<'p> {
+        if let Some(cost) = self.models.borrow().get(model) {
+            return *cost;
         }
-        let weight = limit_weight(self.prices, model);
-        self.weights.borrow_mut().insert(model.to_string(), weight);
-        weight
+        let cost = ModelCost::new(self.prices, model);
+        self.models.borrow_mut().insert(model.to_string(), cost);
+        cost
     }
 
-    fn answer(&self, answer: &Answer<'_>) -> f64 {
-        self.weigh(answer, || plain_cost(self.prices, answer))
-    }
-
-    pub(super) fn weigh(&self, answer: &Answer<'_>, plain_usd: impl FnOnce() -> f64) -> f64 {
-        match self.weight(answer.model) {
-            Some(weight) => {
-                self.prices
-                    .cost_usd(weight.priced_as, answer.usage, answer.speed)
+    pub(super) fn answer_cost(&self, answer: &Answer<'_>) -> AnswerCost {
+        let model = self.model(answer.model);
+        let plain = model
+            .plain
+            .cost_with_report(answer.usage, answer.speed, answer.reported)
+            .unwrap_or_default();
+        let weighted = match model.weighted {
+            Some(weighted) => {
+                weighted
+                    .answer_priced
+                    .cost_usd(answer.usage, answer.speed)
                     .unwrap_or_default()
-                    * weight.weight
+                    * weighted.factor
             }
-            None => plain_usd(),
-        }
+            None => plain,
+        };
+        AnswerCost { plain, weighted }
     }
 
     pub(super) fn ledger_row(&self, row: &LedgerRow) -> f64 {
-        match self.weight(&row.model) {
-            Some(weight) => {
-                self.prices
-                    .cost_of_tokens(weight.priced_as, &row.tokens, row.speed, row.long_context)
+        let model = self.model(&row.model);
+        match model.weighted {
+            Some(weighted) => {
+                weighted
+                    .row_priced
+                    .cost_as(&row.tokens, row.speed, row.long_context)
                     .unwrap_or_default()
-                    * weight.weight
+                    * weighted.factor
             }
-            None => row_cost(self.prices, row),
+            None => row_cost_with(model.plain, row),
         }
     }
-}
-
-pub(super) fn plain_cost(prices: &PriceTable, answer: &Answer<'_>) -> f64 {
-    prices
-        .cost_with_report(answer.model, answer.usage, answer.speed, answer.reported)
-        .unwrap_or_default()
 }
 
 fn limit_weight(prices: &PriceTable, model: &str) -> Option<&'static LimitWeight> {

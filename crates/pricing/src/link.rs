@@ -103,6 +103,7 @@ fn routes_to(key: &str, model_id: &str) -> bool {
         .is_some_and(|provider| provider.ends_with('/'))
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Resolution<'a> {
     pub(super) resolved: Resolved<'a>,
     pub(super) linked: bool,
@@ -178,7 +179,7 @@ impl PriceTable {
         self.resolve(model_id).base().cloned()
     }
 
-    pub(super) fn resolve<'a>(&'a self, model_id: &'a str) -> Resolution<'a> {
+    pub(super) fn resolve(&self, model_id: &str) -> Resolution<'_> {
         let mut node = model_id;
         let mut linked = false;
         for _ in 0..=self.link_steps_before_cycle() {
@@ -200,7 +201,7 @@ impl PriceTable {
         self.overrides.len() + self.groups.names().count()
     }
 
-    fn link_step<'a>(&'a self, model_id: &'a str) -> LinkStep<'a> {
+    fn link_step(&self, model_id: &str) -> LinkStep<'_> {
         match self.user_entry(model_id) {
             Some(PriceOverride::Custom { price, .. }) => {
                 LinkStep::Settled(Resolved::Override { price })

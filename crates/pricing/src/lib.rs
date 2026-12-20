@@ -8,11 +8,13 @@ mod groups;
 mod input;
 mod link;
 pub mod model_name;
+mod model_pricing;
 pub mod money;
 
 pub use groups::{ModelGroups, PriceSettings, suggest_group_name};
 pub use input::*;
 pub use link::PriceOverride;
+pub use model_pricing::{BuiltinPricing, ModelPricing};
 
 const PER_MILLION: f64 = 1_000_000.0;
 
@@ -213,6 +215,7 @@ pub struct PriceTable {
     origin: BTreeMap<String, String>,
 }
 
+#[derive(Clone, Copy)]
 enum Resolved<'a> {
     Override {
         price: &'a ModelPrice,
@@ -278,7 +281,7 @@ impl PriceTable {
     }
 
     pub fn cost_usd(&self, model_id: &str, usage: &TokenUsage, speed: Speed) -> Option<f64> {
-        self.resolve(model_id).cost_for(usage, speed)
+        self.model_pricing(model_id).cost_usd(usage, speed)
     }
 
     pub fn cost_of_tokens(
@@ -288,12 +291,8 @@ impl PriceTable {
         speed: Speed,
         long_context: bool,
     ) -> Option<f64> {
-        match self.resolve_table(model_id) {
-            Resolved::Free => Some(0.0),
-            Resolved::Override { price } => Some(price.tier_ref(long_context).subtotal(usage)),
-            Resolved::Table { entry, .. } => Some(cost_of_entry(entry, usage, speed, long_context)),
-            _ => None,
-        }
+        self.builtin_model_pricing(model_id)
+            .cost_as(usage, speed, long_context)
     }
 
     pub fn cost_as(
@@ -303,7 +302,8 @@ impl PriceTable {
         speed: Speed,
         long_context: bool,
     ) -> Option<f64> {
-        self.resolve(model_id).cost(tokens, speed, long_context)
+        self.model_pricing(model_id)
+            .cost_as(tokens, speed, long_context)
     }
 
     pub fn has_price(&self, model_id: &str) -> bool {
@@ -320,16 +320,13 @@ impl PriceTable {
         long_context: bool,
         reported_usd: f64,
     ) -> f64 {
-        let resolution = self.resolve(model_id);
-        if resolution.chosen_by_user() {
-            return resolution
-                .cost(tokens, speed, long_context)
-                .unwrap_or_default();
-        }
-        reported_usd
-            + resolution
-                .cost(unreported, speed, long_context)
-                .unwrap_or_default()
+        self.model_pricing(model_id).cost_of_row(
+            tokens,
+            unreported,
+            speed,
+            long_context,
+            reported_usd,
+        )
     }
 
     pub fn tiers(&self) -> BTreeMap<String, u64> {
@@ -372,7 +369,7 @@ impl PriceTable {
     }
 
     pub fn long_context(&self, model_id: &str, usage: &TokenUsage) -> bool {
-        self.resolve(model_id).long_context(usage)
+        self.model_pricing(model_id).long_context(usage)
     }
 
     pub fn builtin_tier(&self, model_id: &str) -> Option<Tier> {
@@ -389,14 +386,8 @@ impl PriceTable {
         speed: Speed,
         reported: Option<f64>,
     ) -> Option<f64> {
-        let resolution = self.resolve(model_id);
-        if resolution.chosen_by_user() {
-            return resolution.cost_for(usage, speed);
-        }
-        match reported {
-            Some(reported) if reported > 0.0 => Some(reported),
-            _ => resolution.cost_for(usage, speed),
-        }
+        self.model_pricing(model_id)
+            .cost_with_report(usage, speed, reported)
     }
 
     fn resolve_table(&self, model_id: &str) -> Resolved<'_> {

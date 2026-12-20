@@ -239,6 +239,60 @@ fn price_results_stay_locked_across_the_grid() {
     }
 }
 
+#[test]
+fn model_pricing_stays_locked_across_the_grid() {
+    for case in cases() {
+        check_model_pricing(&case);
+    }
+}
+
+fn check_model_pricing(case: &Case) {
+    let table = &case.table;
+    let model = case.model;
+    let usage = &case.usage;
+    let pricing = table.model_pricing(model);
+    assert_cost(
+        case.name,
+        "ModelPricing cost_usd",
+        pricing.cost_usd(usage, Speed::Standard),
+        case.cost,
+    );
+    let reported_expected = if case.priced_by_user {
+        case.cost
+    } else {
+        Some(0.5)
+    };
+    assert_cost(
+        case.name,
+        "ModelPricing cost_with_report reported",
+        pricing.cost_with_report(usage, Speed::Standard, Some(0.5)),
+        reported_expected,
+    );
+    assert_eq!(
+        pricing.long_context(usage),
+        case.long_context,
+        "{} ModelPricing long_context",
+        case.name
+    );
+    let row = pricing.cost_of_row(
+        usage,
+        &TokenUsage::default(),
+        Speed::Standard,
+        case.long_context,
+        0.25,
+    );
+    let row_expected = if case.priced_by_user {
+        case.cost.unwrap_or_default()
+    } else {
+        0.25
+    };
+    assert!(
+        (row - row_expected).abs() < 1e-9,
+        "{} ModelPricing cost_of_row: {row} != {row_expected}",
+        case.name
+    );
+}
+
 fn check(case: &Case) {
     let table = &case.table;
     let model = case.model;

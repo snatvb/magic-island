@@ -7,11 +7,11 @@ use magic_island_domain::period::day_bounds;
 use magic_island_domain::period::{LEDGER_MONTH_DAYS, PeriodWindow, add_days};
 use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::{
-    Ledger, LedgerDay, LedgerRow, LedgerSession, Memory, row_cost, summarize_day,
+    Ledger, LedgerDay, LedgerRow, LedgerSession, Memory, row_cost_with, summarize_day,
 };
-use magic_island_pricing::CacheReads;
 use magic_island_pricing::PriceTable;
 use magic_island_pricing::model_name::model_label;
+use magic_island_pricing::{CacheReads, ModelPricing};
 
 use super::limit_share::{LimitShares, Weigher};
 use super::rows::{Candidate, MAX_ROWS, RowKey, RowSpend, cold_candidate, row_order};
@@ -133,18 +133,23 @@ pub(super) struct MonthScan {
 }
 
 #[derive(Default)]
-struct Tally {
+struct Tally<'p> {
     cache_reads: CacheReads,
     spends: SessionMap<SessionSpend>,
     weighted_costs: SessionMap<f64>,
     ledger_sessions: SessionMap<LedgerSession>,
-    labels: BTreeMap<String, String>,
+    facts: BTreeMap<String, ModelFacts<'p>>,
     models: BTreeMap<String, (f64, u64)>,
     agents: BTreeMap<&'static str, (f64, u64)>,
 }
 
-impl Tally {
-    fn add_day(&mut self, day: &LedgerDay, prices: &PriceTable, weigher: Option<&Weigher<'_>>) {
+struct ModelFacts<'p> {
+    label: String,
+    pricing: ModelPricing<'p>,
+}
+
+impl<'p> Tally<'p> {
+    fn add_day(&mut self, day: &LedgerDay, prices: &'p PriceTable, weigher: Option<&Weigher<'_>>) {
         for session in &day.sessions {
             self.remember(session);
         }
@@ -170,18 +175,18 @@ impl Tally {
         }
     }
 
-    fn add_row(&mut self, row: &LedgerRow, prices: &PriceTable) {
-        let usd = row_cost(prices, row);
+    fn add_row(&mut self, row: &LedgerRow, prices: &'p PriceTable) {
+        let facts = entry_with(&mut self.facts, &row.model, || ModelFacts {
+            label: model_label(prices, &row.model),
+            pricing: prices.model_pricing(&row.model),
+        });
+        let usd = row_cost_with(facts.pricing, row);
         let tokens = self.cache_reads.tokens(&row.tokens);
         let spend = self.spends.entry(row.provider, &row.session);
         spend.usd += usd;
         spend.tokens += tokens;
-        let label = entry_with(&mut self.labels, &row.model, || {
-            model_label(prices, &row.model)
-        })
-        .as_str();
         add_share(
-            entry_with(&mut self.models, label, || (0.0, 0)),
+            entry_with(&mut self.models, &facts.label, || (0.0, 0)),
             usd,
             tokens,
         );

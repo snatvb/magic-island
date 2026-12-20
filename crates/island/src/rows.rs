@@ -12,7 +12,7 @@ use magic_island_pricing::{PriceTable, TokenUsage};
 use magic_island_settings::SpeedWindow;
 
 use super::SessionRow;
-use super::limit_share::{LimitShare, LimitShares, plain_cost};
+use super::limit_share::{LimitShare, LimitShares};
 use super::month::MonthScan;
 use super::speed::{running_speed, window_delta};
 use super::threads::session_key;
@@ -71,9 +71,9 @@ fn window_spend(session: &Session, window: PeriodWindow, context: RowContext<'_>
     let mut weighted_usd = 0.0;
     let mut tokens = 0;
     for answer in session.answers_between(window.start, window.end) {
-        let plain = plain_cost(prices, &answer);
-        usd += plain;
-        weighted_usd += weigher.weigh(&answer, || plain);
+        let cost = weigher.answer_cost(&answer);
+        usd += cost.plain;
+        weighted_usd += cost.weighted;
         tokens += cache_reads.tokens(answer.usage);
     }
     RowSpend {

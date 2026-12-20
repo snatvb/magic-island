@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::Session;
 use super::message::StoredMessage;
+use super::{Session, message_cost};
 use crate::period::PeriodWindow;
 use magic_island_pricing::model_name::model_label;
-use magic_island_pricing::{CacheReads, PriceLookup, PriceTable, TokenUsage};
+use magic_island_pricing::{CacheReads, ModelPricing, PriceLookup, PriceTable, TokenUsage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Spend {
@@ -49,8 +49,9 @@ pub struct TallyWindows {
     pub week: PeriodWindow,
 }
 
-struct ModelWalk {
+struct ModelWalk<'p> {
     label: String,
+    pricing: ModelPricing<'p>,
     unknown_price: bool,
     seen: bool,
     unpriced: bool,
@@ -59,10 +60,11 @@ struct ModelWalk {
     week: Option<Spend>,
 }
 
-impl ModelWalk {
-    fn new(prices: &PriceTable, model: &str) -> ModelWalk {
+impl<'p> ModelWalk<'p> {
+    fn new(prices: &'p PriceTable, model: &str) -> ModelWalk<'p> {
         ModelWalk {
             label: model_label(prices, model),
+            pricing: prices.model_pricing(model),
             unknown_price: prices.lookup(model, &TokenUsage::default()) == PriceLookup::Unknown,
             seen: false,
             unpriced: false,
@@ -81,7 +83,7 @@ impl Session {
         cache_reads: CacheReads,
     ) -> WindowTally {
         let floor = windows.week.start.timestamp();
-        let mut walks: Vec<ModelWalk> = self
+        let mut walks: Vec<ModelWalk<'_>> = self
             .model_ids
             .iter()
             .map(|model| ModelWalk::new(prices, model))
@@ -94,15 +96,15 @@ impl Session {
                 walk.reported |= message.cost.agent_priced();
             }
             if windows.today.contains_timestamp(message.at) {
-                walk.today.get_or_insert_default().add(self.message_spend(
-                    prices,
+                walk.today.get_or_insert_default().add(message_spend(
+                    walk.pricing,
                     message,
                     cache_reads,
                 ));
             }
             if windows.week.contains_timestamp(message.at) {
-                walk.week.get_or_insert_default().add(self.message_spend(
-                    prices,
+                walk.week.get_or_insert_default().add(message_spend(
+                    walk.pricing,
                     message,
                     cache_reads,
                 ));
@@ -157,17 +159,16 @@ impl Session {
             reported_models,
         }
     }
+}
 
-    fn message_spend(
-        &self,
-        prices: &PriceTable,
-        message: &StoredMessage,
-        cache_reads: CacheReads,
-    ) -> Spend {
-        Spend {
-            usd: self.message_cost(prices, message),
-            tokens: cache_reads.tokens(&message.usage),
-        }
+fn message_spend(
+    pricing: ModelPricing<'_>,
+    message: &StoredMessage,
+    cache_reads: CacheReads,
+) -> Spend {
+    Spend {
+        usd: message_cost(pricing, message),
+        tokens: cache_reads.tokens(&message.usage),
     }
 }
 
