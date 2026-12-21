@@ -1,13 +1,5 @@
 use super::*;
 
-fn answering(dir: &TempDir, name: &str) -> ProbeCommand {
-    fake(
-        dir,
-        name,
-        &[Step::ReadRequest, Step::Print(ANSWER.to_string())],
-    )
-}
-
 fn missing_claude() -> String {
     format!("claude{} not found", std::env::consts::EXE_SUFFIX)
 }
@@ -28,6 +20,7 @@ fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");
@@ -75,6 +68,7 @@ fn a_lost_cli_keeps_the_last_good_answer() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");
@@ -118,6 +112,7 @@ fn a_thread_without_a_cli_sends_empty_limits() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");
@@ -155,6 +150,7 @@ fn two_sources_send_one_event_each_after_one_fetching_pass() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(move |state| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(state);
@@ -211,6 +207,7 @@ fn the_thread_reports_each_fetch_before_sending_its_result() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(move |state| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(state);
@@ -249,6 +246,7 @@ fn the_first_attempt_happens_before_the_first_wait() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");
@@ -281,6 +279,7 @@ fn the_thread_returns_when_the_receiver_is_gone() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");
@@ -316,6 +315,7 @@ fn the_limits_thread_is_named_limits() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");
@@ -347,6 +347,7 @@ fn the_limits_thread_waits_the_interval_between_attempts() {
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(|_| {}),
     })
     .expect("the thread starts");

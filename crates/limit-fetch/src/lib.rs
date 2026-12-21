@@ -265,6 +265,7 @@ struct Watched {
     source: LimitsSource,
     cache: LimitsCache,
     problem: Option<String>,
+    shown: bool,
 }
 
 pub struct LimitsThread {
@@ -273,6 +274,7 @@ pub struct LimitsThread {
     pub sink: Sender<DataEvent>,
     pub wake: Receiver<()>,
     pub fetching: Box<dyn Fn(FetchState) + Send>,
+    pub shown: Box<dyn Fn(Provider) -> bool + Send>,
 }
 
 pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
@@ -282,6 +284,7 @@ pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
         sink,
         wake,
         fetching,
+        shown,
     } = thread;
     thread::Builder::new()
         .name("limits".to_string())
@@ -292,6 +295,7 @@ pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
                     source,
                     cache: LimitsCache::default(),
                     problem: None,
+                    shown: false,
                 })
                 .collect();
             let mut trigger = FetchTrigger::Background;
@@ -299,22 +303,35 @@ pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
                 let now = Utc::now();
                 fetching(FetchState::Pending(trigger));
                 for entry in &mut watched {
-                    record_fetch(entry, now, schedule.timings);
+                    entry.shown = shown(entry.source.provider);
+                    if entry.shown {
+                        record_fetch(entry, now, schedule.timings);
+                    }
                 }
                 fetching(FetchState::Idle);
                 for entry in &watched {
-                    let event = DataEvent::Limits {
-                        provider: entry.source.provider,
-                        windows: entry.cache.current(now),
-                        problem: entry.problem.clone(),
-                    };
-                    if sink.send(event).is_err() {
+                    if sink.send(limits_event(entry, now)).is_err() {
                         return;
                     }
                 }
                 trigger = wait_for_wake(&wake, schedule.every);
             }
         })
+}
+
+fn limits_event(entry: &Watched, now: DateTime<Utc>) -> DataEvent {
+    if !entry.shown {
+        return DataEvent::Limits {
+            provider: entry.source.provider,
+            windows: Vec::new(),
+            problem: None,
+        };
+    }
+    DataEvent::Limits {
+        provider: entry.source.provider,
+        windows: entry.cache.current(now),
+        problem: entry.problem.clone(),
+    }
 }
 
 fn record_fetch(entry: &mut Watched, at: DateTime<Utc>, timings: FetchTimings) {

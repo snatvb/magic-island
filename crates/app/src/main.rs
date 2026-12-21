@@ -111,7 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let latest: Arc<Mutex<Option<IslandSnapshot>>> = Arc::new(Mutex::new(None));
-    let switches = bridge::DisplaySwitches::new(speed_switches);
+    let switches = bridge::DisplaySwitches::new(speed_switches.clone());
     *switches.hidden_limits.borrow_mut() = loaded.settings.panel_limits.clone();
 
     let demo_width = options.demo_width;
@@ -271,6 +271,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         },
                         sink: data_events.clone(),
                         wake: wake_receiver,
+                        shown: Box::new(move |provider| speed_switches.limits_shown(provider)),
                         fetching: Box::new(move |state: magic_island_limit_fetch::FetchState| {
                             let island = refreshing_island.clone();
                             let _ = slint::invoke_from_event_loop(move || {

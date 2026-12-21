@@ -15,6 +15,7 @@ fn reporting_thread(
         },
         sink,
         wake,
+        shown: Box::new(|_| true),
         fetching: Box::new(move |state| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(state);

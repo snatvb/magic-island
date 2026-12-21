@@ -5,8 +5,17 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod reporting;
+mod shown;
 mod spawn;
 mod wake;
+
+fn answering(dir: &TempDir, name: &str) -> ProbeCommand {
+    fake(
+        dir,
+        name,
+        &[Step::ReadRequest, Step::Print(ANSWER.to_string())],
+    )
+}
 
 fn quick_timings() -> FetchTimings {
     FetchTimings {
