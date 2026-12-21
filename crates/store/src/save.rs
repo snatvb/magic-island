@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 
 use magic_island_pricing::PriceOverride;
 use magic_island_settings::{
-    AnyChoice, HiddenLimits, LimitAlerts, Position, Settings, with_choice_index,
-    with_compare_against, with_drag_hint_seen, with_font, with_island_size, with_limit_alerts,
-    with_model_groups, with_panel_limits, with_position, with_price_changes, with_rings,
-    with_show_speed,
+    AgentSwitches, AnyChoice, HiddenLimits, LimitAlerts, Position, Settings, with_agent_switches,
+    with_choice_index, with_compare_against, with_drag_hint_seen, with_font, with_island_size,
+    with_limit_alerts, with_model_groups, with_panel_limits, with_position, with_price_changes,
+    with_rings, with_show_speed,
 };
 use magic_island_shared::screen::IslandSize;
 
@@ -145,6 +145,21 @@ pub fn save_panel_limits(path: &Path, hidden: &HiddenLimits) -> std::io::Result<
         || {
             Settings {
                 panel_limits: hidden.clone(),
+                ..Settings::default()
+            }
+            .to_toml()
+        },
+    )
+}
+
+pub fn save_agent_switches(path: &Path, switches: &AgentSwitches) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the agent switches were not saved",
+        |text| with_agent_switches(text, switches),
+        || {
+            Settings {
+                agents: switches.clone(),
                 ..Settings::default()
             }
             .to_toml()

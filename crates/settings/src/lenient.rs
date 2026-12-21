@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitAlerts, LimitColors, ROW_SPEED_DEFAULT,
-    SpeedWindow,
+    AgentSwitches, Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitAlerts, LimitColors,
+    ROW_SPEED_DEFAULT, SpeedWindow,
 };
 use magic_island_shared::color::Rgb;
 use serde::{Deserialize, Deserializer};
@@ -120,6 +120,13 @@ where
     D: Deserializer<'de>,
 {
     read_value(deserializer, HiddenLimits::read)
+}
+
+pub(super) fn lenient_agent_switches<'de, D>(deserializer: D) -> Result<AgentSwitches, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, AgentSwitches::read)
 }
 
 pub(super) fn lenient_limit_alerts<'de, D>(deserializer: D) -> Result<LimitAlerts, D::Error>

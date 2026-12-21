@@ -6,6 +6,7 @@ use magic_island_shared::color::Rgb;
 use magic_island_shared::screen::IslandSize;
 use magic_island_update::UpdateChannel;
 
+mod agents;
 mod choice;
 mod lenient;
 mod limit_alerts;
@@ -14,6 +15,7 @@ mod panel_limits;
 mod rings;
 mod stored;
 
+pub use agents::*;
 pub use choice::*;
 use lenient::*;
 pub use limit_alerts::*;
@@ -223,6 +225,12 @@ pub struct Settings {
         deserialize_with = "lenient_hidden_limits"
     )]
     pub panel_limits: HiddenLimits,
+    #[serde(
+        default,
+        skip_serializing_if = "AgentSwitches::is_empty",
+        deserialize_with = "lenient_agent_switches"
+    )]
+    pub agents: AgentSwitches,
     #[serde(
         default,
         skip_serializing_if = "LimitAlerts::is_default",

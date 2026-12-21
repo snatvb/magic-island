@@ -1,4 +1,7 @@
 use super::*;
+use std::collections::BTreeSet;
+
+use magic_island_settings::AgentSwitches;
 
 type Saver = fn(&Path) -> std::io::Result<()>;
 
@@ -248,6 +251,30 @@ fn savers_create_a_missing_file_with_their_choice() {
             written: &["show_speed = true"],
             expected: Settings {
                 show_speed: true,
+                ..Settings::default()
+            },
+        },
+        FreshRow {
+            name: "agent_switches",
+            save: |file| {
+                save_agent_switches(
+                    file,
+                    &AgentSwitches {
+                        sessions_off: BTreeSet::from(["codex".to_string()]),
+                        limits_off: BTreeSet::from(["claude".to_string()]),
+                    },
+                )
+            },
+            written: &[
+                "[agents]",
+                "sessions_off = [\"codex\"]",
+                "limits_off = [\"claude\"]",
+            ],
+            expected: Settings {
+                agents: AgentSwitches {
+                    sessions_off: BTreeSet::from(["codex".to_string()]),
+                    limits_off: BTreeSet::from(["claude".to_string()]),
+                },
                 ..Settings::default()
             },
         },

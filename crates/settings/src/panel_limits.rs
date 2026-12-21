@@ -49,13 +49,13 @@ impl HiddenLimits {
     }
 }
 
-fn toggle(set: &mut BTreeSet<String>, entry: &str) {
+pub(super) fn toggle(set: &mut BTreeSet<String>, entry: &str) {
     if !set.remove(entry) {
         set.insert(entry.to_string());
     }
 }
 
-fn strings_in(value: Option<&Value>) -> BTreeSet<String> {
+pub(super) fn strings_in(value: Option<&Value>) -> BTreeSet<String> {
     value
         .and_then(Value::as_array)
         .map(|items| {
