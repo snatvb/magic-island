@@ -64,6 +64,26 @@ impl LedgerDay {
     pub fn is_absent(&self, provider: Provider) -> bool {
         self.absent.contains(&provider)
     }
+
+    fn only(&self, keep: impl Fn(Provider) -> bool) -> LedgerDay {
+        LedgerDay {
+            start: self.start,
+            end: self.end,
+            rows: self
+                .rows
+                .iter()
+                .filter(|row| keep(row.provider))
+                .cloned()
+                .collect(),
+            absent: self.absent.clone(),
+            sessions: self
+                .sessions
+                .iter()
+                .filter(|session| keep(session.provider))
+                .cloned()
+                .collect(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -316,6 +336,19 @@ impl Ledger {
 
     pub fn insert(&mut self, date: NaiveDate, day: LedgerDay) {
         self.days.insert(date, day);
+    }
+
+    pub fn only(&self, keep: impl Fn(Provider) -> bool) -> Ledger {
+        Ledger {
+            version: self.version,
+            tiers: self.tiers.clone(),
+            filters: self.filters.clone(),
+            days: self
+                .days
+                .iter()
+                .map(|(date, day)| (*date, day.only(&keep)))
+                .collect(),
+        }
     }
 
     pub fn remove(&mut self, date: NaiveDate) {

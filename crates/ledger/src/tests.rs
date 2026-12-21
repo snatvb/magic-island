@@ -20,6 +20,7 @@ mod costs;
 mod day_totals;
 mod days;
 mod fits;
+mod narrow;
 mod sessions;
 mod sync_plan;
 
