@@ -33,11 +33,16 @@ pub struct LimitRings {
 pub struct LimitGroup {
     pub provider: Provider,
     pub bars: Vec<LimitBar>,
+    pub problem: Option<String>,
 }
 
 impl LimitGroup {
     pub fn new(provider: Provider, bars: Vec<LimitBar>) -> LimitGroup {
-        LimitGroup { provider, bars }
+        LimitGroup {
+            provider,
+            bars,
+            problem: None,
+        }
     }
 
     pub fn plan_bars(&self) -> impl Iterator<Item = &LimitBar> {
@@ -48,16 +53,19 @@ impl LimitGroup {
 #[derive(Clone, Copy, Debug)]
 pub struct SnapshotLimits<'a> {
     pub by_provider: &'a BTreeMap<Provider, Vec<LimitWindow>>,
+    pub problems: &'a BTreeMap<Provider, String>,
     pub rings_from: Option<Provider>,
     pub share_window: ShareWindow,
 }
 
 static NO_LIMITS: BTreeMap<Provider, Vec<LimitWindow>> = BTreeMap::new();
+static NO_PROBLEMS: BTreeMap<Provider, String> = BTreeMap::new();
 
 impl Default for SnapshotLimits<'_> {
     fn default() -> Self {
         SnapshotLimits {
             by_provider: &NO_LIMITS,
+            problems: &NO_PROBLEMS,
             rings_from: None,
             share_window: ShareWindow::default(),
         }
@@ -68,11 +76,24 @@ const PLAN_KINDS: [LimitKind; 3] = [LimitKind::FiveHour, LimitKind::SevenDay, Li
 
 impl SnapshotLimits<'_> {
     pub(super) fn groups(&self, now: DateTime<Utc>) -> Vec<LimitGroup> {
-        self.by_provider
-            .iter()
-            .filter(|(_, windows)| !windows.is_empty())
-            .map(|(provider, windows)| LimitGroup::new(*provider, provider_bars(windows, now)))
+        Provider::ALL
+            .into_iter()
+            .filter_map(|provider| self.group(provider, now))
             .collect()
+    }
+
+    fn group(&self, provider: Provider, now: DateTime<Utc>) -> Option<LimitGroup> {
+        let windows = self
+            .by_provider
+            .get(&provider)
+            .map_or(&[][..], Vec::as_slice);
+        let problem = self.problems.get(&provider);
+        if windows.is_empty() && problem.is_none() {
+            return None;
+        }
+        let mut group = LimitGroup::new(provider, provider_bars(windows, now));
+        group.problem = problem.cloned();
+        Some(group)
     }
 
     pub(super) fn rings(&self, now: DateTime<Utc>) -> LimitRings {

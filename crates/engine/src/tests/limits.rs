@@ -39,7 +39,11 @@ fn the_snapshot_shows_the_most_spent_provider() {
         let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
         let mut source = root.source(clock);
         for (provider, used) in limits {
-            source.set_limits(*provider, used.map(five_hour_used).into_iter().collect());
+            source.set_limits(
+                *provider,
+                used.map(five_hour_used).into_iter().collect(),
+                None,
+            );
         }
 
         let snapshot = source.snapshot();
@@ -73,7 +77,7 @@ fn the_limits_setting_picks_the_shown_provider() {
         speed.choices().set(&LIMITS_FROM, choice);
         let mut source = root.source(clock).with_speed_switches(speed);
         for (provider, used) in limits {
-            source.set_limits(*provider, vec![five_hour_used(*used)]);
+            source.set_limits(*provider, vec![five_hour_used(*used)], None);
         }
 
         let snapshot = source.snapshot();
@@ -95,6 +99,7 @@ fn set_limits_shows_a_ring_and_a_bar() {
             window_minutes: 300,
             resets_at: Some(utc("2026-11-25T11:00:00Z")),
         }],
+        None,
     );
 
     let snapshot = source.snapshot();
@@ -131,8 +136,9 @@ fn replacing_limits_with_an_empty_list_empties_the_snapshot() {
             window_minutes: 300,
             resets_at: Some(utc("2026-11-25T11:00:00Z")),
         }],
+        None,
     );
-    source.set_limits(Provider::Claude, Vec::new());
+    source.set_limits(Provider::Claude, Vec::new(), None);
 
     let snapshot = source.snapshot();
     assert!(snapshot.limit_groups.is_empty());
@@ -152,6 +158,7 @@ fn a_limits_event_delivers_a_ring() {
         .send(DataEvent::Limits {
             provider: Provider::Claude,
             windows: vec![five_hour_used(60.0)],
+            problem: None,
         })
         .unwrap();
     time.run_for(Duration::from_millis(50));
@@ -172,6 +179,35 @@ fn a_limits_event_delivers_a_ring() {
 }
 
 #[test]
+fn a_limits_event_with_a_problem_reaches_the_snapshot_group() {
+    let root = TempRoot::new("loop-limits-problem");
+    let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
+    let (events, snapshots, handle, time) =
+        spawn_loop(root.source(clock), loop_timings(50, 10_000));
+    next_snapshot(&snapshots, Duration::from_secs(2));
+
+    events
+        .send(DataEvent::Limits {
+            provider: Provider::Claude,
+            windows: Vec::new(),
+            problem: Some("claude not found".to_string()),
+        })
+        .unwrap();
+    time.run_for(Duration::from_millis(50));
+
+    let updated = next_snapshot(&snapshots, Duration::from_secs(2));
+    assert_eq!(updated.limit_groups.len(), 1);
+    assert_eq!(updated.limit_groups[0].provider, Provider::Claude);
+    assert!(updated.limit_groups[0].bars.is_empty());
+    assert_eq!(
+        updated.limit_groups[0].problem.as_deref(),
+        Some("claude not found")
+    );
+    drop(events);
+    handle.join().expect("the loop thread ends");
+}
+
+#[test]
 fn two_limits_events_in_one_window_keep_only_the_last() {
     let root = TempRoot::new("loop-limits-batch");
     let (_, clock) = movable_clock(utc("2026-11-25T10:00:00Z"));
@@ -183,12 +219,14 @@ fn two_limits_events_in_one_window_keep_only_the_last() {
         .send(DataEvent::Limits {
             provider: Provider::Claude,
             windows: vec![five_hour_used(60.0)],
+            problem: None,
         })
         .unwrap();
     events
         .send(DataEvent::Limits {
             provider: Provider::Claude,
             windows: vec![five_hour_used(70.0)],
+            problem: None,
         })
         .unwrap();
     time.run_for(Duration::from_millis(600));
@@ -221,6 +259,7 @@ fn a_file_event_and_a_limits_event_in_one_window_share_one_snapshot() {
         .send(DataEvent::Limits {
             provider: Provider::Claude,
             windows: vec![five_hour_used(60.0)],
+            problem: None,
         })
         .unwrap();
     time.run_for(Duration::from_millis(600));

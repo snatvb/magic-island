@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use chrono::TimeZone;
 
 use magic_island_domain::compare::CompareQuery;
-use magic_island_domain::limits::LimitWindow;
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_island::IslandSnapshot;
@@ -74,9 +73,9 @@ fn remember_change(changes: &mut Changes, event: &DataEvent) {
     }
 }
 
-fn remember_limits(latest: &mut BTreeMap<Provider, Vec<LimitWindow>>, event: &DataEvent) {
-    if let DataEvent::Limits { provider, windows } = event {
-        latest.insert(*provider, windows.clone());
+fn remember_limits(latest: &mut BTreeMap<Provider, DataEvent>, event: &DataEvent) {
+    if let DataEvent::Limits { provider, .. } = event {
+        latest.insert(*provider, event.clone());
     }
 }
 
@@ -435,8 +434,15 @@ pub fn run_loop<Tz, M, S, U, C>(
             }
         }
         source.resume_urgent_backfill(time.now());
-        for (provider, windows) in latest_limits {
-            source.set_limits(provider, windows);
+        for event in latest_limits.into_values() {
+            if let DataEvent::Limits {
+                provider,
+                windows,
+                problem,
+            } = event
+            {
+                source.set_limits(provider, windows, problem);
+            }
         }
         if let Some(settings) = latest_prices {
             source.set_price_settings(settings);

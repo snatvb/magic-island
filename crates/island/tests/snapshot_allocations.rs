@@ -195,6 +195,7 @@ fn build_allocations(sessions: &[Session], period: Period, ledger: Option<&Ledge
                     by_provider: &limits,
                     rings_from: Some(Provider::Claude),
                     share_window: ShareWindow::Week,
+                    ..Default::default()
                 },
                 now: now(),
                 tz: &Utc,

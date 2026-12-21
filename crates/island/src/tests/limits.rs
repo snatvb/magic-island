@@ -378,3 +378,55 @@ fn provider_windows(provider: Provider) -> Vec<LimitWindow> {
         _ => fixture_windows(),
     }
 }
+
+#[test]
+fn a_provider_group_carries_its_bars_and_its_problem() {
+    type Row = (
+        Vec<LimitWindow>,
+        Option<&'static str>,
+        Option<(usize, Option<&'static str>)>,
+    );
+    let rows: [Row; 4] = [
+        (
+            vec![five_hour(60.0, "2026-11-30T13:00:00Z")],
+            None,
+            Some((1, None)),
+        ),
+        (
+            Vec::new(),
+            Some("claude not found"),
+            Some((0, Some("claude not found"))),
+        ),
+        (
+            vec![five_hour(60.0, "2026-11-30T13:00:00Z")],
+            Some("claude not found"),
+            Some((1, Some("claude not found"))),
+        ),
+        (Vec::new(), None, None),
+    ];
+    for (windows, problem, expected) in rows {
+        let mut by_provider = BTreeMap::new();
+        by_provider.insert(Provider::Claude, windows);
+        let mut problems = BTreeMap::new();
+        if let Some(text) = problem {
+            problems.insert(Provider::Claude, text.to_string());
+        }
+        let limits = SnapshotLimits {
+            by_provider: &by_provider,
+            problems: &problems,
+            ..SnapshotLimits::default()
+        };
+        let snapshot = snapshot_from(
+            &[],
+            limits,
+            "2026-11-30T12:00:00Z",
+            0,
+            SpeedWindows::default(),
+        );
+        let actual = snapshot
+            .limit_groups
+            .first()
+            .map(|group| (group.bars.len(), group.problem.as_deref()));
+        assert_eq!(actual, expected, "{problem:?}");
+    }
+}

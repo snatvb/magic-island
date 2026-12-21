@@ -19,6 +19,7 @@ pub enum DataEvent {
     Limits {
         provider: Provider,
         windows: Vec<LimitWindow>,
+        problem: Option<String>,
     },
     Prices(PriceSettings),
     ViewChanged,

@@ -8,6 +8,10 @@ fn answering(dir: &TempDir, name: &str) -> ProbeCommand {
     )
 }
 
+fn missing_claude() -> String {
+    format!("claude{} not found", std::env::consts::EXE_SUFFIX)
+}
+
 #[test]
 fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
     let _serial = one_fake_at_a_time();
@@ -36,6 +40,7 @@ fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
         DataEvent::Limits {
             provider: Provider::Claude,
             windows: fixture_windows(),
+            problem: None,
         }
     );
     let second = events
@@ -82,6 +87,7 @@ fn a_lost_cli_keeps_the_last_good_answer() {
         DataEvent::Limits {
             provider: Provider::Claude,
             windows: fixture_windows(),
+            problem: None,
         }
     );
     let second = events
@@ -92,6 +98,7 @@ fn a_lost_cli_keeps_the_last_good_answer() {
         DataEvent::Limits {
             provider: Provider::Claude,
             windows: fixture_windows(),
+            problem: Some(missing_claude()),
         }
     );
     drop(events);
@@ -123,6 +130,7 @@ fn a_thread_without_a_cli_sends_empty_limits() {
         DataEvent::Limits {
             provider: Provider::Claude,
             windows: Vec::new(),
+            problem: Some(missing_claude()),
         }
     );
     drop(events);
@@ -166,6 +174,7 @@ fn two_sources_send_one_event_each_after_one_fetching_pass() {
         DataEvent::Limits {
             provider: Provider::Claude,
             windows: Vec::new(),
+            problem: Some(missing_claude()),
         }
     );
     assert_eq!(
@@ -173,6 +182,7 @@ fn two_sources_send_one_event_each_after_one_fetching_pass() {
         DataEvent::Limits {
             provider: Provider::OpenCode,
             windows: Vec::new(),
+            problem: Some(missing_claude()),
         }
     );
     assert_eq!(

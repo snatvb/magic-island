@@ -742,10 +742,7 @@ fn a_new_report_hides_the_card_at_once() {
 
 fn two_limit_groups() -> Vec<LimitGroup> {
     let mut groups = limit_groups();
-    groups.push(LimitGroup {
-        provider: Provider::Codex,
-        bars: groups[0].bars.clone(),
-    });
+    groups.push(LimitGroup::new(Provider::Codex, groups[0].bars.clone()));
     groups
 }
 

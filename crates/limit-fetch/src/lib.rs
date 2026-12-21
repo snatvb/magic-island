@@ -264,6 +264,7 @@ pub fn read_first_fake_limits(
 struct Watched {
     source: LimitsSource,
     cache: LimitsCache,
+    problem: Option<String>,
 }
 
 pub fn spawn_limits_thread(
@@ -281,6 +282,7 @@ pub fn spawn_limits_thread(
                 .map(|source| Watched {
                     source,
                     cache: LimitsCache::default(),
+                    problem: None,
                 })
                 .collect();
             let mut trigger = FetchTrigger::Background;
@@ -288,13 +290,14 @@ pub fn spawn_limits_thread(
                 let now = Utc::now();
                 fetching(FetchState::Pending(trigger));
                 for entry in &mut watched {
-                    record_fetch(&entry.source, &mut entry.cache, now, schedule.timings);
+                    record_fetch(entry, now, schedule.timings);
                 }
                 fetching(FetchState::Idle);
                 for entry in &watched {
                     let event = DataEvent::Limits {
                         provider: entry.source.provider,
                         windows: entry.cache.current(now),
+                        problem: entry.problem.clone(),
                     };
                     if sink.send(event).is_err() {
                         return;
@@ -305,15 +308,16 @@ pub fn spawn_limits_thread(
         })
 }
 
-fn record_fetch(
-    source: &LimitsSource,
-    cache: &mut LimitsCache,
-    at: DateTime<Utc>,
-    timings: FetchTimings,
-) {
-    match fetch_source(source, timings) {
-        Ok(windows) => cache.record_success(at, windows),
-        Err(error) => log_line!("limits: {error}"),
+fn record_fetch(entry: &mut Watched, at: DateTime<Utc>, timings: FetchTimings) {
+    match fetch_source(&entry.source, timings) {
+        Ok(windows) => {
+            entry.cache.record_success(at, windows);
+            entry.problem = None;
+        }
+        Err(error) => {
+            log_line!("limits: {error}");
+            entry.problem = Some(error.to_string());
+        }
     }
 }
 

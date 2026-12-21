@@ -30,6 +30,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 prices: &self.prices,
                 limits: SnapshotLimits {
                     by_provider: &self.limits,
+                    problems: &self.limit_problems,
                     rings_from: self.rings_provider(self.speed.choices().get(&LIMITS_FROM)),
                     share_window: self.speed.choices().get(&SHARE_WINDOW),
                 },

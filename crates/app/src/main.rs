@@ -252,7 +252,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match &options.fake_limits {
             Some(path) => match magic_island_limit_fetch::read_first_fake_limits(path, &sources) {
                 Ok((provider, windows)) => {
-                    let _ = data_events.send(DataEvent::Limits { provider, windows });
+                    let _ = data_events.send(DataEvent::Limits {
+                        provider,
+                        windows,
+                        problem: None,
+                    });
                 }
                 Err(error) => log_line!("limits: {error}"),
             },
@@ -410,7 +414,7 @@ fn apply_dump_limits(
     }
     if let Some(path) = &options.fake_limits {
         match magic_island_limit_fetch::read_first_fake_limits(path, sources) {
-            Ok((provider, windows)) => source.set_limits(provider, windows),
+            Ok((provider, windows)) => source.set_limits(provider, windows, None),
             Err(error) => log_line!("limits: {error}"),
         }
         return;
@@ -420,7 +424,7 @@ fn apply_dump_limits(
             limit_source,
             magic_island_limit_fetch::FetchTimings::default(),
         ) {
-            Ok(windows) => source.set_limits(limit_source.provider, windows),
+            Ok(windows) => source.set_limits(limit_source.provider, windows, None),
             Err(error) => log_line!("limits: {error}"),
         }
     }

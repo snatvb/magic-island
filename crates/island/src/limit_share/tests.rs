@@ -113,6 +113,7 @@ fn snapshot_rows(
                 by_provider: &by_provider,
                 rings_from: None,
                 share_window: context.share_window(),
+                ..Default::default()
             },
             now: utc(NOW),
             tz: &tz(0),

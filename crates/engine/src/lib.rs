@@ -63,6 +63,7 @@ pub struct DataSource<Tz: TimeZone> {
     t3: Option<T3Part>,
     prices: PriceTable,
     limits: BTreeMap<Provider, Vec<LimitWindow>>,
+    limit_problems: BTreeMap<Provider, String>,
     speed: SpeedWindowSwitches,
     clock: Clock,
     tz: Tz,
@@ -95,6 +96,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             t3: None,
             prices,
             limits: BTreeMap::new(),
+            limit_problems: BTreeMap::new(),
             speed: SpeedWindowSwitches::default(),
             clock,
             tz,
@@ -176,8 +178,21 @@ impl<Tz: TimeZone> DataSource<Tz> {
         })
     }
 
-    pub fn set_limits(&mut self, provider: Provider, windows: Vec<LimitWindow>) {
+    pub fn set_limits(
+        &mut self,
+        provider: Provider,
+        windows: Vec<LimitWindow>,
+        problem: Option<String>,
+    ) {
         self.limits.insert(provider, windows);
+        match problem {
+            Some(text) => {
+                self.limit_problems.insert(provider, text);
+            }
+            None => {
+                self.limit_problems.remove(&provider);
+            }
+        }
     }
 
     pub fn set_price_settings(&mut self, settings: PriceSettings) {
