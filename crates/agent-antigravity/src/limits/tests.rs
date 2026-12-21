@@ -8,6 +8,7 @@ const REAL_ANSWER: &str = r#"{"conversation_id":"","status":"SUCCESS","response"
 const LARGER_PLAN: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.4327886402606964,"reset_time":"2026-12-08T06:54:52Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0,"reset_time":"2026-12-02T20:37:12Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}"#;
 const UNKNOWN_WINDOW: &str = r#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-month","window":"monthly","remaining_fraction":0.5,"reset_time":"2026-12-28T10:52:49Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1,"reset_time":"2026-12-02T20:37:12Z"}]}]}}}"#;
 const MISSING_FRACTION: &str = r#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","reset_time":"2026-12-28T10:52:49Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.25,"reset_time":"2026-12-02T20:37:12Z"}]}]}}}"#;
+const BLANK_GROUP_NAME: &str = r#"{"status":"SUCCESS","command":{"data":{"groups":[{"name":"   ","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.5,"reset_time":"2026-12-02T20:37:12Z"},{"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"2026-12-08T06:54:52Z"}]}]}}}"#;
 
 fn utc(instant: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(instant)
@@ -99,6 +100,19 @@ fn parses_the_windows_of_each_answer() {
                 Some("2026-12-02T20:37:12Z"),
             )],
         ),
+        (
+            "blank group name takes its family from the bucket id",
+            BLANK_GROUP_NAME,
+            vec![
+                window(LimitKind::FiveHour, 50.0, 300, Some("2026-12-02T20:37:12Z")),
+                window(
+                    LimitKind::SevenDayModel("Claude and GPT".to_string()),
+                    0.0,
+                    10080,
+                    Some("2026-12-08T06:54:52Z"),
+                ),
+            ],
+        ),
     ];
     for (name, line, expected) in rows {
         let windows = parse_antigravity_usage(line).unwrap_or_else(|err| panic!("{name}: {err}"));
@@ -186,35 +200,35 @@ fn the_usage_command_logs_aside_and_skips_auto_update() {
     );
 }
 
-fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
+fn env_of(pairs: Vec<(&'static str, OsString)>) -> impl Fn(&str) -> Option<OsString> {
     move |name: &str| {
         pairs
             .iter()
             .find(|(key, _)| *key == name)
-            .map(|(_, value)| OsString::from(value))
+            .map(|(_, value)| value.clone())
     }
 }
 
-fn exists_in(paths: &'static [&'static str]) -> impl Fn(&Path) -> bool {
-    move |path: &Path| paths.iter().any(|known| path == Path::new(known))
+fn exists_in(paths: Vec<PathBuf>) -> impl Fn(&Path) -> bool {
+    move |path: &Path| paths.iter().any(|known| path == known.as_path())
 }
 
-fn reads_from(files: &'static [(&'static str, &'static str)]) -> impl Fn(&Path) -> Option<String> {
+fn reads_from(files: Vec<(PathBuf, &'static str)>) -> impl Fn(&Path) -> Option<String> {
     move |path: &Path| {
         files
             .iter()
-            .find(|(known, _)| path == Path::new(known))
+            .find(|(known, _)| path == known.as_path())
             .map(|(_, text)| text.to_string())
     }
 }
 
 struct ProgramCase {
     name: &'static str,
-    env: &'static [(&'static str, &'static str)],
-    existing: &'static [&'static str],
-    files: &'static [(&'static str, &'static str)],
+    env: Vec<(&'static str, OsString)>,
+    existing: Vec<PathBuf>,
+    files: Vec<(PathBuf, &'static str)>,
     platform: Option<&'static str>,
-    expected: Option<&'static str>,
+    expected: Option<PathBuf>,
 }
 
 const ACTIVE_JSON: &str = concat!(
@@ -223,99 +237,129 @@ const ACTIVE_JSON: &str = concat!(
     r#""}"#
 );
 
-const PROGRAM_CASES: &[ProgramCase] = &[
-    ProgramCase {
-        name: "PATH hit",
-        env: &[("PATH", "/opt/bin:/usr/bin"), ("HOME", "/home/u")],
-        existing: &["/usr/bin/agy"],
-        files: &[],
-        platform: None,
-        expected: Some("/usr/bin/agy"),
-    },
-    ProgramCase {
-        name: "home local bin hit",
-        env: &[("PATH", "/usr/bin"), ("HOME", "/home/u")],
-        existing: &["/home/u/.local/bin/agy"],
-        files: &[],
-        platform: None,
-        expected: Some("/home/u/.local/bin/agy"),
-    },
-    ProgramCase {
-        name: "LOCALAPPDATA hit",
-        env: &[("LOCALAPPDATA", "/local"), ("HOME", "/home/u")],
-        existing: &["/local/agy/bin/agy.exe"],
-        files: &[],
-        platform: None,
-        expected: Some("/local/agy/bin/agy.exe"),
-    },
-    ProgramCase {
-        name: "T3 runtime hit",
-        env: &[("HOME", "/home/u")],
-        existing: &[
-            "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/antigravity",
-        ],
-        files: &[(
-            "/home/u/.t3/tools/antigravity-acp/darwin-arm64/active.json",
-            ACTIVE_JSON,
-        )],
-        platform: Some("darwin-arm64"),
-        expected: Some(
-            "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/antigravity",
-        ),
-    },
-    ProgramCase {
-        name: "T3 runtime on Windows runs agy.exe",
-        env: &[("HOME", "/home/u")],
-        existing: &[
-            "/home/u/.t3/tools/antigravity-acp/win32-x64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/agy.exe",
-        ],
-        files: &[(
-            "/home/u/.t3/tools/antigravity-acp/win32-x64/active.json",
-            ACTIVE_JSON,
-        )],
-        platform: Some("win32-x64"),
-        expected: Some(
-            "/home/u/.t3/tools/antigravity-acp/win32-x64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/agy.exe",
-        ),
-    },
-    ProgramCase {
-        name: "PATH wins over the T3 runtime",
-        env: &[("PATH", "/usr/bin"), ("HOME", "/home/u")],
-        existing: &[
-            "/usr/bin/agy",
-            "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/antigravity",
-        ],
-        files: &[(
-            "/home/u/.t3/tools/antigravity-acp/darwin-arm64/active.json",
-            ACTIVE_JSON,
-        )],
-        platform: Some("darwin-arm64"),
-        expected: Some("/usr/bin/agy"),
-    },
-    ProgramCase {
-        name: "releaseId ../evil is refused",
-        env: &[("HOME", "/home/u")],
-        existing: &["/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/../evil/antigravity"],
-        files: &[(
-            "/home/u/.t3/tools/antigravity-acp/darwin-arm64/active.json",
-            r#"{"releaseId":"../evil"}"#,
-        )],
-        platform: Some("darwin-arm64"),
-        expected: None,
-    },
-    ProgramCase {
-        name: "nothing installed",
-        env: &[("PATH", "/usr/bin"), ("HOME", "/home/u")],
-        existing: &[],
-        files: &[],
-        platform: Some("darwin-arm64"),
-        expected: None,
-    },
-];
+fn path_var(dirs: &[&str]) -> OsString {
+    std::env::join_paths(dirs).unwrap()
+}
+
+fn agy_exe() -> String {
+    format!("agy{}", std::env::consts::EXE_SUFFIX)
+}
+
+fn program_cases() -> Vec<ProgramCase> {
+    let agy = agy_exe();
+    vec![
+        ProgramCase {
+            name: "PATH hit",
+            env: vec![
+                ("PATH", path_var(&["/opt/bin", "/usr/bin"])),
+                ("HOME", OsString::from("/home/u")),
+            ],
+            existing: vec![PathBuf::from(format!("/usr/bin/{agy}"))],
+            files: vec![],
+            platform: None,
+            expected: Some(PathBuf::from(format!("/usr/bin/{agy}"))),
+        },
+        ProgramCase {
+            name: "home local bin hit",
+            env: vec![
+                ("PATH", path_var(&["/usr/bin"])),
+                ("HOME", OsString::from("/home/u")),
+            ],
+            existing: vec![PathBuf::from(format!("/home/u/.local/bin/{agy}"))],
+            files: vec![],
+            platform: None,
+            expected: Some(PathBuf::from(format!("/home/u/.local/bin/{agy}"))),
+        },
+        ProgramCase {
+            name: "LOCALAPPDATA hit",
+            env: vec![
+                ("LOCALAPPDATA", OsString::from("/local")),
+                ("HOME", OsString::from("/home/u")),
+            ],
+            existing: vec![PathBuf::from("/local/agy/bin/agy.exe")],
+            files: vec![],
+            platform: None,
+            expected: Some(PathBuf::from("/local/agy/bin/agy.exe")),
+        },
+        ProgramCase {
+            name: "T3 runtime hit",
+            env: vec![("HOME", OsString::from("/home/u"))],
+            existing: vec![PathBuf::from(
+                "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/antigravity",
+            )],
+            files: vec![(
+                PathBuf::from("/home/u/.t3/tools/antigravity-acp/darwin-arm64/active.json"),
+                ACTIVE_JSON,
+            )],
+            platform: Some("darwin-arm64"),
+            expected: Some(PathBuf::from(
+                "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/antigravity",
+            )),
+        },
+        ProgramCase {
+            name: "T3 runtime on Windows runs agy.exe",
+            env: vec![("HOME", OsString::from("/home/u"))],
+            existing: vec![PathBuf::from(
+                "/home/u/.t3/tools/antigravity-acp/win32-x64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/agy.exe",
+            )],
+            files: vec![(
+                PathBuf::from("/home/u/.t3/tools/antigravity-acp/win32-x64/active.json"),
+                ACTIVE_JSON,
+            )],
+            platform: Some("win32-x64"),
+            expected: Some(PathBuf::from(
+                "/home/u/.t3/tools/antigravity-acp/win32-x64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/agy.exe",
+            )),
+        },
+        ProgramCase {
+            name: "PATH wins over the T3 runtime",
+            env: vec![
+                ("PATH", path_var(&["/usr/bin"])),
+                ("HOME", OsString::from("/home/u")),
+            ],
+            existing: vec![
+                PathBuf::from(format!("/usr/bin/{agy}")),
+                PathBuf::from(
+                    "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/antigravity",
+                ),
+            ],
+            files: vec![(
+                PathBuf::from("/home/u/.t3/tools/antigravity-acp/darwin-arm64/active.json"),
+                ACTIVE_JSON,
+            )],
+            platform: Some("darwin-arm64"),
+            expected: Some(PathBuf::from(format!("/usr/bin/{agy}"))),
+        },
+        ProgramCase {
+            name: "releaseId ../evil is refused",
+            env: vec![("HOME", OsString::from("/home/u"))],
+            existing: vec![PathBuf::from(
+                "/home/u/.t3/tools/antigravity-acp/darwin-arm64/versions/../evil/antigravity",
+            )],
+            files: vec![(
+                PathBuf::from("/home/u/.t3/tools/antigravity-acp/darwin-arm64/active.json"),
+                r#"{"releaseId":"../evil"}"#,
+            )],
+            platform: Some("darwin-arm64"),
+            expected: None,
+        },
+        ProgramCase {
+            name: "nothing installed",
+            env: vec![
+                ("PATH", path_var(&["/usr/bin"])),
+                ("HOME", OsString::from("/home/u")),
+            ],
+            existing: vec![],
+            files: vec![],
+            platform: Some("darwin-arm64"),
+            expected: None,
+        },
+    ]
+}
 
 #[test]
 fn locates_the_program_from_each_source() {
-    for case in PROGRAM_CASES {
+    for case in program_cases() {
         let values = EnvValues::read("HOME", env_of(case.env));
         let found = locate_program(
             &values,
@@ -323,7 +367,7 @@ fn locates_the_program_from_each_source() {
             exists_in(case.existing),
             reads_from(case.files),
         );
-        assert_eq!(found, case.expected.map(PathBuf::from), "{}", case.name);
+        assert_eq!(found, case.expected, "{}", case.name);
     }
 }
 
