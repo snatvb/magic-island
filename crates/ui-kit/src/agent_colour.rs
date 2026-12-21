@@ -5,6 +5,7 @@ pub fn rgb(provider: Provider) -> (u8, u8, u8) {
         Provider::Claude => (0xe0, 0x7a, 0x4f),
         Provider::OpenCode => (0x0a, 0x84, 0xff),
         Provider::Codex => (0xff, 0xff, 0xff),
+        Provider::Antigravity => (0x8c, 0x7b, 0xd1),
     }
 }
 

@@ -14,7 +14,7 @@ macro_rules! providers {
     };
 }
 
-providers!(Claude, OpenCode, Codex);
+providers!(Claude, OpenCode, Codex, Antigravity);
 
 impl Provider {
     pub const fn name(self) -> &'static str {
@@ -22,6 +22,7 @@ impl Provider {
             Provider::Claude => "Claude",
             Provider::OpenCode => "OpenCode",
             Provider::Codex => "Codex",
+            Provider::Antigravity => "Antigravity",
         }
     }
 
@@ -30,6 +31,7 @@ impl Provider {
             Provider::Claude => "claude",
             Provider::OpenCode => "opencode",
             Provider::Codex => "codex",
+            Provider::Antigravity => "antigravity",
         }
     }
 }

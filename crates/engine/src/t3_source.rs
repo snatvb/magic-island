@@ -14,6 +14,7 @@ fn t3_names(provider: Provider) -> &'static [&'static str] {
         Provider::Claude => &["claudeAgent", "claudeQwen"],
         Provider::OpenCode => &["opencode"],
         Provider::Codex => &["codex"],
+        Provider::Antigravity => &[],
     }
 }
 

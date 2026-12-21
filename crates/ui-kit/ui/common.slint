@@ -84,7 +84,7 @@ export component Spinner inherits Rectangle {
 
 export component AgentIcon inherits Image {
     in property <string> provider;
-    source: root.provider == "claude" ? @image-url("assets/claude.svg") : root.provider == "opencode" ? @image-url("assets/opencode.svg") : root.provider == "codex" ? @image-url("assets/codex.svg") : @image-url("");
+    source: root.provider == "claude" ? @image-url("assets/claude.svg") : root.provider == "opencode" ? @image-url("assets/opencode.svg") : root.provider == "codex" ? @image-url("assets/codex.svg") : root.provider == "antigravity" ? @image-url("assets/antigravity.svg") : @image-url("");
 }
 
 export component AgentLabel inherits HorizontalLayout {
