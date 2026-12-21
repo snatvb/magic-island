@@ -2,9 +2,9 @@
 extern crate magic_island_log;
 
 use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
@@ -20,6 +20,7 @@ use magic_island_platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
 use magic_island_protocol::DataEvent;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(300);
+const STDERR_TAIL: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchTimings {
@@ -73,6 +74,7 @@ pub enum FetchError {
     NotFound(String),
     Spawn(String, io::Error),
     NoResponse(String),
+    Explained(String),
     Timeout(String),
     Invalid(LimitsError),
 }
@@ -85,6 +87,7 @@ impl std::fmt::Display for FetchError {
             FetchError::NoResponse(name) => {
                 write!(f, "{name} exited without a usage answer")
             }
+            FetchError::Explained(message) => write!(f, "{message}"),
             FetchError::Timeout(name) => write!(f, "{name} gave no usage answer in time"),
             FetchError::Invalid(error) => write!(f, "{error}"),
         }
@@ -117,14 +120,17 @@ pub fn fetch_usage(
             .envs(command.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null()),
+            .stderr(Stdio::piped()),
     )
     .map_err(|error| FetchError::Spawn(probe.name().to_string(), error))?;
     let mut stdin = child.stdin.take().expect("stdin is piped at spawn");
     let stdout = child.stdout.take().expect("stdout is piped at spawn");
+    let stderr = child.stderr.take().expect("stderr is piped at spawn");
     let (sender, receiver) = mpsc::channel();
     let reader_probe = Arc::clone(probe);
     let reader = thread::spawn(move || drain_stdout(stdout, sender, reader_probe.as_ref()));
+    let (stderr_sender, stderr_receiver) = mpsc::channel();
+    thread::spawn(move || drain_stderr(stderr, stderr_sender));
     for request in probe.requests() {
         let _ = writeln!(stdin, "{request}");
     }
@@ -142,7 +148,10 @@ pub fn fetch_usage(
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             drop(stdin);
             wait_for_exit(&mut child, timings, job.as_ref());
-            Err(FetchError::NoResponse(probe.name().to_string()))
+            let stderr_text = stderr_receiver
+                .recv_timeout(timings.exit_grace)
+                .unwrap_or_default();
+            Err(no_answer(probe.as_ref(), &stderr_text))
         }
     };
     end_the_tree(job.as_ref(), reader);
@@ -174,6 +183,35 @@ fn end_the_tree(job: Option<&KillOnCloseJob>, reader: JoinHandle<()>) {
         None => {
             drop(reader);
         }
+    }
+}
+
+fn no_answer(probe: &dyn LimitsProbe, stderr_text: &str) -> FetchError {
+    match probe.explain(stderr_text) {
+        Some(message) => FetchError::Explained(message),
+        None => FetchError::NoResponse(probe.name().to_string()),
+    }
+}
+
+fn drain_stderr(mut stderr: ChildStderr, sender: Sender<String>) {
+    let mut tail = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match stderr.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => keep_tail(&mut tail, &chunk[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    let _ = sender.send(String::from_utf8_lossy(&tail).into_owned());
+}
+
+fn keep_tail(tail: &mut Vec<u8>, bytes: &[u8]) {
+    tail.extend_from_slice(bytes);
+    if tail.len() > STDERR_TAIL {
+        let excess = tail.len() - STDERR_TAIL;
+        tail.drain(..excess);
     }
 }
 

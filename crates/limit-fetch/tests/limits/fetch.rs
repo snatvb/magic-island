@@ -277,6 +277,70 @@ fn an_error_control_response_is_invalid() {
 }
 
 #[test]
+fn a_silent_cli_with_a_stderr_note_gives_the_probe_explanation_only_when_it_has_one() {
+    let _serial = one_fake_at_a_time();
+    let dir = TempDir::new("sign-in");
+    let command = fake(
+        &dir,
+        "sign-in",
+        &[
+            Step::ReadRequest,
+            Step::PrintErr("Please sign in".to_string()),
+        ],
+    );
+    let mut leftovers = Leftovers::new();
+    let sign_in: Arc<dyn LimitsProbe> = Arc::new(FakeProbe {
+        explain: |stderr| stderr.contains("sign in").then(|| "Sign in".to_string()),
+        ..FakeProbe::new(|| None)
+    });
+
+    let explained = fetch_usage(&sign_in, &command, fake_timings());
+
+    assert!(
+        matches!(&explained, Err(FetchError::Explained(message)) if message == "Sign in"),
+        "{explained:?}"
+    );
+    leftovers.remember(started_pid(&dir));
+    assert_gone(started_pid(&dir));
+    let unexplained = fetch_claude(&command, fake_timings());
+
+    assert!(
+        matches!(unexplained, Err(FetchError::NoResponse(_))),
+        "{unexplained:?}"
+    );
+    assert_gone(started_pid(&dir));
+}
+
+#[test]
+fn a_flood_of_stderr_before_the_answer_does_not_block_the_answer() {
+    let _serial = one_fake_at_a_time();
+    let dir = TempDir::new("stderr-flood");
+    let command = fake(
+        &dir,
+        "stderr-flood",
+        &[
+            Step::ReadRequest,
+            Step::FloodErr(1_000_000),
+            Step::Print(ANSWER.to_string()),
+            Step::ReadUntilClosed,
+        ],
+    );
+    let mut leftovers = Leftovers::new();
+
+    let timings = FetchTimings {
+        response: Duration::from_secs(10),
+        exit_grace: Duration::from_secs(10),
+        exit_poll: FAKE_EXIT_POLL,
+    };
+    let windows = fetch_claude(&command, timings).expect("an answer arrives");
+
+    assert_eq!(windows, fixture_windows());
+    let child_pid = started_pid(&dir);
+    leftovers.remember(child_pid);
+    assert_gone(child_pid);
+}
+
+#[test]
 fn a_missing_program_reports_spawn_failure() {
     let dir = TempDir::new("missing");
     let command = ProbeCommand {

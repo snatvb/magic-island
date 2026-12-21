@@ -26,7 +26,9 @@ fn render(step: &Step) -> String {
         Step::RecordCwd(path) => format!("pwd > {}", quote_path(path)),
         Step::RecordEnv(name, path) => format!("printf '%s' \"${name}\" > {}", quote_path(path)),
         Step::Print(text) => format!("printf '%s\\n' {}", quote(text)),
+        Step::PrintErr(text) => format!("printf '%s\\n' {} >&2", quote(text)),
         Step::Flood(bytes) => format!("head -c {bytes} /dev/zero | tr '\\0' x"),
+        Step::FloodErr(bytes) => format!("head -c {bytes} /dev/zero | tr '\\0' x >&2"),
         Step::ReadUntilClosed => "cat > /dev/null".to_string(),
         Step::WriteFile(path, text) => {
             format!("printf '%s' {} > {}", quote(text), quote_path(path))

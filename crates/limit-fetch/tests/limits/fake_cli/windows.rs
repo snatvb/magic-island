@@ -47,7 +47,9 @@ fn render(step: &Step) -> String {
             quote_path(path)
         ),
         Step::Print(text) => format!("Write-Output {}", quote(text)),
-        Step::Flood(bytes) => flood(bytes / 100),
+        Step::PrintErr(text) => format!("[Console]::Error.WriteLine({})", quote(text)),
+        Step::Flood(bytes) => flood(bytes / 100, -11),
+        Step::FloodErr(bytes) => flood(bytes / 100, -12),
         Step::ReadUntilClosed => "$null = [Console]::In.ReadToEnd()".to_string(),
         Step::WriteFile(path, text) => {
             format!(
@@ -68,7 +70,7 @@ fn render(step: &Step) -> String {
     }
 }
 
-fn flood(chunks: usize) -> String {
+fn flood(chunks: usize, std_handle: i32) -> String {
     format!(
         "$bytes = [System.Text.Encoding]::ASCII.GetBytes(('x' * 100) + [Environment]::NewLine)\n\
          $null = Add-Type -MemberDefinition \
@@ -76,7 +78,7 @@ fn flood(chunks: usize) -> String {
          WriteFile(IntPtr h, byte[] data, int n, out int written, IntPtr overlapped); \
          [DllImport(\"kernel32.dll\")] public static extern IntPtr GetStdHandle(int n);' \
          -Name Wf -Namespace Pin -PassThru\n\
-         $stdout = [Pin.Wf]::GetStdHandle(-11)\n\
+         $stdout = [Pin.Wf]::GetStdHandle({std_handle})\n\
          $written = 0\n\
          for ($i = 0; $i -lt {chunks}; $i++) {{\n\
          $ok = [Pin.Wf]::WriteFile($stdout, $bytes, $bytes.Length, [ref]$written, [IntPtr]::Zero)\n\

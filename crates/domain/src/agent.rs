@@ -50,6 +50,9 @@ pub trait LimitsProbe: Send + Sync {
     fn requests(&self) -> Vec<String>;
     fn is_answer(&self, line: &str) -> bool;
     fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError>;
+    fn explain(&self, _stderr: &str) -> Option<String> {
+        None
+    }
 }
 
 pub trait AgentSpec: Send + Sync {

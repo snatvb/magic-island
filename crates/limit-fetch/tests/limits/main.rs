@@ -32,6 +32,7 @@ fn fixture_windows() -> Vec<LimitWindow> {
 
 struct FakeProbe {
     locate: Box<dyn Fn() -> Option<ProbeCommand> + Send + Sync>,
+    explain: fn(&str) -> Option<String>,
     claude: ClaudeLimits,
 }
 
@@ -39,6 +40,7 @@ impl FakeProbe {
     fn new(locate: impl Fn() -> Option<ProbeCommand> + Send + Sync + 'static) -> FakeProbe {
         FakeProbe {
             locate: Box::new(locate),
+            explain: |_| None,
             claude: ClaudeLimits::new("HOME"),
         }
     }
@@ -63,6 +65,10 @@ impl LimitsProbe for FakeProbe {
 
     fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
         self.claude.parse(line)
+    }
+
+    fn explain(&self, stderr: &str) -> Option<String> {
+        (self.explain)(stderr)
     }
 }
 
