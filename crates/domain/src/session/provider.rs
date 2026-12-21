@@ -34,6 +34,20 @@ impl Provider {
             Provider::Antigravity => "antigravity",
         }
     }
+
+    pub const fn has_sessions(self) -> bool {
+        match self {
+            Provider::Claude | Provider::OpenCode | Provider::Codex => true,
+            Provider::Antigravity => false,
+        }
+    }
+
+    pub const fn has_limits(self) -> bool {
+        match self {
+            Provider::Claude | Provider::Codex | Provider::Antigravity => true,
+            Provider::OpenCode => false,
+        }
+    }
 }
 
 #[cfg(test)]
