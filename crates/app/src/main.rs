@@ -263,20 +263,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             None => {
                 let refreshing_island = island.as_weak();
                 let _limits_thread = magic_island_limit_fetch::spawn_limits_thread(
-                    sources,
-                    magic_island_limit_fetch::LimitsSchedule {
-                        every: magic_island_limit_fetch::REFRESH_EVERY,
-                        timings: magic_island_limit_fetch::FetchTimings::default(),
-                    },
-                    data_events.clone(),
-                    wake_receiver,
-                    move |state: magic_island_limit_fetch::FetchState| {
-                        let island = refreshing_island.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(island) = island.upgrade() {
-                                island.set_ring_refreshing(state.spins_ring());
-                            }
-                        });
+                    magic_island_limit_fetch::LimitsThread {
+                        sources,
+                        schedule: magic_island_limit_fetch::LimitsSchedule {
+                            every: magic_island_limit_fetch::REFRESH_EVERY,
+                            timings: magic_island_limit_fetch::FetchTimings::default(),
+                        },
+                        sink: data_events.clone(),
+                        wake: wake_receiver,
+                        fetching: Box::new(move |state: magic_island_limit_fetch::FetchState| {
+                            let island = refreshing_island.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(island) = island.upgrade() {
+                                    island.set_ring_refreshing(state.spins_ring());
+                                }
+                            });
+                        }),
                     },
                 )?;
             }

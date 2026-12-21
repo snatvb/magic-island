@@ -7,20 +7,20 @@ fn reporting_thread(
     reports: Arc<Mutex<Vec<FetchState>>>,
 ) -> thread::JoinHandle<()> {
     let seen = reports.clone();
-    spawn_limits_thread(
-        vec![source(Provider::Claude, || None)],
-        LimitsSchedule {
+    spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, || None)],
+        schedule: LimitsSchedule {
             every,
             timings: quick_timings(),
         },
         sink,
         wake,
-        move |state| {
+        fetching: Box::new(move |state| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(state);
             }
-        },
-    )
+        }),
+    })
     .expect("the thread starts")
 }
 

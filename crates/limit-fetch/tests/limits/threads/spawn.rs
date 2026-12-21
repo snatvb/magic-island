@@ -20,16 +20,16 @@ fn the_limits_thread_reports_the_answer_and_keeps_refreshing() {
     let (sink, events) = mpsc::channel();
     let (_wake_sender, wake) = mpsc::channel();
 
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, move || Some(command.clone()))],
-        LimitsSchedule {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, move || Some(command.clone()))],
+        schedule: LimitsSchedule {
             every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     let first = events
@@ -61,22 +61,22 @@ fn a_lost_cli_keeps_the_last_good_answer() {
     let (sink, events) = mpsc::channel();
     let (_wake_sender, wake) = mpsc::channel();
 
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, move || {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, move || {
             if counter.fetch_add(1, Ordering::SeqCst) == 0 {
                 Some(command.clone())
             } else {
                 None
             }
         })],
-        LimitsSchedule {
+        schedule: LimitsSchedule {
             every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     let first = events
@@ -110,16 +110,16 @@ fn a_thread_without_a_cli_sends_empty_limits() {
     let (sink, events) = mpsc::channel();
     let (_wake_sender, wake) = mpsc::channel();
 
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, || None)],
-        LimitsSchedule {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, || None)],
+        schedule: LimitsSchedule {
             every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     let first = events
@@ -144,23 +144,23 @@ fn two_sources_send_one_event_each_after_one_fetching_pass() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let seen = reports.clone();
 
-    let handle = spawn_limits_thread(
-        vec![
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![
             source(Provider::Claude, || None),
             source(Provider::OpenCode, || None),
         ],
-        LimitsSchedule {
+        schedule: LimitsSchedule {
             every: Duration::from_millis(100),
             timings: quick_timings(),
         },
         sink,
         wake,
-        move |state| {
+        fetching: Box::new(move |state| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(state);
             }
-        },
-    )
+        }),
+    })
     .expect("the thread starts");
 
     let first = events
@@ -203,20 +203,20 @@ fn the_thread_reports_each_fetch_before_sending_its_result() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let seen = reports.clone();
 
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, || None)],
-        LimitsSchedule {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, || None)],
+        schedule: LimitsSchedule {
             every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
         wake,
-        move |state| {
+        fetching: Box::new(move |state| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(state);
             }
-        },
-    )
+        }),
+    })
     .expect("the thread starts");
 
     events
@@ -241,16 +241,16 @@ fn the_first_attempt_happens_before_the_first_wait() {
     let (sink, events) = mpsc::channel();
     let (_wake_sender, wake) = mpsc::channel();
 
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, move || Some(command.clone()))],
-        LimitsSchedule {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, move || Some(command.clone()))],
+        schedule: LimitsSchedule {
             every: Duration::from_secs(60),
             timings: quick_timings(),
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     let first = events
@@ -273,16 +273,16 @@ fn the_thread_returns_when_the_receiver_is_gone() {
     let (_wake_sender, wake) = mpsc::channel();
 
     let timings = quick_timings();
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, move || Some(command.clone()))],
-        LimitsSchedule {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, move || Some(command.clone()))],
+        schedule: LimitsSchedule {
             every: Duration::from_millis(50),
             timings,
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     events
@@ -305,19 +305,19 @@ fn the_limits_thread_is_named_limits() {
     let (sink, events) = mpsc::channel();
     let (_wake_sender, wake) = mpsc::channel();
 
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, move || {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, move || {
             let _ = names.send(thread::current().name().unwrap_or_default().to_string());
             None
         })],
-        LimitsSchedule {
+        schedule: LimitsSchedule {
             every: Duration::from_millis(50),
             timings: quick_timings(),
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     let name = names_rx
@@ -336,19 +336,19 @@ fn the_limits_thread_waits_the_interval_between_attempts() {
     let started = Arc::clone(&attempts);
 
     let every = Duration::from_millis(50);
-    let handle = spawn_limits_thread(
-        vec![source(Provider::Claude, move || {
+    let handle = spawn_limits_thread(LimitsThread {
+        sources: vec![source(Provider::Claude, move || {
             started.lock().expect("attempts").push(Instant::now());
             None
         })],
-        LimitsSchedule {
+        schedule: LimitsSchedule {
             every,
             timings: quick_timings(),
         },
         sink,
         wake,
-        |_| {},
-    )
+        fetching: Box::new(|_| {}),
+    })
     .expect("the thread starts");
 
     for _ in 0..3 {

@@ -267,13 +267,22 @@ struct Watched {
     problem: Option<String>,
 }
 
-pub fn spawn_limits_thread(
-    sources: Vec<LimitsSource>,
-    schedule: LimitsSchedule,
-    sink: Sender<DataEvent>,
-    wake: Receiver<()>,
-    fetching: impl Fn(FetchState) + Send + 'static,
-) -> io::Result<JoinHandle<()>> {
+pub struct LimitsThread {
+    pub sources: Vec<LimitsSource>,
+    pub schedule: LimitsSchedule,
+    pub sink: Sender<DataEvent>,
+    pub wake: Receiver<()>,
+    pub fetching: Box<dyn Fn(FetchState) + Send>,
+}
+
+pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
+    let LimitsThread {
+        sources,
+        schedule,
+        sink,
+        wake,
+        fetching,
+    } = thread;
     thread::Builder::new()
         .name("limits".to_string())
         .spawn(move || {
