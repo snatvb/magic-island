@@ -390,3 +390,28 @@ fn an_explicit_flag_or_fixture_mode_decides_before_the_search() {
         assert_eq!(found, expected.map(PathBuf::from), "{name}");
     }
 }
+
+#[test]
+fn explains_a_sign_in_or_an_old_cli_from_stderr() {
+    let rows = [
+        (
+            "sign in",
+            "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.",
+            Some("Not signed in. Run the Antigravity CLI (agy) once to sign in."),
+        ),
+        (
+            "old cli",
+            "error: unexpected argument \"usage\" found",
+            Some("Update the Antigravity CLI to 1.5.22 or newer."),
+        ),
+        ("unknown", "boom", None),
+    ];
+    let probe = AntigravityLimits::new(PathBuf::from("agy"));
+    for (name, stderr, expected) in rows {
+        assert_eq!(
+            probe.explain(stderr),
+            expected.map(str::to_string),
+            "{name}"
+        );
+    }
+}

@@ -20,6 +20,10 @@ const THIRD_PARTY_BUCKET_PREFIX: &str = "3p-";
 const THIRD_PARTY_GROUP: &str = "Claude and GPT";
 const MODELS_SUFFIX: &str = " models";
 const NO_USABLE_QUOTA: &str = "no usable quota";
+const SIGN_IN_MARKER: &str = "please sign in";
+const USAGE_ARGUMENT_MARKER: &str = "unexpected argument \"usage\"";
+const SIGN_IN_MESSAGE: &str = "Not signed in. Run the Antigravity CLI (agy) once to sign in.";
+const UPDATE_MESSAGE: &str = "Update the Antigravity CLI to 1.5.22 or newer.";
 
 #[derive(Deserialize)]
 struct Answer {
@@ -227,6 +231,16 @@ impl LimitsProbe for AntigravityLimits {
 
     fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
         parse_antigravity_usage(line)
+    }
+
+    fn explain(&self, stderr: &str) -> Option<String> {
+        if stderr.to_ascii_lowercase().contains(SIGN_IN_MARKER) {
+            Some(SIGN_IN_MESSAGE.to_string())
+        } else if stderr.contains(USAGE_ARGUMENT_MARKER) {
+            Some(UPDATE_MESSAGE.to_string())
+        } else {
+            None
+        }
     }
 }
 
