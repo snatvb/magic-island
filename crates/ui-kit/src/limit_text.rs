@@ -19,6 +19,7 @@ pub fn limit_label(kind: &LimitKind) -> String {
     match kind {
         LimitKind::FiveHour => "5h".to_string(),
         LimitKind::SevenDay => "7d".to_string(),
+        LimitKind::FiveHourModel(model) => format!("{} 5h", capitalised(model)),
         LimitKind::SevenDayModel(model) => format!("{} 7d", capitalised(model)),
         LimitKind::Month => "30d".to_string(),
     }
@@ -34,7 +35,7 @@ pub fn capitalised(name: &str) -> String {
 
 pub fn bar_kind(kind: &LimitKind) -> i32 {
     match kind {
-        LimitKind::FiveHour => 0,
+        LimitKind::FiveHour | LimitKind::FiveHourModel(_) => 0,
         LimitKind::SevenDay => 1,
         LimitKind::SevenDayModel(_) => 2,
         LimitKind::Month => 3,

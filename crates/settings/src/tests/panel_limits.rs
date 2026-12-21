@@ -86,13 +86,20 @@ fn window_ids_name_the_window_and_a_model_in_lowercase() {
         LimitKind::SevenDay,
         LimitKind::Month,
         LimitKind::SevenDayModel("Fable".to_string()),
+        LimitKind::FiveHourModel("Fable".to_string()),
     ]
     .iter()
     .map(|kind| full_window_id(Provider::Claude, kind))
     .collect();
     assert_eq!(
         ids,
-        ["claude:5h", "claude:7d", "claude:30d", "claude:7d:fable"]
+        [
+            "claude:5h",
+            "claude:7d",
+            "claude:30d",
+            "claude:7d:fable",
+            "claude:5h:fable"
+        ]
     );
 }
 

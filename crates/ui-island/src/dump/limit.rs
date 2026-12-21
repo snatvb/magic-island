@@ -9,6 +9,7 @@ fn kind_name(kind: &LimitKind) -> String {
     match kind {
         LimitKind::FiveHour => "five-hour".to_string(),
         LimitKind::SevenDay => "seven-day".to_string(),
+        LimitKind::FiveHourModel(model) => format!("five-hour:{model}"),
         LimitKind::SevenDayModel(model) => format!("seven-day:{model}"),
         LimitKind::Month => "month".to_string(),
     }

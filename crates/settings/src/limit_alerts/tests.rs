@@ -15,6 +15,10 @@ fn read(text: &str) -> LimitAlerts {
 fn each_limit_kind_belongs_to_one_alert_window() {
     let cases = [
         (LimitKind::FiveHour, AlertWindow::FiveHour),
+        (
+            LimitKind::FiveHourModel("opus".to_string()),
+            AlertWindow::FiveHour,
+        ),
         (LimitKind::SevenDay, AlertWindow::Week),
         (
             LimitKind::SevenDayModel("opus".to_string()),

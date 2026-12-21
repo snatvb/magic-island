@@ -115,6 +115,16 @@ fn a_hidden_agent_without_limits_or_hidden_windows_still_gets_a_row() {
 }
 
 #[test]
+fn a_stored_five_hour_model_window_keeps_its_chip_before_its_week() {
+    let rows = limit_switch_rows(&[], &hidden(&[], &["claude:7d:fable", "claude:5h:fable"]));
+    assert_eq!(chip_ids(&rows[0]), ["claude:5h:fable", "claude:7d:fable"]);
+    assert_eq!(
+        rows[0].windows[0].kind,
+        LimitKind::FiveHourModel("fable".to_string())
+    );
+}
+
+#[test]
 fn a_group_of_model_windows_only_gets_no_row_unless_it_is_named_in_the_hidden_sets() {
     let groups = vec![group(Provider::Claude, vec![fable()])];
     assert!(limit_switch_rows(&groups, &HiddenLimits::default()).is_empty());

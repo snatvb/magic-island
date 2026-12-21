@@ -9,18 +9,22 @@ pub enum LimitKind {
     SevenDay,
     SevenDayModel(String),
     Month,
+    FiveHourModel(String),
 }
 
 const PLAN_WINDOWS: [LimitKind; 3] = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month];
 
 impl LimitKind {
     pub fn per_model(&self) -> bool {
-        matches!(self, LimitKind::SevenDayModel(_))
+        matches!(
+            self,
+            LimitKind::SevenDayModel(_) | LimitKind::FiveHourModel(_)
+        )
     }
 
     pub fn minutes(&self) -> u32 {
         match self {
-            LimitKind::FiveHour => 5 * 60,
+            LimitKind::FiveHour | LimitKind::FiveHourModel(_) => 5 * 60,
             LimitKind::SevenDay | LimitKind::SevenDayModel(_) => 7 * 24 * 60,
             LimitKind::Month => 30 * 24 * 60,
         }
@@ -182,6 +186,11 @@ mod tests {
                 LimitKind::SevenDayModel("opus".to_string()),
                 10080,
                 Some(LimitKind::SevenDay),
+            ),
+            (
+                LimitKind::FiveHourModel("opus".to_string()),
+                300,
+                Some(LimitKind::FiveHour),
             ),
             (LimitKind::Month, 43200, Some(LimitKind::Month)),
         ];

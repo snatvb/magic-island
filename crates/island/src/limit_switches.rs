@@ -26,11 +26,19 @@ fn kind_of_window_id(id: &str) -> Option<LimitKind> {
         "5h" => Some(LimitKind::FiveHour),
         "7d" => Some(LimitKind::SevenDay),
         "30d" => Some(LimitKind::Month),
-        _ => id
-            .strip_prefix("7d:")
-            .filter(|model| !model.is_empty())
-            .map(|model| LimitKind::SevenDayModel(model.to_string())),
+        _ => model_window_kind(id),
     }
+}
+
+fn model_window_kind(id: &str) -> Option<LimitKind> {
+    if let Some(model) = named_model(id, "5h:") {
+        return Some(LimitKind::FiveHourModel(model.to_string()));
+    }
+    named_model(id, "7d:").map(|model| LimitKind::SevenDayModel(model.to_string()))
+}
+
+fn named_model<'a>(id: &'a str, prefix: &str) -> Option<&'a str> {
+    id.strip_prefix(prefix).filter(|model| !model.is_empty())
 }
 
 fn provider_of_key(key: &str) -> Option<Provider> {
@@ -49,7 +57,8 @@ fn panel_rank(kind: &LimitKind) -> (u8, String) {
         LimitKind::FiveHour => (0, String::new()),
         LimitKind::SevenDay => (1, String::new()),
         LimitKind::Month => (2, String::new()),
-        LimitKind::SevenDayModel(model) => (3, model.to_lowercase()),
+        LimitKind::FiveHourModel(model) => (3, model.to_lowercase()),
+        LimitKind::SevenDayModel(model) => (4, model.to_lowercase()),
     }
 }
 

@@ -46,4 +46,8 @@ fn limit_labels_name_the_windows_short() {
         limit_label(&LimitKind::SevenDayModel("fable".to_string())),
         "Fable 7d"
     );
+    assert_eq!(
+        limit_label(&LimitKind::FiveHourModel("fable".to_string())),
+        "Fable 5h"
+    );
 }

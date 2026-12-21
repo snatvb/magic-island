@@ -20,7 +20,7 @@ impl AlertWindow {
 
     pub fn of(kind: &LimitKind) -> AlertWindow {
         match kind {
-            LimitKind::FiveHour => AlertWindow::FiveHour,
+            LimitKind::FiveHour | LimitKind::FiveHourModel(_) => AlertWindow::FiveHour,
             LimitKind::SevenDay | LimitKind::SevenDayModel(_) => AlertWindow::Week,
             LimitKind::Month => AlertWindow::Month,
         }
