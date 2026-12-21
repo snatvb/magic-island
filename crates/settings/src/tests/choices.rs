@@ -134,7 +134,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     );
     assert_eq!(
         labels::<LimitsFrom>(),
-        ["Most spent", "Claude", "OpenCode", "Codex"].map(str::to_string)
+        ["Most spent", "Claude", "OpenCode", "Codex", "Antigravity"].map(str::to_string)
     );
     assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
     assert_eq!(
