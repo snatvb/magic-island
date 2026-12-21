@@ -52,6 +52,35 @@ fn bars_under_their_agent_header_name_only_the_window() {
 }
 
 #[test]
+fn a_failed_read_keeps_its_agent_with_the_reason_and_no_bars() {
+    let mut failing = LimitGroup::new(Provider::Codex, Vec::new());
+    failing.problem = Some("codex gave no usage answer in time".to_string());
+    let panel = panel_of(vec![failing]);
+    assert!(panel.reported);
+    assert_eq!(
+        panel.groups,
+        [PanelGroup {
+            provider: Provider::Codex,
+            bars: Vec::new(),
+            problem: Some("codex gave no usage answer in time".to_string()),
+        }]
+    );
+}
+
+#[test]
+fn cached_bars_and_a_failed_read_show_both() {
+    let mut cached = group(Provider::Codex, LimitKind::Month);
+    cached.problem = Some("codex gave no usage answer in time".to_string());
+    let panel = panel_of(vec![cached]);
+    assert_eq!(panel.groups.len(), 1);
+    assert_eq!(panel.groups[0].bars[0].label, "30d");
+    assert_eq!(
+        panel.groups[0].problem.as_deref(),
+        Some("codex gave no usage answer in time")
+    );
+}
+
+#[test]
 fn a_model_window_follows_the_plan_bars_named_by_its_model() {
     let panel = panel_of(vec![LimitGroup::new(
         Provider::Claude,

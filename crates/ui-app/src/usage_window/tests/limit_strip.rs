@@ -131,6 +131,20 @@ fn the_model_week_from_the_snapshot_fits_the_strip_at_the_minimum_width() {
 }
 
 #[test]
+fn a_failed_read_shows_its_reason_under_the_agent() {
+    let mut failing = LimitGroup::new(Provider::Codex, Vec::new());
+    failing.problem = Some("codex gave no usage answer in time".to_string());
+    let (window, _) = window_with_limits(&[failing]);
+    let group = state(&window)
+        .get_limit_groups()
+        .row_data(0)
+        .expect("a limit group");
+    assert_eq!(group.limits.row_count(), 0);
+    assert!(group.has_problem);
+    assert_eq!(group.problem, "codex gave no usage answer in time");
+}
+
+#[test]
 fn the_strip_heads_each_agent_with_its_name() {
     let (window, handle) = window_with_limits(&limit_groups());
     let mut both = limit_groups();

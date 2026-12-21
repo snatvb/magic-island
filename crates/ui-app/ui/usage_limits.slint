@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon } from "@kit/common.slint";
+import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon } from "@kit/common.slint";
 import { UsageState, UsageLimit } from "usage_state.slint";
 
 component LimitStripItem inherits Rectangle {
@@ -68,6 +68,31 @@ component LimitStripItem inherits Rectangle {
     }
 }
 
+component ProblemNote inherits Rectangle {
+    in property <string> text;
+    height: note-row.preferred-height;
+    background: Theme.warning-ground;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.warning-edge;
+    note-row := HorizontalLayout {
+        width: 100%;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        WarningIcon { ink: Theme.warning; }
+        Text {
+            text: root.text;
+            color: Theme.warning;
+            font-size: 11px;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
 component LimitRow inherits HorizontalLayout {
     in property <[UsageLimit]> limits;
     in property <int> columns;
@@ -92,10 +117,11 @@ export component LimitStrip inherits VerticalLayout {
             provider: group.provider;
             name: group.name;
         }
-        LimitRow {
+        if group.limits.length > 0 : LimitRow {
             limits: group.limits;
             columns: UsageState.limit-columns;
         }
+        if group.has-problem : ProblemNote { text: group.problem; }
     }
     if UsageState.limit-groups.length == 0 : Text {
         height: 44px;

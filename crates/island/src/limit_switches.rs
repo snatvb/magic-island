@@ -69,14 +69,21 @@ pub fn limit_switch_rows(groups: &[LimitGroup], hidden: &HiddenLimits) -> Vec<Li
         .collect()
 }
 
+fn is_listed(group: &LimitGroup) -> bool {
+    group.plan_bars().next().is_some() || group.problem.is_some()
+}
+
 fn switch_row(
     provider: Provider,
     groups: &[LimitGroup],
     hidden: &HiddenLimits,
 ) -> Option<LimitSwitchRow> {
-    let mut kinds: Vec<LimitKind> = groups
+    let listed: Vec<&LimitGroup> = groups
         .iter()
-        .filter(|group| group.provider == provider && group.plan_bars().next().is_some())
+        .filter(|group| group.provider == provider && is_listed(group))
+        .collect();
+    let mut kinds: Vec<LimitKind> = listed
+        .iter()
         .flat_map(|group| group.bars.iter().map(|bar| bar.kind.clone()))
         .collect();
     let mut stored: Vec<LimitKind> = hidden
@@ -94,7 +101,7 @@ fn switch_row(
     stored.sort_by_key(panel_rank);
     kinds.extend(stored);
     let named = hidden.hidden_agents.contains(provider.key());
-    if kinds.is_empty() && !named {
+    if kinds.is_empty() && listed.is_empty() && !named {
         return None;
     }
     Some(LimitSwitchRow {

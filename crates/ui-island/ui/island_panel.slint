@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon } from "@kit/common.slint";
+import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon } from "@kit/common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
@@ -56,6 +56,29 @@ component BarText inherits HorizontalLayout {
     ShadowedText {
         text: root.bar.left;
         ink: root.ink;
+    }
+}
+
+component LimitProblem inherits Rectangle {
+    in property <string> text;
+    height: 16px;
+    border-radius: 8px;
+    background: Theme.warning-ground;
+    border-width: 1px;
+    border-color: Theme.warning-edge;
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 6px;
+        WarningIcon { ink: Theme.warning; }
+        Text {
+            text: root.text;
+            color: Theme.warning;
+            font-size: 11px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 }
 
@@ -213,6 +236,7 @@ export component IslandPanel inherits VerticalLayout {
             name: group.name;
         }
         for bar in group.bars : LimitBar { bar: bar; }
+        if group.has-problem : LimitProblem { text: group.problem; }
     }
     if !root.limits-reported : Text {
         text: "Limits unavailable";

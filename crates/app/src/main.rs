@@ -425,7 +425,10 @@ fn apply_dump_limits(
             magic_island_limit_fetch::FetchTimings::default(),
         ) {
             Ok(windows) => source.set_limits(limit_source.provider, windows, None),
-            Err(error) => log_line!("limits: {error}"),
+            Err(error) => {
+                log_line!("limits: {error}");
+                source.set_limits(limit_source.provider, Vec::new(), Some(error.to_string()));
+            }
         }
     }
 }

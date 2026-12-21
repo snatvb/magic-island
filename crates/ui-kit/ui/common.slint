@@ -17,6 +17,9 @@ export global Theme {
     out property <color> blue: #0a84ff;
     out property <color> speed: #66b5ff;
     out property <color> pressed: #48484a;
+    out property <color> warning: #f2bd4b;
+    out property <color> warning-ground: #2a200b;
+    out property <color> warning-edge: #6b5420;
     out property <float> hover-alpha: 0.5;
     out property <float> hover-opacity: 0.8;
     out property <float> pressed-opacity: 0.6;
@@ -121,6 +124,21 @@ export component RefreshIcon inherits Rectangle {
         height: 100%;
         image-fit: fill;
         source: @image-url("assets/refresh.svg");
+        colorize: root.ink;
+    }
+}
+
+export component WarningIcon inherits Rectangle {
+    in property <color> ink;
+    width: 10px;
+    height: 10px;
+    Image {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        image-fit: fill;
+        source: @image-url("assets/warning.svg");
         colorize: root.ink;
     }
 }

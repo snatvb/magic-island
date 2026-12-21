@@ -2,6 +2,7 @@ use std::fmt::Write as _;
 
 use chrono::SecondsFormat;
 use magic_island_domain::limits::{LimitKind, PaceVerdict};
+use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, LimitRing};
 use magic_island_settings::{LimitRingMode, OuterRing};
 
@@ -16,9 +17,18 @@ fn kind_name(kind: &LimitKind) -> String {
 }
 
 pub(super) fn render_bars(text: &mut String, groups: &[LimitGroup]) {
-    for bar in groups.iter().flat_map(LimitGroup::plan_bars) {
-        render_bar(text, bar);
+    for group in groups {
+        for bar in group.plan_bars() {
+            render_bar(text, bar);
+        }
+        if let Some(problem) = &group.problem {
+            render_problem(text, group.provider, problem);
+        }
     }
+}
+
+fn render_problem(text: &mut String, provider: Provider, problem: &str) {
+    let _ = writeln!(text, "limits problem {}: {problem}", provider.key());
 }
 
 fn render_bar(text: &mut String, bar: &LimitBar) {
@@ -145,5 +155,21 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("bar seven-day:opus"), "{text}");
+    }
+
+    #[test]
+    fn a_failed_read_prints_its_problem_after_the_bars() {
+        let mut text = String::new();
+        let mut failing = LimitGroup::new(
+            Provider::Codex,
+            vec![bar(LimitKind::Month, 70.0, 60.0, PaceVerdict::OnTrack)],
+        );
+        failing.problem = Some("codex gave no usage answer in time".to_string());
+        render_bars(&mut text, &[failing]);
+        assert!(
+            text.lines()
+                .any(|line| line == "limits problem codex: codex gave no usage answer in time"),
+            "{text}"
+        );
     }
 }

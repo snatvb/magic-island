@@ -132,3 +132,13 @@ fn a_group_of_model_windows_only_gets_no_row_unless_it_is_named_in_the_hidden_se
     assert_eq!(named.len(), 1);
     assert!(named[0].windows.is_empty());
 }
+
+#[test]
+fn a_group_with_a_problem_gets_a_row_even_without_plan_bars() {
+    let mut failing = LimitGroup::new(Provider::Codex, Vec::new());
+    failing.problem = Some("codex gave no usage answer in time".to_string());
+    let rows = limit_switch_rows(&[failing], &HiddenLimits::default());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider, Provider::Codex);
+    assert!(rows[0].windows.is_empty());
+}

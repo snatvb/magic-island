@@ -18,6 +18,7 @@ pub struct LimitStrip {
 struct StripGroup {
     provider: Provider,
     limits: Vec<UsageLimit>,
+    problem: Option<String>,
 }
 
 pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Utc>) {
@@ -55,6 +56,8 @@ fn slint_group(group: &StripGroup) -> UsageLimitGroup {
         provider: group.provider.key().into(),
         name: group.provider.name().into(),
         limits: model(group.limits.clone()),
+        problem: group.problem.clone().unwrap_or_default().into(),
+        has_problem: group.problem.is_some(),
     }
 }
 
@@ -62,6 +65,7 @@ fn strip_group(group: &LimitGroup, now: DateTime<Utc>) -> StripGroup {
     StripGroup {
         provider: group.provider,
         limits: group.bars.iter().map(|bar| limit_row(bar, now)).collect(),
+        problem: group.problem.clone(),
     }
 }
 

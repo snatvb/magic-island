@@ -60,6 +60,8 @@ export struct UsageLimitGroup {
     provider: string,
     name: string,
     limits: [UsageLimit],
+    problem: string,
+    has-problem: bool,
 }
 
 export global UsageState {

@@ -77,6 +77,15 @@ fn a_hidden_agent_leaves_the_panel_without_its_group() {
 }
 
 #[test]
+fn a_hidden_agent_with_a_failed_read_leaves_the_panel_too() {
+    let mut failing = LimitGroup::new(Provider::Codex, Vec::new());
+    failing.problem = Some("codex gave no usage answer in time".to_string());
+    let limits = shown(&limits_snapshot(vec![failing]), &hiding(&["codex"], &[]));
+    assert!(limits.groups.is_empty());
+    assert!(limits.reported);
+}
+
+#[test]
 fn a_hidden_window_drops_only_its_bar() {
     let limits = shown(&claude_and_codex(), &hiding(&[], &["claude:7d:fable"]));
     assert_eq!(

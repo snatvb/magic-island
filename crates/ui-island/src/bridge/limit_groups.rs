@@ -18,6 +18,7 @@ pub struct PanelLimits {
 pub struct PanelGroup {
     pub provider: Provider,
     pub bars: Vec<BarView>,
+    pub problem: Option<String>,
 }
 
 #[cfg(test)]
@@ -33,7 +34,7 @@ pub fn shown_panel_limits(
     let reported: Vec<&LimitGroup> = snapshot
         .limit_groups
         .iter()
-        .filter(|group| group.plan_bars().next().is_some())
+        .filter(|group| is_reported(group))
         .collect();
     PanelLimits {
         reported: !reported.is_empty(),
@@ -44,23 +45,31 @@ pub fn shown_panel_limits(
     }
 }
 
+fn is_reported(group: &LimitGroup) -> bool {
+    group.plan_bars().next().is_some() || group.problem.is_some()
+}
+
 fn panel_group(
     group: &LimitGroup,
     now: DateTime<Utc>,
     hidden: &HiddenLimits,
 ) -> Option<PanelGroup> {
+    if !hidden.agent_shown(group.provider) {
+        return None;
+    }
     let bars: Vec<BarView> = group
         .bars
         .iter()
         .filter(|bar| hidden.bar_shown(group.provider, &bar.kind))
         .map(|bar| bar_view(limit_label(&bar.kind), bar, now))
         .collect();
-    if bars.is_empty() {
+    if bars.is_empty() && group.problem.is_none() {
         return None;
     }
     Some(PanelGroup {
         provider: group.provider,
         bars,
+        problem: group.problem.clone(),
     })
 }
 
@@ -84,5 +93,7 @@ pub(super) fn slint_group(group: &PanelGroup) -> LimitGroupView {
         provider: group.provider.key().into(),
         name: group.provider.name().into(),
         bars: model_of(&group.bars, Clone::clone),
+        problem: group.problem.clone().unwrap_or_default().into(),
+        has_problem: group.problem.is_some(),
     }
 }
