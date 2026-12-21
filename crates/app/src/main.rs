@@ -302,6 +302,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     compare_panel.attach_sender(data_events.clone());
     if real_limits_running {
         usage_panel.attach_wake(wake_sender.clone());
+        settings_panel.attach_wake(wake_sender.clone());
     }
     let refresh_panel = Rc::clone(&usage_panel);
     island.on_refresh(move || {

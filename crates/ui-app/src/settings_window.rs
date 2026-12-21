@@ -23,6 +23,7 @@ use magic_island_ui_kit::island_control::IslandControl;
 use price_format::{PRICED_BY_AGENT, own_price_text, price_texts};
 pub use price_rows::*;
 
+mod agents;
 mod choices;
 mod groups;
 mod limit_alerts;
@@ -71,6 +72,7 @@ pub struct SettingsPanel {
     limit_rows: RefCell<Vec<LimitSwitchRow>>,
     limit_views: Rc<VecModel<LimitSwitchRowView>>,
     alerts: limit_alerts::AlertCard,
+    agents: agents::AgentCard,
     pending: Timer,
     speed: SpeedWindowSwitches,
     me: RefCell<RcWeak<SettingsPanel>>,
@@ -97,6 +99,7 @@ impl SettingsPanel {
             limit_rows: RefCell::new(Vec::new()),
             limit_views: Rc::new(VecModel::default()),
             alerts: limit_alerts::AlertCard::default(),
+            agents: agents::AgentCard::default(),
             pending: Timer::default(),
             speed: params.speed,
             me: RefCell::new(RcWeak::new()),
@@ -163,6 +166,7 @@ impl SettingsPanel {
         self.bind_choices(window);
         self.bind_panel_limits(window);
         self.bind_limit_alerts(window);
+        self.bind_agents(window);
     }
 
     fn shown(&self) -> Option<AppWindow> {

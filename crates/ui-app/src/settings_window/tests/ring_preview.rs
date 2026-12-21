@@ -4,8 +4,9 @@ use magic_island_shared::color::Rgb;
 use slint::Color;
 
 const PAGE_WIDTH: u32 = 880;
-const PAGE_HEIGHT: u32 = 660;
+const PAGE_HEIGHT: u32 = 1100;
 const SWATCH_TOLERANCE: u8 = 3;
+const LIMIT_COLOURS_TOP_ROW: usize = 700;
 
 fn appearance_page_with_blue_swatch(name: &str) -> Rig {
     let rig = rig(name, "");
@@ -122,6 +123,15 @@ fn count_near(buffer: &[slint::Rgb8Pixel], hex: &str) -> usize {
     buffer.iter().filter(|pixel| near(pixel, want)).count()
 }
 
+fn count_near_from_row(buffer: &[slint::Rgb8Pixel], hex: &str, top_row: usize) -> usize {
+    let want = rgb(hex);
+    buffer
+        .iter()
+        .enumerate()
+        .filter(|(index, pixel)| index / PAGE_WIDTH as usize >= top_row && near(pixel, want))
+        .count()
+}
+
 fn count_near_left(buffer: &[slint::Rgb8Pixel], hex: &str, limit_x: usize) -> usize {
     let want = rgb(hex);
     buffer
@@ -230,7 +240,11 @@ fn the_calm_preview_drops_green_and_orange_but_keeps_red() {
     assert_eq!(palette.get_track(), color("#2C2C2E"));
 
     let buffer = render_appearance(&rig);
-    assert_eq!(count_near(&buffer, ON_PACE), 0, "green survived in calm");
+    assert_eq!(
+        count_near_from_row(&buffer, ON_PACE, LIMIT_COLOURS_TOP_ROW),
+        0,
+        "green survived in calm"
+    );
     assert_eq!(count_near(&buffer, OVER_PACE), 0, "orange survived in calm");
     assert!(
         count_near(&buffer, ALMOST_OUT) >= 20,

@@ -30,6 +30,7 @@ use std::path::Path;
 const SIDEBAR_WIDTH: u32 = 160;
 use std::sync::mpsc;
 
+mod agents;
 mod autosave;
 mod choice_redraw;
 mod choice_registry;

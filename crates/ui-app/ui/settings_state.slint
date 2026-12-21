@@ -20,6 +20,15 @@ export struct LimitSwitchRowView {
     chips: [LimitChipView],
 }
 
+export struct AgentSwitchView {
+    provider: string,
+    name: string,
+    has-sessions: bool,
+    has-limits: bool,
+    sessions-on: bool,
+    limits-on: bool,
+}
+
 export struct AlertRowView {
     label: string,
     thresholds: [int],
@@ -29,6 +38,9 @@ export struct AlertRowView {
 }
 
 export global SettingsState {
+    in property <[AgentSwitchView]> agent-switch-rows;
+    callback agent-sessions-toggled(string);
+    callback agent-limits-toggled(string);
     in property <[LimitSwitchRowView]> limit-switch-rows;
     callback limit-agent-toggled(string);
     callback limit-window-toggled(string);

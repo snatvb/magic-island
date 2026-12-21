@@ -4,12 +4,12 @@ use magic_island_domain::session::Provider;
 use magic_island_island::{LimitBar, LimitGroup};
 use magic_island_settings::HiddenLimits;
 
-struct Rig {
-    island: IslandWindow,
-    window: AppWindow,
-    panel: Rc<SettingsPanel>,
+pub(super) struct Rig {
+    pub(super) island: IslandWindow,
+    pub(super) window: AppWindow,
+    pub(super) panel: Rc<SettingsPanel>,
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
-    path: PathBuf,
+    pub(super) path: PathBuf,
     _scratch: Scratch,
 }
 
@@ -51,7 +51,7 @@ fn snapshot_of(groups: Vec<LimitGroup>) -> IslandSnapshot {
     }
 }
 
-fn rig(name: &str, file_text: Option<&str>, groups: Vec<LimitGroup>) -> Rig {
+pub(super) fn rig(name: &str, file_text: Option<&str>, groups: Vec<LimitGroup>) -> Rig {
     magic_island_ui_kit::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
     let scratch = Scratch::new(name);
@@ -284,6 +284,11 @@ fn green_blob(pixels: &[slint::Rgb8Pixel], wanted: impl Fn(usize) -> bool) -> Bl
         .enumerate()
         .position(|(index, pixel)| is_green(pixel) && wanted(index % width))
         .expect("no green pixels found");
+    blob_at(pixels, seed)
+}
+
+fn blob_at(pixels: &[slint::Rgb8Pixel], seed: usize) -> Blob {
+    let width = PAGE.0 as usize;
     let mut blob = Blob {
         left: usize::MAX,
         right: 0,
@@ -333,7 +338,13 @@ fn first_chip_point(pixels: &[slint::Rgb8Pixel]) -> (f32, f32) {
 }
 
 fn switch_blob(pixels: &[slint::Rgb8Pixel]) -> Blob {
-    green_blob(pixels, |x| x >= SWITCH_LEFT_EDGE)
+    let width = PAGE.0 as usize;
+    let seed = pixels
+        .iter()
+        .enumerate()
+        .rposition(|(index, pixel)| is_green(pixel) && index % width >= SWITCH_LEFT_EDGE)
+        .expect("no green switch found");
+    blob_at(pixels, seed)
 }
 
 fn knob_x(pixels: &[slint::Rgb8Pixel], switch: &Blob) -> f32 {

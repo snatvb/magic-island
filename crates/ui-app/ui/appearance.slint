@@ -6,6 +6,7 @@ import { Select } from "@kit/select.slint";
 import { SelectList } from "@kit/select_list.slint";
 import { LimitPreview } from "limit_preview.slint";
 import { LimitsInPanelCard } from "settings_limits.slint";
+import { AgentSwitchesCard } from "settings_agents.slint";
 
 component RingColorRow inherits VerticalLayout {
     in property <int> slot;
@@ -93,6 +94,26 @@ export component AppearancePage inherits Rectangle {
                 color: Theme.label;
                 font-size: 26px;
                 font-weight: 700;
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "AGENTS";
+                }
+            }
+            Rectangle { height: 6px; }
+            AgentSwitchesCard { }
+            Rectangle { height: 6px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Switched-off agents are hidden everywhere; their limits are not checked.";
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
             }
             Rectangle { height: 20px; }
             HorizontalLayout {
