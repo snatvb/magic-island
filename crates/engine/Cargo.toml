@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
+magic-island-agent-antigravity.workspace = true
 magic-island-agent-claude.workspace = true
 magic-island-agent-codex.workspace = true
 magic-island-agent-opencode.workspace = true

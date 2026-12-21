@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
+use magic_island_agent_antigravity::{AntigravityLimits, antigravity_program};
 use magic_island_agent_claude::ClaudeSpec;
 use magic_island_domain::agent::AgentSpec;
+use magic_island_domain::session::Provider;
 use magic_island_settings::Settings;
 
 use magic_island_agent_codex::CodexSpec;
@@ -40,13 +42,26 @@ pub(super) fn agent_specs(
 }
 
 pub fn limit_sources(options: &Options, settings: &Settings) -> Vec<LimitsSource> {
-    let Ok(specs) = agent_specs(options, settings) else {
-        return Vec::new();
-    };
-    specs
+    let mut sources: Vec<LimitsSource> = agent_specs(options, settings)
+        .unwrap_or_default()
         .iter()
         .filter_map(|spec| limits_source(spec.as_ref()))
-        .collect()
+        .collect();
+    sources.extend(antigravity_source(options));
+    sources
+}
+
+fn antigravity_source(options: &Options) -> Option<LimitsSource> {
+    let program = antigravity_program(
+        options.agy.as_deref(),
+        options.logs_dir.as_deref(),
+        HOME_VAR,
+        environment,
+    )?;
+    Some(LimitsSource {
+        provider: Provider::Antigravity,
+        probe: Arc::new(AntigravityLimits::new(program)),
+    })
 }
 
 fn limits_source(spec: &dyn AgentSpec) -> Option<LimitsSource> {

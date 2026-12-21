@@ -18,6 +18,7 @@ pub struct Options {
     pub no_tray: bool,
     pub opencode_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
+    pub agy: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
@@ -67,6 +68,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--codex-home" => {
                 let path = arguments.next().ok_or("--codex-home needs a path")?;
                 options.codex_home = Some(PathBuf::from(path));
+            }
+            "--agy" => {
+                let path = arguments.next().ok_or("--agy needs a path")?;
+                options.agy = Some(PathBuf::from(path));
             }
             "--t3-db" => {
                 let path = arguments.next().ok_or("--t3-db needs a path")?;
@@ -265,6 +270,7 @@ mod tests {
                 no_tray: false,
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
                 codex_home: None,
+                agy: None,
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
                 log_file: None,
@@ -301,6 +307,18 @@ mod tests {
     fn codex_home_without_value_fails_naming_the_flag() {
         let error = parse_strs(&["--codex-home"]).unwrap_err();
         assert!(error.contains("--codex-home"), "{error}");
+    }
+
+    #[test]
+    fn agy_takes_a_path() {
+        let options = parse_strs(&["--agy", "D:\\agy.exe"]).unwrap();
+        assert_eq!(options.agy, Some(PathBuf::from("D:\\agy.exe")));
+    }
+
+    #[test]
+    fn agy_without_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--agy"]).unwrap_err();
+        assert!(error.contains("--agy"), "{error}");
     }
 
     #[test]
