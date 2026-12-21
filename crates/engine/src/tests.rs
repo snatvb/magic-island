@@ -1,3 +1,4 @@
+mod agent_switches;
 mod agents;
 mod claude_scan;
 mod compare;

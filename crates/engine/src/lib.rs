@@ -36,6 +36,7 @@ mod event_loop;
 mod loop_time;
 mod memory;
 mod provisional;
+mod shown;
 mod snapshot;
 mod t3;
 mod watch;
@@ -237,7 +238,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     pub fn usage_report(&self, period: UsagePeriod) -> UsageReport {
         let input = self.report_input();
         let mut report = usage_report(
-            self.sessions(),
+            self.shown_sessions(),
             &input.merged,
             &self.prices,
             input.memory,
@@ -254,7 +255,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     pub fn compare_report(&self, query: &CompareQuery) -> CompareReport {
         let input = self.report_input();
         let scope = BucketScope {
-            sessions: self.sessions().collect(),
+            sessions: self.shown_sessions().collect(),
             ledger: &input.merged,
             prices: &self.prices,
             memory: input.memory,
@@ -303,7 +304,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             now,
             memory,
             dates,
-            merged,
+            merged: self.shown_ledger(merged),
         }
     }
 
