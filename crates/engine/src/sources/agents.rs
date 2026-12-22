@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use magic_island_agent_antigravity::{AntigravityLimits, antigravity_program};
 use magic_island_agent_claude::ClaudeSpec;
+use magic_island_agent_grok::{GrokLimits, grok_program};
 use magic_island_domain::agent::AgentSpec;
 use magic_island_domain::session::Provider;
 use magic_island_settings::Settings;
@@ -48,6 +49,7 @@ pub fn limit_sources(options: &Options, settings: &Settings) -> Vec<LimitsSource
         .filter_map(|spec| limits_source(spec.as_ref()))
         .collect();
     sources.extend(antigravity_source(options));
+    sources.extend(grok_source(options));
     sources
 }
 
@@ -61,6 +63,19 @@ fn antigravity_source(options: &Options) -> Option<LimitsSource> {
     Some(LimitsSource {
         provider: Provider::Antigravity,
         probe: Arc::new(AntigravityLimits::new(program)),
+    })
+}
+
+fn grok_source(options: &Options) -> Option<LimitsSource> {
+    let program = grok_program(
+        options.grok.as_deref(),
+        options.logs_dir.as_deref(),
+        HOME_VAR,
+        environment,
+    )?;
+    Some(LimitsSource {
+        provider: Provider::Grok,
+        probe: Arc::new(GrokLimits::new(program)),
     })
 }
 

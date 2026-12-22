@@ -9,6 +9,7 @@ chrono = { version = "=0.4.45", default-features = false, features = ["std", "cl
 magic-island-agent-antigravity.workspace = true
 magic-island-agent-claude.workspace = true
 magic-island-agent-codex.workspace = true
+magic-island-agent-grok.workspace = true
 magic-island-agent-opencode.workspace = true
 magic-island-domain.workspace = true
 magic-island-island.workspace = true
