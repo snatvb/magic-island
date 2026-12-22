@@ -3,6 +3,8 @@
 #[macro_use]
 extern crate magic_island_log;
 
+mod sync_bridge;
+
 use magic_island_ui_app::app_window::NORMAL_WINDOW;
 use magic_island_ui_app::{app_window, compare_window, main_menu, settings_window, usage_window};
 use magic_island_ui_island::control::IslandLink;
@@ -25,6 +27,7 @@ use magic_island_motion::Side;
 use magic_island_protocol::DataEvent;
 use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Timer, TimerMode};
+use sync_bridge::{Show, SyncBridge};
 
 const TURN_TICK_EVERY: Duration = Duration::from_secs(1);
 const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
@@ -131,21 +134,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let compare_for_data = compare_handle.clone();
     let backfill_urgency = source.backfill_urgency();
+    let show: Show = Arc::new(move |snapshot| {
+        if let Ok(mut guard) = latest_for_data.lock() {
+            *guard = Some(snapshot);
+        }
+        pending_for_data.store(true, Ordering::Relaxed);
+        let weak = weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_snapshot_arrived();
+            }
+        });
+    });
+    let sync_bridge = SyncBridge::from_settings(
+        &loaded.settings.sync,
+        magic_island_engine::sources::clock_from_options(&options),
+        Arc::clone(&show),
+    );
+    let source = match &sync_bridge {
+        Some(bridge) => source.with_peer_output(bridge.peer_output()),
+        None => source,
+    };
+    let bridge_for_data = sync_bridge.clone();
     let data_events = magic_island_engine::spawn_data_thread(
         source,
         magic_island_engine::Outputs {
             on_maintenance: |_source: &mut DataSource<Local>| {},
-            on_snapshot: move |snapshot: IslandSnapshot| {
-                if let Ok(mut guard) = latest_for_data.lock() {
-                    *guard = Some(snapshot);
-                }
-                pending_for_data.store(true, Ordering::Relaxed);
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = weak.upgrade() {
-                        window.invoke_snapshot_arrived();
-                    }
-                });
+            on_snapshot: move |snapshot: IslandSnapshot| match &bridge_for_data {
+                Some(bridge) => bridge.own_changed(snapshot),
+                None => show(snapshot),
             },
             on_usage: move |report| {
                 let usage_for_data = usage_for_data.clone();
@@ -161,6 +178,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         },
     )?;
+    if let Some(bridge) = &sync_bridge {
+        bridge.start(data_events.clone());
+    }
 
     let island_link = IslandLink {
         island: island.as_weak(),
@@ -232,6 +252,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_odometers = odometers.clone();
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
+        if let Some(bridge) = &sync_bridge {
+            bridge.tick(tick_driver.side() == Side::Expanded);
+        }
         let Ok(guard) = tick_latest.lock() else {
             return;
         };
