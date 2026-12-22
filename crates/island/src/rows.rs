@@ -111,6 +111,15 @@ pub(super) struct RowKey<'a> {
 }
 
 impl<'a> RowKey<'a> {
+    fn of(row: &'a SessionRow) -> RowKey<'a> {
+        RowKey {
+            running: row.running_since.is_some(),
+            cost_usd: row.cost_usd,
+            last_activity: row.last_activity,
+            name: &row.name,
+        }
+    }
+
     pub(super) fn idle(session: &'a LedgerSession) -> RowKey<'a> {
         RowKey {
             running: false,
@@ -129,17 +138,8 @@ impl<'a> RowKey<'a> {
 }
 
 impl Candidate {
-    fn key(&self) -> RowKey<'_> {
-        RowKey {
-            running: self.running,
-            cost_usd: self.row.cost_usd,
-            last_activity: self.row.last_activity,
-            name: &self.row.name,
-        }
-    }
-
     pub(super) fn listed_in(&self, window: PeriodWindow) -> bool {
-        self.key().listed_in(window)
+        RowKey::of(&self.row).listed_in(window)
     }
 }
 
@@ -342,13 +342,19 @@ pub(super) fn cold_candidate(session: &LedgerSession, spend: RowSpend) -> Candid
     }
 }
 
-pub(super) fn ordered_rows(mut candidates: Vec<Candidate>) -> Vec<SessionRow> {
-    candidates.sort_by(|a, b| row_order(a.key(), b.key()));
-    candidates.truncate(MAX_ROWS);
-    candidates
-        .into_iter()
-        .map(|candidate| candidate.row)
-        .collect()
+pub(super) fn ordered_rows(candidates: Vec<Candidate>) -> Vec<SessionRow> {
+    listed(
+        candidates
+            .into_iter()
+            .map(|candidate| candidate.row)
+            .collect(),
+    )
+}
+
+pub fn listed(mut rows: Vec<SessionRow>) -> Vec<SessionRow> {
+    rows.sort_by(|a, b| row_order(RowKey::of(a), RowKey::of(b)));
+    rows.truncate(MAX_ROWS);
+    rows
 }
 
 pub(super) fn row_order(a: RowKey<'_>, b: RowKey<'_>) -> Ordering {

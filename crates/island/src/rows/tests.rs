@@ -185,3 +185,40 @@ fn a_session_without_model_shows_an_empty_model() {
     assert_eq!(snapshot.rows.len(), 1);
     assert_eq!(snapshot.rows[0].model, "");
 }
+
+#[test]
+fn listed_rows_are_the_first_eight_in_row_order() {
+    let row = |id: &str, cost_usd: f64, running: bool, last_activity: &str| SessionRow {
+        cost_usd,
+        running_since: running.then(|| utc("2026-11-30T10:00:00Z")),
+        last_activity: Some(utc(last_activity)),
+        ..SessionRow::new(Provider::Claude, id)
+    };
+    let early = "2026-11-30T10:05:00Z";
+    let late = "2026-11-30T11:00:00Z";
+    let rows = vec![
+        row("idle-old", 9.0, false, early),
+        row("idle-new-b", 1.0, false, late),
+        row("idle-new-a", 1.0, false, late),
+        row("cheap", 1.0, true, early),
+        row("rich", 7.0, true, early),
+        row("middle-b", 3.0, true, early),
+        row("middle-a", 3.0, true, early),
+        row("poor", 0.5, true, early),
+        row("free", 0.0, true, early),
+    ];
+    let ids: Vec<String> = listed(rows).into_iter().map(|row| row.id).collect();
+    assert_eq!(
+        ids,
+        [
+            "rich",
+            "middle-a",
+            "middle-b",
+            "cheap",
+            "poor",
+            "free",
+            "idle-new-a",
+            "idle-new-b",
+        ]
+    );
+}
