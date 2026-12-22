@@ -425,16 +425,11 @@ fn apply_dump_limits(
         return;
     }
     for limit_source in sources {
-        match magic_island_limit_fetch::fetch_source(
+        let reading = magic_island_limit_fetch::read_once(
             limit_source,
             magic_island_limit_fetch::FetchTimings::default(),
-        ) {
-            Ok(windows) => source.set_limits(limit_source.provider, windows, None),
-            Err(error) => {
-                log_line!("limits: {error}");
-                source.set_limits(limit_source.provider, Vec::new(), Some(error.to_string()));
-            }
-        }
+        );
+        source.set_limits(limit_source.provider, reading.windows, reading.problem);
     }
 }
 

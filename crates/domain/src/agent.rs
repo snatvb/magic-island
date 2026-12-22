@@ -55,6 +55,18 @@ pub trait LimitsProbe: Send + Sync {
     }
 }
 
+#[derive(Debug)]
+pub enum KeyedAnswer {
+    NoKey,
+    NotSplit,
+    Windows(Vec<LimitWindow>),
+    Failed(LimitsError),
+}
+
+pub trait KeyedLimits: Send + Sync {
+    fn read(&self, now: DateTime<Utc>) -> KeyedAnswer;
+}
+
 pub trait AgentSpec: Send + Sync {
     fn provider(&self) -> Provider;
     fn history(&self, request: HistoryRequest) -> Result<History, AgentError>;

@@ -12,12 +12,15 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 
-use magic_island_domain::agent::{LimitsProbe, ProbeCommand};
-use magic_island_domain::limits::{LimitWindow, LimitsCache, LimitsError};
+use magic_island_domain::agent::{KeyedLimits, LimitsProbe, ProbeCommand};
+use magic_island_domain::limits::{LimitWindow, LimitsError};
 use magic_island_domain::session::Provider;
 use magic_island_platform::job::{KillOnCloseJob, SpawnedTree, spawn_tree};
 
 use magic_island_protocol::DataEvent;
+
+mod watched;
+pub use watched::*;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(300);
 const STDERR_TAIL: usize = 16 * 1024;
@@ -61,6 +64,7 @@ impl FetchState {
 pub struct LimitsSource {
     pub provider: Provider,
     pub probe: Arc<dyn LimitsProbe>,
+    pub keyed: Option<Arc<dyn KeyedLimits>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,13 +265,6 @@ pub fn read_first_fake_limits(
     Ok((first.provider, windows))
 }
 
-struct Watched {
-    source: LimitsSource,
-    cache: LimitsCache,
-    problem: Option<String>,
-    shown: bool,
-}
-
 pub struct LimitsThread {
     pub sources: Vec<LimitsSource>,
     pub schedule: LimitsSchedule,
@@ -289,15 +286,7 @@ pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
     thread::Builder::new()
         .name("limits".to_string())
         .spawn(move || {
-            let mut watched: Vec<Watched> = sources
-                .into_iter()
-                .map(|source| Watched {
-                    source,
-                    cache: LimitsCache::default(),
-                    problem: None,
-                    shown: false,
-                })
-                .collect();
+            let mut watched: Vec<Watched> = sources.into_iter().map(Watched::new).collect();
             let mut trigger = FetchTrigger::Background;
             loop {
                 let now = Utc::now();
@@ -305,7 +294,7 @@ pub fn spawn_limits_thread(thread: LimitsThread) -> io::Result<JoinHandle<()>> {
                 for entry in &mut watched {
                     entry.shown = shown(entry.source.provider);
                     if entry.shown {
-                        record_fetch(entry, now, schedule.timings);
+                        entry.fetch(now, schedule.timings);
                     }
                 }
                 fetching(FetchState::Idle);
@@ -327,23 +316,11 @@ fn limits_event(entry: &Watched, now: DateTime<Utc>) -> DataEvent {
             problem: None,
         };
     }
+    let Reading { windows, problem } = entry.reading(now);
     DataEvent::Limits {
         provider: entry.source.provider,
-        windows: entry.cache.current(now),
-        problem: entry.problem.clone(),
-    }
-}
-
-fn record_fetch(entry: &mut Watched, at: DateTime<Utc>, timings: FetchTimings) {
-    match fetch_source(&entry.source, timings) {
-        Ok(windows) => {
-            entry.cache.record_success(at, windows);
-            entry.problem = None;
-        }
-        Err(error) => {
-            log_line!("limits: {error}");
-            entry.problem = Some(error.to_string());
-        }
+        windows,
+        problem,
     }
 }
 

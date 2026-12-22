@@ -30,7 +30,7 @@ fn usage_answers_become_one_window() {
         ),
         (
             r#""result":{"kind":"planUsage","period":"monthly","usedPercent":55.7}"#,
-            LimitKind::Month,
+            LimitKind::MonthPool("overall".to_string()),
             43200,
             55.7,
             None,
@@ -197,7 +197,7 @@ fn only_an_answer_to_the_usage_request_is_an_answer() {
         ),
         (r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32601}}"#, true),
     ];
-    let probe = GrokLimits::new(PathBuf::from("grok"));
+    let probe = GrokLimits::new(Some(PathBuf::from("grok")));
     for (line, expected) in rows {
         assert_eq!(probe.is_answer(line), expected, "{line}");
     }
@@ -263,7 +263,7 @@ fn flag_wins_and_logs_dir_disables_the_search() {
 
 #[test]
 fn the_probe_starts_the_stdio_agent_and_asks_it_for_account_usage() {
-    let probe = GrokLimits::new(PathBuf::from("/opt/grok"));
+    let probe = GrokLimits::new(Some(PathBuf::from("/opt/grok")));
     let command = probe.command().expect("the program is known");
     assert_eq!(command.program, PathBuf::from("/opt/grok"));
     assert_eq!(command.args, ["agent", "--no-leader", "stdio"]);

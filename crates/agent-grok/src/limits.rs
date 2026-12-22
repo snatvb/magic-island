@@ -21,6 +21,7 @@ const PLAN_USAGE_KIND: &str = "planUsage";
 const MANAGED_BY_TEAM_KIND: &str = "managedByTeam";
 const WEEKLY_PERIOD: &str = "weekly";
 const MONTHLY_PERIOD: &str = "monthly";
+const OVERALL_POOL: &str = "overall";
 const NO_USAGE: &str = "no usage in the answer";
 const NO_USAGE_PERCENT: &str = "no usage percentage";
 const MANAGED_BY_TEAM: &str = "Limits are managed by your team.";
@@ -87,7 +88,7 @@ fn period_limit(period: Option<&Value>) -> Result<LimitKind, LimitsError> {
         None | Some(Value::Null) => Ok(LimitKind::Month),
         Some(Value::String(name)) => match name.as_str() {
             WEEKLY_PERIOD => Ok(LimitKind::SevenDay),
-            MONTHLY_PERIOD => Ok(LimitKind::Month),
+            MONTHLY_PERIOD => Ok(LimitKind::MonthPool(OVERALL_POOL.to_string())),
             other => Err(unknown_period(other)),
         },
         Some(other) => Err(unknown_period(&other.to_string())),
@@ -131,11 +132,11 @@ fn usage_request() -> Value {
 }
 
 pub struct GrokLimits {
-    program: PathBuf,
+    program: Option<PathBuf>,
 }
 
 impl GrokLimits {
-    pub fn new(program: PathBuf) -> GrokLimits {
+    pub fn new(program: Option<PathBuf>) -> GrokLimits {
         GrokLimits { program }
     }
 }
@@ -147,7 +148,7 @@ impl LimitsProbe for GrokLimits {
 
     fn command(&self) -> Option<ProbeCommand> {
         Some(ProbeCommand {
-            program: self.program.clone(),
+            program: self.program.clone()?,
             args: vec![
                 "agent".to_string(),
                 "--no-leader".to_string(),
