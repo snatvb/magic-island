@@ -107,7 +107,7 @@ impl SettingsPanel {
         }
     }
 
-    fn request_limits_refresh(&self) {
+    pub(super) fn request_limits_refresh(&self) {
         if let Some(wake) = self.agents.wake.borrow().as_ref() {
             magic_island_ui_kit::actions::request_refresh(wake);
         }

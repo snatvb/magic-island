@@ -100,3 +100,35 @@ fn a_saved_cursor_name_is_shown_when_the_window_opens() {
     assert_eq!(shown_agent(&rig.window, Provider::Grok), "Cursor");
     assert_eq!(choice_selected(&rig.window, "grok_name"), 1);
 }
+
+#[test]
+fn a_cursor_key_is_kept_in_its_own_file_and_asks_for_the_limits_again() {
+    let rig = rig("cursor-key", Some("zebra = 1\n"), Vec::new());
+    let (wake, woken) = mpsc::channel();
+    rig.panel.attach_wake(wake);
+    let file = magic_island_store::cursor_key_file(&rig.path);
+    let stored = || magic_island_store::load_cursor_key(&file);
+
+    for (text, status) in [
+        ("  ", ""),
+        ("two words", "Not saved: this is not an API key"),
+    ] {
+        state(&rig.window).invoke_cursor_key_entered(text.into());
+        assert_eq!(state(&rig.window).get_status(), status);
+        assert!(!state(&rig.window).get_cursor_key_saved(), "{text:?}");
+        assert_eq!(stored(), None, "{text:?}");
+    }
+    assert_eq!(woken.try_iter().count(), 0);
+
+    state(&rig.window).invoke_cursor_key_entered(" crsr_1 ".into());
+    assert!(state(&rig.window).get_cursor_key_saved());
+    assert_eq!(stored().as_deref(), Some("crsr_1"));
+    assert_eq!(woken.try_iter().count(), 1);
+    let settings = std::fs::read_to_string(&rig.path).unwrap();
+    assert!(!settings.contains("crsr_1"), "{settings}");
+
+    state(&rig.window).invoke_cursor_key_removed();
+    assert!(!state(&rig.window).get_cursor_key_saved());
+    assert_eq!(stored(), None);
+    assert_eq!(woken.try_iter().count(), 1);
+}

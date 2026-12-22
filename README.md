@@ -51,8 +51,14 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 
 - Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
   is sent anywhere.
-- Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads tokens, credentials or cookies.
-- The only network requests: the public model price table, and the GitHub releases of this repository (update check).
+- Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads their
+  tokens, credentials or cookies.
+- One exception you turn on yourself: a Cursor API key pasted in **Settings › Appearance**. It splits the Cursor limit
+  into Cursor Models and Other Models. The key stays in its own file on your computer (`cursor-api-key` next to the
+  settings) and is sent only to Cursor (`api2.cursor.sh`), through an interface Cursor does not document. Without a key
+  nothing is asked.
+- The only other network requests: the public model price table, and the GitHub releases of this repository (update
+  check).
 
 ## Build
 
