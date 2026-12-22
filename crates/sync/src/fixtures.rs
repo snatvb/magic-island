@@ -1,0 +1,110 @@
+use std::collections::BTreeSet;
+
+use chrono::{DateTime, Utc};
+
+use magic_island_domain::period::Period;
+use magic_island_domain::session::Provider;
+use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, LimitShare, SessionRow, Share};
+
+pub(crate) const NOW_MILLIS: i64 = 1_790_000_000_123;
+
+pub(crate) fn at(millis: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp_millis(millis).unwrap()
+}
+
+pub(crate) fn words(words: &[&str]) -> BTreeSet<String> {
+    words.iter().map(|word| word.to_string()).collect()
+}
+
+pub(crate) fn share(label: &str, usd: f64, tokens: u64) -> Share {
+    share_of(Provider::Claude, label, usd, tokens)
+}
+
+pub(crate) fn share_of(provider: Provider, label: &str, usd: f64, tokens: u64) -> Share {
+    Share {
+        label: label.to_string(),
+        provider,
+        usd,
+        tokens,
+    }
+}
+
+pub(crate) fn idle_snapshot() -> IslandSnapshot {
+    IslandSnapshot {
+        collapsed: Collapsed::Idle { usd: None },
+        live_tokens_per_second: None,
+        combined: None,
+        period: Period::Today,
+        rows: Vec::new(),
+        limit_groups: Vec::new(),
+        rings: LimitRings::default(),
+        today_usd: 0.0,
+        week_usd: 0.0,
+        month_usd: None,
+        today_models: Vec::new(),
+        today_agents: Vec::new(),
+        week_models: Vec::new(),
+        week_agents: Vec::new(),
+        month_models: Vec::new(),
+        month_agents: Vec::new(),
+        unpriced_models: BTreeSet::new(),
+        models_seen: BTreeSet::new(),
+        reported_models: BTreeSet::new(),
+    }
+}
+
+fn full_row() -> SessionRow {
+    SessionRow {
+        id: "root".to_string(),
+        provider: Provider::Claude,
+        name: "Fix \"quotes\"\nand lines".to_string(),
+        model: "Opus".to_string(),
+        cost_usd: 12.5,
+        tokens: u64::MAX,
+        tokens_per_second: Some(41.25),
+        running_since: Some(at(NOW_MILLIS - 90_000)),
+        last_activity: Some(at(NOW_MILLIS)),
+        limit_share: LimitShare {
+            week: Some(3.5),
+            five_hour: Some(17.25),
+        },
+        children: vec![
+            SessionRow {
+                tokens: 7,
+                ..SessionRow::new(Provider::Codex, "first-child")
+            },
+            SessionRow::new(Provider::OpenCode, "second-child"),
+        ],
+    }
+}
+
+pub(crate) fn full_snapshot() -> IslandSnapshot {
+    IslandSnapshot {
+        collapsed: Collapsed::Running {
+            providers: vec![Provider::Claude, Provider::OpenCode, Provider::Codex],
+            total_usd: 12.75,
+            count: 3,
+        },
+        live_tokens_per_second: Some(80.5),
+        combined: Some(95.75),
+        period: Period::Days7,
+        rows: vec![
+            full_row(),
+            SessionRow::new(Provider::Antigravity, "finished"),
+        ],
+        limit_groups: Vec::new(),
+        rings: LimitRings::default(),
+        today_usd: 1.5,
+        week_usd: 2.5,
+        month_usd: Some(3.5),
+        today_models: vec![share("today model", 1.0, 1)],
+        today_agents: vec![share("today agent", 2.0, 2)],
+        week_models: vec![share("week model", 3.0, 3)],
+        week_agents: vec![share("week agent", 4.0, 4)],
+        month_models: vec![share("month model", 5.0, 5)],
+        month_agents: vec![share("month agent", 6.0, 6)],
+        unpriced_models: words(&["unpriced"]),
+        models_seen: words(&["seen", "seen too"]),
+        reported_models: words(&["reported"]),
+    }
+}

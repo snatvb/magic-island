@@ -374,7 +374,7 @@ fn agent_shares(totals: AgentTotals) -> Vec<Share> {
     sorted_shares(shares)
 }
 
-fn sorted_shares(shares: impl Iterator<Item = Share>) -> Vec<Share> {
+pub fn sorted_shares(shares: impl Iterator<Item = Share>) -> Vec<Share> {
     let mut shares: Vec<Share> = shares
         .filter(|share| share.usd > 0.0 || share.tokens > 0)
         .collect();
