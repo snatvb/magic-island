@@ -7,12 +7,37 @@ use magic_island_domain::period::memory_floor;
 use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
 use magic_island_ledger::Memory;
+use magic_island_pricing::PriceTable;
+use magic_island_protocol::{SpeedWindowSwitches, ViewSettings};
 use magic_island_settings::{LIMITS_FROM, LimitsFrom, PERIOD, RING_CACHE_READS, SHARE_WINDOW};
 
 use super::DataSource;
+use super::shown::{shown_ledger, shown_limits};
+
+pub struct PeerView {
+    switches: SpeedWindowSwitches,
+    prices: PriceTable,
+}
 
 impl<Tz: TimeZone> DataSource<Tz> {
     pub fn snapshot(&self) -> IslandSnapshot {
+        self.snapshot_with(&self.speed, &self.prices)
+    }
+
+    pub fn peer_view(&self, settings: &ViewSettings) -> PeerView {
+        let mut prices = self.prices.clone();
+        prices.set_price_settings(settings.prices.clone());
+        PeerView {
+            switches: settings.switches(),
+            prices,
+        }
+    }
+
+    pub fn snapshot_for(&self, view: &PeerView) -> IslandSnapshot {
+        self.snapshot_with(&view.switches, &view.prices)
+    }
+
+    fn snapshot_with(&self, switches: &SpeedWindowSwitches, prices: &PriceTable) -> IslandSnapshot {
         let links = self.t3.as_ref().map_or(&[][..], |part| &part.links);
         let now = (self.clock)();
         let memory = Memory {
@@ -21,30 +46,30 @@ impl<Tz: TimeZone> DataSource<Tz> {
                 .unwrap_or_else(|| memory_floor(now, &self.tz)),
             whole: self.memory_whole(),
         };
-        let limits = self.shown_limits(&self.limits);
-        let problems = self.shown_limits(&self.limit_problems);
+        let limits = shown_limits(&self.limits, switches);
+        let problems = shown_limits(&self.limit_problems, switches);
         let ledger = self.ledger.as_ref().map(|ledger| {
             let dates = self.provisional_dates(ledger, memory, now);
-            self.shown_ledger(self.with_provisional_days(ledger, &dates))
+            shown_ledger(self.with_provisional_days(ledger, &dates), switches)
         });
         build_snapshot(
-            self.shown_sessions(),
+            self.shown_sessions(switches),
             SnapshotInput {
                 links,
-                prices: &self.prices,
+                prices,
                 limits: SnapshotLimits {
                     by_provider: &limits,
                     problems: &problems,
-                    rings_from: rings_provider(&limits, self.speed.choices().get(&LIMITS_FROM)),
-                    share_window: self.speed.choices().get(&SHARE_WINDOW),
+                    rings_from: rings_provider(&limits, switches.choices().get(&LIMITS_FROM)),
+                    share_window: switches.choices().get(&SHARE_WINDOW),
                 },
                 now,
                 tz: &self.tz,
-                windows: self.speed.windows(),
-                period: self.speed.choices().get(&PERIOD),
+                windows: switches.windows(),
+                period: switches.choices().get(&PERIOD),
                 ledger: ledger.as_deref(),
                 memory,
-                cache_reads: self.speed.choices().get(&RING_CACHE_READS),
+                cache_reads: switches.choices().get(&RING_CACHE_READS),
             },
         )
     }
