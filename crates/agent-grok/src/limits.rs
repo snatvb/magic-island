@@ -32,7 +32,7 @@ pub fn parse_grok_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
     let answer: Value = serde_json::from_str(line)
         .map_err(|err| LimitsError::new(format!("not valid json: {err}")))?;
     if let Some(error) = answer.get("error").filter(|error| !error.is_null()) {
-        return Err(LimitsError::new(rpc_error_message(error)));
+        return Err(rpc_error(error));
     }
     let usage = answer
         .get("result")
@@ -41,18 +41,17 @@ pub fn parse_grok_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
     Ok(vec![plan_usage_window(usage)?])
 }
 
-fn rpc_error_message(error: &Value) -> String {
+fn rpc_error(error: &Value) -> LimitsError {
     if error.get("data").and_then(Value::as_str) == Some(NO_LOGIN_DATA) {
-        return NOT_SIGNED_IN.to_string();
+        return LimitsError::reported(NOT_SIGNED_IN);
     }
     if error.get("code").and_then(Value::as_i64) == Some(METHOD_NOT_FOUND) {
-        return UPDATE_GROK.to_string();
+        return LimitsError::reported(UPDATE_GROK);
     }
     error
         .get("message")
         .and_then(Value::as_str)
-        .unwrap_or(UNKNOWN_ERROR)
-        .to_string()
+        .map_or_else(|| LimitsError::new(UNKNOWN_ERROR), LimitsError::reported)
 }
 
 fn plan_usage_window(usage: &Value) -> Result<LimitWindow, LimitsError> {
@@ -62,8 +61,8 @@ fn plan_usage_window(usage: &Value) -> Result<LimitWindow, LimitsError> {
         .ok_or_else(|| LimitsError::new(NO_USAGE))?;
     match kind {
         PLAN_USAGE_KIND => plan_window(usage),
-        MANAGED_BY_TEAM_KIND => Err(LimitsError::new(MANAGED_BY_TEAM)),
-        other => Err(LimitsError::new(format!(
+        MANAGED_BY_TEAM_KIND => Err(LimitsError::reported(MANAGED_BY_TEAM)),
+        other => Err(LimitsError::reported(format!(
             "This login has no plan limits ({other})."
         ))),
     }

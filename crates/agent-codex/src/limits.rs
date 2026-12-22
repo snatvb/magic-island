@@ -56,8 +56,9 @@ pub fn parse_codex_limits(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
     let response: Response = serde_json::from_str(line)
         .map_err(|err| LimitsError::new(format!("not valid json: {err}")))?;
     if let Some(error) = response.error {
-        let message = error.message.unwrap_or_else(|| "unknown error".to_string());
-        return Err(LimitsError::new(message));
+        return Err(error
+            .message
+            .map_or_else(|| LimitsError::new("unknown error"), LimitsError::reported));
     }
     let snapshot = response
         .result

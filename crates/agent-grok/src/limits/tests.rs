@@ -133,19 +133,19 @@ fn unusable_answers_name_their_reason() {
         ),
         (
             answer(r#""result":{"kind":"planUsage","period":"daily","usedPercent":10}"#),
-            "unknown period daily",
+            "invalid usage response: unknown period daily",
         ),
         (
             answer(r#""result":{"kind":"planUsage","period":"weekly","usedPercent":null}"#),
-            "no usage percentage",
+            "invalid usage response: no usage percentage",
         ),
         (
             answer(r#""result":{"kind":"planUsage","period":"weekly"}"#),
-            "no usage percentage",
+            "invalid usage response: no usage percentage",
         ),
         (
             answer(r#""result":{"period":"weekly","usedPercent":10}"#),
-            "no usage in the answer",
+            "invalid usage response: no usage in the answer",
         ),
         (
             answer(
@@ -161,19 +161,18 @@ fn unusable_answers_name_their_reason() {
             answer(r#""error":{"code":-32603,"message":"boom","data":{"detail":1}}"#),
             "boom",
         ),
-        (answer(r#""error":{"code":-32603}"#), "unknown error"),
+        (
+            answer(r#""error":{"code":-32603}"#),
+            "invalid usage response: unknown error",
+        ),
         (
             r#"{"jsonrpc":"2.0","id":2}"#.to_string(),
-            "no usage in the answer",
+            "invalid usage response: no usage in the answer",
         ),
     ];
     for (line, message) in rows {
         let error = parse_grok_usage(&line).expect_err(&line);
-        assert_eq!(
-            error.to_string(),
-            format!("invalid usage response: {message}"),
-            "{line}"
-        );
+        assert_eq!(error.to_string(), message, "{line}");
     }
 }
 

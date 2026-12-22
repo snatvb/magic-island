@@ -46,17 +46,27 @@ pub struct LimitWindow {
 }
 
 #[derive(Debug)]
-pub struct LimitsError(String);
+pub enum LimitsError {
+    Unreadable(String),
+    Reported(String),
+}
 
 impl LimitsError {
     pub fn new(message: impl Into<String>) -> LimitsError {
-        LimitsError(message.into())
+        LimitsError::Unreadable(message.into())
+    }
+
+    pub fn reported(message: impl Into<String>) -> LimitsError {
+        LimitsError::Reported(message.into())
     }
 }
 
 impl std::fmt::Display for LimitsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "invalid usage response: {}", self.0)
+        match self {
+            LimitsError::Unreadable(detail) => write!(f, "invalid usage response: {detail}"),
+            LimitsError::Reported(reason) => f.write_str(reason),
+        }
     }
 }
 
