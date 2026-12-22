@@ -9,6 +9,11 @@ export global RowTipTiming {
     out property <length> rise: 4px;
 }
 
+export global RowHighlight {
+    out property <length> side-reach: 8px;
+    out property <length> edge-reach: 4px;
+}
+
 export component TypeStrip inherits Rectangle {
     in property <[UsageType]> types;
     in property <length> thickness: 10px;
@@ -99,7 +104,7 @@ export component RowTipLayer inherits Rectangle {
     out property <length> card-y: card.absolute-position.y;
     out property <length> card-width: card.width;
     out property <length> card-height: card.height;
-    property <length> gap: 4px;
+    property <length> gap: RowHighlight.edge-reach + 4px;
     property <length> pointer-lead: 16px;
     property <RowTipPhase> phase: RowTipPhase.idle;
     property <int> pointer-row: -1;

@@ -9,6 +9,7 @@ const ZERO_ROW: usize = 1;
 const MODEL_ROWS: usize = 12;
 const VISIBLE_ROWS: usize = 8;
 const TALL: u32 = 1600;
+const CARD_GAP: f32 = 8.0;
 
 fn mixed_split() -> TypeSplit {
     TypeSplit {
@@ -295,11 +296,11 @@ impl Table {
     }
 
     fn room_above(&self, index: usize) -> f32 {
-        self.row_top(index) - 4.0 - self.window.get_view_top()
+        self.row_top(index) - CARD_GAP - self.window.get_view_top()
     }
 
     fn room_below(&self, index: usize) -> f32 {
-        self.window.get_view_bottom() - self.row_bottom(index) - 4.0
+        self.window.get_view_bottom() - self.row_bottom(index) - CARD_GAP
     }
 
     fn let_go(&self) {
@@ -346,10 +347,14 @@ impl Table {
     }
 
     fn highlight(&self, index: usize) -> f32 {
+        self.highlight_at(index, self.window.get_content_x() + 40.0)
+    }
+
+    fn highlight_at(&self, index: usize, x: f32) -> f32 {
         let theme = self.window.global::<Theme>();
         let full = f32::from(theme.get_fill().red()) * theme.get_hover_alpha();
         let ground = f32::from(theme.get_ground().red());
-        let x = (self.window.get_content_x() + 40.0) as usize;
+        let x = x as usize;
         let y = (self.row_top(index) - 2.0) as usize;
         let pixels = magic_island_ui_kit::test_platform::render_last_window_to_buffer(
             SCREEN_WIDTH,
@@ -511,7 +516,7 @@ fn the_card_sits_under_its_row_starting_just_left_of_the_pointer() {
     table.wait(table.timing.delay);
     table.wait(table.timing.fade_in);
     assert_eq!(table.card_left(), pointer_x - 16.0);
-    assert_eq!(table.window.get_row_tip_y(), table.row_bottom(0) + 4.0);
+    assert_eq!(table.window.get_row_tip_y(), table.row_bottom(0) + CARD_GAP);
 }
 
 #[test]
@@ -578,6 +583,24 @@ fn card_fade_in(table: &Table, index: usize, steps: u64) -> Vec<f32> {
             table.opacity()
         })
         .collect()
+}
+
+#[test]
+fn the_highlight_reaches_past_the_row_text_on_both_sides() {
+    let table = Table::open(0);
+    table.hover(0);
+    table.wait(table.timing.fade_in);
+    let left = table.window.get_content_x();
+    let right = table.window.get_content_right();
+    for (side, x, expected) in [
+        ("just past the dot", left - 6.0, 1.0),
+        ("the left page margin", left - 10.0, 0.0),
+        ("just past the tokens", right + 5.0, 1.0),
+        ("the right page margin", right + 9.0, 0.0),
+    ] {
+        let lit = table.highlight_at(0, x);
+        assert!((lit - expected).abs() < 0.08, "{side}: {lit}");
+    }
 }
 
 #[test]
@@ -649,7 +672,7 @@ fn the_card_flips_above_the_last_row_near_the_bottom_of_the_view() {
     table.show(last);
     let top = table.window.get_row_tip_y();
     let bottom = top + table.window.get_row_tip_height();
-    assert_eq!(bottom, table.row_top(last) - 4.0);
+    assert_eq!(bottom, table.row_top(last) - CARD_GAP);
     assert!(top >= table.window.get_view_top());
 }
 
@@ -789,7 +812,7 @@ fn cramped_height() -> u32 {
     probe.show(probe.fully_visible_rows()[0]);
     let card_height = probe.window.get_row_tip_height();
     let view = probe.window.get_view_bottom() - probe.window.get_view_top();
-    let room_for_one_side = card_height + probe.window.get_row_height() + 8.0;
+    let room_for_one_side = card_height + probe.window.get_row_height() + 2.0 * CARD_GAP;
     (660.0 - view + room_for_one_side + 2.0 * probe.window.get_row_pitch()).round() as u32
 }
 
@@ -871,7 +894,10 @@ fn a_card_that_exactly_fills_the_room_below_goes_below() {
     assert_eq!(table.room_below(row), card_height);
     assert!(table.room_above(row) >= card_height);
     table.show(row);
-    assert_eq!(table.window.get_row_tip_y(), table.row_bottom(row) + 4.0);
+    assert_eq!(
+        table.window.get_row_tip_y(),
+        table.row_bottom(row) + CARD_GAP
+    );
 }
 
 #[test]
@@ -889,7 +915,7 @@ fn a_card_that_exactly_fills_the_room_above_goes_above() {
     assert!(table.row_bottom(row) <= table.window.get_view_bottom());
     table.show(row);
     let (_, bottom) = table.card_span();
-    assert_eq!(bottom, table.row_top(row) - 4.0);
+    assert_eq!(bottom, table.row_top(row) - CARD_GAP);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 import { Theme } from "@kit/common.slint";
 import { UsageEntry } from "usage_state.slint";
-import { RowTipTiming } from "usage_row_tip.slint";
+import { RowHighlight, RowTipTiming } from "usage_row_tip.slint";
 
 component Cell inherits Rectangle {
     in property <string> value;
@@ -53,8 +53,10 @@ export component BreakdownList inherits VerticalLayout {
         opacity: root.dim;
         animate opacity { duration: 300ms; }
         Rectangle {
-            y: -4px;
-            height: parent.height + 8px;
+            x: -RowHighlight.side-reach;
+            y: -RowHighlight.edge-reach;
+            width: parent.width + 2 * RowHighlight.side-reach;
+            height: parent.height + 2 * RowHighlight.edge-reach;
             border-radius: 6px;
             background: Theme.fill.with-alpha(Theme.hover-alpha);
             opacity: zone.has-hover ? 1 : 0;
@@ -69,6 +71,8 @@ export component BreakdownList inherits VerticalLayout {
             entry: row;
         }
         zone := TouchArea {
+            x: -RowHighlight.side-reach;
+            width: parent.width + 2 * RowHighlight.side-reach;
             y: index == 0 ? 0px : -root.spacing / 2;
             height: parent.height - self.y + (index == root.rows.length - 1 ? 0px : root.spacing / 2);
             pointer-event(event) => {
