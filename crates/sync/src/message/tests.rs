@@ -1,0 +1,169 @@
+use std::error::Error;
+
+use serde_json::json;
+
+use magic_island_domain::session::Provider;
+use magic_island_island::{IslandSnapshot, SessionRow};
+
+use super::{Hello, MAX_LINE_BYTES, Message, MessageError, PROTOCOL_VERSION};
+use crate::MachineState;
+use crate::fixtures::{full_snapshot, idle_snapshot};
+
+fn hello(name: &str) -> Message {
+    Message::Hello(Hello {
+        version: PROTOCOL_VERSION,
+        name: name.to_string(),
+    })
+}
+
+fn state_of(snapshot: &IslandSnapshot) -> Message {
+    Message::State(Box::new(MachineState::of(snapshot)))
+}
+
+fn state_with_session(name: &str) -> Message {
+    let mut row = SessionRow::new(Provider::Claude, "session");
+    row.name = name.to_string();
+    state_of(&IslandSnapshot {
+        rows: vec![row],
+        ..idle_snapshot()
+    })
+}
+
+fn hello_line_of(bytes: usize) -> String {
+    let line = |padding: &str| {
+        json!({"hello": {"version": 1, "name": "mac", "padding": padding}}).to_string()
+    };
+    line(&"x".repeat(bytes - line("").len()))
+}
+
+fn assert_unreadable(line: &str) {
+    let read = Message::from_line(line);
+    assert!(
+        matches!(read, Err(MessageError::Unreadable(_))),
+        "{line}: {read:?}"
+    );
+}
+
+#[test]
+fn every_message_is_one_line_that_reads_back() {
+    for (message, start) in [
+        (hello("mac"), r#"{"hello":{"#),
+        (Message::View(Box::default()), r#"{"view":{"#),
+        (state_of(&full_snapshot()), r#"{"state":{"#),
+        (state_with_session("a\nb\r\u{2028}"), r#"{"state":{"#),
+    ] {
+        let line = message.to_line().unwrap();
+        assert!(line.starts_with(start), "{line}");
+        assert!(line.ends_with("}\n"), "{line}");
+        assert_eq!(line.matches(['\n', '\r']).count(), 1, "{line}");
+        assert_eq!(Message::from_line(&line).unwrap(), message);
+    }
+}
+
+#[test]
+fn a_ping_is_an_empty_line() {
+    assert_eq!(Message::Ping.to_line().unwrap(), "\n");
+    for line in ["", "\n", "\r\n", "  \r\n"] {
+        assert_eq!(Message::from_line(line).unwrap(), Message::Ping, "{line:?}");
+    }
+}
+
+#[test]
+fn a_line_is_read_up_to_the_limit_without_its_line_break() {
+    let longest = hello_line_of(MAX_LINE_BYTES);
+    assert_eq!(longest.len(), 262_144);
+    let too_long = hello_line_of(MAX_LINE_BYTES + 1);
+    for ending in ["", "\n", "\r\n"] {
+        let read = Message::from_line(&format!("{longest}{ending}")).unwrap();
+        assert_eq!(read, hello("mac"), "{ending:?}");
+        let refused = Message::from_line(&format!("{too_long}{ending}"));
+        assert!(matches!(refused, Err(MessageError::TooLong)), "{ending:?}");
+    }
+}
+
+#[test]
+fn the_length_is_checked_before_parsing() {
+    let garbage = "x".repeat(MAX_LINE_BYTES + 1);
+    let refused = Message::from_line(&garbage);
+    assert!(matches!(refused, Err(MessageError::TooLong)));
+}
+
+#[test]
+fn a_state_over_the_limit_is_not_sent() {
+    let line_break = 1;
+    let frame = state_with_session("").to_line().unwrap().len() - line_break;
+    let longest_name = "x".repeat(MAX_LINE_BYTES - frame);
+
+    let longest = state_with_session(&longest_name).to_line().unwrap();
+    assert_eq!(longest.len(), MAX_LINE_BYTES + line_break);
+
+    let refused = state_with_session(&format!("{longest_name}x")).to_line();
+    assert!(matches!(refused, Err(MessageError::TooLong)));
+}
+
+#[test]
+fn a_hello_of_another_version_is_readable() {
+    let line = r#"{"hello":{"version":99,"name":"mac","mood":"good"}}"#;
+    let expected = Hello {
+        version: 99,
+        name: "mac".to_string(),
+    };
+    assert_eq!(Message::from_line(line).unwrap(), Message::Hello(expected));
+}
+
+#[test]
+fn a_machine_name_is_trimmed_and_checked() {
+    let latin = "a".repeat(64);
+    let cyrillic = "я".repeat(64);
+    let padded = format!(" {latin} ");
+    for (name, read_as) in [
+        ("", None),
+        ("  ", None),
+        (latin.as_str(), Some(latin.as_str())),
+        (&"a".repeat(65), None),
+        (&cyrillic, Some(&cyrillic)),
+        (&padded, Some(&latin)),
+        ("a/b", None),
+        ("a\u{7}", None),
+        (" mac ", Some("mac")),
+    ] {
+        let line = json!({"hello": {"version": 1, "name": name}}).to_string();
+        match read_as {
+            Some(expected) => {
+                assert_eq!(Message::from_line(&line).unwrap(), hello(expected));
+            }
+            None => assert_unreadable(&line),
+        }
+    }
+}
+
+#[test]
+fn anything_but_one_known_kind_is_unreadable() {
+    for line in [
+        r#"{"dance":{}}"#,
+        "{}",
+        r#"{"hello":{"version":1,"name":"mac"},"view":{}}"#,
+        r#"{"hello":{"version":1,"name":"mac"},"hello":{"version":1,"name":"mac"}}"#,
+        "[]",
+        "7",
+        r#""hello""#,
+        r#"{"hello":{"version":1"#,
+        r#"{"hello":{"version":1,"name":"mac"}} {}"#,
+    ] {
+        assert_unreadable(line);
+    }
+}
+
+#[test]
+fn the_error_text_never_quotes_the_line() {
+    let session = "Secret session";
+    let line = json!({"state": {"collapsed": {"idle": {"usd": session}}}}).to_string();
+    let error = Message::from_line(&line).unwrap_err();
+
+    let MessageError::Unreadable(cause) = &error else {
+        panic!("{error:?}");
+    };
+    assert!(cause.to_string().contains(session), "{cause}");
+    assert!(!error.to_string().contains(session), "{error}");
+    assert!(error.source().is_none());
+}

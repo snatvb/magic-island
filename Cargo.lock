@@ -2674,6 +2674,8 @@ dependencies = [
  "chrono",
  "magic-island-domain",
  "magic-island-island",
+ "magic-island-pricing",
+ "magic-island-protocol",
  "magic-island-settings",
  "serde",
  "serde_json",

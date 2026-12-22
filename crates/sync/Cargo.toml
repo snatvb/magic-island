@@ -8,8 +8,8 @@ license.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 magic-island-domain.workspace = true
 magic-island-island.workspace = true
+magic-island-pricing.workspace = true
+magic-island-protocol.workspace = true
 magic-island-settings.workspace = true
 serde = { version = "=1.0.230", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "=1.0.154"
