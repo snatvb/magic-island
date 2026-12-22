@@ -10,6 +10,7 @@ pub enum LimitKind {
     SevenDayModel(String),
     Month,
     FiveHourModel(String),
+    MonthPool(String),
 }
 
 const PLAN_WINDOWS: [LimitKind; 3] = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month];
@@ -26,7 +27,7 @@ impl LimitKind {
         match self {
             LimitKind::FiveHour | LimitKind::FiveHourModel(_) => 5 * 60,
             LimitKind::SevenDay | LimitKind::SevenDayModel(_) => 7 * 24 * 60,
-            LimitKind::Month => 30 * 24 * 60,
+            LimitKind::Month | LimitKind::MonthPool(_) => 30 * 24 * 60,
         }
     }
 

@@ -43,6 +43,9 @@ fn model_window_kind(id: &str) -> Option<LimitKind> {
     if let Some(model) = named_model(id, "5h:") {
         return Some(LimitKind::FiveHourModel(model.to_string()));
     }
+    if let Some(pool) = named_model(id, "30d:") {
+        return Some(LimitKind::MonthPool(pool.to_string()));
+    }
     named_model(id, "7d:").map(|model| LimitKind::SevenDayModel(model.to_string()))
 }
 
@@ -66,8 +69,9 @@ fn panel_rank(kind: &LimitKind) -> (u8, String) {
         LimitKind::FiveHour => (0, String::new()),
         LimitKind::SevenDay => (1, String::new()),
         LimitKind::Month => (2, String::new()),
-        LimitKind::FiveHourModel(model) => (3, model.to_lowercase()),
-        LimitKind::SevenDayModel(model) => (4, model.to_lowercase()),
+        LimitKind::MonthPool(pool) => (3, pool.to_lowercase()),
+        LimitKind::FiveHourModel(model) => (4, model.to_lowercase()),
+        LimitKind::SevenDayModel(model) => (5, model.to_lowercase()),
     }
 }
 

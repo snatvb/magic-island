@@ -13,6 +13,7 @@ fn kind_name(kind: &LimitKind) -> String {
         LimitKind::FiveHourModel(model) => format!("five-hour:{model}"),
         LimitKind::SevenDayModel(model) => format!("seven-day:{model}"),
         LimitKind::Month => "month".to_string(),
+        LimitKind::MonthPool(pool) => format!("month:{pool}"),
     }
 }
 

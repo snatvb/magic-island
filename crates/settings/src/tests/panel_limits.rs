@@ -87,6 +87,7 @@ fn window_ids_name_the_window_and_a_model_in_lowercase() {
         LimitKind::Month,
         LimitKind::SevenDayModel("Fable".to_string()),
         LimitKind::FiveHourModel("Fable".to_string()),
+        LimitKind::MonthPool("Other".to_string()),
     ]
     .iter()
     .map(|kind| full_window_id(Provider::Claude, kind))
@@ -98,7 +99,8 @@ fn window_ids_name_the_window_and_a_model_in_lowercase() {
             "claude:7d",
             "claude:30d",
             "claude:7d:fable",
-            "claude:5h:fable"
+            "claude:5h:fable",
+            "claude:30d:other"
         ]
     );
 }

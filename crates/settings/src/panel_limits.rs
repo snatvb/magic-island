@@ -83,6 +83,7 @@ pub fn window_id(kind: &LimitKind) -> String {
         LimitKind::Month => "30d".to_string(),
         LimitKind::FiveHourModel(model) => format!("5h:{}", model.to_lowercase()),
         LimitKind::SevenDayModel(model) => format!("7d:{}", model.to_lowercase()),
+        LimitKind::MonthPool(pool) => format!("30d:{}", pool.to_lowercase()),
     }
 }
 

@@ -22,7 +22,7 @@ impl AlertWindow {
         match kind {
             LimitKind::FiveHour | LimitKind::FiveHourModel(_) => AlertWindow::FiveHour,
             LimitKind::SevenDay | LimitKind::SevenDayModel(_) => AlertWindow::Week,
-            LimitKind::Month => AlertWindow::Month,
+            LimitKind::Month | LimitKind::MonthPool(_) => AlertWindow::Month,
         }
     }
 
