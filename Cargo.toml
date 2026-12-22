@@ -29,6 +29,7 @@ magic-island-protocol = { path = "crates/protocol" }
 magic-island-settings = { path = "crates/settings" }
 magic-island-shared = { path = "crates/shared" }
 magic-island-store = { path = "crates/store" }
+magic-island-sync = { path = "crates/sync" }
 magic-island-tail = { path = "crates/tail" }
 magic-island-testkit = { path = "crates/testkit" }
 magic-island-ui-app = { path = "crates/ui-app" }
