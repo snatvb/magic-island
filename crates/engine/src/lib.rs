@@ -35,12 +35,15 @@ use backfill::BackfillMessage;
 mod event_loop;
 mod loop_time;
 mod memory;
+mod peers;
+pub use peers::PeerOutput;
 mod provisional;
 mod shown;
 use shown::shown_ledger;
 mod snapshot;
 pub use snapshot::PeerView;
 mod speed_tick;
+use speed_tick::shown_speed_interval;
 mod t3;
 mod watch;
 pub use event_loop::*;
@@ -86,6 +89,7 @@ pub struct DataSource<Tz: TimeZone> {
     backfill_join: Option<std::thread::JoinHandle<()>>,
     backfill_urgency: BackfillUrgency,
     backfill_urgent_seen: bool,
+    peer_output: Option<Box<dyn PeerOutput>>,
 }
 
 pub struct LedgerConfig {
@@ -120,6 +124,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             backfill_join: None,
             backfill_urgency: BackfillUrgency::default(),
             backfill_urgent_seen: false,
+            peer_output: None,
         }
     }
 

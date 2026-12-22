@@ -1,0 +1,136 @@
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use chrono::TimeZone;
+
+use magic_island_island::IslandSnapshot;
+use magic_island_protocol::{DataEvent, ViewSettings};
+
+use super::speed_tick::shown_speed_interval;
+use super::{DataSource, PeerView};
+
+pub trait PeerOutput: Send {
+    fn own_view(&mut self, view: ViewSettings);
+    fn state(&mut self, peer: &str, snapshot: IslandSnapshot);
+}
+
+impl<Tz: TimeZone> DataSource<Tz> {
+    pub fn with_peer_output(self, output: Box<dyn PeerOutput>) -> DataSource<Tz> {
+        DataSource {
+            peer_output: Some(output),
+            ..self
+        }
+    }
+
+    fn own_view(&self) -> ViewSettings {
+        ViewSettings::of(&self.speed, self.prices.price_settings())
+    }
+}
+
+struct Watcher {
+    view: PeerView,
+    sent: Option<IslandSnapshot>,
+    built: Instant,
+}
+
+impl Watcher {
+    fn until_speed_tick(&self, now: Instant) -> Option<Duration> {
+        let interval = shown_speed_interval(&self.view.switches, self.sent.as_ref()?)?;
+        Some(interval.saturating_sub(now.saturating_duration_since(self.built)))
+    }
+}
+
+pub(super) struct Peers {
+    output: Option<Box<dyn PeerOutput>>,
+    own_view: Option<ViewSettings>,
+    requests: BTreeMap<String, Option<Box<ViewSettings>>>,
+    watchers: BTreeMap<String, Watcher>,
+}
+
+impl Peers {
+    pub(super) fn new(output: Option<Box<dyn PeerOutput>>) -> Peers {
+        Peers {
+            output,
+            own_view: None,
+            requests: BTreeMap::new(),
+            watchers: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn remember(&mut self, event: &DataEvent) {
+        if self.output.is_none() {
+            return;
+        }
+        if let DataEvent::PeerView { peer, view } = event {
+            self.requests.insert(peer.clone(), view.clone());
+        }
+    }
+
+    pub(super) fn announce_own_view<Tz: TimeZone>(&mut self, source: &DataSource<Tz>) {
+        let Some(output) = self.output.as_mut() else {
+            return;
+        };
+        let view = source.own_view();
+        if self.own_view.as_ref() != Some(&view) {
+            self.own_view = Some(view.clone());
+            output.own_view(view);
+        }
+    }
+
+    pub(super) fn apply_requests<Tz: TimeZone>(&mut self, source: &DataSource<Tz>, now: Instant) {
+        for (peer, request) in std::mem::take(&mut self.requests) {
+            match request {
+                Some(settings) => {
+                    let watcher = Watcher {
+                        view: source.peer_view(&settings),
+                        sent: None,
+                        built: now,
+                    };
+                    self.watchers.insert(peer, watcher);
+                }
+                None => {
+                    self.watchers.remove(&peer);
+                }
+            }
+        }
+    }
+
+    pub(super) fn until_speed_tick(&self, now: Instant) -> Option<Duration> {
+        self.watchers
+            .values()
+            .filter_map(|watcher| watcher.until_speed_tick(now))
+            .min()
+    }
+
+    pub(super) fn refresh_all<Tz: TimeZone>(&mut self, source: &DataSource<Tz>, now: Instant) {
+        self.refresh(source, now, |_| true);
+    }
+
+    pub(super) fn refresh_ticking<Tz: TimeZone>(&mut self, source: &DataSource<Tz>, now: Instant) {
+        self.refresh(source, now, |watcher| {
+            watcher.until_speed_tick(now) == Some(Duration::ZERO)
+        });
+    }
+
+    fn refresh<Tz: TimeZone>(
+        &mut self,
+        source: &DataSource<Tz>,
+        now: Instant,
+        due: impl Fn(&Watcher) -> bool,
+    ) {
+        let Some(output) = self.output.as_mut() else {
+            return;
+        };
+        for (peer, watcher) in &mut self.watchers {
+            if !due(watcher) {
+                continue;
+            }
+            let snapshot = source.snapshot_for(&watcher.view);
+            watcher.built = now;
+            if watcher.sent.as_ref() != Some(&snapshot) {
+                output.state(peer, snapshot.clone());
+                watcher.sent = Some(snapshot);
+            }
+        }
+    }
+}

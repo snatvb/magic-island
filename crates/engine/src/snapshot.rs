@@ -15,7 +15,7 @@ use super::DataSource;
 use super::shown::{shown_ledger, shown_limits};
 
 pub struct PeerView {
-    switches: SpeedWindowSwitches,
+    pub(super) switches: SpeedWindowSwitches,
     prices: PriceTable,
 }
 
