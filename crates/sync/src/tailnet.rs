@@ -41,7 +41,7 @@ fn address_routed_to_tailscale() -> io::Result<IpAddr> {
     Ok(socket.local_addr()?.ip())
 }
 
-fn in_tailnet(address: IpAddr) -> Option<Ipv4Addr> {
+pub(crate) fn in_tailnet(address: IpAddr) -> Option<Ipv4Addr> {
     match address {
         IpAddr::V4(address) if address & TAILNET_MASK == TAILNET => Some(address),
         IpAddr::V4(_) | IpAddr::V6(_) => None,
