@@ -138,13 +138,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(mut guard) = latest_for_data.lock() {
             *guard = Some(snapshot);
         }
-        pending_for_data.store(true, Ordering::Relaxed);
+        if pending_for_data.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let weak = weak.clone();
-        let _ = slint::invoke_from_event_loop(move || {
+        let posted = slint::invoke_from_event_loop(move || {
             if let Some(window) = weak.upgrade() {
                 window.invoke_snapshot_arrived();
             }
         });
+        if posted.is_err() {
+            pending_for_data.store(false, Ordering::Release);
+        }
     });
     let sync_bridge = SyncBridge::from_settings(
         &loaded.settings.sync,
@@ -211,7 +216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let apply_usage = usage_handle.clone();
     let apply_alerts = settings.clone();
     island.on_snapshot_arrived(move || {
-        if !apply_pending.swap(false, Ordering::Relaxed) {
+        if !apply_pending.swap(false, Ordering::AcqRel) {
             return;
         }
         let Some(snapshot) = apply_latest.lock().ok().and_then(|guard| guard.clone()) else {
