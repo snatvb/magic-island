@@ -47,10 +47,36 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 - **Windows portable:** run `magic-island-X.Y.Z-win.exe` without installing. To start it with Windows, tick **Start with
   Windows** in the tray menu.
 
+## Several machines
+
+Magic Island can show the agents of your other machines next to the local ones. It is off by default and needs
+[Tailscale](https://tailscale.com) on both machines. Add a section to `settings.toml` on each of them and restart the app:
+
+```toml
+# on the Mac, which waits for the connection
+[sync]
+name = "mac"
+accept = ["work-pc"]
+```
+
+```toml
+# on the PC, which connects
+[sync]
+name = "work-pc"
+connect = ["mac"]
+```
+
+`connect` and `accept` hold the machines' Tailscale names. One connection serves both directions. The port is 47615; set
+`port` on both machines to change it. Each island counts the other machine's sessions with its own period, prices and
+model groups. Limits, Usage and Compare stay local.
+
 ## Privacy
 
 - Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
-  is sent anywhere.
+  is sent anywhere, unless you connect your own machines.
+- With `[sync]` the machines you list, and only they, get what the panel shows: names of sessions and subagent tasks,
+  models, tokens, cost, speed and times. Prompts, answers, code and accounts are not sent. The app listens and connects
+  only inside your Tailscale network, which encrypts the traffic.
 - Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads their
   tokens, credentials or cookies.
 - One exception you turn on yourself: a Cursor API key pasted in **Settings › Appearance**. It splits the Cursor limit
