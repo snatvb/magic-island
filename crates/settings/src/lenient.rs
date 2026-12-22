@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::{
     AgentSwitches, Choice, HiddenLimits, ISLAND_SPEED_DEFAULT, LimitAlerts, LimitColors,
-    ROW_SPEED_DEFAULT, SpeedWindow,
+    ROW_SPEED_DEFAULT, SpeedWindow, SyncSettings,
 };
 use magic_island_shared::color::Rgb;
 use serde::{Deserialize, Deserializer};
@@ -134,4 +134,11 @@ where
     D: Deserializer<'de>,
 {
     read_value(deserializer, LimitAlerts::read)
+}
+
+pub(super) fn lenient_sync<'de, D>(deserializer: D) -> Result<SyncSettings, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    read_value(deserializer, SyncSettings::read)
 }

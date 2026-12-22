@@ -14,6 +14,7 @@ mod migrate;
 mod panel_limits;
 mod rings;
 mod stored;
+mod sync;
 
 pub use agents::*;
 pub use choice::*;
@@ -23,6 +24,7 @@ use migrate::migrate;
 pub use panel_limits::*;
 pub use rings::*;
 pub use stored::*;
+pub use sync::*;
 
 pub const DEFAULT_SESSION_FILTERS: [&str; 1] = ["-t3code-claude-title-"];
 const RETIRED_SESSION_FILTERS: [&str; 2] = ["-t3code-claude-title-", "--t3-scratch-"];
@@ -243,12 +245,22 @@ pub struct Settings {
         deserialize_with = "lenient_limit_alerts"
     )]
     pub limit_alerts: LimitAlerts,
+    #[serde(
+        default,
+        skip_serializing_if = "is_default",
+        deserialize_with = "lenient_sync"
+    )]
+    pub sync: SyncSettings,
     #[serde(default, skip_serializing_if = "is_false")]
     pub cache_zero_migrated: bool,
 }
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn deserialize_session_filters<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>

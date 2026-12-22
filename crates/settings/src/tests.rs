@@ -11,6 +11,7 @@ mod reading;
 mod rings;
 mod shares;
 mod speed;
+mod sync;
 mod updates;
 
 use super::*;
