@@ -381,7 +381,7 @@ pub fn run_loop<Tz, M, S, U, C>(
                         on_snapshot(snapshot.clone());
                         last = snapshot;
                     }
-                    peers.refresh_all(&source, time.now());
+                    peers.refresh_all(&source, &last, time.now());
                 } else {
                     peers.refresh_ticking(&source, time.now());
                 }
@@ -488,7 +488,7 @@ pub fn run_loop<Tz, M, S, U, C>(
         }
         peers.announce_own_view(&source);
         peers.apply_requests(&source, time.now());
-        peers.refresh_all(&source, time.now());
+        peers.refresh_all(&source, &last, time.now());
         if disconnected {
             return;
         }
