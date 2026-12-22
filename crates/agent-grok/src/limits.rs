@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_domain::agent::{LimitsProbe, ProbeCommand};
 use magic_island_domain::limits::{LimitKind, LimitWindow, LimitsError};
 use serde_json::{Value, json};
@@ -21,6 +21,7 @@ const PLAN_USAGE_KIND: &str = "planUsage";
 const MANAGED_BY_TEAM_KIND: &str = "managedByTeam";
 const WEEKLY_PERIOD: &str = "weekly";
 const MONTHLY_PERIOD: &str = "monthly";
+const WEEKLY_RESET_WITH_CLOCK_SLACK: TimeDelta = TimeDelta::days(8);
 const NO_USAGE: &str = "no usage in the answer";
 const NO_USAGE_PERCENT: &str = "no usage percentage";
 const MANAGED_BY_TEAM: &str = "Limits are managed by your team.";
@@ -28,7 +29,7 @@ const NOT_SIGNED_IN: &str = "Not signed in. Run grok login.";
 const UPDATE_GROK: &str = "Update Grok Build: grok update --channel unified";
 const UNKNOWN_ERROR: &str = "unknown error";
 
-pub fn parse_grok_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
+pub fn parse_grok_usage(line: &str, now: DateTime<Utc>) -> Result<Vec<LimitWindow>, LimitsError> {
     let answer: Value = serde_json::from_str(line)
         .map_err(|err| LimitsError::new(format!("not valid json: {err}")))?;
     if let Some(error) = answer.get("error").filter(|error| !error.is_null()) {
@@ -38,7 +39,7 @@ pub fn parse_grok_usage(line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
         .get("result")
         .filter(|result| !result.is_null())
         .ok_or_else(|| LimitsError::new(NO_USAGE))?;
-    Ok(vec![plan_usage_window(usage)?])
+    Ok(vec![plan_usage_window(usage, now)?])
 }
 
 fn rpc_error(error: &Value) -> LimitsError {
@@ -54,13 +55,13 @@ fn rpc_error(error: &Value) -> LimitsError {
         .map_or_else(|| LimitsError::new(UNKNOWN_ERROR), LimitsError::reported)
 }
 
-fn plan_usage_window(usage: &Value) -> Result<LimitWindow, LimitsError> {
+fn plan_usage_window(usage: &Value, now: DateTime<Utc>) -> Result<LimitWindow, LimitsError> {
     let kind = usage
         .get("kind")
         .and_then(Value::as_str)
         .ok_or_else(|| LimitsError::new(NO_USAGE))?;
     match kind {
-        PLAN_USAGE_KIND => plan_window(usage),
+        PLAN_USAGE_KIND => plan_window(usage, now),
         MANAGED_BY_TEAM_KIND => Err(LimitsError::reported(MANAGED_BY_TEAM)),
         other => Err(LimitsError::reported(format!(
             "This login has no plan limits ({other})."
@@ -68,29 +69,38 @@ fn plan_usage_window(usage: &Value) -> Result<LimitWindow, LimitsError> {
     }
 }
 
-fn plan_window(usage: &Value) -> Result<LimitWindow, LimitsError> {
+fn plan_window(usage: &Value, now: DateTime<Utc>) -> Result<LimitWindow, LimitsError> {
     let used_percent = usage
         .get("usedPercent")
         .and_then(Value::as_f64)
         .ok_or_else(|| LimitsError::new(NO_USAGE_PERCENT))?;
-    let kind = period_limit(usage.get("period"))?;
+    let resets_at = reset_instant(usage.get("resetsAtMs"));
+    let kind = match usage.get("period") {
+        None | Some(Value::Null) => unnamed_period_limit(resets_at, now),
+        Some(period) => named_period_limit(period)?,
+    };
     Ok(LimitWindow {
         window_minutes: kind.minutes(),
         kind,
         used_percent: used_percent.clamp(0.0, 100.0),
-        resets_at: reset_instant(usage.get("resetsAtMs")),
+        resets_at,
     })
 }
 
-fn period_limit(period: Option<&Value>) -> Result<LimitKind, LimitsError> {
-    match period {
-        None | Some(Value::Null) => Ok(LimitKind::Month),
-        Some(Value::String(name)) => match name.as_str() {
-            WEEKLY_PERIOD => Ok(LimitKind::SevenDay),
-            MONTHLY_PERIOD => Ok(LimitKind::Month),
-            other => Err(unknown_period(other)),
-        },
-        Some(other) => Err(unknown_period(&other.to_string())),
+// Free plans name no period: one account resets weekly, another was seen resetting monthly.
+fn unnamed_period_limit(resets_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> LimitKind {
+    match resets_at {
+        Some(at) if at - now <= WEEKLY_RESET_WITH_CLOCK_SLACK => LimitKind::SevenDay,
+        _ => LimitKind::Month,
+    }
+}
+
+fn named_period_limit(period: &Value) -> Result<LimitKind, LimitsError> {
+    match period.as_str() {
+        Some(WEEKLY_PERIOD) => Ok(LimitKind::SevenDay),
+        Some(MONTHLY_PERIOD) => Ok(LimitKind::Month),
+        Some(other) => Err(unknown_period(other)),
+        None => Err(unknown_period(&period.to_string())),
     }
 }
 
@@ -170,7 +180,7 @@ impl LimitsProbe for GrokLimits {
     }
 
     fn parse(&self, line: &str) -> Result<Vec<LimitWindow>, LimitsError> {
-        parse_grok_usage(line)
+        parse_grok_usage(line, Utc::now())
     }
 }
 

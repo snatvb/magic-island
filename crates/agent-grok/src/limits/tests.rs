@@ -5,6 +5,11 @@ use super::program::locate_program;
 use super::*;
 
 const PERCENT_TOLERANCE: f64 = 1e-9;
+const NOW_MS: i64 = 1797956910000;
+
+fn now() -> DateTime<Utc> {
+    DateTime::from_timestamp_millis(NOW_MS).expect("a valid instant")
+}
 
 fn answer(body: &str) -> String {
     format!(r#"{{"jsonrpc":"2.0","id":2,{body}}}"#)
@@ -20,7 +25,7 @@ fn binary(dir: &str, name: &str) -> PathBuf {
 
 #[test]
 fn usage_answers_become_one_window() {
-    let rows: [(&str, LimitKind, u32, f64, Option<i64>); 11] = [
+    let rows: [(&str, LimitKind, u32, f64, Option<i64>); 14] = [
         (
             r#""result":{"kind":"planUsage","plan":"Premium","period":"weekly","usedPercent":71.09425785482124,"resetsAtMs":1796866885564,"onDemand":{"mode":"unlimited","usedCents":0},"partialFailure":null}"#,
             LimitKind::SevenDay,
@@ -41,6 +46,27 @@ fn usage_answers_become_one_window() {
             43200,
             0.0,
             None,
+        ),
+        (
+            r#""result":{"kind":"planUsage","plan":"Free","period":null,"usedPercent":0.0,"resetsAtMs":1798558470874,"onDemand":{"mode":"disabled"},"partialFailure":null}"#,
+            LimitKind::SevenDay,
+            10080,
+            0.0,
+            Some(1798558470874),
+        ),
+        (
+            r#""result":{"kind":"planUsage","period":null,"usedPercent":0.0,"resetsAtMs":1798648110000}"#,
+            LimitKind::SevenDay,
+            10080,
+            0.0,
+            Some(1798648110000),
+        ),
+        (
+            r#""result":{"kind":"planUsage","period":null,"usedPercent":0.0,"resetsAtMs":1798648110001}"#,
+            LimitKind::Month,
+            43200,
+            0.0,
+            Some(1798648110001),
         ),
         (
             r#""result":{"kind":"planUsage","usedPercent":0.0}"#,
@@ -101,7 +127,7 @@ fn usage_answers_become_one_window() {
     ];
     for (body, kind, window_minutes, used_percent, resets_at_ms) in rows {
         let line = answer(body);
-        let windows = parse_grok_usage(&line).unwrap_or_else(|err| panic!("{body}: {err}"));
+        let windows = parse_grok_usage(&line, now()).unwrap_or_else(|err| panic!("{body}: {err}"));
         let [window] = windows.as_slice() else {
             panic!("{body}: expected one window, got {windows:?}");
         };
@@ -171,7 +197,7 @@ fn unusable_answers_name_their_reason() {
         ),
     ];
     for (line, message) in rows {
-        let error = parse_grok_usage(&line).expect_err(&line);
+        let error = parse_grok_usage(&line, now()).expect_err(&line);
         assert_eq!(error.to_string(), message, "{line}");
     }
 }
