@@ -1,0 +1,141 @@
+use std::error::Error;
+use std::fmt;
+
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+
+use magic_island_protocol::ViewSettings;
+
+use crate::MachineState;
+use crate::view::ViewState;
+
+#[cfg(test)]
+mod tests;
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const MAX_LINE_BYTES: usize = 256 * 1024;
+
+const MAX_NAME_CHARS: usize = 64;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Message {
+    Hello(Hello),
+    View(Box<ViewSettings>),
+    State(Box<MachineState>),
+    Ping,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hello {
+    pub version: u32,
+    pub name: String,
+}
+
+#[derive(Debug)]
+pub enum MessageError {
+    TooLong,
+    Unreadable(serde_json::Error),
+}
+
+impl fmt::Display for MessageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MessageError::TooLong => write!(f, "message is longer than {MAX_LINE_BYTES} bytes"),
+            MessageError::Unreadable(error) => write!(
+                f,
+                "unreadable message: {:?} error at column {}",
+                error.classify(),
+                error.column()
+            ),
+        }
+    }
+}
+
+impl Error for MessageError {}
+
+impl Message {
+    pub fn to_line(&self) -> Result<String, MessageError> {
+        let mut line = match self {
+            Message::Hello(hello) => json_of(&Body::Hello(HelloState::of(hello))),
+            Message::View(view) => json_of(&Body::View(ViewState::of(view))),
+            Message::State(state) => json_of(&Body::State(state.as_ref())),
+            Message::Ping => Ok(String::new()),
+        }?;
+        check_length(&line)?;
+        line.push('\n');
+        Ok(line)
+    }
+
+    pub fn from_line(line: &str) -> Result<Message, MessageError> {
+        let content = without_line_break(line);
+        check_length(content)?;
+        if content.trim().is_empty() {
+            return Ok(Message::Ping);
+        }
+        let body: Body<Box<MachineState>> =
+            serde_json::from_str(content).map_err(MessageError::Unreadable)?;
+        Ok(match body {
+            Body::Hello(hello) => Message::Hello(hello.into_hello()),
+            Body::View(view) => Message::View(Box::new(view.into_view())),
+            Body::State(state) => Message::State(state),
+        })
+    }
+}
+
+fn json_of(body: &Body<&MachineState>) -> Result<String, MessageError> {
+    serde_json::to_string(body).map_err(MessageError::Unreadable)
+}
+
+fn without_line_break(line: &str) -> &str {
+    let line = line.strip_suffix('\n').unwrap_or(line);
+    line.strip_suffix('\r').unwrap_or(line)
+}
+
+fn check_length(content: &str) -> Result<(), MessageError> {
+    if content.len() > MAX_LINE_BYTES {
+        return Err(MessageError::TooLong);
+    }
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Body<State> {
+    Hello(HelloState),
+    View(ViewState),
+    State(State),
+}
+
+#[derive(Serialize, Deserialize)]
+struct HelloState {
+    version: u32,
+    #[serde(deserialize_with = "machine_name")]
+    name: String,
+}
+
+impl HelloState {
+    fn of(hello: &Hello) -> HelloState {
+        HelloState {
+            version: hello.version,
+            name: hello.name.clone(),
+        }
+    }
+
+    fn into_hello(self) -> Hello {
+        Hello {
+            version: self.version,
+            name: self.name,
+        }
+    }
+}
+
+fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let raw = String::deserialize(deserializer)?;
+    let name = raw.trim();
+    let fits = (1..=MAX_NAME_CHARS).contains(&name.chars().count());
+    let forbidden = |letter: char| letter.is_control() || letter == '/';
+    if !fits || name.contains(forbidden) {
+        return Err(D::Error::custom("not a machine name"));
+    }
+    Ok(name.to_string())
+}
