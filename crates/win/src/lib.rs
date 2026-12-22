@@ -23,7 +23,7 @@ pub use autostart::{
 pub use cursor::*;
 pub use fonts::font_families;
 pub use fullscreen::{WindowFacts, foreground_window_facts, is_fullscreen};
-pub use http::http_get;
+pub use http::{http_get, http_post};
 pub use input::{cursor_position, double_click_time, drag_modifier_pressed};
 pub use install::*;
 pub use monitor::{Monitor, monitor_at, monitor_bounds_at, monitors};
