@@ -28,6 +28,7 @@ fn each_provider_says_whether_it_has_sessions_and_limits() {
         (Provider::OpenCode, true, false),
         (Provider::Codex, true, true),
         (Provider::Antigravity, false, true),
+        (Provider::Grok, false, true),
     ];
     for (provider, sessions, limits) in rows {
         assert_eq!(

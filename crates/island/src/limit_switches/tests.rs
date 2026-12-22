@@ -99,6 +99,7 @@ fn every_agent_with_limits_has_a_row_that_follows_its_limits_switch() {
             (Provider::Claude, true, 0),
             (Provider::Codex, false, 0),
             (Provider::Antigravity, true, 0),
+            (Provider::Grok, true, 0),
         ]
     );
 }
