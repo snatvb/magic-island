@@ -8,6 +8,7 @@ use magic_island_domain::period::Period;
 use magic_island_island::{Collapsed, IslandSnapshot, SessionRow};
 
 use crate::merged;
+use crate::registry::key_of;
 
 #[cfg(test)]
 mod tests;
@@ -190,10 +191,6 @@ fn running_count(snapshot: &IslandSnapshot) -> usize {
         Collapsed::Running { count, .. } => count,
         Collapsed::Idle { .. } => 0,
     }
-}
-
-fn key_of(name: &str) -> String {
-    name.trim().to_lowercase()
 }
 
 fn gone(snapshot: IslandSnapshot, own_period: Period) -> IslandSnapshot {

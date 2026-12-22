@@ -1,5 +1,5 @@
 use std::fmt;
-use std::net::TcpStream;
+use std::net::{IpAddr, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,10 +49,10 @@ fn stay_linked(
             return Ok(linked.elapsed());
         }
     }
-    let link = dial(station, host)?;
+    let (link, address) = dial(station, host)?;
     let linked = Instant::now();
     let peer = greeted_last.insert(link.peer().to_string());
-    let member = registry.join(peer, OpenedBy::Us);
+    let member = registry.join(peer, address, OpenedBy::Us);
     drop(turn);
     match member {
         Some(member) => station.talk(link, &member),
@@ -61,11 +61,14 @@ fn stay_linked(
     Ok(linked.elapsed())
 }
 
-fn dial(station: &Station, host: &str) -> Result<Link, Failure> {
+fn dial(station: &Station, host: &str) -> Result<(Link, IpAddr), Failure> {
     let mut failure = Failure::NoAddress;
     for address in station.network.addresses_of(host, station.settings.port) {
         match TcpStream::connect_timeout(&address, station.timings.connect) {
-            Ok(stream) => return station.greet(stream).map_err(Failure::Link),
+            Ok(stream) => {
+                let link = station.greet(stream).map_err(Failure::Link)?;
+                return Ok((link, address.ip()));
+            }
             Err(error) => failure = Failure::Link(LinkEnd::from(error)),
         }
     }

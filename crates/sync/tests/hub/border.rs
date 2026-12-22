@@ -1,4 +1,5 @@
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
@@ -9,10 +10,10 @@ use super::support::*;
 
 const HELLO: &[u8] = b"{\"hello\":{\"version\":1,\"name\":\"stranger\"}}\n";
 
-fn bytes_before_the_end(mut stream: std::net::TcpStream) -> usize {
+fn bytes_before_the_end(mut stream: TcpStream) -> usize {
     let mut bytes = [0; 64];
     stream.read(&mut bytes).unwrap_or_else(|error| {
-        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+        assert_eq!(error.kind(), ErrorKind::ConnectionReset);
         0
     })
 }
@@ -50,6 +51,67 @@ fn a_connection_beyond_sixteen_is_closed_until_one_ends() {
     eventually("a free place", || {
         bytes_before_the_end(island.connection()) > 0
     });
+}
+
+fn assert_no_byte_yet(stream: &mut TcpStream) {
+    stream.set_nonblocking(true).unwrap();
+    let read = stream.read(&mut [0; 1]);
+    assert_eq!(read.unwrap_err().kind(), ErrorKind::WouldBlock);
+    stream.set_nonblocking(false).unwrap();
+}
+
+#[test]
+fn a_slow_check_delays_only_its_own_connection() {
+    let mut setup = Setup::new("mac").listens();
+    setup.network.slow_checks = 1;
+    let island = setup.start();
+    let mut slow = island.connection();
+    eventually("a check", || island.network.checks.load(SeqCst) == 1);
+
+    Peer::greet(island.connection(), "pc").send_view(Period::Days7);
+    island.events.wait_for(&view("pc", Period::Days7));
+
+    assert_no_byte_yet(&mut slow);
+    island.network.slow_checks_end.store(true, SeqCst);
+    Peer::greet(slow, "tv");
+}
+
+#[test]
+fn a_connection_that_waits_for_its_check_holds_a_place() {
+    let mut setup = Setup::new("mac").listens();
+    setup.network.slow_checks = 16;
+    let island = setup.start();
+    let mut waiting: Vec<_> = (0..16).map(|_| island.connection()).collect();
+    eventually("checks", || island.network.checks.load(SeqCst) == 16);
+
+    assert_eq!(bytes_before_the_end(island.connection()), 0);
+
+    assert_eq!(island.network.checks.load(SeqCst), 16);
+    for stream in &mut waiting {
+        assert_no_byte_yet(stream);
+    }
+}
+
+#[test]
+fn the_listener_logs_once_why_a_machine_does_not_fit() {
+    let log = LogFile::open();
+    let island = Setup::new("twin").listens().start();
+    let cases = [
+        (77, "pc", "other protocol version: 77"),
+        (1, "Twin", "both machines have the same name"),
+    ];
+    for (version, name, reason) in cases {
+        let line = format!("sync: 127.0.0.1 cannot connect: {reason}");
+        for _ in 0..2 {
+            let mut stream = island.connection();
+            let hello = format!("{{\"hello\":{{\"version\":{version},\"name\":\"{name}\"}}}}\n");
+            stream.write_all(hello.as_bytes()).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+            eventually("the log line", || log.lines_with(&line) > 0);
+        }
+        assert_stays(|| log.lines_with(&line));
+        assert_eq!(log.lines_with(&line), 1);
+    }
 }
 
 #[test]

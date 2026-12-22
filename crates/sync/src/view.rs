@@ -71,20 +71,20 @@ impl ViewState {
     }
 }
 
-mod choice_word {
+pub(crate) mod choice_word {
     use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serializer};
 
     use magic_island_settings::Choice;
 
-    pub(super) fn serialize<C: Choice, S: Serializer>(
+    pub(crate) fn serialize<C: Choice, S: Serializer>(
         choice: &C,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(choice.word())
     }
 
-    pub(super) fn deserialize<'de, C: Choice, D: Deserializer<'de>>(
+    pub(crate) fn deserialize<'de, C: Choice, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<C, D::Error> {
         let word = String::deserialize(deserializer)?;

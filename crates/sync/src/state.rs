@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, LimitShare, SessionRow, Share};
-use magic_island_settings::Choice;
+
+use crate::view::choice_word;
 
 #[cfg(test)]
 mod tests;
@@ -20,7 +21,8 @@ pub struct MachineState {
     live_speed: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     combined_speed: Option<f64>,
-    period: PeriodWord,
+    #[serde(with = "choice_word")]
+    period: Period,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rows: Vec<RowState>,
     today_usd: f64,
@@ -53,7 +55,7 @@ impl MachineState {
             collapsed: CollapsedState::of(&snapshot.collapsed),
             live_speed: snapshot.live_tokens_per_second,
             combined_speed: snapshot.combined,
-            period: PeriodWord(snapshot.period),
+            period: snapshot.period,
             rows: snapshot.rows.iter().map(RowState::of).collect(),
             today_usd: snapshot.today_usd,
             week_usd: snapshot.week_usd,
@@ -75,7 +77,7 @@ impl MachineState {
             collapsed: self.collapsed.into_collapsed(),
             live_tokens_per_second: self.live_speed,
             combined: self.combined_speed,
-            period: self.period.0,
+            period: self.period,
             rows: known_rows(self.rows),
             limit_groups: Vec::new(),
             rings: LimitRings::default(),
@@ -252,26 +254,6 @@ fn shares(states: Vec<ShareState>) -> Vec<Share> {
             })
         })
         .collect()
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(into = "&'static str", try_from = "String")]
-struct PeriodWord(Period);
-
-impl From<PeriodWord> for &'static str {
-    fn from(period: PeriodWord) -> &'static str {
-        period.0.word()
-    }
-}
-
-impl TryFrom<String> for PeriodWord {
-    type Error = String;
-
-    fn try_from(word: String) -> Result<PeriodWord, String> {
-        Period::of_word(&word)
-            .map(PeriodWord)
-            .ok_or_else(|| format!("unknown period {word:?}"))
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
