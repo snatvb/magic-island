@@ -2408,7 +2408,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2432,7 +2432,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-antigravity"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2442,7 +2442,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-claude"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2454,7 +2454,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-codex"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2466,7 +2466,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-agent-opencode"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2480,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-domain"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-pricing",
@@ -2491,7 +2491,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-engine"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-agent-antigravity",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-island"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2526,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-ledger"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2537,7 +2537,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-limit-fetch"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-agent-claude",
@@ -2549,14 +2549,14 @@ dependencies = [
 
 [[package]]
 name = "magic-island-log"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "magic-island-mac"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -2571,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-marketing"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-agent-claude",
@@ -2591,11 +2591,11 @@ dependencies = [
 
 [[package]]
 name = "magic-island-motion"
-version = "0.12.2"
+version = "0.12.3"
 
 [[package]]
 name = "magic-island-platform"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "magic-island-mac",
  "magic-island-win",
@@ -2603,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-pricing"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -2611,7 +2611,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-protocol"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2621,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-settings"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "magic-island-domain",
  "magic-island-pricing",
@@ -2633,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-shared"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "serde",
  "toml",
@@ -2641,7 +2641,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-store"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2655,18 +2655,18 @@ dependencies = [
 
 [[package]]
 name = "magic-island-tail"
-version = "0.12.2"
+version = "0.12.3"
 
 [[package]]
 name = "magic-island-testkit"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "magic-island-ui-app"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-agent-opencode",
@@ -2687,7 +2687,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-ui-island"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2706,7 +2706,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-ui-kit"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-update"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "minisign-verify",
  "serde",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "magic-island-win"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "magic-island-shared",
  "magic-island-update",
