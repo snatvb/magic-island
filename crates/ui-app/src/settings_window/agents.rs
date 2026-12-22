@@ -5,32 +5,26 @@ use std::sync::mpsc::Sender;
 use magic_island_domain::session::Provider;
 use magic_island_protocol::DataEvent;
 use magic_island_settings::AgentSwitches;
-use slint::{ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 
 use super::{SettingsPanel, state};
-use crate::{AgentSwitchView, AppWindow};
+use crate::{AppWindow, SessionSwitchView};
 
 #[derive(Default)]
 pub struct AgentCard {
-    views: Rc<VecModel<AgentSwitchView>>,
+    session_views: Rc<VecModel<SessionSwitchView>>,
     wake: RefCell<Option<Sender<()>>>,
 }
 
-fn switch_view(provider: Provider, switches: &AgentSwitches) -> AgentSwitchView {
-    AgentSwitchView {
-        provider: provider.key().into(),
-        name: provider.name().into(),
-        has_sessions: provider.has_sessions(),
-        has_limits: provider.has_limits(),
-        sessions_on: switches.sessions_shown(provider),
-        limits_on: switches.limits_shown(provider),
-    }
-}
-
-fn views_of(switches: &AgentSwitches) -> Vec<AgentSwitchView> {
+fn session_views(switches: &AgentSwitches) -> Vec<SessionSwitchView> {
     Provider::ALL
         .into_iter()
-        .map(|provider| switch_view(provider, switches))
+        .filter(|provider| provider.has_sessions())
+        .map(|provider| SessionSwitchView {
+            provider: provider.key().into(),
+            name: provider.name().into(),
+            on: switches.sessions_shown(provider),
+        })
         .collect()
 }
 
@@ -47,9 +41,9 @@ impl SettingsPanel {
 
     pub(super) fn bind_agents(self: &Rc<Self>, window: &AppWindow) {
         self.agents
-            .views
-            .set_vec(views_of(&self.settings.borrow().agents));
-        state(window).set_agent_switch_rows(ModelRc::from(self.agents.views.clone()));
+            .session_views
+            .set_vec(session_views(&self.settings.borrow().agents));
+        state(window).set_session_switch_rows(ModelRc::from(self.agents.session_views.clone()));
         let for_sessions = Rc::clone(self);
         state(window).on_agent_sessions_toggled(move |key| {
             for_sessions.toggle_agent_sessions(&key);
@@ -91,7 +85,17 @@ impl SettingsPanel {
         }
         self.speed.set_agents(agents.clone());
         let _ = self.data_events.send(DataEvent::ViewChanged);
-        self.agents.views.set_vec(views_of(&agents));
+        self.show_session_switches(&agents);
+        self.refresh_limit_switches();
+    }
+
+    fn show_session_switches(&self, agents: &AgentSwitches) {
+        let shown = &self.agents.session_views;
+        for (index, view) in session_views(agents).into_iter().enumerate() {
+            if shown.row_data(index).as_ref() != Some(&view) {
+                shown.set_row_data(index, view);
+            }
+        }
     }
 
     fn request_limits_refresh(&self) {

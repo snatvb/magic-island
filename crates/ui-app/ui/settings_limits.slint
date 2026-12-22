@@ -32,7 +32,7 @@ component LimitSwitchRow inherits HorizontalLayout {
     }
     Rectangle {
         horizontal-stretch: 1;
-        opacity: root.entry.shown ? 1 : 0.4;
+        opacity: root.entry.on ? 1 : 0.4;
         HorizontalLayout {
             spacing: 6px;
             alignment: start;
@@ -40,23 +40,29 @@ component LimitSwitchRow inherits HorizontalLayout {
                 alignment: center;
                 LimitChip {
                     chip: chip;
-                    enabled: root.entry.shown;
+                    enabled: root.entry.on;
                 }
+            }
+            if root.entry.on && root.entry.chips.length == 0 : Text {
+                text: "Not reported yet";
+                color: Theme.secondary;
+                font-size: 13px;
+                vertical-alignment: center;
             }
         }
     }
     VerticalLayout {
         alignment: center;
         IosSwitch {
-            checked: root.entry.shown;
+            checked: root.entry.on;
             toggled => {
-                SettingsState.limit-agent-toggled(root.entry.provider);
+                SettingsState.agent-limits-toggled(root.entry.provider);
             }
         }
     }
 }
 
-export component LimitsInPanelCard inherits Rectangle {
+export component LimitSwitchesCard inherits Rectangle {
     background: Theme.card;
     border-radius: 10px;
     clip: true;
@@ -75,12 +81,6 @@ export component LimitsInPanelCard inherits Rectangle {
             LimitSwitchRow {
                 entry: row;
             }
-        }
-        if SettingsState.limit-switch-rows.length == 0 : Text {
-            text: "Limits appear here once an agent reports them.";
-            color: Theme.secondary;
-            font-size: 13px;
-            wrap: word-wrap;
         }
     }
 }

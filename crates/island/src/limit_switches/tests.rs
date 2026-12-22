@@ -20,22 +20,28 @@ fn group(provider: Provider, kinds: Vec<LimitKind>) -> LimitGroup {
     LimitGroup::new(provider, kinds.into_iter().map(bar).collect())
 }
 
-fn hidden(agents: &[&str], windows: &[&str]) -> HiddenLimits {
-    HiddenLimits {
-        hidden_agents: agents.iter().map(|agent| agent.to_string()).collect(),
-        hidden_windows: windows.iter().map(|window| window.to_string()).collect(),
+fn hiding(agents: &[&str], windows: &[&str]) -> Settings {
+    Settings {
+        panel_limits: HiddenLimits {
+            hidden_agents: agents.iter().map(|agent| agent.to_string()).collect(),
+            hidden_windows: windows.iter().map(|window| window.to_string()).collect(),
+        },
+        ..Settings::default()
     }
 }
 
-fn chip_ids(row: &LimitSwitchRow) -> Vec<&str> {
-    row.windows
-        .iter()
-        .map(|window| window.id.as_str())
-        .collect()
+fn row_of(rows: &[LimitSwitchRow], provider: Provider) -> &LimitSwitchRow {
+    rows.iter()
+        .find(|row| row.provider == provider)
+        .expect("a row for the agent")
+}
+
+fn shown(row: &LimitSwitchRow) -> Vec<bool> {
+    row.windows.iter().map(|window| window.shown).collect()
 }
 
 #[test]
-fn settings_rows_follow_the_agent_order_and_the_panel_bar_order() {
+fn chips_follow_the_panel_bar_order_with_stored_windows_last() {
     let groups = vec![
         group(
             Provider::Codex,
@@ -50,11 +56,20 @@ fn settings_rows_follow_the_agent_order_and_the_panel_bar_order() {
             ],
         ),
     ];
-    let rows = limit_switch_rows(&groups, &hidden(&[], &["claude:7d:alpha", "claude:30d"]));
-    let providers: Vec<Provider> = rows.iter().map(|row| row.provider).collect();
-    assert_eq!(providers, [Provider::Claude, Provider::Codex]);
+    let settings = hiding(
+        &["gemini"],
+        &[
+            "claude:7d:alpha",
+            "claude:30d",
+            "claude:7d:fable",
+            "gemini:5h",
+            "claude:1d",
+        ],
+    );
+    let rows = limit_switch_rows(&groups, &settings, &[]);
+    let claude = row_of(&rows, Provider::Claude);
     assert_eq!(
-        chip_ids(&rows[0]),
+        claude.window_ids(),
         [
             "claude:5h",
             "claude:7d:opus",
@@ -63,82 +78,106 @@ fn settings_rows_follow_the_agent_order_and_the_panel_bar_order() {
             "claude:7d:alpha"
         ]
     );
-    assert_eq!(chip_ids(&rows[1]), ["codex:5h", "codex:7d"]);
-    assert!(rows.iter().all(|row| row.shown));
-}
-
-#[test]
-fn settings_rows_keep_a_hidden_agent_without_limits_and_its_hidden_windows() {
-    let groups = vec![group(Provider::Claude, vec![LimitKind::FiveHour])];
-    let limits = hidden(
-        &["codex", "gemini"],
-        &["codex:7d", "claude:7d:fable", "gemini:5h", "claude:1d"],
+    assert_eq!(shown(claude), [true, true, false, false, false]);
+    assert_eq!(
+        row_of(&rows, Provider::Codex).window_ids(),
+        ["codex:5h", "codex:7d"]
     );
-    let rows = limit_switch_rows(&groups, &limits);
-    let providers: Vec<Provider> = rows.iter().map(|row| row.provider).collect();
-    assert_eq!(providers, [Provider::Claude, Provider::Codex]);
-    assert_eq!(chip_ids(&rows[0]), ["claude:5h", "claude:7d:fable"]);
-    let shown: Vec<bool> = rows[0].windows.iter().map(|window| window.shown).collect();
-    assert_eq!(shown, [true, false]);
-    assert!(rows[0].shown);
-    assert!(!rows[1].shown);
-    assert_eq!(chip_ids(&rows[1]), ["codex:7d"]);
-    assert!(!rows[1].windows[0].shown);
 }
 
 #[test]
-fn no_groups_and_nothing_hidden_give_no_rows() {
-    assert!(limit_switch_rows(&[], &HiddenLimits::default()).is_empty());
+fn every_agent_with_limits_has_a_row_that_follows_its_limits_switch() {
+    let mut settings = Settings::default();
+    settings.agents.toggle_limits("codex");
+    let rows: Vec<(Provider, bool, usize)> = limit_switch_rows(&[], &settings, &[])
+        .iter()
+        .map(|row| (row.provider, row.on, row.windows.len()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (Provider::Claude, true, 0),
+            (Provider::Codex, false, 0),
+            (Provider::Antigravity, true, 0),
+        ]
+    );
 }
 
 #[test]
-fn a_hidden_thirty_day_window_of_an_agent_without_limits_keeps_its_chip() {
-    let rows = limit_switch_rows(&[], &hidden(&[], &["codex:30d"]));
-    assert_eq!(rows.len(), 1);
-    assert_eq!(chip_ids(&rows[0]), ["codex:30d"]);
-    assert!(rows[0].shown);
+fn an_agent_hidden_from_the_panel_has_its_limits_on_and_every_chip_off() {
+    let groups = vec![group(
+        Provider::Codex,
+        vec![LimitKind::FiveHour, LimitKind::SevenDay],
+    )];
+    let rows = limit_switch_rows(&groups, &hiding(&["codex"], &["codex:5h"]), &[]);
+    let codex = row_of(&rows, Provider::Codex);
+    assert!(codex.on);
+    assert_eq!(shown(codex), [false, false]);
 }
 
 #[test]
 fn stored_windows_of_an_agent_without_limits_follow_the_panel_order() {
-    let rows = limit_switch_rows(&[], &hidden(&[], &["codex:30d", "codex:5h", "codex:7d"]));
-    assert_eq!(chip_ids(&rows[0]), ["codex:5h", "codex:7d", "codex:30d"]);
-}
-
-#[test]
-fn a_hidden_agent_without_limits_or_hidden_windows_still_gets_a_row() {
-    let rows = limit_switch_rows(&[], &hidden(&["codex"], &[]));
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].provider, Provider::Codex);
-    assert!(!rows[0].shown);
-    assert!(rows[0].windows.is_empty());
-}
-
-#[test]
-fn a_stored_five_hour_model_window_keeps_its_chip_before_its_week() {
-    let rows = limit_switch_rows(&[], &hidden(&[], &["claude:7d:fable", "claude:5h:fable"]));
-    assert_eq!(chip_ids(&rows[0]), ["claude:5h:fable", "claude:7d:fable"]);
+    let settings = hiding(
+        &[],
+        &[
+            "codex:7d:fable",
+            "codex:30d",
+            "codex:5h:fable",
+            "codex:5h",
+            "codex:7d",
+        ],
+    );
+    let rows = limit_switch_rows(&[], &settings, &[]);
+    let codex = row_of(&rows, Provider::Codex);
     assert_eq!(
-        rows[0].windows[0].kind,
+        codex.window_ids(),
+        [
+            "codex:5h",
+            "codex:7d",
+            "codex:30d",
+            "codex:5h:fable",
+            "codex:7d:fable"
+        ]
+    );
+    assert_eq!(
+        codex.windows[3].kind,
         LimitKind::FiveHourModel("fable".to_string())
     );
 }
 
 #[test]
-fn a_group_of_model_windows_only_gets_no_row_unless_it_is_named_in_the_hidden_sets() {
+fn a_group_of_model_windows_only_gets_no_chips() {
     let groups = vec![group(Provider::Claude, vec![fable()])];
-    assert!(limit_switch_rows(&groups, &HiddenLimits::default()).is_empty());
-    let named = limit_switch_rows(&groups, &hidden(&["claude"], &[]));
-    assert_eq!(named.len(), 1);
-    assert!(named[0].windows.is_empty());
+    let rows = limit_switch_rows(&groups, &Settings::default(), &[]);
+    assert!(row_of(&rows, Provider::Claude).windows.is_empty());
 }
 
 #[test]
-fn a_group_with_a_problem_gets_a_row_even_without_plan_bars() {
+fn an_agent_keeps_its_last_chips_until_it_reports_other_windows() {
+    let first = vec![group(
+        Provider::Codex,
+        vec![LimitKind::FiveHour, LimitKind::SevenDay],
+    )];
     let mut failing = LimitGroup::new(Provider::Codex, Vec::new());
     failing.problem = Some("codex gave no usage answer in time".to_string());
-    let rows = limit_switch_rows(&[failing], &HiddenLimits::default());
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].provider, Provider::Codex);
-    assert!(rows[0].windows.is_empty());
+    let mut settings = Settings::default();
+    let mut rows = limit_switch_rows(&first, &settings, &[]);
+    settings.agents.toggle_limits("codex");
+    let steps = [
+        ("switched off", Vec::new(), vec!["codex:5h", "codex:7d"]),
+        ("failing", vec![failing], vec!["codex:5h", "codex:7d"]),
+        (
+            "another plan",
+            vec![group(Provider::Codex, vec![LimitKind::Month])],
+            vec!["codex:30d"],
+        ),
+    ];
+    for (step, groups, expected) in steps {
+        rows = limit_switch_rows(&groups, &settings, &rows);
+        assert_eq!(
+            row_of(&rows, Provider::Codex).window_ids(),
+            expected,
+            "{step}"
+        );
+    }
 }

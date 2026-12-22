@@ -16,17 +16,14 @@ export struct LimitChipView {
 export struct LimitSwitchRowView {
     provider: string,
     name: string,
-    shown: bool,
+    on: bool,
     chips: [LimitChipView],
 }
 
-export struct AgentSwitchView {
+export struct SessionSwitchView {
     provider: string,
     name: string,
-    has-sessions: bool,
-    has-limits: bool,
-    sessions-on: bool,
-    limits-on: bool,
+    on: bool,
 }
 
 export struct AlertRowView {
@@ -38,11 +35,10 @@ export struct AlertRowView {
 }
 
 export global SettingsState {
-    in property <[AgentSwitchView]> agent-switch-rows;
+    in property <[SessionSwitchView]> session-switch-rows;
     callback agent-sessions-toggled(string);
-    callback agent-limits-toggled(string);
     in property <[LimitSwitchRowView]> limit-switch-rows;
-    callback limit-agent-toggled(string);
+    callback agent-limits-toggled(string);
     callback limit-window-toggled(string);
     in property <[AlertRowView]> limit-alert-rows;
     callback alert-input-opened(int);

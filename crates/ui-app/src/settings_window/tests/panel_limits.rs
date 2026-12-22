@@ -96,7 +96,7 @@ fn chips(rig: &Rig) -> Vec<(String, Vec<(String, bool)>)> {
         .iter()
         .map(|row| {
             (
-                format!("{} {}", row.name, row.shown),
+                format!("{} {}", row.name, row.on),
                 row.chips
                     .iter()
                     .map(|chip| (chip.label.to_string(), chip.shown))
@@ -150,6 +150,7 @@ fn the_card_lists_each_agent_with_its_windows_as_chips() {
                 &[("5h", true), ("7d", true), ("Fable 7d", true)]
             ),
             chip_row("Codex true", &[("5h", true), ("7d", true)]),
+            chip_row("Antigravity true", &[]),
         ]
     );
 }
@@ -176,26 +177,42 @@ fn a_chip_click_hides_its_bar_in_the_open_panel_and_saves_only_its_table() {
 }
 
 #[test]
-fn the_agent_switch_hides_its_group_and_turning_it_back_on_clears_the_table() {
+fn the_limits_switch_turns_the_agent_limits_off_and_keeps_its_chips() {
     let rig = rig(
         "limit-agent-switch",
         Some("zebra = 1\n"),
         claude_and_codex(),
     );
-    state(&rig.window).invoke_limit_agent_toggled("codex".into());
+    state(&rig.window).invoke_agent_limits_toggled("codex".into());
+    assert!(!rig.panel.speed.limits_shown(Provider::Codex));
+    let claude_alone = vec![claude_and_codex().remove(0)];
+    *rig.latest.lock().unwrap() = Some(snapshot_of(claude_alone.clone()));
+    rig.panel.limits_arrived(&claude_alone);
+    assert_eq!(
+        chips(&rig)[1],
+        chip_row("Codex false", &[("5h", true), ("7d", true)])
+    );
+    assert_eq!(stored(&rig.path), HiddenLimits::default());
+    state(&rig.window).invoke_agent_limits_toggled("codex".into());
+    assert!(rig.panel.speed.limits_shown(Provider::Codex));
+    assert_eq!(chips(&rig)[1].0, "Codex true");
+}
+
+#[test]
+fn turning_off_the_last_chip_takes_the_agent_out_of_the_panel_with_its_limits_still_on() {
+    let rig = rig("limit-last-chip", Some("zebra = 1\n"), claude_and_codex());
+    state(&rig.window).invoke_limit_window_toggled("codex:5h".into());
+    state(&rig.window).invoke_limit_window_toggled("codex:7d".into());
     assert_eq!(
         panel_bars(&rig.island),
         [("Claude".to_string(), owned(&["5h", "7d", "Fable 7d"]))]
     );
-    assert_eq!(chips(&rig)[1].0, "Codex false");
     assert_eq!(
-        stored(&rig.path).hidden_agents,
-        ["codex".to_string()].into()
+        chips(&rig)[1],
+        chip_row("Codex true", &[("5h", false), ("7d", false)])
     );
-    state(&rig.window).invoke_limit_agent_toggled("codex".into());
-    assert_eq!(chips(&rig)[1].0, "Codex true");
-    let text = std::fs::read_to_string(&rig.path).unwrap();
-    assert!(!text.contains("panel_limits"), "{text}");
+    assert!(rig.panel.speed.limits_shown(Provider::Codex));
+    assert!(stored(&rig.path).hidden_agents.contains("codex"));
 }
 
 #[test]
@@ -212,40 +229,51 @@ fn a_missing_settings_file_is_created_with_the_hidden_window() {
 fn a_broken_file_says_the_panel_limits_were_not_saved_but_the_panel_follows() {
     let half_typed = "session_filters = []\n[prices.other\n";
     let rig = rig("limit-broken-file", Some(half_typed), claude_and_codex());
-    state(&rig.window).invoke_limit_agent_toggled("claude".into());
+    state(&rig.window).invoke_limit_window_toggled("claude:5h".into());
     let status = state(&rig.window).get_status().to_string();
     assert!(status.starts_with("Not saved:"), "{status}");
     assert!(status.contains("panel limits"), "{status}");
     assert!(!state(&rig.window).get_status_ok());
     assert_eq!(std::fs::read_to_string(&rig.path).unwrap(), half_typed);
     assert_eq!(
-        panel_bars(&rig.island),
-        [("Codex".to_string(), owned(&["5h", "7d"]))]
+        panel_bars(&rig.island)[0],
+        ("Claude".to_string(), owned(&["7d", "Fable 7d"]))
     );
 }
 
 #[test]
 fn the_card_follows_limits_that_arrive_while_it_is_open() {
     let rig = rig("limit-arrive", Some("zebra = 1\n"), Vec::new());
-    assert!(chips(&rig).is_empty());
+    assert!(chips(&rig).iter().all(|(_, windows)| windows.is_empty()));
     let groups = claude_and_codex();
     *rig.latest.lock().unwrap() = Some(snapshot_of(groups.clone()));
     rig.panel.limits_arrived(&groups);
-    assert_eq!(chips(&rig).len(), 2);
+    assert_eq!(
+        chips(&rig)[1],
+        chip_row("Codex true", &[("5h", true), ("7d", true)])
+    );
 }
 
 #[test]
-fn a_hidden_agent_without_limits_now_keeps_its_row_to_be_turned_back_on() {
-    let file = "[panel_limits]\nhidden_agents = [\"codex\"]\nhidden_windows = [\"codex:7d\"]\n";
-    let rig = rig("limit-hidden-absent", Some(file), Vec::new());
-    assert_eq!(chips(&rig), [chip_row("Codex false", &[("7d", false)])]);
+fn an_agent_hidden_by_an_older_version_comes_back_with_one_chip() {
+    let file = "[panel_limits]\nhidden_agents = [\"codex\"]\n";
+    let rig = rig("limit-hidden-before", Some(file), claude_and_codex());
+    assert_eq!(
+        chips(&rig)[1],
+        chip_row("Codex true", &[("5h", false), ("7d", false)])
+    );
+    state(&rig.window).invoke_limit_window_toggled("codex:7d".into());
+    assert_eq!(
+        panel_bars(&rig.island)[1],
+        ("Codex".to_string(), owned(&["7d"]))
+    );
 }
 
 #[test]
 fn hiding_every_agent_empties_the_limits_block_without_calling_limits_unavailable() {
-    let rig = rig("limit-all-hidden", Some("zebra = 1\n"), claude_and_codex());
-    state(&rig.window).invoke_limit_agent_toggled("claude".into());
-    state(&rig.window).invoke_limit_agent_toggled("codex".into());
+    let rig = rig("limit-all-hidden", Some("zebra = 1\n"), claude_only());
+    state(&rig.window).invoke_limit_window_toggled("claude:5h".into());
+    state(&rig.window).invoke_limit_window_toggled("claude:7d".into());
     assert!(panel_bars(&rig.island).is_empty());
     assert!(rig.island.get_limits_reported());
 }
@@ -337,13 +365,12 @@ fn first_chip_point(pixels: &[slint::Rgb8Pixel]) -> (f32, f32) {
     (chips.left as f32 + 5.0, chips.centre().1)
 }
 
-fn switch_blob(pixels: &[slint::Rgb8Pixel]) -> Blob {
+fn first_limits_switch(pixels: &[slint::Rgb8Pixel]) -> Blob {
     let width = PAGE.0 as usize;
-    let seed = pixels
-        .iter()
-        .enumerate()
-        .rposition(|(index, pixel)| is_green(pixel) && index % width >= SWITCH_LEFT_EDGE)
-        .expect("no green switch found");
+    let chip_row = first_chip_point(pixels).1 as usize * width;
+    let seed = (chip_row + SWITCH_LEFT_EDGE..chip_row + width)
+        .find(|index| is_green(&pixels[*index]))
+        .expect("no green switch in the row of the first chip");
     blob_at(pixels, seed)
 }
 
@@ -382,11 +409,11 @@ fn a_click_on_a_chip_hides_that_window() {
 }
 
 #[test]
-fn a_click_on_the_agent_switch_hides_the_agent() {
+fn a_click_on_the_limits_switch_turns_the_agent_limits_off() {
     let rig = rig("limit-click-switch", Some("zebra = 1\n"), claude_only());
-    let (x, y) = switch_blob(&page_pixels()).centre();
+    let (x, y) = first_limits_switch(&page_pixels()).centre();
     click(&rig.window, x, y);
-    assert!(panel_bars(&rig.island).is_empty());
+    assert!(!rig.panel.speed.limits_shown(Provider::Claude));
     assert_eq!(chips(&rig)[0].0, "Claude false");
 }
 
@@ -395,29 +422,23 @@ fn a_click_on_a_dimmed_chip_changes_nothing() {
     let rig = rig("limit-click-dimmed", Some("zebra = 1\n"), claude_only());
     let pixels = page_pixels();
     let chip = first_chip_point(&pixels);
-    let (x, y) = switch_blob(&pixels).centre();
+    let (x, y) = first_limits_switch(&pixels).centre();
     click(&rig.window, x, y);
     magic_island_ui_kit::test_platform::finish_animations();
     let _ = page_pixels();
     click(&rig.window, chip.0, chip.1);
+    assert_eq!(stored(&rig.path), HiddenLimits::default());
     assert_eq!(
-        stored(&rig.path),
-        HiddenLimits {
-            hidden_agents: ["claude".to_string()].into(),
-            hidden_windows: Default::default(),
-        }
-    );
-    assert_eq!(
-        chips(&rig),
-        [chip_row("Claude false", &[("5h", true), ("7d", true)])]
+        chips(&rig)[0],
+        chip_row("Claude false", &[("5h", true), ("7d", true)])
     );
 }
 
 #[test]
-fn the_agent_switch_slides_instead_of_jumping() {
+fn the_limits_switch_slides_instead_of_jumping() {
     let rig = rig("limit-switch-slides", Some("zebra = 1\n"), claude_only());
     let pixels = page_pixels();
-    let switch = switch_blob(&pixels);
+    let switch = first_limits_switch(&pixels);
     let on = knob_x(&pixels, &switch);
     let (x, y) = switch.centre();
     let clicked_at = magic_island_ui_kit::offscreen::now();

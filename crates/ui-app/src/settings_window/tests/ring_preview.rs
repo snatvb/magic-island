@@ -6,7 +6,7 @@ use slint::Color;
 const PAGE_WIDTH: u32 = 880;
 const PAGE_HEIGHT: u32 = 1100;
 const SWATCH_TOLERANCE: u8 = 3;
-const LIMIT_COLOURS_TOP_ROW: usize = 700;
+const LIMIT_COLOURS_TOP_ROW: usize = 520;
 
 fn appearance_page_with_blue_swatch(name: &str) -> Rig {
     let rig = rig(name, "");
@@ -295,7 +295,7 @@ fn the_four_preview_columns_share_the_card_width_equally() {
     let rig = rig("preview-equal-columns", "");
     show_appearance(&rig);
     let buffer = render_appearance(&rig);
-    let first_bar_row = (0..PAGE_HEIGHT as usize)
+    let first_bar_row = (LIMIT_COLOURS_TOP_ROW..PAGE_HEIGHT as usize)
         .find(|&y| preview_bar_widths(&buffer, y).len() == 4)
         .expect("a row crossing the four preview bars");
     let widths = preview_bar_widths(&buffer, first_bar_row + 2);

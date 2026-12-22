@@ -40,12 +40,20 @@ impl HiddenLimits {
         self.agent_shown(provider) && self.window_shown(provider, kind)
     }
 
-    pub fn toggle_agent(&mut self, key: &str) {
-        toggle(&mut self.hidden_agents, key);
-    }
-
-    pub fn toggle_window(&mut self, full_id: &str) {
+    pub fn toggle_window(&mut self, provider: Provider, full_id: &str, agent_windows: &[&str]) {
+        if self.hidden_agents.remove(provider.key()) {
+            self.hidden_windows
+                .extend(agent_windows.iter().map(|id| id.to_string()));
+            self.hidden_windows.remove(full_id);
+            return;
+        }
         toggle(&mut self.hidden_windows, full_id);
+        if agent_windows
+            .iter()
+            .all(|id| self.hidden_windows.contains(*id))
+        {
+            self.hidden_agents.insert(provider.key().to_string());
+        }
     }
 }
 

@@ -95,7 +95,7 @@ fn limit_chips_keep_their_measured_geometry() {
         PAGE.0 as u32,
         PAGE.1 as u32,
     );
-    let on = flood(&pixels, first_chip_pixel(&pixels, GREEN, 280..=440), GREEN);
+    let on = flood(&pixels, first_chip_pixel(&pixels, GREEN, 150..=250), GREEN);
     assert_eq!(measured_chip(&pixels, &on), (36, 28, 12));
     let off = flood(
         &pixels,
@@ -114,7 +114,7 @@ fn limit_card(chips: &[LimitChipView]) -> AppWindow {
     let row = LimitSwitchRowView {
         provider: "claude".into(),
         name: "Claude".into(),
-        shown: true,
+        on: true,
         chips: ModelRc::from(Rc::new(VecModel::from(chips.to_vec()))),
     };
     window

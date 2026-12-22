@@ -5,8 +5,8 @@ import { ColorPicker } from "@kit/color_picker.slint";
 import { Select } from "@kit/select.slint";
 import { SelectList } from "@kit/select_list.slint";
 import { LimitPreview } from "limit_preview.slint";
-import { LimitsInPanelCard } from "settings_limits.slint";
-import { AgentSwitchesCard } from "settings_agents.slint";
+import { LimitSwitchesCard } from "settings_limits.slint";
+import { SessionSwitchesCard } from "settings_sessions.slint";
 
 component RingColorRow inherits VerticalLayout {
     in property <int> slot;
@@ -78,6 +78,18 @@ component RingColorRow inherits VerticalLayout {
     }
 }
 
+component SectionNote inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 16px;
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: Theme.secondary;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+}
+
 export component AppearancePage inherits Rectangle {
     scroll := ScrollArea {
         width: 100%;
@@ -99,121 +111,28 @@ export component AppearancePage inherits Rectangle {
             HorizontalLayout {
                 padding-left: 16px;
                 SectionHeader {
-                    text: "AGENTS";
+                    text: "SESSIONS";
                 }
             }
             Rectangle { height: 6px; }
-            AgentSwitchesCard { }
+            SessionSwitchesCard { }
             Rectangle { height: 6px; }
-            HorizontalLayout {
-                padding-left: 16px;
-                Text {
-                    horizontal-stretch: 1;
-                    text: "Switched-off agents are hidden everywhere; their limits are not checked.";
-                    color: Theme.secondary;
-                    font-size: 13px;
-                    wrap: word-wrap;
-                }
+            SectionNote {
+                text: "Switched-off agents are left out of the session list and usage.";
             }
             Rectangle { height: 20px; }
             HorizontalLayout {
                 padding-left: 16px;
                 SectionHeader {
-                    text: "ISLAND";
+                    text: "LIMITS";
                 }
             }
             Rectangle { height: 6px; }
-            Rectangle {
-                background: Theme.card;
-                border-radius: 10px;
-                clip: true;
-                VerticalLayout {
-                    padding-top: 12px;
-                    padding-bottom: 12px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: "Island size";
-                            color: Theme.label;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                        }
-                        SegmentedChoice {
-                            width: 420px;
-                            selected: SettingsState.island-size;
-                            options: SettingsState.island-size-options;
-                            chosen(index) => {
-                                SettingsState.island-size-changed(index);
-                            }
-                        }
-                    }
-                }
-            }
-            Rectangle { height: 20px; }
-            HorizontalLayout {
-                padding-left: 16px;
-                SectionHeader {
-                    text: "FONT";
-                }
-            }
+            LimitSwitchesCard { }
             Rectangle { height: 6px; }
-            Rectangle {
-                background: Theme.card;
-                border-radius: 10px;
-                clip: true;
-                VerticalLayout {
-                    padding-top: 12px;
-                    padding-bottom: 12px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: "Font";
-                            color: Theme.label;
-                            font-size: 14px;
-                            vertical-alignment: center;
-                        }
-                        font-sel := Select {
-                            width: 240px;
-                            value-view << Text {
-                                text: SettingsState.font-index >= 0
-                                    && SettingsState.font-index < SettingsState.font-options.length
-                                    ? SettingsState.font-options[SettingsState.font-index]
-                                    : "";
-                                color: Theme.label;
-                                font-size: 13px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-                            list := SelectList {
-                                options: SettingsState.font-options;
-                                selected: SettingsState.font-index;
-                                preview-fonts: true;
-                                focus-tick: font-sel.open-tick;
-                                chosen(index) => {
-                                    SettingsState.font-index = index;
-                                    SettingsState.font-chosen(index);
-                                    font-sel.close();
-                                }
-                            }
-                        }
-                    }
-                }
+            SectionNote {
+                text: "Off: limits are not checked and not shown anywhere. Chips pick the bars in the expanded panel.";
             }
-            Rectangle { height: 20px; }
-            HorizontalLayout {
-                padding-left: 16px;
-                SectionHeader {
-                    text: "LIMITS IN PANEL";
-                }
-            }
-            Rectangle { height: 6px; }
-            LimitsInPanelCard { }
             Rectangle { height: 20px; }
             HorizontalLayout {
                 padding-left: 16px;
@@ -336,6 +255,96 @@ export component AppearancePage inherits Rectangle {
                         color: Theme.secondary;
                         font-size: 13px;
                         wrap: word-wrap;
+                    }
+                }
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "ISLAND";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Island size";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        SegmentedChoice {
+                            width: 420px;
+                            selected: SettingsState.island-size;
+                            options: SettingsState.island-size-options;
+                            chosen(index) => {
+                                SettingsState.island-size-changed(index);
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 20px; }
+            HorizontalLayout {
+                padding-left: 16px;
+                SectionHeader {
+                    text: "FONT";
+                }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                background: Theme.card;
+                border-radius: 10px;
+                clip: true;
+                VerticalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Font";
+                            color: Theme.label;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                        font-sel := Select {
+                            width: 240px;
+                            value-view << Text {
+                                text: SettingsState.font-index >= 0
+                                    && SettingsState.font-index < SettingsState.font-options.length
+                                    ? SettingsState.font-options[SettingsState.font-index]
+                                    : "";
+                                color: Theme.label;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            list := SelectList {
+                                options: SettingsState.font-options;
+                                selected: SettingsState.font-index;
+                                preview-fonts: true;
+                                focus-tick: font-sel.open-tick;
+                                chosen(index) => {
+                                    SettingsState.font-index = index;
+                                    SettingsState.font-chosen(index);
+                                    font-sel.close();
+                                }
+                            }
+                        }
                     }
                 }
             }

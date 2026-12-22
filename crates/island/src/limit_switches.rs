@@ -1,6 +1,6 @@
 use magic_island_domain::limits::LimitKind;
 use magic_island_domain::session::Provider;
-use magic_island_settings::{HiddenLimits, full_window_id, window_id};
+use magic_island_settings::{HiddenLimits, Settings, full_window_id, window_id};
 
 use super::LimitGroup;
 
@@ -10,8 +10,17 @@ mod tests;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LimitSwitchRow {
     pub provider: Provider,
-    pub shown: bool,
+    pub on: bool,
     pub windows: Vec<LimitSwitch>,
+}
+
+impl LimitSwitchRow {
+    pub fn window_ids(&self) -> Vec<&str> {
+        self.windows
+            .iter()
+            .map(|window| window.id.as_str())
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,10 +71,41 @@ fn panel_rank(kind: &LimitKind) -> (u8, String) {
     }
 }
 
-pub fn limit_switch_rows(groups: &[LimitGroup], hidden: &HiddenLimits) -> Vec<LimitSwitchRow> {
+pub fn limit_switch_rows(
+    groups: &[LimitGroup],
+    settings: &Settings,
+    last_shown: &[LimitSwitchRow],
+) -> Vec<LimitSwitchRow> {
     Provider::ALL
         .into_iter()
-        .filter_map(|provider| switch_row(provider, groups, hidden))
+        .filter(|provider| provider.has_limits())
+        .map(|provider| LimitSwitchRow {
+            provider,
+            on: settings.agents.limits_shown(provider),
+            windows: window_switches(provider, groups, &settings.panel_limits, last_shown),
+        })
+        .collect()
+}
+
+fn window_switches(
+    provider: Provider,
+    groups: &[LimitGroup],
+    hidden: &HiddenLimits,
+    last_shown: &[LimitSwitchRow],
+) -> Vec<LimitSwitch> {
+    let mut kinds = reported_kinds(provider, groups);
+    if kinds.is_empty() {
+        kinds = last_shown_kinds(provider, last_shown);
+    }
+    let stored = stored_kinds(provider, hidden, &kinds);
+    kinds.extend(stored);
+    kinds
+        .into_iter()
+        .map(|kind| LimitSwitch {
+            id: full_window_id(provider, &kind),
+            shown: hidden.bar_shown(provider, &kind),
+            kind,
+        })
         .collect()
 }
 
@@ -73,47 +113,35 @@ fn is_listed(group: &LimitGroup) -> bool {
     group.plan_bars().next().is_some() || group.problem.is_some()
 }
 
-fn switch_row(
-    provider: Provider,
-    groups: &[LimitGroup],
-    hidden: &HiddenLimits,
-) -> Option<LimitSwitchRow> {
-    let listed: Vec<&LimitGroup> = groups
+fn reported_kinds(provider: Provider, groups: &[LimitGroup]) -> Vec<LimitKind> {
+    groups
         .iter()
         .filter(|group| group.provider == provider && is_listed(group))
-        .collect();
-    let mut kinds: Vec<LimitKind> = listed
-        .iter()
         .flat_map(|group| group.bars.iter().map(|bar| bar.kind.clone()))
-        .collect();
+        .collect()
+}
+
+fn last_shown_kinds(provider: Provider, last_shown: &[LimitSwitchRow]) -> Vec<LimitKind> {
+    last_shown
+        .iter()
+        .filter(|row| row.provider == provider)
+        .flat_map(|row| row.windows.iter().map(|window| window.kind.clone()))
+        .collect()
+}
+
+fn stored_kinds(provider: Provider, hidden: &HiddenLimits, known: &[LimitKind]) -> Vec<LimitKind> {
     let mut stored: Vec<LimitKind> = hidden
         .hidden_windows
         .iter()
         .filter_map(|full_id| stored_window(full_id))
-        .filter(|(owner, kind)| {
-            *owner == provider
-                && !kinds
-                    .iter()
-                    .any(|known| window_id(known) == window_id(kind))
-        })
+        .filter(|(owner, _)| *owner == provider)
         .map(|(_, kind)| kind)
+        .filter(|kind| {
+            !known
+                .iter()
+                .any(|other| window_id(other) == window_id(kind))
+        })
         .collect();
     stored.sort_by_key(panel_rank);
-    kinds.extend(stored);
-    let named = hidden.hidden_agents.contains(provider.key());
-    if kinds.is_empty() && listed.is_empty() && !named {
-        return None;
-    }
-    Some(LimitSwitchRow {
-        provider,
-        shown: hidden.agent_shown(provider),
-        windows: kinds
-            .into_iter()
-            .map(|kind| LimitSwitch {
-                id: full_window_id(provider, &kind),
-                shown: hidden.window_shown(provider, &kind),
-                kind,
-            })
-            .collect(),
-    })
+    stored
 }

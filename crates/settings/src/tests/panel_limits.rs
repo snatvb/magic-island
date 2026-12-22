@@ -116,14 +116,36 @@ fn a_hidden_agent_hides_every_bar_and_a_hidden_window_hides_only_its_bar() {
 }
 
 #[test]
-fn toggling_twice_brings_the_entry_back() {
+fn a_window_click_hides_the_agent_with_its_last_window_and_brings_back_only_that_window() {
+    let windows = ["claude:5h", "claude:7d"];
+    let rows = [
+        ("claude:5h", hidden(&[], &["claude:5h"])),
+        (
+            "claude:7d",
+            hidden(&["claude"], &["claude:5h", "claude:7d"]),
+        ),
+        ("claude:7d", hidden(&[], &["claude:5h"])),
+        ("claude:5h", hidden(&[], &[])),
+    ];
     let mut limits = HiddenLimits::default();
-    limits.toggle_agent("codex");
-    limits.toggle_window("claude:5h");
-    assert_eq!(limits, hidden(&["codex"], &["claude:5h"]));
-    limits.toggle_agent("codex");
-    limits.toggle_window("claude:5h");
-    assert!(limits.is_empty());
+    for (step, (clicked, expected)) in rows.into_iter().enumerate() {
+        limits.toggle_window(Provider::Claude, clicked, &windows);
+        assert_eq!(limits, expected, "click {step} on {clicked}");
+    }
+}
+
+#[test]
+fn a_window_click_on_an_agent_hidden_as_a_whole_shows_only_that_window() {
+    let mut limits = hidden(&["claude", "codex"], &[]);
+    limits.toggle_window(
+        Provider::Claude,
+        "claude:7d",
+        &["claude:5h", "claude:7d", "claude:7d:fable"],
+    );
+    assert_eq!(
+        limits,
+        hidden(&["codex"], &["claude:5h", "claude:7d:fable"])
+    );
 }
 
 #[test]

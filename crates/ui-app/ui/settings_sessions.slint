@@ -1,0 +1,52 @@
+import { Theme, AgentIcon } from "@kit/common.slint";
+import { SettingsState, SessionSwitchView } from "settings_state.slint";
+import { IosSwitch } from "settings_prices.slint";
+
+component SessionSwitchRow inherits HorizontalLayout {
+    in property <SessionSwitchView> entry;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        AgentIcon {
+            provider: root.entry.provider;
+            width: 16px;
+            height: 16px;
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.entry.name;
+        color: Theme.label;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+    IosSwitch {
+        checked: root.entry.on;
+        toggled => {
+            SettingsState.agent-sessions-toggled(root.entry.provider);
+        }
+    }
+}
+
+export component SessionSwitchesCard inherits Rectangle {
+    background: Theme.card;
+    border-radius: 10px;
+    clip: true;
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        for row[index] in SettingsState.session-switch-rows : VerticalLayout {
+            spacing: 12px;
+            if index > 0 : Rectangle {
+                height: 1px;
+                background: Theme.separator;
+            }
+            SessionSwitchRow {
+                entry: row;
+            }
+        }
+    }
+}
