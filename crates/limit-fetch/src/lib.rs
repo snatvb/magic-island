@@ -94,6 +94,15 @@ impl std::fmt::Display for FetchError {
     }
 }
 
+impl FetchError {
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            FetchError::NotFound(_) => None,
+            _ => Some(self.to_string()),
+        }
+    }
+}
+
 pub fn fetch_source(
     source: &LimitsSource,
     timings: FetchTimings,
@@ -342,7 +351,7 @@ fn record_fetch(entry: &mut Watched, at: DateTime<Utc>, timings: FetchTimings) {
         }
         Err(error) => {
             log_line!("limits: {error}");
-            entry.problem = Some(error.to_string());
+            entry.problem = error.problem();
         }
     }
 }
