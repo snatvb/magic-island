@@ -50,6 +50,9 @@ split-debuginfo = "packed"
 panic = "abort"
 opt-level = 3
 
+[profile.release.package.magic-island-sync]
+opt-level = "z"
+
 [patch.crates-io]
 # softbuffer 0.4.8 drops alpha on macOS (CGImageAlphaInfo::NoneSkipFirst); the copy uses PremultipliedFirst.
 softbuffer = { path = "vendor/softbuffer" }
