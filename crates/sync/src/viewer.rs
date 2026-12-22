@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -30,8 +31,24 @@ pub struct Viewer {
 }
 
 struct Peer {
+    name: String,
     snapshot: IslandSnapshot,
-    left_on: Option<NaiveDate>,
+    counted_on: NaiveDate,
+    connected: bool,
+}
+
+impl Peer {
+    fn outdated(&self, today: NaiveDate) -> bool {
+        !self.connected && self.counted_on != today
+    }
+
+    fn seen_in(&self, own_period: Period) -> Cow<'_, IslandSnapshot> {
+        if self.connected {
+            Cow::Borrowed(&self.snapshot)
+        } else {
+            Cow::Owned(gone(self.snapshot.clone(), own_period))
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,45 +75,45 @@ impl Viewer {
         now: Moment,
     ) -> Option<IslandSnapshot> {
         self.forget_peers_of_other_days(now.today);
-        let connected = self
+        let key = key_of(peer);
+        let last = self
             .peers
-            .get(peer)
-            .filter(|known| known.left_on.is_none())
+            .get(&key)
+            .filter(|known| known.connected)
             .map(|known| &known.snapshot);
-        if connected == Some(&snapshot) {
-            return None;
-        }
-        let urgent = connected.is_none_or(|last| {
+        let unchanged = last == Some(&snapshot);
+        let urgent = last.is_none_or(|last| {
             running_count(last) != running_count(&snapshot) || last.period != snapshot.period
         });
         self.peers.insert(
-            peer.to_string(),
+            key,
             Peer {
+                name: peer.to_string(),
                 snapshot,
-                left_on: None,
+                counted_on: now.today,
+                connected: true,
             },
         );
         if urgent {
             self.show(now.instant)
         } else {
-            self.waiting = self.waiting.max(Waiting::ForInterval);
+            if !unchanged {
+                self.waiting = self.waiting.max(Waiting::ForInterval);
+            }
             None
         }
     }
 
     pub fn peer_left(&mut self, peer: &str, now: Moment) -> Option<IslandSnapshot> {
         self.forget_peers_of_other_days(now.today);
-        let left = self
-            .peers
-            .get_mut(peer)
-            .filter(|known| known.left_on.is_none())?;
-        left.left_on = Some(now.today);
-        let finished = finished(left.snapshot.clone());
-        if finished == left.snapshot {
-            return None;
+        let before = self.everything();
+        self.peers.get_mut(&key_of(peer))?.connected = false;
+        self.peers.retain(|_, known| !known.outdated(now.today));
+        if self.everything() == before {
+            None
+        } else {
+            self.show(now.instant)
         }
-        left.snapshot = finished;
-        self.show(now.instant)
     }
 
     pub fn panel_opened(&mut self, open: bool, now: Moment) -> Option<IslandSnapshot> {
@@ -145,21 +162,23 @@ impl Viewer {
     }
 
     fn with_peers(&self, own: &IslandSnapshot) -> IslandSnapshot {
+        let seen: Vec<(&str, Cow<'_, IslandSnapshot>)> = self
+            .peers
+            .values()
+            .map(|peer| (peer.name.as_str(), peer.seen_in(own.period)))
+            .collect();
         merged(
             own,
-            self.peers
-                .iter()
-                .map(|(name, peer)| (name.as_str(), &peer.snapshot)),
+            seen.iter().map(|(name, snapshot)| (*name, &**snapshot)),
         )
     }
 
     fn forget_peers_of_other_days(&mut self, today: NaiveDate) {
-        let outdated = |peer: &Peer| peer.left_on.is_some_and(|day| day != today);
-        if !self.peers.values().any(outdated) {
+        if !self.peers.values().any(|peer| peer.outdated(today)) {
             return;
         }
         let before = self.everything();
-        self.peers.retain(|_, peer| !outdated(peer));
+        self.peers.retain(|_, peer| !peer.outdated(today));
         if self.everything() != before {
             self.waiting = Waiting::ForNextTick;
         }
@@ -173,28 +192,38 @@ fn running_count(snapshot: &IslandSnapshot) -> usize {
     }
 }
 
-fn finished(snapshot: IslandSnapshot) -> IslandSnapshot {
-    let collapsed = match snapshot.collapsed {
-        Collapsed::Running { .. } => Collapsed::Idle {
-            usd: period_usd(&snapshot),
-        },
-        idle @ Collapsed::Idle { .. } => idle,
-    };
-    IslandSnapshot {
-        collapsed,
-        live_tokens_per_second: None,
-        combined: None,
-        rows: finished_rows(snapshot.rows),
-        ..snapshot
-    }
+fn key_of(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
-fn period_usd(snapshot: &IslandSnapshot) -> Option<f64> {
-    match snapshot.period {
-        Period::Today => Some(snapshot.today_usd),
-        Period::Hours24 => Some(snapshot.rows.iter().map(|row| row.cost_usd).sum()),
-        Period::Days7 => Some(snapshot.week_usd),
-        Period::Days30 => snapshot.month_usd,
+fn gone(snapshot: IslandSnapshot, own_period: Period) -> IslandSnapshot {
+    let mut gone = IslandSnapshot {
+        collapsed: Collapsed::Idle {
+            usd: Some(known_usd(&snapshot, own_period)),
+        },
+        live_tokens_per_second: None,
+        combined: None,
+        rows: if snapshot.period == own_period {
+            finished_rows(snapshot.rows)
+        } else {
+            Vec::new()
+        },
+        ..snapshot
+    };
+    if gone.month_usd.is_none() {
+        gone.month_usd = Some(0.0);
+        gone.month_models.clear();
+        gone.month_agents.clear();
+    }
+    gone
+}
+
+fn known_usd(snapshot: &IslandSnapshot, period: Period) -> f64 {
+    match (period, &snapshot.collapsed) {
+        (Period::Hours24, Collapsed::Idle { usd: Some(usd) }) if snapshot.period == period => *usd,
+        (Period::Today | Period::Hours24, _) => snapshot.today_usd,
+        (Period::Days7, _) => snapshot.week_usd,
+        (Period::Days30, _) => snapshot.month_usd.unwrap_or(0.0),
     }
 }
 

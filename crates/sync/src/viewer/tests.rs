@@ -10,6 +10,8 @@ use super::{Moment, Viewer};
 use crate::fixtures::{NOW_MILLIS, at, full_snapshot, idle_snapshot};
 use crate::merged;
 
+mod gone;
+
 struct Clock {
     start: Instant,
 }
@@ -252,7 +254,7 @@ fn a_peer_that_left_shows_its_work_finished() {
 }
 
 #[test]
-fn the_idle_dollars_of_a_peer_that_left_follow_its_period() {
+fn the_idle_dollars_of_a_peer_that_left_follow_the_period() {
     let row = |id: &str, cost_usd| SessionRow {
         cost_usd,
         ..SessionRow::new(Provider::Claude, id)
@@ -261,8 +263,8 @@ fn the_idle_dollars_of_a_peer_that_left_follow_its_period() {
         (Period::Today, Some(30.0), 0.5, Some(2.5)),
         (Period::Days7, Some(30.0), 0.5, Some(7.5)),
         (Period::Days30, Some(30.0), 0.5, Some(30.5)),
-        (Period::Days30, None, 0.5, None),
-        (Period::Hours24, Some(30.0), 0.5, Some(12.5)),
+        (Period::Days30, None, 0.5, Some(0.5)),
+        (Period::Hours24, Some(30.0), 0.5, Some(2.5)),
     ] {
         let clock = Clock::new();
         let peer = IslandSnapshot {
@@ -272,7 +274,11 @@ fn the_idle_dollars_of_a_peer_that_left_follow_its_period() {
             rows: vec![row("first", 4.0), row("second", 8.0)],
             ..running(1, 2.0)
         };
-        let mut viewer = viewer_with(&idle(own_usd), &[("mac", &peer)], clock.at(0));
+        let own = IslandSnapshot {
+            period,
+            ..idle(own_usd)
+        };
+        let mut viewer = viewer_with(&own, &[("mac", &peer)], clock.at(0));
         let shown = viewer.peer_left("mac", clock.at(1)).unwrap();
         assert_eq!(shown.collapsed, Collapsed::Idle { usd: pill }, "{period:?}");
     }
