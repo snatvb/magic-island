@@ -326,3 +326,29 @@ fn a_group_linked_to_its_own_member_resolves_to_no_price() {
         );
     }
 }
+
+#[test]
+fn the_settings_a_table_reports_rebuild_the_same_table() {
+    let mut settings = local_group();
+    settings.groups.extend(
+        grouped(&[
+            ("bad/name", &["m1"]),
+            ("other", &["m2", "gpt-a", "local", "free-model"]),
+        ])
+        .groups,
+    );
+    let mut original = table();
+    original.set_price_settings(settings);
+
+    let reported = original.price_settings();
+    let mut rebuilt = table();
+    rebuilt.set_price_settings(reported.clone());
+
+    assert_eq!(
+        reported.groups,
+        grouped(&[("local", &["gpt-a", "gpt-b"]), ("other", &["m2"])]).groups
+    );
+    assert_eq!(reported.prices, local_group().prices);
+    assert_eq!(rebuilt.overrides, original.overrides);
+    assert_eq!(rebuilt.groups, original.groups);
+}

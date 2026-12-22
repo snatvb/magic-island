@@ -15,6 +15,7 @@ mod opencode_mid_read;
 mod opencode_poll;
 mod opencode_totals;
 mod peer_view;
+mod peers;
 mod prices;
 mod report_requests;
 mod reports;

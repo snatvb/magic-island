@@ -23,6 +23,13 @@ impl PriceTable {
         self.groups = ModelGroups::build(&settings.groups, &self.free);
     }
 
+    pub fn price_settings(&self) -> PriceSettings {
+        PriceSettings {
+            prices: self.overrides.clone(),
+            groups: self.groups.members.clone(),
+        }
+    }
+
     pub fn group_of(&self, model_id: &str) -> Option<&str> {
         self.groups.group_of(model_id)
     }

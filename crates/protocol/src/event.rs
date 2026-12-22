@@ -7,6 +7,8 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_pricing::PriceSettings;
 
+use crate::ViewSettings;
+
 pub type Clock = Box<dyn Fn() -> DateTime<Utc> + Send>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,4 +27,8 @@ pub enum DataEvent {
     ViewChanged,
     UsageRequested(UsagePeriod),
     CompareRequested(CompareQuery),
+    PeerView {
+        peer: String,
+        view: Option<Box<ViewSettings>>,
+    },
 }

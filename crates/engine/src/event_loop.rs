@@ -13,8 +13,8 @@ use magic_island_island::compare::CompareReport;
 use magic_island_island::usage::UsageReport;
 use magic_island_pricing::PriceSettings;
 
+use super::peers::Peers;
 use super::*;
-use crate::speed_tick::shown_speed_interval;
 
 pub(super) fn log_agent_warning(agent: &mut dyn Agent) {
     if let Some(warning) = agent.take_warning() {
@@ -314,6 +314,9 @@ pub fn run_loop<Tz, M, S, U, C>(
     } = outputs;
     let mut last = source.snapshot();
     on_snapshot(last.clone());
+    let mut last_built = time.now();
+    let mut peers = Peers::new(source.peer_output.take());
+    peers.announce_own_view(&source);
     let mut last_maintenance = time.now();
     let mut last_poll = time.now();
     let (backfill_tx, backfill_rx) = mpsc::channel();
@@ -332,13 +335,20 @@ pub fn run_loop<Tz, M, S, U, C>(
         } else {
             timings.idle_rebuild
         };
-        let speed_tick = shown_speed_interval(&source.speed, &last);
-        let timeout = if source.backfill_running {
+        let own_timeout = if source.backfill_running {
             base.min(BACKFILL_POLL)
         } else {
             base
         };
-        let timeout = speed_tick.map_or(timeout, |tick| timeout.min(tick));
+        let speed_interval = shown_speed_interval(&source.speed, &last);
+        let own_timeout = speed_interval.map_or(own_timeout, |interval| {
+            let since_built = time.now().saturating_duration_since(last_built);
+            own_timeout.min(interval.saturating_sub(since_built))
+        });
+        let timeout = peers
+            .until_speed_tick(time.now())
+            .map_or(own_timeout, |peer_tick| peer_tick.min(own_timeout));
+        let own_speed_tick = speed_interval.is_some() && timeout == own_timeout;
         let first = match time.recv(&events, timeout) {
             Ok(event) => event,
             Err(RecvTimeoutError::Disconnected) => return,
@@ -364,12 +374,16 @@ pub fn run_loop<Tz, M, S, U, C>(
                 };
                 let landing = land_backfill(&mut source, &backfill_rx, time.now());
                 let died = !landing.received && source.note_backfill_stopped(time.now());
-                if read || landing.received || died || speed_tick.is_some() {
+                if read || landing.received || died || own_speed_tick {
                     let snapshot = source.snapshot();
+                    last_built = time.now();
                     if snapshot != last {
                         on_snapshot(snapshot.clone());
                         last = snapshot;
                     }
+                    peers.refresh_all(&source, time.now());
+                } else {
+                    peers.refresh_ticking(&source, time.now());
                 }
                 if landing.changes_usage() || maintained {
                     redeliver_incomplete_usage(&mut source, &mut pending_usage, &mut on_usage);
@@ -394,6 +408,7 @@ pub fn run_loop<Tz, M, S, U, C>(
         remember_prices(&mut latest_prices, &first);
         remember_usage(&mut usage_request, &first);
         remember_compare(&mut compare_request, &first);
+        peers.remember(&first);
         let mut disconnected = false;
         loop {
             let now = time.now();
@@ -407,6 +422,7 @@ pub fn run_loop<Tz, M, S, U, C>(
                     remember_prices(&mut latest_prices, &event);
                     remember_usage(&mut usage_request, &event);
                     remember_compare(&mut compare_request, &event);
+                    peers.remember(&event);
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => {
@@ -464,11 +480,15 @@ pub fn run_loop<Tz, M, S, U, C>(
             redeliver_incomplete_compare(&mut source, &mut pending_compare, &mut on_compare);
         }
         let snapshot = source.snapshot();
+        last_built = time.now();
         log_line!("{}", update_message(count, started.elapsed()));
         if snapshot != last {
             on_snapshot(snapshot.clone());
             last = snapshot;
         }
+        peers.announce_own_view(&source);
+        peers.apply_requests(&source, time.now());
+        peers.refresh_all(&source, time.now());
         if disconnected {
             return;
         }
