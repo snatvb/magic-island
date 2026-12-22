@@ -1,6 +1,5 @@
-import { Theme, AgentIcon } from "@kit/common.slint";
-import { ChartBand, ChartLayer, ChartTipRow, ChartTick } from "usage_state.slint";
-import { TipCard } from "tip_card.slint";
+import { Theme } from "@kit/common.slint";
+import { ChartBand, ChartLayer, ChartTick } from "usage_state.slint";
 
 export global ChartGeometry {
     out property <length> line-width: 1.5px;
@@ -8,88 +7,14 @@ export global ChartGeometry {
     out property <float> view-height: 150;
 }
 
-component ChartCard inherits TipCard {
-    in property <string> title;
-    in property <[ChartTipRow]> rows;
-    in property <string> total;
-    in property <bool> total-shown: true;
-    least-width: 160px;
-    Text {
-        text: root.title;
-        color: Theme.secondary;
-        font-size: 12px;
-    }
-    for row in root.rows : HorizontalLayout {
-        spacing: 6px;
-        VerticalLayout {
-            alignment: center;
-            AgentIcon {
-                provider: row.provider;
-                width: 12px;
-                height: 12px;
-            }
-        }
-        Rectangle {
-            width: 8px;
-            height: 8px;
-            y: (parent.height - 8px) / 2;
-            border-radius: 4px;
-            background: row.colour;
-        }
-        Text {
-            text: row.name;
-            color: Theme.label;
-            font-size: 12px;
-            horizontal-stretch: 1;
-        }
-        Text {
-            text: row.amount;
-            color: Theme.label;
-            font-size: 12px;
-            font-weight: 600;
-            horizontal-alignment: right;
-        }
-    }
-    if root.total-shown : Rectangle {
-        height: 1px;
-        background: Theme.usage-separator;
-    }
-    if root.total-shown : HorizontalLayout {
-        spacing: 6px;
-        Text {
-            text: "Total";
-            color: Theme.secondary;
-            font-size: 12px;
-            horizontal-stretch: 1;
-        }
-        Text {
-            text: root.total;
-            color: Theme.label;
-            font-size: 12px;
-            font-weight: 600;
-            horizontal-alignment: right;
-        }
-    }
-}
-
 export component UsageChart inherits Rectangle {
     in property <[ChartLayer]> layers;
     in property <[ChartTick]> ticks;
-    in property <string> tip-title;
-    in property <[ChartTipRow]> tip-rows;
-    in property <string> tip-total;
-    in property <bool> total-shown: true;
     in property <bool> hovered;
     in property <float> marker-share;
     in property <[ChartBand]> bands;
     in property <float> band-opacity;
-    out property <length> card-x: card.x;
-    out property <length> card-y: card.y;
-    out property <length> card-width: card.width;
-    out property <length> card-height: card.height;
-    in property <length> left-room;
     out property <length> line-x: Math.round((ChartGeometry.line-width / 2 + root.marker-share * (root.width - ChartGeometry.line-width)) / 1px) * 1px;
-    property <length> card-gap: 8px;
     callback hovered-at(float);
     callback hover-ended();
     pure callback draw-plot(float, float, float, [ChartLayer]) -> image;
@@ -122,15 +47,6 @@ export component UsageChart inherits Rectangle {
         height: 100%;
         background: Theme.secondary;
         visible: root.hovered;
-    }
-    card := ChartCard {
-        visible: root.hovered;
-        title: root.tip-title;
-        rows: root.tip-rows;
-        total: root.tip-total;
-        total-shown: root.total-shown;
-        x: root.line-x + root.card-gap + self.width <= root.width ? root.line-x + root.card-gap : clamp(root.line-x - root.card-gap - self.width, -root.left-room, max(-root.left-room, root.width - self.width));
-        y: max(0px, Math.round((root.height - self.height) / 2 / 1px) * 1px);
     }
     touch := TouchArea {
         width: 100%;

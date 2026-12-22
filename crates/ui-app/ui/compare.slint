@@ -4,6 +4,7 @@ import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/
 import { TextField } from "@kit/text_field.slint";
 import { ScrollArea } from "@kit/scroll_area.slint";
 import { UsageChart, ChartAxisLabels, ChartXLabels } from "usage_chart.slint";
+import { ChartTipLayer } from "chart_tip_layer.slint";
 import { CompareState } from "compare_state.slint";
 import { BarRow, EditRow, LegendRow } from "compare_rows.slint";
 
@@ -231,8 +232,9 @@ export component ComparePage inherits Rectangle {
                     color: Theme.secondary;
                     font-size: 14px;
                 }
-                if CompareState.empty == "" && CompareState.report-shown : Rectangle {
-                    height: body.preferred-height;
+                report := Rectangle {
+                    visible: CompareState.empty == "" && CompareState.report-shown;
+                    height: self.visible ? body.preferred-height : 0px;
                     body := VerticalLayout {
                         width: content-col.width;
                         alignment: start;
@@ -264,14 +266,10 @@ export component ComparePage inherits Rectangle {
                                 height: 150px;
                                 layers: CompareState.layers;
                                 ticks: CompareState.ticks;
-                                tip-title: CompareState.tip-title;
-                                tip-rows: CompareState.tip-rows;
-                                total-shown: false;
                                 hovered: CompareState.hovered;
                                 marker-share: CompareState.marker-share;
                                 bands: [];
                                 band-opacity: 1;
-                                left-room: 0px;
                                 hovered-at(x) => {
                                     CompareState.hovered-at(x);
                                 }
@@ -308,6 +306,26 @@ export component ComparePage inherits Rectangle {
                 }
             }
         }
+    }
+    chart-tip := ChartTipLayer {
+        width: 100%;
+        height: 100%;
+        shown: CompareState.hovered && report.visible;
+        title: CompareState.tip-title;
+        rows: CompareState.tip-rows;
+        total-shown: false;
+        chart-x: for-chart.absolute-position.x - root.absolute-position.x;
+        chart-y: for-chart.absolute-position.y - root.absolute-position.y;
+        chart-width: for-chart.width;
+        chart-height: for-chart.height;
+        line-x: for-chart.line-x;
+        content-left: root.margin;
+        view-top: scroll.absolute-position.y - root.absolute-position.y;
+        view-bottom: self.view-top + scroll.height;
+    }
+    property <length> scrolled-by: -scroll.content-y;
+    changed scrolled-by => {
+        CompareState.hover-ended();
     }
     model-measure := Text {
         visible: false;
