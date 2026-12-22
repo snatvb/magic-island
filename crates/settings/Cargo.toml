@@ -9,5 +9,5 @@ magic-island-domain.workspace = true
 magic-island-pricing.workspace = true
 magic-island-shared.workspace = true
 magic-island-update.workspace = true
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 toml = "=1.2.3"
