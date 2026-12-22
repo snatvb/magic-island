@@ -68,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let island = IslandWindow::new()?;
     font::apply_saved(&island, loaded.settings.font.as_deref());
     ring_palette::apply(&island, &palette::for_settings(&loaded.settings));
+    agent_look::apply(&island, loaded.settings.grok_name);
     let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;

@@ -51,3 +51,52 @@ fn turning_an_agent_limits_switch_back_on_asks_for_one_limits_refresh() {
     state(&rig.window).invoke_agent_limits_toggled("antigravity".into());
     assert_eq!(woken.try_iter().count(), 1);
 }
+
+fn shown_agent(window: &AppWindow, provider: Provider) -> String {
+    window
+        .global::<crate::AgentLook>()
+        .invoke_shown_name(provider.key().into(), provider.name().into())
+        .to_string()
+}
+
+#[test]
+fn grok_build_is_renamed_to_cursor_and_back_without_touching_other_agents() {
+    let rig = rig("agent-grok-name", Some("zebra = 1\n"), Vec::new());
+    for (index, name, word) in [(1, "Cursor", "cursor"), (0, "Grok Build", "grok_build")] {
+        state(&rig.window).invoke_choice_changed("grok_name".into(), index);
+        assert_eq!(shown_agent(&rig.window, Provider::Grok), name);
+        assert_eq!(shown_agent(&rig.window, Provider::Codex), "Codex");
+        assert_eq!(
+            magic_island_ui_island::agent_look::shown_name(&rig.island, Provider::Grok),
+            name
+        );
+        let sources: Vec<String> = choice_options(&rig.window, "limits_from")
+            .iter()
+            .map(|source| source.to_string())
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                "Most spent",
+                "Claude",
+                "OpenCode",
+                "Codex",
+                "Antigravity",
+                name
+            ]
+        );
+        let text = std::fs::read_to_string(&rig.path).unwrap();
+        assert!(text.contains(&format!("grok_name = \"{word}\"")), "{text}");
+    }
+}
+
+#[test]
+fn a_saved_cursor_name_is_shown_when_the_window_opens() {
+    let rig = rig(
+        "agent-grok-name-saved",
+        Some("grok_name = \"cursor\"\n"),
+        Vec::new(),
+    );
+    assert_eq!(shown_agent(&rig.window, Provider::Grok), "Cursor");
+    assert_eq!(choice_selected(&rig.window, "grok_name"), 1);
+}

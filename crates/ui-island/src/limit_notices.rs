@@ -12,9 +12,9 @@ use magic_island_motion::notice::{NoticeFrame, NoticeGate, NoticeMotion, NoticeT
 use magic_island_settings::LimitAlerts;
 use slint::{ComponentHandle, Timer, TimerMode};
 
-use crate::IslandWindow;
 use crate::hover_driver::{FRAME_EVERY, HoverDriver, POLL_FAR};
 use crate::placement::Placed;
+use crate::{IslandWindow, agent_look};
 use magic_island_ui_kit::limit_text::{format_reset, left_label, limit_label};
 use magic_island_ui_kit::platform::window_shown;
 
@@ -32,7 +32,7 @@ pub struct LimitNotice {
     pub detail: String,
 }
 
-pub fn limit_notice(alert: &LimitAlert, now: DateTime<Utc>) -> LimitNotice {
+pub fn limit_notice(alert: &LimitAlert, agent_name: &str, now: DateTime<Utc>) -> LimitNotice {
     let left = left_label(&alert.bar);
     let detail = match reset_part(&alert.bar, now) {
         Some(reset) => format!("{left} · {reset}"),
@@ -40,11 +40,7 @@ pub fn limit_notice(alert: &LimitAlert, now: DateTime<Utc>) -> LimitNotice {
     };
     LimitNotice {
         provider: alert.provider,
-        title: format!(
-            "{} · {}",
-            alert.provider.name(),
-            limit_label(&alert.bar.kind)
-        ),
+        title: format!("{agent_name} · {}", limit_label(&alert.bar.kind)),
         detail,
     }
 }
@@ -140,12 +136,20 @@ impl LimitNotices {
     ) {
         let crossed = self.watch.borrow_mut().observe(groups, alerts);
         for alert in &crossed {
-            self.push(limit_notice(alert, now));
+            self.announce(alert, now);
         }
     }
 
     pub fn demo(&self, now: DateTime<Utc>) {
-        self.push(limit_notice(&demo_alert(now), now));
+        self.announce(&demo_alert(now), now);
+    }
+
+    fn announce(&self, alert: &LimitAlert, now: DateTime<Utc>) {
+        let Some(island) = self.host.island.upgrade() else {
+            return;
+        };
+        let agent_name = agent_look::shown_name(&island, alert.provider);
+        self.push(limit_notice(alert, &agent_name, now));
     }
 
     pub fn start_demo(self: &Rc<Self>) {

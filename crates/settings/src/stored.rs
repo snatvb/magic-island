@@ -76,6 +76,14 @@ pub const LIMITS_FROM: Stored<LimitsFrom> = Stored {
     refresh: Refresh::Rebuild,
 };
 
+pub const GROK_NAME: Stored<GrokName> = Stored {
+    key: "grok_name",
+    retired: &[],
+    not_saved: "the Grok Build name was not saved",
+    field: |settings| &mut settings.grok_name,
+    refresh: Refresh::Redraw,
+};
+
 pub const OUTER_RING: Stored<OuterRing> = Stored {
     key: "outer_ring",
     retired: &[],
@@ -204,6 +212,7 @@ pub const CHOICES: &[&dyn AnyChoice] = &[
     &ISLAND_SPEED_MODE,
     &ISLAND_SPEED_WINDOW,
     &ROW_SPEED_WINDOW,
+    &GROK_NAME,
 ];
 
 pub fn choice_slot(key: &str) -> Option<usize> {

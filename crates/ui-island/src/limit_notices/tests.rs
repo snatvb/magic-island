@@ -12,6 +12,7 @@ use magic_island_motion::{SETTLE, Side};
 
 use super::*;
 use crate::test_platform::island_in_bundled_font;
+use magic_island_settings::GrokName;
 use magic_island_ui_kit::offscreen::{now as virtual_now, set_virtual_time};
 
 const SETTLED_PRESENCE: f32 = 0.99;
@@ -73,7 +74,7 @@ fn limit_notice_names_the_bar_and_what_is_left() {
         ),
     ];
     for (alert, title, detail) in cases {
-        let notice = limit_notice(&alert, at());
+        let notice = limit_notice(&alert, "Claude", at());
         assert_eq!(notice.provider, Provider::Claude);
         assert_eq!(
             (notice.title.as_str(), notice.detail.as_str()),
@@ -168,9 +169,11 @@ fn a_pushed_notice_springs_open_holds_and_closes_with_the_timer_stopped() {
 fn hiding_the_island_drops_the_notice_and_the_queue_at_once() {
     let stage = stage();
     stage.notices.demo(at());
-    stage
-        .notices
-        .push(limit_notice(&alert(LimitKind::FiveHour, 40.0, None), at()));
+    stage.notices.push(limit_notice(
+        &alert(LimitKind::FiveHour, 40.0, None),
+        "Claude",
+        at(),
+    ));
     stage.run_until(HIDE_AFTER, |_| {});
     assert!(stage.island.get_notice_presence() > 0.0);
     stage.shown.set(false);
@@ -224,4 +227,17 @@ fn a_late_hold_tick_closes_without_a_jump() {
             "jitter {jitter_ms} ms: drop {drop} vs on time {on_time}"
         );
     }
+}
+
+#[test]
+fn a_notice_names_the_agent_the_way_the_island_shows_it() {
+    let stage = stage();
+    crate::agent_look::apply(&stage.island, GrokName::Cursor);
+    let crossed = LimitAlert {
+        provider: Provider::Grok,
+        ..alert(LimitKind::SevenDay, 23.4, None)
+    };
+    stage.notices.announce(&crossed, at());
+    stage.run_until(HIDE_AFTER, |_| {});
+    assert_eq!(stage.island.get_notice_title(), "Cursor · 7d");
 }

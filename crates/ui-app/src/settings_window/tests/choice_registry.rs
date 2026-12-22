@@ -99,7 +99,7 @@ fn turning_the_speed_on_undims_the_three_speed_rows() {
     }
 }
 
-const PINNED_REFRESH: [(&str, Refresh); 14] = [
+const PINNED_REFRESH: [(&str, Refresh); 15] = [
     ("period", Refresh::Rebuild),
     ("share_rings", Refresh::Redraw),
     ("share_period", Refresh::Redraw),
@@ -114,6 +114,7 @@ const PINNED_REFRESH: [(&str, Refresh); 14] = [
     ("island_speed_mode", Refresh::RedrawAndRebuild),
     ("island_speed_window", Refresh::Rebuild),
     ("row_speed_window", Refresh::Rebuild),
+    ("grok_name", Refresh::Redraw),
 ];
 
 fn pinned_refresh(key: &str) -> Option<Refresh> {
@@ -158,6 +159,7 @@ fn a_choice_wakes_the_data_loop_exactly_for_the_groups_that_need_it() {
 const SETTINGS_SLINT: &str = include_str!("../../../ui/settings.slint");
 const SETTINGS_ISLAND_SLINT: &str = include_str!("../../../ui/settings_island.slint");
 const LABS_SLINT: &str = include_str!("../../../ui/labs.slint");
+const SETTINGS_LIMITS_SLINT: &str = include_str!("../../../ui/settings_limits.slint");
 
 fn slint_choice_keys(source: &str) -> Vec<&str> {
     ["ChoiceSlot {", "ChoiceDropdown {"]
@@ -173,7 +175,8 @@ fn slint_choice_keys(source: &str) -> Vec<&str> {
 
 #[test]
 fn every_slint_choice_control_names_a_registered_key_exactly_once() {
-    let source = format!("{SETTINGS_SLINT}{SETTINGS_ISLAND_SLINT}{LABS_SLINT}");
+    let source =
+        format!("{SETTINGS_SLINT}{SETTINGS_ISLAND_SLINT}{LABS_SLINT}{SETTINGS_LIMITS_SLINT}");
     let slint_keys = slint_choice_keys(&source);
     let registered: Vec<&str> = CHOICES.iter().map(|choice| choice.key()).collect();
     let missing: Vec<&str> = registered
@@ -202,6 +205,9 @@ fn page_holding(key: &str) -> Page {
     if slint_choice_keys(LABS_SLINT).contains(&key) {
         return Page::Labs;
     }
+    if slint_choice_keys(SETTINGS_LIMITS_SLINT).contains(&key) {
+        return Page::Appearance;
+    }
     Page::Settings
 }
 
@@ -210,7 +216,7 @@ fn every_registered_choice_has_a_control_whose_pixels_follow_its_selection() {
     let scratch = Scratch::new("registry-draws");
     let (_panel, _path, window) = attached_panel(&scratch, "session_filters = []\n");
     let rows = state(&window).get_choices();
-    for page in [Page::Settings, Page::Labs] {
+    for page in [Page::Settings, Page::Labs, Page::Appearance] {
         window.set_page(page);
         let before = magic_island_ui_kit::test_platform::render_last_window_to_buffer(880, 2600);
         for row in 0..rows.row_count() {

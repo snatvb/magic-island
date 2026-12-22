@@ -44,6 +44,7 @@ impl SettingsPanel {
             .session_views
             .set_vec(session_views(&self.settings.borrow().agents));
         state(window).set_session_switch_rows(ModelRc::from(self.agents.session_views.clone()));
+        crate::agent_look::apply_to_app(window, self.settings.borrow().grok_name);
         let for_sessions = Rc::clone(self);
         state(window).on_agent_sessions_toggled(move |key| {
             for_sessions.toggle_agent_sessions(&key);
@@ -52,6 +53,14 @@ impl SettingsPanel {
         state(window).on_agent_limits_toggled(move |key| {
             for_limits.toggle_agent_limits(&key);
         });
+    }
+
+    pub(super) fn show_grok_name(&self) {
+        let grok_name = self.settings.borrow().grok_name;
+        self.island.apply_grok_name(grok_name);
+        if let Some(window) = self.shown() {
+            crate::agent_look::apply_to_app(&window, grok_name);
+        }
     }
 
     fn toggle_agent_sessions(&self, key: &str) {

@@ -1,7 +1,8 @@
-import { Theme, AgentIcon } from "@kit/common.slint";
+import { Theme, AgentIcon, AgentLook } from "@kit/common.slint";
 import { SettingsState, LimitChipView, LimitSwitchRowView } from "settings_state.slint";
 import { IosSwitch } from "settings_prices.slint";
 import { TogglePill } from "@kit/pill.slint";
+import { ChoiceSlot } from "settings_choice.slint";
 
 component LimitChip inherits TogglePill {
     in property <LimitChipView> chip;
@@ -25,7 +26,7 @@ component LimitSwitchRow inherits HorizontalLayout {
     }
     Text {
         min-width: 76px;
-        text: root.entry.name;
+        text: AgentLook.shown-name(root.entry.provider, root.entry.name);
         color: Theme.label;
         font-size: 14px;
         vertical-alignment: center;
@@ -80,6 +81,24 @@ export component LimitSwitchesCard inherits Rectangle {
             }
             LimitSwitchRow {
                 entry: row;
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.separator;
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Show Grok Build as";
+                color: Theme.label;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            ChoiceSlot {
+                width: 240px;
+                key: "grok_name";
             }
         }
     }

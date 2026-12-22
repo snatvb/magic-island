@@ -140,6 +140,12 @@ pub struct Settings {
         deserialize_with = "lenient_choice",
         serialize_with = "serialize_choice"
     )]
+    pub grok_name: GrokName,
+    #[serde(
+        default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
     pub outer_ring: OuterRing,
     #[serde(
         default,

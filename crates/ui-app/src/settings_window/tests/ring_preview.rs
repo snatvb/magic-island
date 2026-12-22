@@ -6,7 +6,7 @@ use slint::Color;
 const PAGE_WIDTH: u32 = 880;
 const PAGE_HEIGHT: u32 = 1100;
 const SWATCH_TOLERANCE: u8 = 3;
-const LIMIT_COLOURS_TOP_ROW: usize = 576;
+const LIMIT_COLOURS_TOP_ROW: usize = 633;
 
 fn appearance_page_with_blue_swatch(name: &str) -> Rig {
     let rig = rig(name, "");

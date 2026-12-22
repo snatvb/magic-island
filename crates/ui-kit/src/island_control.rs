@@ -1,4 +1,4 @@
-use magic_island_settings::{HiddenLimits, LimitPalette, Position, Settings};
+use magic_island_settings::{GrokName, HiddenLimits, LimitPalette, Position, Settings};
 use slint::SharedString;
 
 pub trait IslandControl {
@@ -10,4 +10,5 @@ pub trait IslandControl {
     fn redraw_collapsed(&self);
     fn redraw_rings(&self);
     fn apply_palette(&self, palette: &LimitPalette);
+    fn apply_grok_name(&self, grok_name: GrokName);
 }

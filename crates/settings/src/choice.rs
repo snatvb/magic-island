@@ -207,10 +207,45 @@ impl LimitsFrom {
         }
     }
 
+    pub fn shown_as(self, grok_name: GrokName) -> &'static str {
+        match self {
+            LimitsFrom::MostSpent => self.label(),
+            LimitsFrom::Agent(provider) => grok_name.agent_name(provider),
+        }
+    }
+
     const fn name(self) -> &'static str {
         match self {
             LimitsFrom::MostSpent => "Most spent",
             LimitsFrom::Agent(provider) => provider.name(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GrokName {
+    #[default]
+    GrokBuild,
+    Cursor,
+}
+
+impl Choice for GrokName {
+    const ALL: &'static [Self] = &[GrokName::GrokBuild, GrokName::Cursor];
+    const LABELS: &'static [&'static str] = &[Provider::Grok.name(), "Cursor"];
+
+    fn word(self) -> &'static str {
+        match self {
+            GrokName::GrokBuild => "grok_build",
+            GrokName::Cursor => "cursor",
+        }
+    }
+}
+
+impl GrokName {
+    pub fn agent_name(self, provider: Provider) -> &'static str {
+        match provider {
+            Provider::Grok => self.label(),
+            other => other.name(),
         }
     }
 }

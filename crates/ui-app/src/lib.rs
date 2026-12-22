@@ -4,6 +4,7 @@ slint::include_modules!();
 extern crate magic_island_log;
 
 mod about;
+mod agent_look;
 pub mod app_window;
 pub mod chart;
 #[cfg(test)]

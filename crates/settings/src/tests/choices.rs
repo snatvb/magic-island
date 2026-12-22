@@ -113,6 +113,7 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
     choice_shape::<SharePeriod>("share_period");
     choice_shape::<LimitRingMode>("limit_ring");
     choice_shape::<LimitsFrom>("limits_from");
+    choice_shape::<GrokName>("grok_name");
     choice_shape::<OuterRing>("outer_ring");
     choice_shape::<ShareWindow>("share_window");
     choice_shape::<TimeMark>("time_mark");
@@ -143,6 +144,10 @@ fn every_choice_offers_a_label_per_option_and_words_do_not_repeat() {
             "Grok Build"
         ]
         .map(str::to_string)
+    );
+    assert_eq!(
+        labels::<GrokName>(),
+        ["Grok Build", "Cursor"].map(str::to_string)
     );
     assert_eq!(labels::<OuterRing>(), ["5 h", "Week"].map(str::to_string));
     assert_eq!(
@@ -176,6 +181,7 @@ fn every_stored_default_is_the_default_of_its_choice() {
     assert_eq!(settings.share_window, ShareWindow::default());
     assert_eq!(ShareWindow::default(), ShareWindow::Off);
     assert_eq!(settings.limits_from, LimitsFrom::default());
+    assert_eq!(settings.grok_name, GrokName::default());
     assert_eq!(settings.outer_ring, OuterRing::default());
     assert_eq!(settings.time_mark, TimeMark::default());
     assert_eq!(TimeMark::default(), TimeMark::Tint);
@@ -261,7 +267,7 @@ fn every_registered_choice_writes_each_word_under_its_key() {
 
 #[test]
 fn every_choice_option_is_written_as_its_on_disk_word() {
-    let rows: [(&dyn AnyChoice, &str, u8, &str); 18] = [
+    let rows: [(&dyn AnyChoice, &str, u8, &str); 20] = [
         (&PERIOD, "period", 0, "today"),
         (&PERIOD, "period", 1, "24h"),
         (&PERIOD, "period", 2, "7d"),
@@ -275,6 +281,8 @@ fn every_choice_option_is_written_as_its_on_disk_word() {
         (&LIMITS_FROM, "limits_from", 1, "claude"),
         (&LIMITS_FROM, "limits_from", 2, "opencode"),
         (&LIMITS_FROM, "limits_from", 3, "codex"),
+        (&GROK_NAME, "grok_name", 0, "grok_build"),
+        (&GROK_NAME, "grok_name", 1, "cursor"),
         (&OUTER_RING, "outer_ring", 0, "five_hour"),
         (&OUTER_RING, "outer_ring", 1, "week"),
         (&TIME_MARK, "time_mark", 0, "off"),
