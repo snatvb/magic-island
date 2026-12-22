@@ -154,6 +154,9 @@ pub struct TestNetwork {
     pub own: Option<Arc<Relay>>,
     pub without_address: usize,
     pub refuses: bool,
+    pub slow_checks: usize,
+    pub slow_checks_end: AtomicBool,
+    pub checks: AtomicUsize,
     pub listens: AtomicUsize,
     pub lookups: AtomicUsize,
 }
@@ -178,6 +181,11 @@ impl Network for TestNetwork {
 
     fn accepts(&self, _from: IpAddr, accept: &[String]) -> bool {
         assert!(!accept.is_empty());
+        if self.checks.fetch_add(1, SeqCst) < self.slow_checks {
+            while !self.slow_checks_end.load(SeqCst) {
+                thread::sleep(POLL);
+            }
+        }
         !self.refuses
     }
 }

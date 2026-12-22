@@ -103,7 +103,7 @@ impl Hub {
 
     pub fn state(&self, peer: &str, snapshot: &IslandSnapshot) {
         if let Some(outbox) = self.registry.outbox(peer) {
-            outbox.state(&MachineState::of(snapshot));
+            outbox.state(MachineState::of(snapshot));
         }
     }
 }
@@ -123,6 +123,9 @@ impl Station {
 
     pub fn talk(&self, link: Link, member: &Member) {
         let name = member.name();
+        if member.name_found_shared() {
+            log_line!("sync: two machines are called {name}");
+        }
         log_line!("sync: connected to {name}");
         let end = link.talk(member.outbox(), |received| {
             self.registry.while_current(member, || match received {

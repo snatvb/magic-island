@@ -27,8 +27,8 @@ impl Outbox {
         self.put(|contents| contents.view = Some(view));
     }
 
-    pub fn state(&self, state: &MachineState) {
-        let state = Box::new(state.clone());
+    pub fn state(&self, state: MachineState) {
+        let state = Box::new(state);
         self.put(|contents| contents.state = Some(state));
     }
 

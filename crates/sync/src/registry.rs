@@ -1,9 +1,13 @@
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use magic_island_protocol::ViewSettings;
 
 use crate::Outbox;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OpenedBy {
@@ -24,11 +28,13 @@ struct Links {
     own_view: Option<ViewSettings>,
     live: HashMap<String, LiveLink>,
     dialled: HashSet<String>,
+    shared_names: HashSet<String>,
 }
 
 struct LiveLink {
     name: String,
     opened_by: OpenedBy,
+    address: IpAddr,
     outbox: Arc<Outbox>,
     in_callback: bool,
 }
@@ -37,6 +43,7 @@ pub(crate) struct Member {
     key: String,
     name: String,
     outbox: Arc<Outbox>,
+    name_found_shared: bool,
 }
 
 impl Member {
@@ -46,6 +53,10 @@ impl Member {
 
     pub fn outbox(&self) -> &Outbox {
         &self.outbox
+    }
+
+    pub fn name_found_shared(&self) -> bool {
+        self.name_found_shared
     }
 }
 
@@ -86,7 +97,7 @@ impl Registry {
         Some(Arc::clone(&link.outbox))
     }
 
-    pub fn join(&self, peer: &str, opened_by: OpenedBy) -> Option<Member> {
+    pub fn join(&self, peer: &str, address: IpAddr, opened_by: OpenedBy) -> Option<Member> {
         let key = key_of(peer);
         let mut links = self.wait_while(&self.callback_ended, |links| {
             links.live.get(&key).is_some_and(|link| link.in_callback)
@@ -99,6 +110,11 @@ impl Registry {
             }
             None => peer.to_string(),
         };
+        let other_machine = links
+            .live
+            .get(&key)
+            .is_some_and(|old| old.address != address);
+        let name_found_shared = other_machine && links.shared_names.insert(key.clone());
         let outbox = Arc::<Outbox>::default();
         if let Some(view) = &links.own_view {
             outbox.view(view);
@@ -108,11 +124,17 @@ impl Registry {
             LiveLink {
                 name: name.clone(),
                 opened_by,
+                address,
                 outbox: Arc::clone(&outbox),
                 in_callback: false,
             },
         );
-        Some(Member { key, name, outbox })
+        Some(Member {
+            key,
+            name,
+            outbox,
+            name_found_shared,
+        })
     }
 
     pub fn while_current(&self, member: &Member, callback: impl FnOnce()) {
@@ -193,6 +215,6 @@ impl Registry {
     }
 }
 
-fn key_of(name: &str) -> String {
+pub(crate) fn key_of(name: &str) -> String {
     name.trim().to_lowercase()
 }

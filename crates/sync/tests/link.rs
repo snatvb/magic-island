@@ -194,7 +194,7 @@ fn state(today_usd: usize) -> Box<MachineState> {
 
 fn outbox_with(today_usd: usize, period: Period) -> Arc<Outbox> {
     let outbox = Outbox::default();
-    outbox.state(&state(today_usd));
+    outbox.state(*state(today_usd));
     outbox.view(&view_of(period));
     Arc::new(outbox)
 }
@@ -219,7 +219,7 @@ fn two_links_exchange_what_was_put_before_the_talk_view_first() {
     assert_eq!(mac.received(), Message::View(view_of(Period::Today)));
     assert_eq!(mac.received(), Message::State(state(2)));
 
-    mac.outbox.state(&state(3));
+    mac.outbox.state(*state(3));
     assert_eq!(pc.received(), Message::State(state(3)));
 
     mac.outbox.close();
@@ -353,7 +353,7 @@ fn a_slow_peer_gets_only_the_newest_state() {
     let (link, mut peer) = link_with_peer(CALM);
     let talk = Talk::start(link);
     for number in 1..=STATES {
-        talk.outbox.state(&big_state(number, BYTES));
+        talk.outbox.state(*big_state(number, BYTES));
     }
 
     let last = Message::State(big_state(STATES, BYTES));
@@ -412,7 +412,7 @@ fn a_peer_that_does_not_read_ends_the_talk() {
     let talk = Talk::start(link);
     let deadline = Instant::now() + PATIENCE;
     let end = loop {
-        talk.outbox.state(&big_state(1, 200 * 1024));
+        talk.outbox.state(*big_state(1, 200 * 1024));
         match talk.end.recv_timeout(Duration::from_millis(5)) {
             Ok(end) => break end,
             Err(_) => assert!(Instant::now() < deadline, "the link still lives"),
@@ -425,12 +425,12 @@ fn a_peer_that_does_not_read_ends_the_talk() {
 fn close_ends_an_idle_talk() {
     let (link, mut peer) = link_with_peer(CALM);
     let talk = Talk::start(link);
-    talk.outbox.state(&state(1));
+    talk.outbox.state(*state(1));
     assert_eq!(peer.read(), Some(Message::State(state(1))));
 
     talk.outbox.close();
     talk.outbox.close();
-    talk.outbox.state(&state(2));
+    talk.outbox.state(*state(2));
 
     talk.assert_ends("Stopped");
     assert_eq!(peer.read(), None);
@@ -441,7 +441,7 @@ fn close_ends_a_talk_stuck_in_writing() {
     let (link, _peer) = link_with_peer(CALM);
     let talk = Talk::start(link);
     for number in 0..200 {
-        talk.outbox.state(&big_state(number, 200 * 1024));
+        talk.outbox.state(*big_state(number, 200 * 1024));
         thread::sleep(Duration::from_millis(2));
     }
     talk.assert_lives();
@@ -472,10 +472,10 @@ fn a_state_too_long_to_send_is_skipped() {
     let too_long = big_state(1, MAX_LINE_BYTES);
     let started = Instant::now();
     while started.elapsed() < Duration::from_millis(400) {
-        talk.outbox.state(&too_long);
+        talk.outbox.state(*too_long.clone());
         thread::sleep(Duration::from_millis(10));
     }
-    talk.outbox.state(&state(2));
+    talk.outbox.state(*state(2));
 
     assert_eq!(peer.read(), Some(Message::Ping));
     let next = std::iter::from_fn(|| peer.read()).find(|message| *message != Message::Ping);

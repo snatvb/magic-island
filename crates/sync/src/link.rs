@@ -10,6 +10,7 @@ use serde::de::Error as _;
 use magic_island_log::log_line;
 use magic_island_protocol::ViewSettings;
 
+use crate::registry::key_of;
 use crate::{Hello, MAX_LINE_BYTES, MachineState, Message, MessageError, Outbox, PROTOCOL_VERSION};
 
 const LONGEST_LINE_BREAK: &str = "\r\n";
@@ -113,7 +114,7 @@ impl Link {
         if hello.version != PROTOCOL_VERSION {
             return Err(LinkEnd::OtherVersion(hello.version));
         }
-        if hello.name.to_lowercase() == own_name.to_lowercase() {
+        if key_of(&hello.name) == key_of(own_name) {
             return Err(LinkEnd::SameName);
         }
         Ok(Link {
