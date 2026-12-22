@@ -2674,6 +2674,7 @@ dependencies = [
  "chrono",
  "magic-island-domain",
  "magic-island-island",
+ "magic-island-log",
  "magic-island-pricing",
  "magic-island-protocol",
  "magic-island-settings",

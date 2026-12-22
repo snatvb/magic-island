@@ -1,0 +1,243 @@
+use std::fmt;
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::de::Error as _;
+
+use magic_island_log::log_line;
+use magic_island_protocol::ViewSettings;
+
+use crate::{Hello, MAX_LINE_BYTES, MachineState, Message, MessageError, Outbox, PROTOCOL_VERSION};
+
+const LONGEST_LINE_BREAK: &str = "\r\n";
+const WRITER_THREAD: &str = "sync-writer";
+const SHUTDOWN_CHECK: Duration = Duration::from_secs(1);
+const RETRY_PAUSE: Duration = Duration::from_millis(10);
+
+#[derive(Clone, Copy, Debug)]
+pub struct LinkTimings {
+    pub greeting: Duration,
+    pub ping: Duration,
+    pub silence: Duration,
+}
+
+impl Default for LinkTimings {
+    fn default() -> LinkTimings {
+        LinkTimings {
+            greeting: Duration::from_secs(5),
+            ping: Duration::from_secs(5),
+            silence: Duration::from_secs(15),
+        }
+    }
+}
+
+pub struct Link {
+    reader: BufReader<TcpStream>,
+    writer: Arc<TcpStream>,
+    peer: String,
+    timings: LinkTimings,
+}
+
+pub enum Received {
+    View(Box<ViewSettings>),
+    State(Box<MachineState>),
+}
+
+#[derive(Debug)]
+pub enum LinkEnd {
+    Closed,
+    Stopped,
+    Silent,
+    OtherVersion(u32),
+    SameName,
+    Unexpected,
+    Message(MessageError),
+    Io(io::Error),
+}
+
+impl fmt::Display for LinkEnd {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LinkEnd::Closed => write!(f, "the other machine closed the connection"),
+            LinkEnd::Stopped => write!(f, "stopped by this machine"),
+            LinkEnd::Silent => write!(f, "the other machine does not respond"),
+            LinkEnd::OtherVersion(version) => write!(f, "other protocol version: {version}"),
+            LinkEnd::SameName => write!(f, "both machines have the same name"),
+            LinkEnd::Unexpected => write!(f, "message out of order"),
+            LinkEnd::Message(error) => write!(f, "{error}"),
+            LinkEnd::Io(error) => match error.raw_os_error() {
+                Some(code) => write!(f, "connection failed: {}, code {code}", error.kind()),
+                None => write!(f, "connection failed: {}", error.kind()),
+            },
+        }
+    }
+}
+
+impl From<io::Error> for LinkEnd {
+    fn from(error: io::Error) -> LinkEnd {
+        match error.kind() {
+            ErrorKind::TimedOut => LinkEnd::Silent,
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => {
+                LinkEnd::Closed
+            }
+            kind if macos_refuses_options_of_a_closed_socket(kind) => LinkEnd::Closed,
+            _ => LinkEnd::Io(error),
+        }
+    }
+}
+
+fn macos_refuses_options_of_a_closed_socket(kind: ErrorKind) -> bool {
+    cfg!(target_os = "macos") && kind == ErrorKind::InvalidInput
+}
+
+impl Link {
+    pub fn greet(stream: TcpStream, own_name: &str, timings: LinkTimings) -> Result<Link, LinkEnd> {
+        let deadline = Instant::now() + timings.greeting;
+        let own_name = own_name.trim();
+        stream.set_nodelay(true)?;
+        let own_hello = Message::Hello(Hello {
+            version: PROTOCOL_VERSION,
+            name: own_name.to_string(),
+        });
+        let own_line = own_hello.to_line().map_err(LinkEnd::Message)?;
+        write_until(deadline, &stream, &own_line)?;
+
+        let mut reader = BufReader::new(stream.try_clone()?);
+        let first = read_message(&mut reader, || deadline)?;
+        let Message::Hello(hello) = first else {
+            return Err(LinkEnd::Unexpected);
+        };
+        if hello.version != PROTOCOL_VERSION {
+            return Err(LinkEnd::OtherVersion(hello.version));
+        }
+        if hello.name.to_lowercase() == own_name.to_lowercase() {
+            return Err(LinkEnd::SameName);
+        }
+        Ok(Link {
+            reader,
+            writer: Arc::new(stream),
+            peer: hello.name,
+            timings,
+        })
+    }
+
+    pub fn peer(&self) -> &str {
+        &self.peer
+    }
+
+    pub fn talk(self, outbox: &Outbox, received: impl FnMut(Received)) -> LinkEnd {
+        if !outbox.connect(Arc::clone(&self.writer)) {
+            return LinkEnd::Stopped;
+        }
+        thread::scope(|scope| {
+            let writing = thread::Builder::new()
+                .name(WRITER_THREAD.to_string())
+                .spawn_scoped(scope, || {
+                    if let Err(end) = send_all(&self.writer, outbox, self.timings) {
+                        outbox.disconnect(end);
+                    }
+                });
+            let end = match writing {
+                Ok(_) => receive_all(self.reader, self.timings.silence, received),
+                Err(error) => LinkEnd::Io(error),
+            };
+            outbox.disconnect(end);
+        });
+        outbox.take_end().unwrap_or(LinkEnd::Stopped)
+    }
+}
+
+fn receive_all(
+    mut reader: BufReader<TcpStream>,
+    silence: Duration,
+    mut received: impl FnMut(Received),
+) -> LinkEnd {
+    loop {
+        match read_message(&mut reader, || Instant::now() + silence) {
+            Ok(Message::View(view)) => received(Received::View(view)),
+            Ok(Message::State(state)) => received(Received::State(state)),
+            Ok(Message::Ping) => {}
+            Ok(Message::Hello(_)) => return LinkEnd::Unexpected,
+            Err(end) => return end,
+        }
+    }
+}
+
+fn send_all(stream: &TcpStream, outbox: &Outbox, timings: LinkTimings) -> Result<(), LinkEnd> {
+    let mut ping_at = Instant::now() + timings.ping;
+    while let Some(message) = outbox.next(ping_at) {
+        match message.to_line() {
+            Ok(line) => {
+                write_until(Instant::now() + timings.silence, stream, &line)?;
+                ping_at = Instant::now() + timings.ping;
+            }
+            Err(error) => log_line!("sync: message is not sent: {error}"),
+        }
+    }
+    Ok(())
+}
+
+fn read_message(
+    reader: &mut BufReader<TcpStream>,
+    deadline: impl Fn() -> Instant,
+) -> Result<Message, LinkEnd> {
+    let mut line = Vec::new();
+    while !line.ends_with(b"\n") {
+        wait_for_bytes(reader, deadline())?;
+        let arrived = reader.buffer();
+        if arrived.is_empty() {
+            return Err(LinkEnd::Closed);
+        }
+        let line_break = arrived.iter().position(|byte| *byte == b'\n');
+        let taken = line_break.map_or(arrived.len(), |index| index + 1);
+        if line.len() + taken > MAX_LINE_BYTES + LONGEST_LINE_BREAK.len() {
+            return Err(LinkEnd::Message(MessageError::TooLong));
+        }
+        line.extend_from_slice(&arrived[..taken]);
+        reader.consume(taken);
+    }
+    String::from_utf8(line)
+        .map_err(|_| MessageError::Unreadable(serde_json::Error::custom("not UTF-8")))
+        .and_then(|line| Message::from_line(&line))
+        .map_err(LinkEnd::Message)
+}
+
+fn wait_for_bytes(reader: &mut BufReader<TcpStream>, deadline: Instant) -> io::Result<()> {
+    loop {
+        let timeout = time_left(deadline)?.min(SHUTDOWN_CHECK);
+        reader.get_ref().set_read_timeout(Some(timeout))?;
+        match reader.fill_buf() {
+            Err(error) if is_temporary(&error) => thread::sleep(RETRY_PAUSE),
+            outcome => return outcome.map(|_| ()),
+        }
+    }
+}
+
+fn write_until(deadline: Instant, mut stream: &TcpStream, line: &str) -> io::Result<()> {
+    let mut unsent = line.as_bytes();
+    stream.set_nonblocking(true)?;
+    while !unsent.is_empty() {
+        time_left(deadline)?;
+        match stream.write(unsent) {
+            Ok(sent) => unsent = &unsent[sent..],
+            Err(error) if is_temporary(&error) => thread::sleep(RETRY_PAUSE),
+            Err(error) => return Err(error),
+        }
+    }
+    stream.set_nonblocking(false)
+}
+
+fn is_temporary(error: &io::Error) -> bool {
+    use ErrorKind::{Interrupted, TimedOut, WouldBlock};
+    matches!(error.kind(), Interrupted | TimedOut | WouldBlock)
+}
+
+fn time_left(deadline: Instant) -> io::Result<Duration> {
+    match deadline.saturating_duration_since(Instant::now()) {
+        Duration::ZERO => Err(ErrorKind::TimedOut.into()),
+        left => Ok(left),
+    }
+}
