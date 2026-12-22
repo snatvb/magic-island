@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "serde", "clock"] }
 magic-island-pricing.workspace = true
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 
 [dev-dependencies]
 magic-island-testkit.workspace = true
