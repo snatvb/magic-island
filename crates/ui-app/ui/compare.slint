@@ -3,7 +3,7 @@ import { Popover, Align } from "@kit/popover.slint";
 import { Select, SelectSearch, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
 import { ScrollArea } from "@kit/scroll_area.slint";
-import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+import { UsageChart, ChartAxisLabels, ChartXLabels } from "usage_chart.slint";
 import { CompareState } from "compare_state.slint";
 import { BarRow, EditRow, LegendRow } from "compare_rows.slint";
 
@@ -286,27 +286,12 @@ export component ComparePage inherits Rectangle {
                         HorizontalLayout {
                             spacing: 8px;
                             Rectangle { width: 40px; }
-                            x-axis := Rectangle {
+                            ChartXLabels {
                                 horizontal-stretch: 1;
-                                height: 14px;
-                                Text {
-                                    x: 0px;
-                                    text: CompareState.x-left;
-                                    color: Theme.tertiary;
-                                    font-size: 11px;
-                                }
-                                Text {
-                                    x: clamp(CompareState.x-middle-share * x-axis.width - self.preferred-width / 2, 0px, x-axis.width - self.preferred-width);
-                                    text: CompareState.x-middle;
-                                    color: Theme.tertiary;
-                                    font-size: 11px;
-                                }
-                                Text {
-                                    x: x-axis.width - self.preferred-width;
-                                    text: CompareState.x-right;
-                                    color: Theme.tertiary;
-                                    font-size: 11px;
-                                }
+                                left: CompareState.x-left;
+                                middle: CompareState.x-middle;
+                                middle-share: CompareState.x-middle-share;
+                                right: CompareState.x-right;
                             }
                         }
                         for row in CompareState.legend-rows : HorizontalLayout {

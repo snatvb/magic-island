@@ -160,3 +160,29 @@ export component ChartAxisLabels inherits Rectangle {
         horizontal-alignment: right;
     }
 }
+
+export component ChartXLabels inherits Rectangle {
+    in property <string> left;
+    in property <string> middle;
+    in property <float> middle-share;
+    in property <string> right;
+    height: 14px;
+    Text {
+        x: 0px;
+        text: root.left;
+        color: Theme.tertiary;
+        font-size: 11px;
+    }
+    Text {
+        x: clamp(root.middle-share * root.width - self.preferred-width / 2, 0px, root.width - self.preferred-width);
+        text: root.middle;
+        color: Theme.tertiary;
+        font-size: 11px;
+    }
+    Text {
+        x: root.width - self.preferred-width;
+        text: root.right;
+        color: Theme.tertiary;
+        font-size: 11px;
+    }
+}

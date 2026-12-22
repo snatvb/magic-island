@@ -4,7 +4,7 @@ import { Select, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
-import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+import { UsageChart, ChartAxisLabels, ChartXLabels } from "usage_chart.slint";
 import { UsageStatus } from "usage_status.slint";
 import { BreakdownList } from "usage_breakdown.slint";
 import { TypeStrip, RowTipLayer } from "usage_row_tip.slint";
@@ -332,27 +332,12 @@ export component UsagePage inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Rectangle { width: 40px; }
-                                    x-axis := Rectangle {
+                                    ChartXLabels {
                                         horizontal-stretch: 1;
-                                        height: 14px;
-                                        Text {
-                                            x: 0px;
-                                            text: UsageState.x-left;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                        }
-                                        Text {
-                                            x: clamp(UsageState.x-middle-share * x-axis.width - self.preferred-width / 2, 0px, x-axis.width - self.preferred-width);
-                                            text: UsageState.x-middle;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                        }
-                                        Text {
-                                            x: x-axis.width - self.preferred-width;
-                                            text: UsageState.x-right;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                        }
+                                        left: UsageState.x-left;
+                                        middle: UsageState.x-middle;
+                                        middle-share: UsageState.x-middle-share;
+                                        right: UsageState.x-right;
                                     }
                                 }
                             }
