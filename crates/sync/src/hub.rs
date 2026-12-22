@@ -14,6 +14,7 @@ use crate::{Link, LinkEnd, LinkTimings, MachineState, Received, Tailnet, dial, l
 const LISTENER_THREAD: &str = "sync-listen";
 const DIALLER_THREAD: &str = "sync-dial";
 
+#[derive(Debug, PartialEq)]
 pub struct HubSettings {
     pub name: String,
     pub port: u16,
