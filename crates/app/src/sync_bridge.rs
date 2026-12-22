@@ -119,8 +119,8 @@ impl PeerOutput for HubOutput {
         self.0.own_view(view);
     }
 
-    fn state(&mut self, peer: &str, snapshot: IslandSnapshot) {
-        self.0.state(peer, &snapshot);
+    fn state(&mut self, peer: &str, snapshot: &IslandSnapshot) {
+        self.0.state(peer, snapshot);
     }
 }
 

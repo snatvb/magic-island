@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
 
-use magic_island_island::IslandSnapshot;
+use magic_island_island::{IslandSnapshot, LimitRings};
 use magic_island_protocol::{DataEvent, ViewSettings};
 
 use super::speed_tick::shown_speed_interval;
@@ -11,7 +11,7 @@ use super::{DataSource, PeerView};
 
 pub trait PeerOutput: Send {
     fn own_view(&mut self, view: ViewSettings);
-    fn state(&mut self, peer: &str, snapshot: IslandSnapshot);
+    fn state(&mut self, peer: &str, snapshot: &IslandSnapshot);
 }
 
 impl<Tz: TimeZone> DataSource<Tz> {
@@ -28,6 +28,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
 }
 
 struct Watcher {
+    settings: ViewSettings,
     view: PeerView,
     sent: Option<IslandSnapshot>,
     built: Instant,
@@ -83,6 +84,7 @@ impl Peers {
                 Some(settings) => {
                     let watcher = Watcher {
                         view: source.peer_view(&settings),
+                        settings: *settings,
                         sent: None,
                         built: now,
                     };
@@ -102,21 +104,42 @@ impl Peers {
             .min()
     }
 
-    pub(super) fn refresh_all<Tz: TimeZone>(&mut self, source: &DataSource<Tz>, now: Instant) {
-        self.refresh(source, now, |_| true);
+    pub(super) fn refresh_all<Tz: TimeZone>(
+        &mut self,
+        source: &DataSource<Tz>,
+        own: &IslandSnapshot,
+        now: Instant,
+    ) {
+        if self.watchers.is_empty() {
+            return;
+        }
+        let own_view = source.own_view();
+        self.refresh(
+            now,
+            |_| true,
+            |watcher| {
+                if watcher.settings == own_view {
+                    own.clone()
+                } else {
+                    source.snapshot_for(&watcher.view)
+                }
+            },
+        );
     }
 
     pub(super) fn refresh_ticking<Tz: TimeZone>(&mut self, source: &DataSource<Tz>, now: Instant) {
-        self.refresh(source, now, |watcher| {
-            watcher.until_speed_tick(now) == Some(Duration::ZERO)
-        });
+        self.refresh(
+            now,
+            |watcher| watcher.until_speed_tick(now) == Some(Duration::ZERO),
+            |watcher| source.snapshot_for(&watcher.view),
+        );
     }
 
-    fn refresh<Tz: TimeZone>(
+    fn refresh(
         &mut self,
-        source: &DataSource<Tz>,
         now: Instant,
         due: impl Fn(&Watcher) -> bool,
+        count: impl Fn(&Watcher) -> IslandSnapshot,
     ) {
         let Some(output) = self.output.as_mut() else {
             return;
@@ -125,12 +148,20 @@ impl Peers {
             if !due(watcher) {
                 continue;
             }
-            let snapshot = source.snapshot_for(&watcher.view);
+            let snapshot = without_limits(count(watcher));
             watcher.built = now;
             if watcher.sent.as_ref() != Some(&snapshot) {
-                output.state(peer, snapshot.clone());
+                output.state(peer, &snapshot);
                 watcher.sent = Some(snapshot);
             }
         }
+    }
+}
+
+fn without_limits(snapshot: IslandSnapshot) -> IslandSnapshot {
+    IslandSnapshot {
+        limit_groups: Vec::new(),
+        rings: LimitRings::default(),
+        ..snapshot
     }
 }

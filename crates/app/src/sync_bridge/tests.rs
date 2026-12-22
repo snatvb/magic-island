@@ -266,7 +266,7 @@ fn a_state_for_a_machine_that_is_not_connected_goes_nowhere() {
     let desk = Desk::new();
     let mut output = desk.bridge.peer_output();
     output.own_view(ViewSettings::default());
-    output.state("mac", running(1, 1.0));
+    output.state("mac", &running(1, 1.0));
     assert_eq!(desk.newly_shown(), []);
     assert_eq!(desk.newly_sent(), []);
 }
