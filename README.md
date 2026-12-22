@@ -26,7 +26,8 @@ apps.
 - **Money:** built-in model prices, or your own per model (long-context tier too). Choose the period the island sums:
   today, last 24 hours, 7 days or 30 days.
 - **Limits:** Claude 5-hour and weekly limits as rings and bars, coloured by risk: green on pace, yellow when little
-  is left, orange when you spend faster than time passes, red under 10 %.
+  is left, orange when you spend faster than time passes, red under 10 %. Codex, Antigravity and Grok Build (formerly
+  Cursor, experimental, needs the `grok` CLI 2.x signed in) limits show up too.
 - **Looks:** island size, any system font, limit colours, the colour of overrun stripes.
 - **Move it:** hold **Ctrl** (on a Mac **Ctrl** or **⌘**) and drag the island. It snaps to the corners and edges
   of any monitor. On a Mac, **Settings › Island position** can put it in the menu bar instead.
@@ -49,7 +50,7 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 
 - Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
   is sent anywhere.
-- Limits come from the `claude` CLI itself. Magic Island never reads tokens, credentials or cookies.
+- Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads tokens, credentials or cookies.
 - The only network requests: the public model price table, and the GitHub releases of this repository (update check).
 
 ## Build
@@ -110,7 +111,7 @@ rebuilds only what sits above it and each crate's tests run on their own (`cargo
 | base | `shared`, `update`, `motion`, `pricing`, `tail`, `log`, `testkit` | Screen geometry, self-update, animation curves, prices, file tailing, the log file; test-only time zones. |
 | domain | `domain` | Sessions, turns, limits, the agent interface, calendar periods. |
 | data | `ledger`, `settings` | Day ledger, settings file format. |
-| agents | `agent-claude`, `agent-codex`, `agent-opencode` | Reading each agent's logs and limits. |
+| agents | `agent-claude`, `agent-codex`, `agent-opencode`, `agent-antigravity`, `agent-grok` | Reading each agent's logs and limits; the last two read limits only. |
 | platform | `win`, `mac`, `platform` | Win32 and AppKit wrappers; `platform` picks the one for the OS. |
 | view | `island`, `store`, `protocol` | What the island shows; settings and ledger on disk; messages between the UI and the data thread. |
 | threads | `limit-fetch`, `engine` | Limits from the agent CLIs; the data thread. No Slint. |
