@@ -82,7 +82,11 @@ component ProblemNote inherits Rectangle {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 6px;
-        WarningIcon { ink: Theme.warning; }
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            WarningIcon { ink: Theme.warning; }
+        }
         Text {
             text: root.text;
             color: Theme.warning;
