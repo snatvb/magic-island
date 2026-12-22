@@ -61,12 +61,7 @@ impl SyncBridge {
             log_line!("sync: off, set a name in [sync]");
             return None;
         };
-        let hub = Hub::new(HubSettings {
-            name: name.clone(),
-            port: sync.port(),
-            connect: sync.connect.clone(),
-            accept: sync.accept.clone(),
-        });
+        let hub = Hub::new(hub_settings(name, sync));
         let screen = Mutex::new(Screen {
             viewer: Viewer::default(),
             panel_open: false,
@@ -109,6 +104,15 @@ impl SyncBridge {
         if let Some(snapshot) = change(&mut screen, now) {
             (screen.show)(snapshot);
         }
+    }
+}
+
+fn hub_settings(name: &str, sync: &SyncSettings) -> HubSettings {
+    HubSettings {
+        name: name.to_string(),
+        port: sync.port(),
+        connect: sync.connect.clone(),
+        accept: sync.accept.clone(),
     }
 }
 

@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Barrier, Mutex};
@@ -12,12 +14,27 @@ use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, SessionRow};
 use magic_island_protocol::{DataEvent, ViewSettings};
 use magic_island_settings::SyncSettings;
-use magic_island_sync::{PeerEvents, merged};
+use magic_island_sync::{
+    Hello, HubSettings, HubTimings, LinkTimings, MachineState, Message, Network, PROTOCOL_VERSION,
+    PeerEvents, merged,
+};
 
-use super::{HubEvents, Show, SyncBridge};
+use super::{HubEvents, Show, SyncBridge, hub_settings};
 
 const ROUNDS: u32 = 500;
 const SLOW_SHOW_YIELDS: usize = 5_000;
+const PATIENCE: Duration = Duration::from_secs(10);
+const TIMINGS: HubTimings = HubTimings {
+    link: LinkTimings {
+        greeting: PATIENCE,
+        ping: Duration::from_secs(60),
+        silence: Duration::from_secs(60),
+    },
+    connect: PATIENCE,
+    retry: [Duration::from_millis(20); 5],
+    refused: Duration::from_millis(20),
+    steady: PATIENCE,
+};
 
 struct Desk {
     bridge: Arc<SyncBridge>,
@@ -88,6 +105,55 @@ impl Desk {
     fn newly_sent(&self) -> Vec<DataEvent> {
         self.data_events.try_iter().collect()
     }
+}
+
+struct OnlyMac(SocketAddr);
+
+impl Network for OnlyMac {
+    fn listen_on(&self, _port: u16) -> Option<SocketAddr> {
+        None
+    }
+
+    fn addresses_of(&self, host: &str, _port: u16) -> Vec<SocketAddr> {
+        assert_eq!(host, "mac");
+        vec![self.0]
+    }
+
+    fn accepts(&self, _from: IpAddr, _accept: &[String]) -> bool {
+        false
+    }
+}
+
+struct Mac {
+    reader: BufReader<TcpStream>,
+}
+
+impl Mac {
+    fn dialled(listener: TcpListener) -> Mac {
+        let (sender, dialled) = mpsc::channel();
+        thread::spawn(move || sender.send(listener.accept()));
+        let (mut stream, _) = dialled.recv_timeout(PATIENCE).unwrap().unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        stream
+            .write_all(hello("mac").to_line().unwrap().as_bytes())
+            .unwrap();
+        Mac {
+            reader: BufReader::new(stream),
+        }
+    }
+
+    fn read(&mut self) -> Message {
+        let mut line = String::new();
+        self.reader.read_line(&mut line).unwrap();
+        Message::from_line(&line).unwrap()
+    }
+}
+
+fn hello(name: &str) -> Message {
+    Message::Hello(Hello {
+        version: PROTOCOL_VERSION,
+        name: name.to_string(),
+    })
 }
 
 fn local(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
@@ -293,4 +359,47 @@ fn the_last_shown_snapshot_holds_the_newest_numbers_of_both_threads() {
         let last = desk.newly_shown().pop();
         assert_eq!(last, Some(both(&own, &peer)), "round {round}");
     }
+}
+
+#[test]
+fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
+    for (port, expected_port) in [(Some(5_000), 5_000), (None, 47_615)] {
+        let sync = SyncSettings {
+            name: None,
+            port,
+            connect: vec!["mac".to_string(), "laptop".to_string()],
+            accept: vec!["server".to_string()],
+        };
+        let expected = HubSettings {
+            name: "pc".to_string(),
+            port: expected_port,
+            connect: vec!["mac".to_string(), "laptop".to_string()],
+            accept: vec!["server".to_string()],
+        };
+        assert_eq!(hub_settings("pc", &sync), expected);
+    }
+}
+
+#[test]
+fn the_own_view_and_a_state_reach_a_connected_machine() {
+    let desk = Desk::new();
+    let mut output = desk.bridge.peer_output();
+    let view = ViewSettings {
+        period: Period::Days30,
+        ..ViewSettings::default()
+    };
+    output.own_view(view.clone());
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let network = OnlyMac(listener.local_addr().unwrap());
+    let hub = &desk.bridge.hub;
+    hub.start_on(Arc::new(desk.hub_events), Arc::new(network), TIMINGS);
+    let mut mac = Mac::dialled(listener);
+    assert_eq!(mac.read(), hello("pc"));
+    assert_eq!(mac.read(), Message::View(Box::new(view)));
+
+    let snapshot = running(2, 7.5);
+    output.state("mac", &snapshot);
+    let expected = Message::State(Box::new(MachineState::of(&snapshot)));
+    assert_eq!(mac.read(), expected);
 }
