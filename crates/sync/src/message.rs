@@ -129,13 +129,17 @@ impl HelloState {
     }
 }
 
-fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let raw = String::deserialize(deserializer)?;
-    let name = raw.trim();
+pub fn is_machine_name(name: &str) -> bool {
+    let name = name.trim();
     let fits = (1..=MAX_NAME_CHARS).contains(&name.chars().count());
     let forbidden = |letter: char| letter.is_control() || letter == '/';
-    if !fits || name.contains(forbidden) {
+    fits && !name.contains(forbidden)
+}
+
+fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let raw = String::deserialize(deserializer)?;
+    if !is_machine_name(&raw) {
         return Err(D::Error::custom("not a machine name"));
     }
-    Ok(name.to_string())
+    Ok(raw.trim().to_string())
 }
