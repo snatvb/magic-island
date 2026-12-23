@@ -49,34 +49,40 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 
 ## Several machines
 
-Magic Island can show the agents of your other machines next to the local ones. It is off by default and needs
-[Tailscale](https://tailscale.com) on both machines. Add a section to `settings.toml` on each of them and restart the app:
+Magic Island can show the agents of your other machines next to the local ones: their sessions, limits and usage. It is off
+by default and needs [Tailscale](https://tailscale.com) on both machines.
+
+1. Open **Labs › Machines** on each of them, name the machine and add the other one by its Tailscale name
+   (`tailscale status` lists them).
+2. On at least one of the two, turn on **Let other machines connect to this one**. The system may ask about the firewall.
+3. The other machine becomes **Connected**, or the page says why it cannot connect.
+
+In the panel the sessions stand in groups by machine, or in one list with an icon per machine. **Labs › What to count**
+decides whether the other machines count in the island, the sessions, the totals and the limits. **Usage** shows one machine
+or all of them together. Each island counts the other machine's sessions with its own period, prices and model groups; one
+account used on two machines has its limits shown once. Compare stays local.
+
+The same settings are in `settings.toml`:
 
 ```toml
-# on the Mac, which waits for the connection
-[sync]
-name = "mac"
-accept = ["work-pc"]
-```
-
-```toml
-# on the PC, which connects
 [sync]
 name = "work-pc"
-connect = ["mac"]
+icon = "desktop"
+connect = ["macbook-pro"]     # machines this one connects to
+accept = []                   # machines that may connect to this one
 ```
 
-`connect` and `accept` hold the machines' Tailscale names. One connection serves both directions. The port is 47615; set
-`port` on both machines to change it. Each island counts the other machine's sessions with its own period, prices and
-model groups. Limits, Usage and Compare stay local.
+One connection serves both directions. The port is 47615; set `port` on both machines to change it. Both machines need the
+same or a close version of Magic Island; the page says which one to update.
 
 ## Privacy
 
 - Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
   is sent anywhere, unless you connect your own machines.
-- With `[sync]` the machines you list, and only they, get what the panel shows: session titles and ids, models, tokens,
-  cost, speed and times. Prompts, answers, code, folder names, subagent tasks and accounts are not sent. The app listens
-  and connects only inside your Tailscale network, which encrypts the traffic.
+- With other machines connected, the ones you list, and only they, get what the panel and Usage show: session titles and
+  ids, models, tokens, cost, speed, times, and how much of your limits is left. Prompts, answers, code, folder names,
+  subagent tasks and accounts are not sent. The app listens and connects only inside your Tailscale network, which
+  encrypts the traffic.
 - Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads their
   tokens, credentials or cookies.
 - One exception you turn on yourself: a Cursor API key pasted in **Settings › Appearance**. It splits the Cursor limit
