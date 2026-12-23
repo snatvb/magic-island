@@ -1,0 +1,113 @@
+import { Theme, LinkText } from "@kit/common.slint";
+import { LabsFocus, Separator, SwitchRow } from "labs_machines.slint";
+import { SettingsState } from "settings_state.slint";
+
+export component ShareRows inherits VerticalLayout {
+    spacing: 12px;
+    Separator { }
+    SwitchRow {
+        title: "Keep settings the same on my machines";
+        note: "The latest change wins. The island's place, size and font stay separate. Turn it on on every machine.";
+        checked: SettingsState.sync.share-settings;
+        toggled(on) => {
+            SettingsState.share-settings-toggled(on);
+        }
+    }
+    Separator { }
+    SwitchRow {
+        title: "Keep prices the same on my machines";
+        note: "The latest change wins. Model groups go along. Turn it on on every machine.";
+        checked: SettingsState.sync.share-prices;
+        toggled(on) => {
+            SettingsState.share-prices-toggled(on);
+        }
+    }
+}
+
+component AnswerButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.pressed : touch.has-hover ? Theme.separator : Theme.fill;
+    animate background { duration: Theme.press-time; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        text: root.text;
+        color: Theme.label;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component ShareQuestion inherits Rectangle {
+    background: Theme.ground.with-alpha(0.6);
+    TouchArea {
+        clicked => {
+            SettingsState.share-cancelled();
+        }
+        scroll-event(event) => {
+            accept
+        }
+    }
+    Rectangle {
+        width: 380px;
+        height: content.preferred-height;
+        background: Theme.card;
+        border-color: Theme.separator;
+        border-width: 1px;
+        border-radius: 14px;
+        TouchArea { }
+        content := VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+            Text {
+                text: SettingsState.share-question.title;
+                color: Theme.label;
+                font-size: 17px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Text {
+                text: SettingsState.share-question.note;
+                color: Theme.secondary;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 4px; }
+            for option[index] in SettingsState.share-question.options : AnswerButton {
+                text: option;
+                clicked => {
+                    SettingsState.share-answered(index);
+                    LabsFocus.control-clicked();
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 4px;
+                LinkText {
+                    text: "Cancel";
+                    font-size: 14px;
+                    clicked => {
+                        SettingsState.share-cancelled();
+                    }
+                }
+            }
+        }
+    }
+}

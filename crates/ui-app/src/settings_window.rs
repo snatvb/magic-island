@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak as RcWeak};
@@ -39,8 +39,10 @@ mod price_groups;
 mod price_link;
 mod price_rows;
 mod rings;
+mod share_question;
+mod sharing;
 
-pub use machines::MachinesControl;
+pub use machines::{MachinesControl, ShareControl};
 pub use panel_params::SettingsPanelParams;
 pub use price_collect::*;
 use price_link::break_link_into_copy;
@@ -71,6 +73,7 @@ pub struct SettingsPanel {
     open: RefCell<Option<String>>,
     built_from: RefCell<BTreeMap<String, PriceOverride>>,
     removed: RefCell<BTreeSet<String>>,
+    has_unsaved_rows: Cell<bool>,
     status: RefCell<(String, bool)>,
     views: Rc<VecModel<PriceRowView>>,
     choice_views: Rc<VecModel<ChoiceView>>,
@@ -99,6 +102,7 @@ impl SettingsPanel {
             open: RefCell::new(None),
             built_from: RefCell::new(BTreeMap::new()),
             removed: RefCell::new(BTreeSet::new()),
+            has_unsaved_rows: Cell::new(false),
             status: RefCell::new((String::new(), true)),
             views: Rc::new(VecModel::default()),
             choice_views: Rc::new(VecModel::default()),
@@ -272,34 +276,6 @@ impl SettingsPanel {
         }
     }
 
-    fn refresh_prices_from_file(&self) {
-        let Some(path) = self.settings_file.as_deref() else {
-            return;
-        };
-        let loaded = magic_island_store::load_settings(Some(path));
-        match loaded.warning {
-            Some(_) => self.set_status(
-                "settings.toml has an error, prices are not saved until it is fixed",
-                false,
-            ),
-            None => {
-                let current = self.settings.borrow();
-                let changed = loaded.settings.prices != current.prices
-                    || loaded.settings.model_groups != current.model_groups;
-                drop(current);
-                if changed {
-                    let settings = PriceSettings {
-                        prices: loaded.settings.prices.clone(),
-                        groups: loaded.settings.model_groups.clone(),
-                    };
-                    self.settings.borrow_mut().prices = settings.prices.clone();
-                    self.settings.borrow_mut().model_groups = settings.groups.clone();
-                    let _ = self.data_events.send(DataEvent::Prices(settings));
-                }
-            }
-        }
-    }
-
     fn refresh_row(&self, index: usize) {
         let rows = self.rows.borrow();
         let errors = self.errors.borrow();
@@ -434,6 +410,7 @@ impl SettingsPanel {
     }
 
     fn autosave(&self) {
+        self.has_unsaved_rows.set(false);
         let rows = self.rows.borrow().clone();
         let built_from = self.built_from.borrow().clone();
         let mut resolving = self.table.clone();
@@ -489,7 +466,10 @@ impl SettingsPanel {
                 self.relabel();
                 self.set_status("✓ Saved", true);
             }
-            Err(error) => self.set_status(&format!("Not saved: {error}"), false),
+            Err(error) => {
+                self.has_unsaved_rows.set(true);
+                self.set_status(&format!("Not saved: {error}"), false);
+            }
         }
     }
 }

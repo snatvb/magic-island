@@ -4,36 +4,38 @@ const UNNAMED: &str = "[sync]\nport = 5000\nconnect = [\"mac\", \"nas\"]\n";
 const NAME_Y: f32 = 218.0;
 const FIRST_SEGMENT_X: f32 = 470.0;
 const EMPTY_PLACES: [(f32, f32); 3] = [(300.0, 60.0), (200.0, 98.0), (172.0, 860.0)];
-const WHOLE_PAGE_PX: u32 = 1_300;
-const CONTROLS: [(f32, f32, &str); 12] = [
+const WHOLE_PAGE_PX: u32 = 1_460;
+const CONTROLS: [(f32, f32, &str); 14] = [
     (SWITCH_X, 142.0, "enabled = false"),
     (FIRST_SEGMENT_X, 292.0, "icon = "),
     (LINK_X, 345.0, "connect = [\"nas\"]"),
     (LINK_X, 443.0, "connect = [\"mac\", \"nas\"]"),
     (SWITCH_X, 502.0, "accept = [\"mac\", \"nas\"]"),
+    (SWITCH_X, 580.0, "share_settings = true"),
+    (SWITCH_X, 658.0, "share_prices = true"),
     (
         FIRST_SEGMENT_X,
-        622.0,
+        778.0,
         "machines_in_island = \"this_machine\"",
     ),
     (
         FIRST_SEGMENT_X,
-        682.0,
+        838.0,
         "machines_in_rows = \"this_machine\"",
     ),
-    (SWITCH_X, 727.0, "machines_look = \"icons\""),
+    (SWITCH_X, 883.0, "machines_look = \"icons\""),
     (
         FIRST_SEGMENT_X,
-        787.0,
+        943.0,
         "machines_in_totals = \"this_machine\"",
     ),
     (
         FIRST_SEGMENT_X,
-        847.0,
+        1003.0,
         "machines_in_limits = \"this_machine\"",
     ),
-    (FIRST_SEGMENT_X, 944.0, "share_window = \"five_hour\""),
-    (FIRST_SEGMENT_X, 1_069.0, "update_channel = \"stable\""),
+    (FIRST_SEGMENT_X, 1100.0, "share_window = \"five_hour\""),
+    (FIRST_SEGMENT_X, 1_225.0, "update_channel = \"stable\""),
 ];
 
 fn typing_a_name(name: &str) -> Rig {

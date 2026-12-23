@@ -27,6 +27,35 @@ impl MachinesControl for SyncOff {
     }
 }
 
+macro_rules! shares_nothing {
+    ($control:ty) => {
+        impl crate::settings_window::ShareControl for $control {
+            fn now(&self) -> i64 {
+                0
+            }
+
+            fn stored_book(&self) -> magic_island_settings::SharedBook {
+                Default::default()
+            }
+
+            fn store_book(&self, _book: &magic_island_settings::SharedBook) {}
+
+            fn share(&self, _news: magic_island_settings::SharedNews) {}
+
+            fn take_news(&self) -> bool {
+                false
+            }
+
+            fn copies(&self) -> Vec<magic_island_protocol::MachineCopy> {
+                Vec::new()
+            }
+        }
+    };
+}
+pub(crate) use shares_nothing;
+
+shares_nothing!(SyncOff);
+
 pub struct IslandParts {
     pub island: slint::Weak<IslandWindow>,
     pub placed: Rc<Cell<Option<Placed>>>,

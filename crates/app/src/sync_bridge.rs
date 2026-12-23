@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
@@ -16,6 +17,10 @@ use magic_island_sync::{
 use magic_island_ui_app::settings_window::MachinesControl;
 use magic_island_ui_app::usage_window::MachinesLink;
 
+use copies::Copies;
+
+mod copies;
+mod share_control;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +33,8 @@ type Stopwatch = Box<dyn Fn() -> Instant + Send>;
 pub(crate) struct SyncBridge {
     hub: Mutex<Option<Hub>>,
     screen: Mutex<Screen>,
+    copies: Mutex<Copies>,
+    book_file: OnceLock<PathBuf>,
     data_events: OnceLock<Sender<DataEvent>>,
     peer_usage: OnceLock<PeerUsage>,
     network: Arc<dyn Network>,
@@ -139,6 +146,8 @@ impl SyncBridge {
         Arc::new(SyncBridge {
             hub: Mutex::default(),
             screen: Mutex::new(screen),
+            copies: Mutex::default(),
+            book_file: OnceLock::new(),
             data_events: OnceLock::new(),
             peer_usage: OnceLock::new(),
             network,
@@ -152,6 +161,10 @@ impl SyncBridge {
 
     pub(crate) fn connect_engine(&self, data_events: Sender<DataEvent>) {
         let _ = self.data_events.set(data_events);
+    }
+
+    pub(crate) fn keep_shared_settings_in(&self, file: PathBuf) {
+        let _ = self.book_file.set(file);
     }
 
     pub(crate) fn connect_usage(&self, arrived: impl Fn(&str, UsageParts) + Send + Sync + 'static) {
@@ -168,12 +181,17 @@ impl SyncBridge {
             old.stop();
         }
         lock(&self.screen).show_only_own();
+        lock(&self.copies).forget_machines();
         let Some(settings) = wanted else {
             self.tell_engine(DataEvent::PeersWanted(false));
             return;
         };
         lock(&self.screen).expect_machines(&settings);
         let new = hub.insert(Hub::new(settings));
+        let shared = lock(&self.copies).own_shared();
+        if let Some(shared) = shared {
+            new.own_shared(shared);
+        }
         self.tell_engine(DataEvent::PeersWanted(true));
         new.start_on(
             Arc::new(HubEvents(Arc::clone(self))),
@@ -268,6 +286,7 @@ struct HubOutput(Arc<SyncBridge>);
 
 impl PeerOutput for HubOutput {
     fn own_view(&mut self, view: ViewSettings) {
+        lock(&self.0.copies).own_viewed(&view);
         if let Some(hub) = self.0.hub() {
             hub.own_view(view);
         }
@@ -309,6 +328,7 @@ impl HubEvents {
 
 impl PeerEvents for HubEvents {
     fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>) {
+        lock(&self.0.copies).forget(peer);
         if let Some(former_name) = former_name {
             self.redraw(|viewer, now| viewer.peer_renamed(former_name, now));
         }
@@ -316,10 +336,13 @@ impl PeerEvents for HubEvents {
     }
 
     fn view(&self, peer: &str, view: ViewSettings) {
+        lock(&self.0.copies).viewed(peer, &view);
         self.send_view(peer, Some(view));
     }
 
-    fn shared(&self, _peer: &str, _news: SharedNews) {}
+    fn shared(&self, peer: &str, news: SharedNews) {
+        lock(&self.0.copies).shared(peer, news);
+    }
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {
         self.0.tell_engine(DataEvent::PeerUsageRequested {
@@ -346,6 +369,7 @@ impl PeerEvents for HubEvents {
     }
 
     fn left(&self, peer: &str) {
+        lock(&self.0.copies).forget(peer);
         self.send_view(peer, None);
         self.redraw(|viewer, now| viewer.peer_left(peer, now));
     }

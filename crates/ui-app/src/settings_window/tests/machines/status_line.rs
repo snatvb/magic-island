@@ -1,6 +1,6 @@
 use super::*;
 
-const LINES: std::ops::Range<usize> = 872..900;
+const LINES: std::ops::Range<usize> = SIZE.1 as usize - 28..SIZE.1 as usize;
 const RIGHT_PADDING: std::ops::Range<usize> = 698..720;
 
 #[test]

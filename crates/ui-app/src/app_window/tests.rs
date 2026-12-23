@@ -1,7 +1,7 @@
 use super::*;
 use crate::SettingsState;
 use crate::compare_window::{ComparePanel, compare_handle};
-use crate::island_link_tests::{IslandParts, SyncOff, panel_with_machines};
+use crate::island_link_tests::{IslandParts, SyncOff, panel_with_machines, shares_nothing};
 use crate::settings_window::MachinesControl;
 use crate::usage_window::usage_handle;
 use chrono::Utc;
@@ -343,6 +343,8 @@ fn the_usage_page_raises_backfill_urgency_until_another_page_or_close() {
 
 #[derive(Default)]
 struct CountedStatus(Cell<usize>);
+
+shares_nothing!(CountedStatus);
 
 impl MachinesControl for CountedStatus {
     fn apply(&self, _sync: &SyncSettings) {}

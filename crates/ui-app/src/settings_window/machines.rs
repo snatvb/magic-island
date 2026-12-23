@@ -1,24 +1,29 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use magic_island_protocol::{HubStatus, LinkStatus};
+use magic_island_protocol::{HubStatus, LinkStatus, MachineCopy};
 use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name, is_same_machine};
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 
+use super::groups::SettingsFile;
 use super::machine_text::{incoming_note, machine_view, name_warning, refusal_text};
+use super::share_question::with_shared;
+pub use super::sharing::ShareControl;
+use super::sharing::Sharing;
 use super::{SettingsPanel, state};
 use crate::{AppWindow, MachineIconView, MachineView, SyncView};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(1);
 
-pub trait MachinesControl {
+pub trait MachinesControl: ShareControl {
     fn apply(&self, sync: &SyncSettings);
     fn status(&self) -> Option<HubStatus>;
     fn recount(&self);
 }
 
 pub struct MachinesCard {
-    control: Rc<dyn MachinesControl>,
+    pub(super) control: Rc<dyn MachinesControl>,
+    pub(super) sharing: Sharing,
     views: Rc<VecModel<MachineView>>,
     refresh: Timer,
 }
@@ -27,6 +32,7 @@ impl MachinesCard {
     pub fn new(control: Rc<dyn MachinesControl>) -> MachinesCard {
         MachinesCard {
             control,
+            sharing: Sharing::default(),
             views: Rc::default(),
             refresh: Timer::default(),
         }
@@ -57,11 +63,15 @@ fn link_to<'a>(status: Option<&'a HubStatus>, host: &str) -> Option<&'a LinkStat
 fn machine_views(
     sync: &SyncSettings,
     status: Option<&HubStatus>,
+    copies: &[MachineCopy],
     now: Instant,
 ) -> Vec<MachineView> {
     sync.machines()
         .iter()
-        .map(|host| machine_view(host, sync.connects_to(host), link_to(status, host), now))
+        .map(|host| {
+            let view = machine_view(host, sync.connects_to(host), link_to(status, host), now);
+            with_shared(view, sync, copies)
+        })
         .collect()
 }
 
@@ -83,12 +93,15 @@ fn sync_view(sync: &SyncSettings, status: Option<&HubStatus>) -> SyncView {
         incoming: sync.accepts_incoming(),
         incoming_note: note.text.into(),
         incoming_failed: note.failed,
+        share_settings: sync.share_settings,
+        share_prices: sync.share_prices,
     }
 }
 
 impl SettingsPanel {
     pub(super) fn bind_machines(self: &Rc<Self>, window: &AppWindow) {
         state(window).set_machines(ModelRc::from(self.machines.views.clone()));
+        self.bind_sharing(window);
         let for_switch = Rc::clone(self);
         state(window).on_sync_toggled(move |on| {
             for_switch.change_sync(|sync| sync.enabled = on);
@@ -121,6 +134,7 @@ impl SettingsPanel {
     pub fn watch_machines(&self, page_shown: bool) {
         if !page_shown {
             self.machines.refresh.stop();
+            self.forget_question();
             return;
         }
         self.refresh_machines();
@@ -134,15 +148,19 @@ impl SettingsPanel {
             });
     }
 
-    fn refresh_machines(&self) {
+    pub(super) fn refresh_machines(&self) {
         let Some(window) = self.shown() else {
             return;
         };
         let status = self.machines.control.status();
         let sync = self.settings.borrow().sync.clone();
         state(&window).set_sync(sync_view(&sync, status.as_ref()));
-        self.machines
-            .show(machine_views(&sync, status.as_ref(), Instant::now()));
+        self.machines.show(machine_views(
+            &sync,
+            status.as_ref(),
+            &self.machines.control.copies(),
+            Instant::now(),
+        ));
     }
 
     fn rename_machine(&self, text: &str) {
@@ -177,7 +195,7 @@ impl SettingsPanel {
         }
     }
 
-    fn change_sync(&self, change: impl FnOnce(&mut SyncSettings)) {
+    pub(super) fn change_sync(&self, change: impl FnOnce(&mut SyncSettings)) {
         let mut sync = self.settings.borrow().sync.clone();
         change(&mut sync);
         if sync != self.settings.borrow().sync {
@@ -186,15 +204,22 @@ impl SettingsPanel {
     }
 
     fn commit_sync(&self, sync: SyncSettings) {
-        let saved = self
-            .settings_file
-            .as_deref()
-            .map(|path| magic_island_store::save_sync(path, &sync));
+        let is_lost = matches!(self.read_settings_file(), SettingsFile::Lost);
+        if is_lost {
+            self.note_a_lost_file();
+        }
+        self.settings.borrow_mut().sync = sync.clone();
+        let saved = self.settings_file.as_deref().map(|path| {
+            if is_lost {
+                magic_island_store::save_whole(path, &self.settings.borrow())
+            } else {
+                magic_island_store::save_sync(path, &sync)
+            }
+        });
         match saved {
             Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
             _ => self.set_status("✓ Saved", true),
         }
-        self.settings.borrow_mut().sync = sync.clone();
         self.machines.control.apply(&sync);
         self.refresh_machines();
     }

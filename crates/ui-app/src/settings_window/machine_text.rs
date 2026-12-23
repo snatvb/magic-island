@@ -48,6 +48,7 @@ pub fn machine_view(
         state: state.into(),
         tone,
         icon: shown_icon.into(),
+        prices_differ: false,
     }
 }
 

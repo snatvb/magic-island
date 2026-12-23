@@ -37,7 +37,7 @@ export component RowLabel inherits VerticalLayout {
     }
 }
 
-component SwitchRow inherits HorizontalLayout {
+export component SwitchRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> note;
     in property <color> note-color: Theme.secondary;
@@ -188,6 +188,15 @@ component MachineRow inherits HorizontalLayout {
         note: root.machine.state;
         note-color: root.state-color;
     }
+    if root.machine.prices-differ : LinkText {
+        text: "Take its prices";
+        font-size: 14px;
+        vertical-alignment: center;
+        clicked => {
+            LabsFocus.control-clicked();
+            SettingsState.prices-wanted(root.machine.title);
+        }
+    }
     LinkText {
         text: "Remove";
         enabled: root.removable;
@@ -285,5 +294,6 @@ export component MachinesCard inherits Rectangle {
                 }
             }
         }
+        @children
     }
 }
