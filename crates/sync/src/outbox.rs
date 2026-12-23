@@ -6,6 +6,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_island::MachineLimits;
 use magic_island_island::usage::UsageParts;
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::SharedNews;
 
 use crate::{LinkEnd, MachineState, Message};
 
@@ -21,6 +22,7 @@ pub struct Outbox {
 #[derive(Default)]
 struct Contents {
     view: Option<Box<ViewSettings>>,
+    shared: Option<Box<SharedNews>>,
     usage_wanted: Option<UsagePeriod>,
     limits: Option<Vec<MachineLimits>>,
     state: Option<Box<MachineState>>,
@@ -33,6 +35,7 @@ struct Contents {
 impl Contents {
     fn is_empty(&self) -> bool {
         self.view.is_none()
+            && self.shared.is_none()
             && self.usage_wanted.is_none()
             && self.limits.is_none()
             && self.state.is_none()
@@ -42,6 +45,9 @@ impl Contents {
     fn take_next(&mut self) -> Option<Message> {
         if let Some(view) = self.view.take() {
             return Some(Message::View(view));
+        }
+        if let Some(news) = self.shared.take() {
+            return Some(Message::Shared(news));
         }
         if let Some(period) = self.usage_wanted.take() {
             return Some(Message::UsageWanted(period));
@@ -60,6 +66,11 @@ impl Outbox {
     pub fn view(&self, view: &ViewSettings) {
         let view = Box::new(view.clone());
         self.put(|contents| contents.view = Some(view));
+    }
+
+    pub fn shared(&self, news: &SharedNews) {
+        let news = Box::new(news.clone());
+        self.put(|contents| contents.shared = Some(news));
     }
 
     pub fn ask_usage(&self, period: UsagePeriod) {

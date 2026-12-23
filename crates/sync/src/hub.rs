@@ -6,7 +6,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::MachineIcon;
+use magic_island_settings::{MachineIcon, SharedNews};
 
 use crate::registry::Registry;
 use crate::station::{Station, spawn};
@@ -28,6 +28,7 @@ pub struct HubSettings {
 pub trait PeerEvents: Send + Sync + 'static {
     fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>);
     fn view(&self, peer: &str, view: ViewSettings);
+    fn shared(&self, peer: &str, news: SharedNews);
     fn usage_wanted(&self, peer: &str, period: UsagePeriod);
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>);
     fn state(&self, peer: &str, snapshot: IslandSnapshot);
@@ -121,6 +122,10 @@ impl Hub {
 
     pub fn own_view(&self, view: ViewSettings) {
         self.registry.own_view(view);
+    }
+
+    pub fn own_shared(&self, news: SharedNews) {
+        self.registry.own_shared(news);
     }
 
     pub fn limits(&self, peer: &str, limits: &[MachineLimits]) {

@@ -15,7 +15,7 @@ fn machines_tell_each_other_their_icons_before_anything_else() {
         let (pc, address) = peer_host();
         let island = Setup::new("mac").dials("pc-host", address).start();
         let mut stream = dialled(&pc);
-        let hello = format!(r#"{{"hello":{{"version":2,"name":"pc"{icon_field}}}}}"#);
+        let hello = format!(r#"{{"hello":{{"version":3,"name":"pc"{icon_field}}}}}"#);
         let view = view_line(Period::Today);
         write!(stream, "{hello}\n{view}").unwrap();
 

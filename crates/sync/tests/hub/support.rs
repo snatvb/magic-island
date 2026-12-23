@@ -10,7 +10,7 @@ use magic_island_domain::period::{Period, UsagePeriod};
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::MachineIcon;
+use magic_island_settings::{MachineIcon, SharedNews};
 use magic_island_sync::{
     Hub, HubSettings, HubTimings, LinkStatus, LinkTimings, ListenerStatus, Message, Network,
     PeerEvents,
@@ -55,6 +55,7 @@ pub fn local_listener() -> TcpListener {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     View(String, Period),
+    Shared(String, SharedNews),
     Limits(String, Vec<MachineLimits>),
     State(String, f64),
     UsageWanted(String, UsagePeriod),
@@ -103,6 +104,10 @@ impl PeerEvents for Events {
 
     fn view(&self, peer: &str, view: ViewSettings) {
         self.add(Event::View(peer.to_string(), view.period));
+    }
+
+    fn shared(&self, peer: &str, news: SharedNews) {
+        self.add(Event::Shared(peer.to_string(), news));
     }
 
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>) {
@@ -392,7 +397,7 @@ pub struct Peer {
 
 impl Peer {
     pub fn greet(mut stream: TcpStream, name: &str) -> Peer {
-        let hello = format!("{{\"hello\":{{\"version\":2,\"name\":\"{name}\"}}}}\n");
+        let hello = format!("{{\"hello\":{{\"version\":3,\"name\":\"{name}\"}}}}\n");
         stream.write_all(hello.as_bytes()).unwrap();
         let mut peer = Peer {
             reader: BufReader::new(stream.try_clone().unwrap()),

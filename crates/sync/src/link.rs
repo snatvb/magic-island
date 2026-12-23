@@ -12,7 +12,7 @@ use magic_island_island::MachineLimits;
 use magic_island_island::usage::UsageParts;
 use magic_island_log::log_line;
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::MachineIcon;
+use magic_island_settings::{MachineIcon, SharedNews};
 
 use crate::registry::key_of;
 use crate::{Hello, MAX_LINE_BYTES, MachineState, Message, MessageError, Outbox, PROTOCOL_VERSION};
@@ -48,6 +48,7 @@ pub struct Link {
 
 pub enum Received {
     View(Box<ViewSettings>),
+    Shared(Box<SharedNews>),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -182,6 +183,7 @@ fn receive_all(
     loop {
         match read_message(&mut reader, || Instant::now() + silence) {
             Ok(Message::View(view)) => received(Received::View(view)),
+            Ok(Message::Shared(news)) => received(Received::Shared(news)),
             Ok(Message::UsageWanted(period)) => received(Received::UsageWanted(period)),
             Ok(Message::Limits(limits)) => received(Received::Limits(limits)),
             Ok(Message::State(state)) => received(Received::State(state)),

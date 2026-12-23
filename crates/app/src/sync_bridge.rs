@@ -8,7 +8,7 @@ use magic_island_engine::PeerOutput;
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{Clock, DataEvent, HubStatus, SpeedWindowSwitches, ViewSettings};
-use magic_island_settings::{MachineIcon, SyncSettings};
+use magic_island_settings::{MachineIcon, SharedNews, SyncSettings};
 use magic_island_sync::{
     Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, UsagePeriod,
     Viewer,
@@ -318,6 +318,8 @@ impl PeerEvents for HubEvents {
     fn view(&self, peer: &str, view: ViewSettings) {
         self.send_view(peer, Some(view));
     }
+
+    fn shared(&self, _peer: &str, _news: SharedNews) {}
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {
         self.0.tell_engine(DataEvent::PeerUsageRequested {

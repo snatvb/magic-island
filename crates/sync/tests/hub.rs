@@ -4,6 +4,7 @@ mod hub {
     mod icon;
     mod limits;
     mod one_link;
+    mod shared;
     mod status;
     mod stop;
     mod support;

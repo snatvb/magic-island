@@ -5,7 +5,7 @@ use serde_json::json;
 
 use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, SessionRow};
-use magic_island_settings::{Choice, MachineIcon};
+use magic_island_settings::{Choice, MachineIcon, Settings, SharedBook, SharedNews, SharedParts};
 
 use super::{Hello, MAX_LINE_BYTES, Message, MessageError, PROTOCOL_VERSION};
 use crate::MachineState;
@@ -34,7 +34,7 @@ fn state_with_session(name: &str) -> Message {
 
 fn hello_line_of(bytes: usize) -> String {
     let line = |padding: &str| {
-        json!({"hello": {"version": 2, "name": "mac", "padding": padding}}).to_string()
+        json!({"hello": {"version": 3, "name": "mac", "padding": padding}}).to_string()
     };
     line(&"x".repeat(bytes - line("").len()))
 }
@@ -61,6 +61,44 @@ fn every_message_is_one_line_that_reads_back() {
         assert_eq!(line.matches(['\n', '\r']).count(), 1, "{line}");
         assert_eq!(Message::from_line(&line).unwrap(), message);
     }
+}
+
+#[test]
+fn shared_settings_read_back_with_every_kind_of_value_and_a_removed_one() {
+    let text = r#"
+        period = "7d"
+        show_speed = true
+        compare_against = ["a", "b"]
+        [prices."a/b"]
+        input = 3.0
+        output = 0.1
+        [prices.gone]
+        same_as = "a/b"
+        [prices."a/b".long_context]
+        above_prompt_tokens = 200000
+        input = 6.0
+        [model_groups]
+        mine = ["a/b"]
+        [limit_alerts]
+        week = [10, 20]
+    "#;
+    let parts = SharedParts {
+        settings: true,
+        prices: true,
+    };
+    let mut settings = Settings::from_toml(text).unwrap();
+    let mut book = SharedBook::default();
+    book.observe(&settings, parts, 1);
+    settings.prices.remove("gone");
+    book.observe(&settings, parts, 2);
+    let entries = book.entries(parts);
+    assert_eq!(entries.len(), 7, "{entries:?}");
+    let news = Message::Shared(Box::new(SharedNews { parts, entries }));
+
+    let line = news.to_line().unwrap();
+
+    assert!(line.starts_with(r#"{"shared":{"#), "{line}");
+    assert_eq!(Message::from_line(&line).unwrap(), news);
 }
 
 #[test]
@@ -134,11 +172,11 @@ fn the_icon_travels_in_a_hello_that_a_build_without_icons_still_reads() {
 #[test]
 fn a_hello_without_a_known_icon_comes_from_a_desktop() {
     for line in [
-        r#"{"hello":{"version":2,"name":"mac"}}"#,
-        r#"{"hello":{"version":2,"name":"mac","icon":"toaster"}}"#,
-        r#"{"hello":{"version":2,"name":"mac","icon":5}}"#,
-        r#"{"hello":{"version":2,"name":"mac","icon":null}}"#,
-        r#"{"hello":{"version":2,"name":"mac","icon":{"word":"cloud"}}}"#,
+        r#"{"hello":{"version":3,"name":"mac"}}"#,
+        r#"{"hello":{"version":3,"name":"mac","icon":"toaster"}}"#,
+        r#"{"hello":{"version":3,"name":"mac","icon":5}}"#,
+        r#"{"hello":{"version":3,"name":"mac","icon":null}}"#,
+        r#"{"hello":{"version":3,"name":"mac","icon":{"word":"cloud"}}}"#,
     ] {
         let expected = Hello {
             version: PROTOCOL_VERSION,
@@ -180,7 +218,7 @@ fn a_machine_name_is_trimmed_and_checked() {
         ("a\u{7}", None),
         (" mac ", Some("mac")),
     ] {
-        let line = json!({"hello": {"version": 2, "name": name}}).to_string();
+        let line = json!({"hello": {"version": 3, "name": name}}).to_string();
         match read_as {
             Some(expected) => {
                 assert_eq!(Message::from_line(&line).unwrap(), hello(expected));
@@ -195,13 +233,13 @@ fn anything_but_one_known_kind_is_unreadable() {
     for line in [
         r#"{"dance":{}}"#,
         "{}",
-        r#"{"hello":{"version":2,"name":"mac"},"view":{}}"#,
-        r#"{"hello":{"version":2,"name":"mac"},"hello":{"version":2,"name":"mac"}}"#,
+        r#"{"hello":{"version":3,"name":"mac"},"view":{}}"#,
+        r#"{"hello":{"version":3,"name":"mac"},"hello":{"version":2,"name":"mac"}}"#,
         "[]",
         "7",
         r#""hello""#,
         r#"{"hello":{"version":2"#,
-        r#"{"hello":{"version":2,"name":"mac"}} {}"#,
+        r#"{"hello":{"version":3,"name":"mac"}} {}"#,
     ] {
         assert_unreadable(line);
     }

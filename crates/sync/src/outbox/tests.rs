@@ -1,6 +1,7 @@
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::{SharedNews, SharedParts};
 
 use super::Outbox;
 use crate::fixtures::{empty_usage, idle_snapshot, week_limits};
@@ -46,6 +47,29 @@ fn the_newest_usage_wish_goes_before_the_limits_and_the_newest_report_last() {
         Message::Limits(Vec::new()),
         Message::State(Box::new(state)),
         Message::Usage(Box::new(empty_usage(UsagePeriod::Days30))),
+    ];
+    assert_eq!(sent, expected);
+}
+
+#[test]
+fn the_newest_shared_settings_go_after_the_view_and_are_something_to_send_alone() {
+    let outbox = Outbox::default();
+    let newest = SharedNews {
+        parts: SharedParts::PRICES,
+        ..SharedNews::default()
+    };
+    outbox.shared(&SharedNews::default());
+    outbox.shared(&newest);
+    assert!(!outbox.contents().is_empty());
+    outbox.ask_usage(UsagePeriod::Days7);
+    outbox.view(&ViewSettings::default());
+
+    let mut contents = outbox.contents();
+    let sent: Vec<Message> = std::iter::from_fn(|| contents.take_next()).collect();
+    let expected = [
+        Message::View(Box::default()),
+        Message::Shared(Box::new(newest)),
+        Message::UsageWanted(UsagePeriod::Days7),
     ];
     assert_eq!(sent, expected);
 }

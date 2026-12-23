@@ -13,7 +13,7 @@ use magic_island_sync::{
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const PROMPTLY: Duration = Duration::from_secs(5);
-const PEER_HELLO: &str = "{\"hello\":{\"version\":2,\"name\":\"pc\"}}\n";
+const PEER_HELLO: &str = "{\"hello\":{\"version\":3,\"name\":\"pc\"}}\n";
 
 const CALM: LinkTimings = LinkTimings {
     greeting: Duration::from_secs(60),
@@ -128,7 +128,7 @@ fn link_with_peer(timings: LinkTimings) -> (Link, Peer) {
         reader: BufReader::new(stream.try_clone().unwrap()),
         stream,
     };
-    let hello = r#"{"hello":{"version":2,"name":"mac"}}"#;
+    let hello = r#"{"hello":{"version":3,"name":"mac"}}"#;
     assert_eq!(peer.read(), Message::from_line(hello).ok());
     (link, peer)
 }
@@ -247,7 +247,7 @@ fn a_greeting_that_is_not_a_fitting_hello_is_refused() {
             "OtherVersion(99)",
         ),
         (
-            b"{\"hello\":{\"version\":2,\"name\":\"Mac\"}}\n",
+            b"{\"hello\":{\"version\":3,\"name\":\"Mac\"}}\n",
             "SameName",
         ),
         (first_state.as_bytes(), "Unexpected"),
@@ -255,7 +255,7 @@ fn a_greeting_that_is_not_a_fitting_hello_is_refused() {
         (b"\r\n", "Unexpected"),
         (b"{\"dance\":{}}\n", "Message(Unreadable("),
         (
-            b"{\"hello\":{\"version\":2,\"name\":\"pc\xff\"}}\n",
+            b"{\"hello\":{\"version\":3,\"name\":\"pc\xff\"}}\n",
             "Message(Unreadable(",
         ),
         (&[b'x'; 300 * 1024], "Message(TooLong)"),

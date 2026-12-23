@@ -8,7 +8,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_island::MachineLimits;
 use magic_island_island::usage::UsageParts;
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::{Choice, MachineIcon, is_machine_name};
+use magic_island_settings::{Choice, MachineIcon, SharedNews, is_machine_name};
 
 use crate::MachineState;
 use crate::limits::{LimitsState, known_limits, limits_states};
@@ -18,13 +18,14 @@ use crate::view::ViewState;
 #[cfg(test)]
 mod tests;
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const MAX_LINE_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     Hello(Hello),
     View(Box<ViewSettings>),
+    Shared(Box<SharedNews>),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -66,6 +67,7 @@ impl Message {
         let mut line = match self {
             Message::Hello(hello) => json_of(&Body::Hello(HelloState::of(hello))),
             Message::View(view) => json_of(&Body::View(ViewState::of(view))),
+            Message::Shared(news) => json_of(&Body::Shared(news.clone())),
             Message::UsageWanted(period) => {
                 json_of(&Body::UsageWanted(UsageWish { period: *period }))
             }
@@ -90,6 +92,7 @@ impl Message {
         Ok(match body {
             Body::Hello(hello) => Message::Hello(hello.into_hello()),
             Body::View(view) => Message::View(Box::new(view.into_view())),
+            Body::Shared(news) => Message::Shared(news),
             Body::UsageWanted(wish) => Message::UsageWanted(wish.period),
             Body::Limits(states) => Message::Limits(known_limits(states)),
             Body::State(state) => Message::State(state),
@@ -119,6 +122,7 @@ fn check_length(content: &str) -> Result<(), MessageError> {
 enum Body<State> {
     Hello(HelloState),
     View(ViewState),
+    Shared(Box<SharedNews>),
     UsageWanted(UsageWish),
     Limits(Vec<LimitsState>),
     State(State),
