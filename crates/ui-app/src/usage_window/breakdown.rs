@@ -3,6 +3,7 @@ use slint::SharedString;
 use crate::{AppWindow, UsageEntry};
 use magic_island_domain::session::Provider;
 use magic_island_island::usage::{ModelShare, TimeShare, TypeSplit, UsageReport};
+use magic_island_ui_kit::agent_colour::{self, ModelShades, Rgb};
 
 use super::{entry, hide_row_tip, model, percent, share_value, stamp, state, token_count, usd};
 
@@ -15,7 +16,7 @@ pub(super) struct BreakdownQuery<'a> {
 
 pub(super) enum RowOrigin {
     Model {
-        provider: Provider,
+        colour: slint::Color,
         share_percent: f64,
     },
     Day,
@@ -107,15 +108,17 @@ pub(super) fn source_rows<'a>(
     let needle = query.search.to_lowercase();
     let harness = query.harness;
     if by_model {
+        let mut shades = ModelShades::default();
         Box::new(
             report
                 .models
                 .iter()
-                .filter(move |share| harness.is_none_or(|harness| share.provider == harness))
-                .filter(move |share| {
+                .map(move |share| (share, shades.take(share.provider)))
+                .filter(move |(share, _)| harness.is_none_or(|harness| share.provider == harness))
+                .filter(move |(share, _)| {
                     needle.is_empty() || share.label.to_lowercase().contains(&needle)
                 })
-                .map(model_source),
+                .map(|(share, shade)| model_source(share, shade)),
         )
     } else {
         Box::new(
@@ -127,11 +130,11 @@ pub(super) fn source_rows<'a>(
     }
 }
 
-fn model_source(share: &ModelShare) -> SourceRow {
+fn model_source(share: &ModelShare, shade: Rgb) -> SourceRow {
     SourceRow {
         label: share.label.clone(),
         origin: RowOrigin::Model {
-            provider: share.provider,
+            colour: agent_colour::colour(shade),
             share_percent: share.share_percent,
         },
         usd: share.usd,
@@ -184,7 +187,7 @@ fn row_entry(report: &UsageReport, row: &SourceRow, tokens: bool) -> UsageEntry 
     let last = if tokens { &money } else { &count };
     match row.origin {
         RowOrigin::Model {
-            provider,
+            colour,
             share_percent,
         } => {
             let share_text = percent(if tokens {
@@ -192,14 +195,7 @@ fn row_entry(report: &UsageReport, row: &SourceRow, tokens: bool) -> UsageEntry 
             } else {
                 share_percent
             });
-            entry(
-                &row.label,
-                amount,
-                &share_text,
-                last,
-                magic_island_ui_kit::agent_colour::of(provider),
-                true,
-            )
+            entry(&row.label, amount, &share_text, last, colour, true)
         }
         RowOrigin::Day => entry(
             &row.label,
