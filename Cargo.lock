@@ -2436,6 +2436,8 @@ version = "0.12.3"
 dependencies = [
  "chrono",
  "magic-island-domain",
+ "magic-island-pricing",
+ "rusqlite",
  "serde",
  "serde_json",
 ]
