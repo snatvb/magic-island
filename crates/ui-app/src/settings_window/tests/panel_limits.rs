@@ -151,6 +151,7 @@ fn the_card_lists_each_agent_with_its_windows_as_chips() {
             ),
             chip_row("Codex true", &[("5h", true), ("7d", true)]),
             chip_row("Antigravity true", &[]),
+            chip_row("Grok Build true", &[]),
         ]
     );
 }

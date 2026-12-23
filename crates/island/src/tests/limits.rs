@@ -430,3 +430,28 @@ fn a_provider_group_carries_its_bars_and_its_problem() {
         assert_eq!(actual, expected, "{problem:?}");
     }
 }
+
+#[test]
+fn month_pools_are_plan_bars_and_the_fullest_one_takes_the_week_ring() {
+    let pool = |name: &str, used_percent: f64| LimitWindow {
+        kind: LimitKind::MonthPool(name.to_string()),
+        ..five_hour(used_percent, "2026-12-15T00:00:00Z")
+    };
+    let limits = vec![pool("cursor", 16.0), pool("other", 73.0)];
+    let snapshot = snapshot(&[], &limits, "2026-11-30T12:00:00Z", 0);
+    let bars: Vec<(LimitKind, f64)> = plan_bars(&snapshot)
+        .iter()
+        .map(|bar| (bar.kind.clone(), bar.remaining_percent))
+        .collect();
+    assert_eq!(
+        bars,
+        [
+            (LimitKind::MonthPool("cursor".to_string()), 84.0),
+            (LimitKind::MonthPool("other".to_string()), 27.0),
+        ]
+    );
+    assert_eq!(
+        ring_shape(&snapshot.rings.week),
+        Some((LimitKind::MonthPool("other".to_string()), 73.0))
+    );
+}

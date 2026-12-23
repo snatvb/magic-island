@@ -101,20 +101,24 @@ impl SnapshotLimits<'_> {
             .rings_from
             .and_then(|provider| self.by_provider.get(&provider))
             .map_or(&[][..], Vec::as_slice);
-        let ring_of = |kind: LimitKind| -> Option<LimitRing> {
+        let fullest = |wanted: fn(&LimitKind) -> bool| -> Option<LimitRing> {
             let same_kind: Vec<LimitWindow> = windows
                 .iter()
-                .filter(|window| window.kind == kind)
+                .filter(|window| wanted(&window.kind))
                 .cloned()
                 .collect();
             most_spent(&same_kind).map(|window| limit_ring(window, now))
         };
         LimitRings {
-            five_hour: ring_of(LimitKind::FiveHour),
-            week: ring_of(LimitKind::SevenDay).or_else(|| ring_of(LimitKind::Month)),
+            five_hour: fullest(|kind| *kind == LimitKind::FiveHour),
+            week: fullest(|kind| *kind == LimitKind::SevenDay).or_else(|| fullest(is_month)),
             fuller: most_spent(windows).map(|window| limit_ring(window, now)),
         }
     }
+}
+
+fn is_month(kind: &LimitKind) -> bool {
+    matches!(kind, LimitKind::Month | LimitKind::MonthPool(_))
 }
 
 fn provider_bars(windows: &[LimitWindow], now: DateTime<Utc>) -> Vec<LimitBar> {
@@ -124,11 +128,15 @@ fn provider_bars(windows: &[LimitWindow], now: DateTime<Utc>) -> Vec<LimitBar> {
             .find(|window| window.kind == *kind)
             .map(|window| limit_bar(window, now))
     });
+    let pools = windows
+        .iter()
+        .filter(|window| matches!(window.kind, LimitKind::MonthPool(_)))
+        .map(|window| limit_bar(window, now));
     let per_model = windows
         .iter()
         .filter(|window| window.kind.per_model())
         .map(|window| limit_bar(window, now));
-    plan.chain(per_model).collect()
+    plan.chain(pools).chain(per_model).collect()
 }
 
 fn limit_bar(window: &LimitWindow, now: DateTime<Utc>) -> LimitBar {

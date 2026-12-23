@@ -3,6 +3,7 @@ extern crate magic_island_log;
 
 pub mod actions;
 pub mod agent_colour;
+pub mod agent_look;
 pub mod font_choice;
 pub mod island_control;
 pub mod island_size;

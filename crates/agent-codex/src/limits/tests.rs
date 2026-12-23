@@ -112,7 +112,7 @@ fn error_member_becomes_the_error_message() {
     let line = r#"{"id":2,"error":{"code":-32000,"message":"not signed in"}}"#;
     assert_eq!(
         parse_codex_limits(line).unwrap_err().to_string(),
-        "invalid usage response: not signed in"
+        "not signed in"
     );
 }
 

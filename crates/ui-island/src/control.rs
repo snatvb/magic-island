@@ -4,13 +4,13 @@ use std::sync::{Arc, Mutex};
 
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::Clock;
-use magic_island_settings::{HiddenLimits, LimitPalette, Position, Settings};
+use magic_island_settings::{GrokName, HiddenLimits, LimitPalette, Position, Settings};
 use magic_island_ui_kit::island_control::IslandControl;
 use slint::{ComponentHandle, SharedString, Weak};
 
 use crate::bridge::{DisplaySwitches, IslandOdometers};
 use crate::placement::{Placed, replace_from_settings};
-use crate::{AppFont, IslandWindow, island_size, ring_palette};
+use crate::{AppFont, IslandWindow, agent_look, island_size, ring_palette};
 
 pub struct IslandLink {
     pub island: Weak<IslandWindow>,
@@ -83,6 +83,12 @@ impl IslandControl for IslandLink {
     fn apply_palette(&self, palette: &LimitPalette) {
         if let Some(island) = self.island.upgrade() {
             ring_palette::apply(&island, palette);
+        }
+    }
+
+    fn apply_grok_name(&self, grok_name: GrokName) {
+        if let Some(island) = self.island.upgrade() {
+            agent_look::apply(&island, grok_name);
         }
     }
 }

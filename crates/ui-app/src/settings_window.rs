@@ -25,6 +25,7 @@ pub use price_rows::*;
 
 mod agents;
 mod choices;
+mod cursor_key;
 mod groups;
 mod limit_alerts;
 mod panel_limits;
@@ -167,6 +168,7 @@ impl SettingsPanel {
         self.bind_panel_limits(window);
         self.bind_limit_alerts(window);
         self.bind_agents(window);
+        self.bind_cursor_key(window);
     }
 
     fn shown(&self) -> Option<AppWindow> {

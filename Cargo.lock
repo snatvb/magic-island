@@ -2465,6 +2465,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-island-agent-grok"
+version = "0.12.3"
+dependencies = [
+ "chrono",
+ "magic-island-domain",
+ "serde_json",
+]
+
+[[package]]
 name = "magic-island-agent-opencode"
 version = "0.12.3"
 dependencies = [
@@ -2497,6 +2506,7 @@ dependencies = [
  "magic-island-agent-antigravity",
  "magic-island-agent-claude",
  "magic-island-agent-codex",
+ "magic-island-agent-grok",
  "magic-island-agent-opencode",
  "magic-island-domain",
  "magic-island-island",

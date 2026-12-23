@@ -10,6 +10,7 @@ pub enum LimitKind {
     SevenDayModel(String),
     Month,
     FiveHourModel(String),
+    MonthPool(String),
 }
 
 const PLAN_WINDOWS: [LimitKind; 3] = [LimitKind::FiveHour, LimitKind::SevenDay, LimitKind::Month];
@@ -26,7 +27,7 @@ impl LimitKind {
         match self {
             LimitKind::FiveHour | LimitKind::FiveHourModel(_) => 5 * 60,
             LimitKind::SevenDay | LimitKind::SevenDayModel(_) => 7 * 24 * 60,
-            LimitKind::Month => 30 * 24 * 60,
+            LimitKind::Month | LimitKind::MonthPool(_) => 30 * 24 * 60,
         }
     }
 
@@ -46,17 +47,27 @@ pub struct LimitWindow {
 }
 
 #[derive(Debug)]
-pub struct LimitsError(String);
+pub enum LimitsError {
+    Unreadable(String),
+    Reported(String),
+}
 
 impl LimitsError {
     pub fn new(message: impl Into<String>) -> LimitsError {
-        LimitsError(message.into())
+        LimitsError::Unreadable(message.into())
+    }
+
+    pub fn reported(message: impl Into<String>) -> LimitsError {
+        LimitsError::Reported(message.into())
     }
 }
 
 impl std::fmt::Display for LimitsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "invalid usage response: {}", self.0)
+        match self {
+            LimitsError::Unreadable(detail) => write!(f, "invalid usage response: {detail}"),
+            LimitsError::Reported(reason) => f.write_str(reason),
+        }
     }
 }
 

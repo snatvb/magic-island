@@ -61,16 +61,19 @@ component BarText inherits HorizontalLayout {
 
 component LimitProblem inherits Rectangle {
     in property <string> text;
-    height: 16px;
+    height: 24px;
     border-radius: 8px;
     background: Theme.warning-ground;
     border-width: 1px;
     border-color: Theme.warning-edge;
     HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
+        padding-left: 8px;
+        padding-right: 8px;
         spacing: 6px;
-        WarningIcon { ink: Theme.warning; }
+        VerticalLayout {
+            alignment: center;
+            WarningIcon { ink: Theme.warning; }
+        }
         Text {
             text: root.text;
             color: Theme.warning;

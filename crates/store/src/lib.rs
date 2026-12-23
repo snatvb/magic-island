@@ -4,6 +4,7 @@ extern crate magic_island_log;
 mod atomic;
 mod carry_over;
 pub mod cli;
+mod cursor_key;
 mod paths;
 #[cfg(test)]
 mod price_tests;
@@ -13,6 +14,7 @@ mod test_support;
 
 pub use atomic::write_atomically;
 pub use carry_over::carry_over_old_data;
+pub use cursor_key::*;
 pub use paths::*;
 pub use save::*;
 

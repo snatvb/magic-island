@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use magic_island_settings::{
-    AnyChoice, CHOICES, Choice, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, LimitRingMode, OUTER_RING,
-    RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, ShareRings,
+    AnyChoice, CHOICES, Choice, GROK_NAME, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, LIMITS_FROM,
+    LimitRingMode, LimitsFrom, OUTER_RING, RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD,
+    SHARE_RINGS, Settings, ShareRings,
 };
 use magic_island_shared::screen::IslandSize;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -36,11 +37,21 @@ fn registered(key: &str) -> Option<&'static dyn AnyChoice> {
     CHOICES.iter().copied().find(|choice| choice.key() == key)
 }
 
+fn option_labels(choice: &dyn AnyChoice, settings: &Settings) -> Vec<String> {
+    if choice.key() != LIMITS_FROM.key {
+        return choice.labels();
+    }
+    LimitsFrom::ALL
+        .iter()
+        .map(|source| source.shown_as(settings.grok_name).to_string())
+        .collect()
+}
+
 fn choice_view(choice: &dyn AnyChoice, settings: &mut Settings) -> ChoiceView {
     ChoiceView {
         key: choice.key().into(),
         selected: i32::from(choice.index_in(settings)),
-        options: options_model(choice.labels()),
+        options: options_model(option_labels(choice, settings)),
         dimmed: dimmed(choice.key(), settings),
     }
 }
@@ -83,6 +94,10 @@ impl SettingsPanel {
         let changes = self.written_together(key, choice, index);
         self.save_choices_to_file(&changes);
         self.refresh_choice_rows();
+        if key == GROK_NAME.key {
+            self.show_grok_name();
+            self.rename_limits_sources();
+        }
         let refresh = choice.refresh();
         if refresh.wakes_data() {
             self.wake_data_loop();
@@ -133,6 +148,21 @@ impl SettingsPanel {
             };
             view.selected = i32::from(choice.index_in(&mut settings));
             view.dimmed = dimmed(choice.key(), &settings);
+            self.choice_views.set_row_data(row, view);
+        }
+    }
+
+    fn rename_limits_sources(&self) {
+        let settings = self.settings.borrow().clone();
+        let row = self
+            .choice_views
+            .iter()
+            .position(|view| view.key == LIMITS_FROM.key);
+        let Some(row) = row else {
+            return;
+        };
+        if let Some(mut view) = self.choice_views.row_data(row) {
+            view.options = options_model(option_labels(&LIMITS_FROM, &settings));
             self.choice_views.set_row_data(row, view);
         }
     }

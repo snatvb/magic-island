@@ -40,6 +40,10 @@ export global SettingsState {
     in property <[LimitSwitchRowView]> limit-switch-rows;
     callback agent-limits-toggled(string);
     callback limit-window-toggled(string);
+    in property <bool> cursor-key-saved;
+    callback cursor-key-entered(string);
+    callback cursor-key-removed();
+    callback cursor-key-page-opened();
     in property <[AlertRowView]> limit-alert-rows;
     callback alert-input-opened(int);
     callback alert-added(int, string);

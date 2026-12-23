@@ -60,6 +60,7 @@ fn chips_follow_the_panel_bar_order_with_stored_windows_last() {
         &["gemini"],
         &[
             "claude:7d:alpha",
+            "claude:30d:other",
             "claude:30d",
             "claude:7d:fable",
             "gemini:5h",
@@ -75,10 +76,11 @@ fn chips_follow_the_panel_bar_order_with_stored_windows_last() {
             "claude:7d:opus",
             "claude:7d:fable",
             "claude:30d",
+            "claude:30d:other",
             "claude:7d:alpha"
         ]
     );
-    assert_eq!(shown(claude), [true, true, false, false, false]);
+    assert_eq!(shown(claude), [true, true, false, false, false, false]);
     assert_eq!(
         row_of(&rows, Provider::Codex).window_ids(),
         ["codex:5h", "codex:7d"]
@@ -99,6 +101,7 @@ fn every_agent_with_limits_has_a_row_that_follows_its_limits_switch() {
             (Provider::Claude, true, 0),
             (Provider::Codex, false, 0),
             (Provider::Antigravity, true, 0),
+            (Provider::Grok, true, 0),
         ]
     );
 }

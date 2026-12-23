@@ -3,6 +3,7 @@ import { Theme } from "common.slint";
 export component TextField inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
+    in property <InputType> input-type: InputType.text;
     callback edited(string);
     callback accepted(string);
     callback committed(string);
@@ -23,6 +24,7 @@ export component TextField inherits Rectangle {
     input := TextInput {
         x: 10px;
         width: parent.width - 20px;
+        input-type: root.input-type;
         font-size: 14px;
         color: Theme.label;
         vertical-alignment: center;

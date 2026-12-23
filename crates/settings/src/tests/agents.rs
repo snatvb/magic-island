@@ -72,6 +72,7 @@ fn a_switched_off_agent_hides_only_the_part_that_is_off() {
         (Provider::OpenCode, true, true),
         (Provider::Codex, false, true),
         (Provider::Antigravity, true, true),
+        (Provider::Grok, true, true),
     ];
     for (provider, sessions, limits) in rows {
         assert_eq!(

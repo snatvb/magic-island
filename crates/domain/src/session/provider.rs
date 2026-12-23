@@ -14,7 +14,7 @@ macro_rules! providers {
     };
 }
 
-providers!(Claude, OpenCode, Codex, Antigravity);
+providers!(Claude, OpenCode, Codex, Antigravity, Grok);
 
 impl Provider {
     pub const fn name(self) -> &'static str {
@@ -23,6 +23,7 @@ impl Provider {
             Provider::OpenCode => "OpenCode",
             Provider::Codex => "Codex",
             Provider::Antigravity => "Antigravity",
+            Provider::Grok => "Grok Build",
         }
     }
 
@@ -32,19 +33,20 @@ impl Provider {
             Provider::OpenCode => "opencode",
             Provider::Codex => "codex",
             Provider::Antigravity => "antigravity",
+            Provider::Grok => "grok",
         }
     }
 
     pub const fn has_sessions(self) -> bool {
         match self {
             Provider::Claude | Provider::OpenCode | Provider::Codex => true,
-            Provider::Antigravity => false,
+            Provider::Antigravity | Provider::Grok => false,
         }
     }
 
     pub const fn has_limits(self) -> bool {
         match self {
-            Provider::Claude | Provider::Codex | Provider::Antigravity => true,
+            Provider::Claude | Provider::Codex | Provider::Antigravity | Provider::Grok => true,
             Provider::OpenCode => false,
         }
     }

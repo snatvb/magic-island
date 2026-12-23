@@ -26,10 +26,6 @@ export global Theme {
     out property <duration> press-time: 100ms;
 }
 
-export global LimitsEmpty {
-    out property <string> text: "No limits yet. They come from an agent's CLI:\nClaude Code, Codex or Antigravity.";
-}
-
 export global WindowFrame {
     in-out property <length> width: 100000px;
 }
@@ -89,9 +85,24 @@ export component Spinner inherits Rectangle {
     }
 }
 
+export global AgentLook {
+    in-out property <bool> grok-as-cursor;
+    in-out property <string> grok-name;
+    public pure function is-cursor(provider: string) -> bool {
+        return root.grok-as-cursor && provider == "grok";
+    }
+    public pure function shown-name(provider: string, name: string) -> string {
+        return root.is-cursor(provider) ? root.grok-name : name;
+    }
+}
+
+export global LimitsEmpty {
+    out property <string> text: "No limits yet. They come from an agent's CLI:\nClaude Code, Codex, Antigravity or \{AgentLook.shown-name("grok", "Grok Build")}.";
+}
+
 export component AgentIcon inherits Image {
     in property <string> provider;
-    source: root.provider == "claude" ? @image-url("assets/claude.svg") : root.provider == "opencode" ? @image-url("assets/opencode.svg") : root.provider == "codex" ? @image-url("assets/codex.svg") : root.provider == "antigravity" ? @image-url("assets/antigravity.svg") : @image-url("");
+    source: AgentLook.is-cursor(root.provider) ? @image-url("assets/cursor.svg") : root.provider == "claude" ? @image-url("assets/claude.svg") : root.provider == "opencode" ? @image-url("assets/opencode.svg") : root.provider == "codex" ? @image-url("assets/codex.svg") : root.provider == "antigravity" ? @image-url("assets/antigravity.svg") : root.provider == "grok" ? @image-url("assets/grok.svg") : @image-url("");
 }
 
 export component AgentLabel inherits HorizontalLayout {
@@ -108,7 +119,7 @@ export component AgentLabel inherits HorizontalLayout {
         }
     }
     Text {
-        text: root.name;
+        text: AgentLook.shown-name(root.provider, root.name);
         color: Theme.secondary;
         font-size: 11px;
         font-weight: 600;

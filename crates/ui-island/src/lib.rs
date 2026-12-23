@@ -3,6 +3,7 @@ extern crate magic_island_log;
 
 slint::include_modules!();
 
+pub mod agent_look;
 pub mod bridge;
 pub mod control;
 pub mod display_watch;

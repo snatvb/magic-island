@@ -14,6 +14,7 @@ use magic_island_protocol::DataEvent;
 mod fake_cli;
 mod fake_file;
 mod fetch;
+mod keyed;
 mod threads;
 
 const ANSWER: &str = include_str!("../../../agent-claude/tests/fixtures/get_usage.json");
@@ -79,6 +80,7 @@ fn source(
     LimitsSource {
         provider,
         probe: Arc::new(FakeProbe::new(locate)),
+        keyed: None,
     }
 }
 

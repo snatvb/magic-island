@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use magic_island_update::{HttpReply, require_https};
+use objc2::rc::Retained;
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSString, NSURL, NSURLResponse,
     NSURLSession,
@@ -13,6 +14,28 @@ pub fn http_get(
     headers: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<HttpReply, String> {
+    let request = request_to(url, headers, timeout)?;
+    answer_to(&request, url, timeout)
+}
+
+pub fn http_post(
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    timeout: Duration,
+) -> Result<HttpReply, String> {
+    let request = request_to(url, headers, timeout)?;
+    request.setHTTPMethod(&NSString::from_str("POST"));
+    request.setHTTPBody(Some(&NSData::with_bytes(body)));
+    request.setHTTPShouldHandleCookies(false);
+    answer_to(&request, url, timeout)
+}
+
+fn request_to(
+    url: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<Retained<NSMutableURLRequest>, String> {
     require_https(url)?;
     let target = NSURL::URLWithString(&NSString::from_str(url))
         .ok_or_else(|| format!("not a URL: {url}"))?;
@@ -24,6 +47,14 @@ pub fn http_get(
             &NSString::from_str(field),
         );
     }
+    Ok(request)
+}
+
+fn answer_to(
+    request: &NSMutableURLRequest,
+    url: &str,
+    timeout: Duration,
+) -> Result<HttpReply, String> {
     let (sender, receiver) = mpsc::sync_channel(1);
     let completion = RcBlock::new(
         move |data: *mut NSData, response: *mut NSURLResponse, error: *mut NSError| {
@@ -31,7 +62,7 @@ pub fn http_get(
         },
     );
     let task = unsafe {
-        NSURLSession::sharedSession().dataTaskWithRequest_completionHandler(&request, &completion)
+        NSURLSession::sharedSession().dataTaskWithRequest_completionHandler(request, &completion)
     };
     task.resume();
     match receiver.recv_timeout(timeout) {

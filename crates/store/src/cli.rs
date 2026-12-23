@@ -19,6 +19,7 @@ pub struct Options {
     pub opencode_db: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
     pub agy: Option<PathBuf>,
+    pub grok: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
@@ -72,6 +73,10 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--agy" => {
                 let path = arguments.next().ok_or("--agy needs a path")?;
                 options.agy = Some(PathBuf::from(path));
+            }
+            "--grok" => {
+                let path = arguments.next().ok_or("--grok needs a path")?;
+                options.grok = Some(PathBuf::from(path));
             }
             "--t3-db" => {
                 let path = arguments.next().ok_or("--t3-db needs a path")?;
@@ -271,6 +276,7 @@ mod tests {
                 opencode_db: Some(PathBuf::from("D:\\oc.db")),
                 codex_home: None,
                 agy: None,
+                grok: None,
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
                 log_file: None,
@@ -319,6 +325,18 @@ mod tests {
     fn agy_without_value_fails_naming_the_flag() {
         let error = parse_strs(&["--agy"]).unwrap_err();
         assert!(error.contains("--agy"), "{error}");
+    }
+
+    #[test]
+    fn grok_takes_a_path() {
+        let options = parse_strs(&["--grok", "D:\\grok.exe"]).unwrap();
+        assert_eq!(options.grok, Some(PathBuf::from("D:\\grok.exe")));
+    }
+
+    #[test]
+    fn grok_without_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--grok"]).unwrap_err();
+        assert!(error.contains("--grok"), "{error}");
     }
 
     #[test]

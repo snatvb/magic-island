@@ -12,6 +12,7 @@ license = "MIT"
 magic-island-agent-antigravity = { path = "crates/agent-antigravity" }
 magic-island-agent-claude = { path = "crates/agent-claude" }
 magic-island-agent-codex = { path = "crates/agent-codex" }
+magic-island-agent-grok = { path = "crates/agent-grok" }
 magic-island-agent-opencode = { path = "crates/agent-opencode" }
 magic-island-domain = { path = "crates/domain" }
 magic-island-engine = { path = "crates/engine" }

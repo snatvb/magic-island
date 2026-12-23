@@ -68,6 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let island = IslandWindow::new()?;
     font::apply_saved(&island, loaded.settings.font.as_deref());
     ring_palette::apply(&island, &palette::for_settings(&loaded.settings));
+    agent_look::apply(&island, loaded.settings.grok_name);
     let odometers = Rc::new(bridge::IslandOdometers::default());
     let placed = Rc::new(Cell::new(None));
     placement::place_once_created(&island, loaded.settings.clone(), placed.clone())?;
@@ -424,16 +425,11 @@ fn apply_dump_limits(
         return;
     }
     for limit_source in sources {
-        match magic_island_limit_fetch::fetch_source(
+        let reading = magic_island_limit_fetch::read_once(
             limit_source,
             magic_island_limit_fetch::FetchTimings::default(),
-        ) {
-            Ok(windows) => source.set_limits(limit_source.provider, windows, None),
-            Err(error) => {
-                log_line!("limits: {error}");
-                source.set_limits(limit_source.provider, Vec::new(), error.problem());
-            }
-        }
+        );
+        source.set_limits(limit_source.provider, reading.windows, reading.problem);
     }
 }
 
