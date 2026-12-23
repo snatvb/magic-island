@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{NaiveDate, TimeZone};
 
-use magic_island_island::IslandSnapshot;
+use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{DataEvent, ViewSettings};
 
 use super::speed_tick::shown_speed_interval;
@@ -13,6 +13,7 @@ mod shared;
 
 pub trait PeerOutput: Send {
     fn own_view(&mut self, view: ViewSettings);
+    fn limits(&mut self, peer: &str, limits: &[MachineLimits]);
     fn state(&mut self, peer: &str, snapshot: &IslandSnapshot);
 }
 
@@ -43,6 +44,7 @@ struct Watcher {
     settings: ViewSettings,
     view: PeerView,
     sent: Option<Sent>,
+    sent_limits: Option<Vec<MachineLimits>>,
     built: Instant,
 }
 
@@ -112,6 +114,7 @@ impl Peers {
                         view: source.peer_view(&settings),
                         settings: *settings,
                         sent: None,
+                        sent_limits: None,
                         built: now,
                     };
                     self.watchers.insert(peer, watcher);
@@ -174,9 +177,14 @@ impl Peers {
             return;
         };
         let day = source.today();
+        let limits = source.shared_limits();
         for (peer, watcher) in &mut self.watchers {
             if !due(watcher) {
                 continue;
+            }
+            if watcher.sent_limits.as_ref() != Some(&limits) {
+                output.limits(peer, &limits);
+                watcher.sent_limits = Some(limits.clone());
             }
             let state = Sent {
                 day,

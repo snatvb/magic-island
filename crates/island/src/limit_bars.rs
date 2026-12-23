@@ -1,10 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 
 use magic_island_domain::limits::{LimitKind, LimitWindow, PaceVerdict, most_spent, pace};
 use magic_island_domain::session::Provider;
-use magic_island_settings::ShareWindow;
+use magic_island_settings::{MachineIcon, ShareWindow};
+
+use super::IslandSnapshot;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LimitBar {
@@ -47,6 +49,65 @@ impl LimitGroup {
 
     pub fn plan_bars(&self) -> impl Iterator<Item = &LimitBar> {
         self.bars.iter().filter(|bar| !bar.kind.per_model())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MachineLimits {
+    pub provider: Provider,
+    pub windows: Vec<LimitWindow>,
+}
+
+impl MachineLimits {
+    fn group(&self, now: DateTime<Utc>) -> LimitGroup {
+        LimitGroup::new(self.provider, provider_bars(&self.windows, now))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OtherLimits {
+    pub machine: String,
+    pub icon: MachineIcon,
+    pub limits: MachineLimits,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MachineGroup {
+    pub machine: Option<String>,
+    pub group: LimitGroup,
+}
+
+impl MachineGroup {
+    pub fn own(group: &LimitGroup) -> MachineGroup {
+        MachineGroup {
+            machine: None,
+            group: group.clone(),
+        }
+    }
+}
+
+impl IslandSnapshot {
+    pub fn limit_groups_of_all(&self, now: DateTime<Utc>) -> Vec<MachineGroup> {
+        let others = self.other_limits.iter().map(|other| MachineGroup {
+            machine: Some(other.machine.clone()),
+            group: other.limits.group(now),
+        });
+        let own = self.limit_groups.iter().map(MachineGroup::own);
+        own.chain(others).collect()
+    }
+
+    pub fn tell_machines_apart(&self, mut groups: Vec<MachineGroup>) -> Vec<MachineGroup> {
+        let elsewhere: BTreeSet<Provider> = groups
+            .iter()
+            .filter(|group| group.machine.is_some())
+            .map(|group| group.group.provider)
+            .collect();
+        for group in &mut groups {
+            if group.machine.is_none() && elsewhere.contains(&group.group.provider) {
+                group.machine.clone_from(&self.own_machine);
+            }
+        }
+        groups
     }
 }
 

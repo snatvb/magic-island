@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 use magic_island_island::IslandSnapshot;
 use magic_island_pricing::money::format_usd;
-use magic_island_settings::{HiddenLimits, SharePeriod, ShareRings};
+#[cfg(any(test, feature = "test-platform"))]
+use magic_island_settings::{CountedMachines, HiddenLimits};
+use magic_island_settings::{SharePeriod, ShareRings};
 use magic_island_ui_kit::agent_colour::{self, Rgb};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
@@ -9,8 +11,8 @@ use std::rc::Rc;
 use crate::{LegendEntry, MachineMark, RowView, ShareSlice};
 
 use super::{
-    PanelLimits, RowOptions, empty_rows_text, machine_marks, panel_rows, shown_panel_limits,
-    usd_text,
+    LimitOptions, PanelLimits, RowOptions, empty_rows_text, machine_marks, panel_rows,
+    shown_panel_limits, usd_text,
 };
 
 mod ring;
@@ -162,7 +164,10 @@ pub(super) fn expanded_view_flipped(
     period: SharePeriod,
     row_options: RowOptions<'_>,
 ) -> ExpandedView {
-    let everything = HiddenLimits::default();
+    let everything = LimitOptions {
+        hidden: &HiddenLimits::default(),
+        machines: CountedMachines::All,
+    };
     expanded_view_hiding(
         snapshot,
         now,
@@ -170,7 +175,7 @@ pub(super) fn expanded_view_flipped(
         colour_order,
         period,
         row_options,
-        &everything,
+        everything,
     )
 }
 
@@ -181,7 +186,7 @@ pub(super) fn expanded_view_hiding(
     colour_order: ShareRings,
     period: SharePeriod,
     row_options: RowOptions<'_>,
-    hidden: &HiddenLimits,
+    limits: LimitOptions<'_>,
 ) -> ExpandedView {
     let (models, agents) = if shown == ShareRings::Off {
         (&Vec::new(), &Vec::new())
@@ -203,7 +208,7 @@ pub(super) fn expanded_view_hiding(
         rows: panel_rows(snapshot, now, row_options),
         empty_text: empty_rows_text(snapshot.period).to_string(),
         machines: machine_marks(snapshot, now, row_options.look),
-        limits: shown_panel_limits(snapshot, now, hidden),
+        limits: shown_panel_limits(snapshot, now, limits),
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),
         month: usd_text(snapshot.month_usd),

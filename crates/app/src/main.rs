@@ -225,7 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             apply_odometers.show_collapsed(&island, &collapsed);
         }
         apply_odometers.show_expanded(&island, &expanded);
-        usage_window::push_limits(&apply_usage, &snapshot.limit_groups, apply_clock());
+        usage_window::push_limits_of_all(&apply_usage, &snapshot, apply_clock());
         apply_settings.limits_arrived(&snapshot.limit_groups);
         let alerts = &apply_alerts.borrow().limit_alerts;
         notices.snapshot_arrived(&snapshot.limit_groups, alerts, apply_clock());

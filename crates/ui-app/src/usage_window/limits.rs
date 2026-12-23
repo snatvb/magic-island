@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use magic_island_domain::session::Provider;
-use magic_island_island::{LimitBar, LimitGroup};
+use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup};
 use slint::SharedString;
 
 use super::limit_name::limit_name;
@@ -17,14 +17,29 @@ pub struct LimitStrip {
 #[derive(Clone)]
 struct StripGroup {
     provider: Provider,
+    machine: Option<String>,
     limits: Vec<UsageLimit>,
     problem: Option<String>,
 }
 
 pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Utc>) {
+    push_groups(handle, groups.iter().map(MachineGroup::own), now);
+}
+
+pub fn push_limits_of_all(handle: &UsageHandle, snapshot: &IslandSnapshot, now: DateTime<Utc>) {
+    let groups = snapshot.tell_machines_apart(snapshot.limit_groups_of_all(now));
+    push_groups(handle, groups, now);
+}
+
+fn push_groups(
+    handle: &UsageHandle,
+    groups: impl IntoIterator<Item = MachineGroup>,
+    now: DateTime<Utc>,
+) {
+    let groups = groups.into_iter().map(|group| strip_group(group, now));
     let mut shared = handle.lock().unwrap();
     shared.limits = LimitStrip {
-        groups: groups.iter().map(|group| strip_group(group, now)).collect(),
+        groups: groups.collect(),
     };
     if let Some(window) = shared.window.as_ref().and_then(slint::Weak::upgrade) {
         show_limits(&window, &shared.limits);
@@ -55,17 +70,19 @@ fn slint_group(group: &StripGroup) -> UsageLimitGroup {
     UsageLimitGroup {
         provider: group.provider.key().into(),
         name: group.provider.name().into(),
+        machine: group.machine.clone().unwrap_or_default().into(),
         limits: model(group.limits.clone()),
         problem: group.problem.clone().unwrap_or_default().into(),
         has_problem: group.problem.is_some(),
     }
 }
 
-fn strip_group(group: &LimitGroup, now: DateTime<Utc>) -> StripGroup {
+fn strip_group(MachineGroup { machine, group }: MachineGroup, now: DateTime<Utc>) -> StripGroup {
     StripGroup {
         provider: group.provider,
+        machine,
         limits: group.bars.iter().map(|bar| limit_row(bar, now)).collect(),
-        problem: group.problem.clone(),
+        problem: group.problem,
     }
 }
 

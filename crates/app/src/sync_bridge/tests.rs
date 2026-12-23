@@ -24,6 +24,7 @@ use super::{HubEvents, Latest, Screen, Show, SyncBridge, hub_settings};
 mod apply;
 mod counting;
 mod icon;
+mod limits;
 
 const ROUNDS: u32 = 500;
 const SLOW_SHOW_YIELDS: usize = 5_000;
@@ -211,6 +212,8 @@ fn running(count: usize, today_usd: f64) -> IslandSnapshot {
         rows: vec![row],
         machines: Vec::new(),
         limit_groups: Vec::new(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings: LimitRings::default(),
         today_usd,
         week_usd: 0.0,

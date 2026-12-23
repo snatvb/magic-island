@@ -2,6 +2,7 @@ mod hub {
     mod border;
     mod exchange;
     mod icon;
+    mod limits;
     mod one_link;
     mod status;
     mod stop;

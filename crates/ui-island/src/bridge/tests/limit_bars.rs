@@ -61,6 +61,7 @@ fn a_failed_read_keeps_its_agent_with_the_reason_and_no_bars() {
         panel.groups,
         [PanelGroup {
             provider: Provider::Codex,
+            machine: None,
             bars: Vec::new(),
             problem: Some("codex gave no usage answer in time".to_string()),
         }]

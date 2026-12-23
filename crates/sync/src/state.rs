@@ -81,6 +81,8 @@ impl MachineState {
             rows: known_rows(self.rows),
             machines: Vec::new(),
             limit_groups: Vec::new(),
+            own_machine: None,
+            other_limits: Vec::new(),
             rings: LimitRings::default(),
             today_usd: self.today_usd,
             week_usd: self.week_usd,
@@ -218,7 +220,7 @@ fn known_rows(rows: Vec<RowState>) -> Vec<SessionRow> {
         .collect()
 }
 
-fn known_provider(key: &str) -> Option<Provider> {
+pub(crate) fn known_provider(key: &str) -> Option<Provider> {
     Provider::ALL
         .into_iter()
         .find(|provider| provider.key() == key)
@@ -260,10 +262,10 @@ fn shares(states: Vec<ShareState>) -> Vec<Share> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(into = "i64", try_from = "i64")]
-struct UnixMillis(DateTime<Utc>);
+pub(crate) struct UnixMillis(pub(crate) DateTime<Utc>);
 
 impl UnixMillis {
-    fn of(at: DateTime<Utc>) -> UnixMillis {
+    pub(crate) fn of(at: DateTime<Utc>) -> UnixMillis {
         UnixMillis(at.trunc_subsecs(MILLISECOND_DIGITS))
     }
 }

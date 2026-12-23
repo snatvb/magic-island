@@ -5,7 +5,7 @@ use std::time::Instant;
 use chrono::Local;
 
 use magic_island_engine::PeerOutput;
-use magic_island_island::IslandSnapshot;
+use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{Clock, DataEvent, HubStatus, SpeedWindowSwitches, ViewSettings};
 use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_sync::{
@@ -63,6 +63,7 @@ impl Screen {
         let mut viewer = Viewer::new(&own.name, own.icon, self.counted());
         let own = lock(&self.latest).clone();
         let now = self.moment();
+        viewer.switch_agents(self.switches.agents());
         viewer.panel_opened(self.panel_open, now);
         if let Some(own) = own {
             viewer.own_changed(own, now);
@@ -95,8 +96,12 @@ impl Screen {
             return;
         }
         let now = self.moment();
-        let viewer = self.viewer.as_mut();
-        if let Some(snapshot) = viewer.and_then(|viewer| change(viewer, now)) {
+        let agents = self.switches.agents();
+        let shown = self.viewer.as_mut().and_then(|viewer| {
+            viewer.switch_agents(agents);
+            change(viewer, now)
+        });
+        if let Some(snapshot) = shown {
             (self.show)(snapshot);
         }
     }
@@ -242,6 +247,12 @@ impl PeerOutput for HubOutput {
         }
     }
 
+    fn limits(&mut self, peer: &str, limits: &[MachineLimits]) {
+        if let Some(hub) = self.0.hub() {
+            hub.limits(peer, limits);
+        }
+    }
+
     fn state(&mut self, peer: &str, snapshot: &IslandSnapshot) {
         if let Some(hub) = self.0.hub() {
             hub.state(peer, snapshot);
@@ -271,6 +282,13 @@ impl PeerEvents for HubEvents {
 
     fn view(&self, peer: &str, view: ViewSettings) {
         self.send_view(peer, Some(view));
+    }
+
+    fn limits(&self, peer: &str, limits: Vec<MachineLimits>) {
+        self.redraw(|viewer, _| {
+            viewer.peer_limits(peer, limits);
+            None
+        });
     }
 
     fn state(&self, peer: &str, snapshot: IslandSnapshot) {

@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use magic_island_island::IslandSnapshot;
+use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
 
@@ -26,6 +26,7 @@ pub struct HubSettings {
 pub trait PeerEvents: Send + Sync + 'static {
     fn joined(&self, peer: &str, icon: MachineIcon);
     fn view(&self, peer: &str, view: ViewSettings);
+    fn limits(&self, peer: &str, limits: Vec<MachineLimits>);
     fn state(&self, peer: &str, snapshot: IslandSnapshot);
     fn left(&self, peer: &str);
 }
@@ -116,6 +117,12 @@ impl Hub {
 
     pub fn own_view(&self, view: ViewSettings) {
         self.registry.own_view(view);
+    }
+
+    pub fn limits(&self, peer: &str, limits: &[MachineLimits]) {
+        if let Some(outbox) = self.registry.outbox(peer) {
+            outbox.limits(limits);
+        }
     }
 
     pub fn state(&self, peer: &str, snapshot: &IslandSnapshot) {

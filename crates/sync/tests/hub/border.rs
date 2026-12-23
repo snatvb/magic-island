@@ -97,8 +97,12 @@ fn the_listener_logs_once_why_a_machine_does_not_fit() {
     let log = LogFile::open();
     let island = Setup::new("twin").listens().start();
     let cases = [
-        (77, "pc", "other protocol version: 77"),
-        (1, "Twin", "both machines have the same name"),
+        (
+            77,
+            "pc",
+            "the other machine has a newer Magic Island, update this one",
+        ),
+        (2, "Twin", "both machines have the same name"),
     ];
     for (version, name, reason) in cases {
         let line = format!("sync: 127.0.0.1 cannot connect: {reason}");
@@ -154,7 +158,9 @@ fn a_machine_of_another_version_is_dialled_after_the_long_pause_and_logged_once(
         } else {
             assert_stays(|| island.lookups());
         }
-        let line = format!("sync: cannot connect to {host}: other protocol version: 99");
+        let line = format!(
+            "sync: cannot connect to {host}: the other machine has a newer Magic Island, update this one"
+        );
         eventually("the log line", || log.lines_with(&line) > 0);
         assert_eq!(log.lines_with(&line), 1);
         assert_eq!(island.events.all(), []);

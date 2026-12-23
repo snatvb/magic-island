@@ -120,6 +120,7 @@ export component LimitStrip inherits VerticalLayout {
         AgentLabel {
             provider: group.provider;
             name: group.name;
+            machine: group.machine;
         }
         if group.limits.length > 0 : LimitRow {
             limits: group.limits;

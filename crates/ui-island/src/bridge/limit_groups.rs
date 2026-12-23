@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use magic_island_domain::session::Provider;
-use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup};
-use magic_island_settings::HiddenLimits;
+use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup};
+use magic_island_settings::{CountedMachines, HiddenLimits};
 
 use crate::{BarView, LimitGroupView};
 use magic_island_ui_kit::limit_text::{bar_kind, left_label, limit_label, reset_label};
@@ -17,30 +17,59 @@ pub struct PanelLimits {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PanelGroup {
     pub provider: Provider,
+    pub machine: Option<String>,
     pub bars: Vec<BarView>,
     pub problem: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+pub struct LimitOptions<'a> {
+    pub hidden: &'a HiddenLimits,
+    pub machines: CountedMachines,
+}
+
+impl LimitOptions<'_> {
+    fn visible(&self, group: MachineGroup) -> Option<MachineGroup> {
+        let MachineGroup { machine, mut group } = group;
+        let provider = group.provider;
+        let machine_shown = machine.is_none() || self.machines == CountedMachines::All;
+        if !machine_shown || !self.hidden.agent_shown(provider) {
+            return None;
+        }
+        group
+            .bars
+            .retain(|bar| self.hidden.bar_shown(provider, &bar.kind));
+        let has_content = !group.bars.is_empty() || group.problem.is_some();
+        has_content.then_some(MachineGroup { machine, group })
+    }
+}
+
 #[cfg(test)]
 pub fn panel_limits(snapshot: &IslandSnapshot, now: DateTime<Utc>) -> PanelLimits {
-    shown_panel_limits(snapshot, now, &HiddenLimits::default())
+    let everything = LimitOptions {
+        hidden: &HiddenLimits::default(),
+        machines: CountedMachines::All,
+    };
+    shown_panel_limits(snapshot, now, everything)
 }
 
 pub fn shown_panel_limits(
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
-    hidden: &HiddenLimits,
+    options: LimitOptions<'_>,
 ) -> PanelLimits {
-    let reported: Vec<&LimitGroup> = snapshot
-        .limit_groups
-        .iter()
-        .filter(|group| is_reported(group))
-        .collect();
+    let mut groups = snapshot.limit_groups_of_all(now);
+    groups.retain(|group| is_reported(&group.group));
+    let reported = !groups.is_empty();
+    let visible = groups
+        .into_iter()
+        .filter_map(|group| options.visible(group));
+    let named = snapshot.tell_machines_apart(visible.collect());
     PanelLimits {
-        reported: !reported.is_empty(),
-        groups: reported
+        reported,
+        groups: named
             .into_iter()
-            .filter_map(|group| panel_group(group, now, hidden))
+            .map(|group| panel_group(group, now))
             .collect(),
     }
 }
@@ -49,28 +78,17 @@ fn is_reported(group: &LimitGroup) -> bool {
     group.plan_bars().next().is_some() || group.problem.is_some()
 }
 
-fn panel_group(
-    group: &LimitGroup,
-    now: DateTime<Utc>,
-    hidden: &HiddenLimits,
-) -> Option<PanelGroup> {
-    if !hidden.agent_shown(group.provider) {
-        return None;
-    }
-    let bars: Vec<BarView> = group
-        .bars
-        .iter()
-        .filter(|bar| hidden.bar_shown(group.provider, &bar.kind))
-        .map(|bar| bar_view(limit_label(&bar.kind), bar, now))
-        .collect();
-    if bars.is_empty() && group.problem.is_none() {
-        return None;
-    }
-    Some(PanelGroup {
+fn panel_group(MachineGroup { machine, group }: MachineGroup, now: DateTime<Utc>) -> PanelGroup {
+    PanelGroup {
         provider: group.provider,
-        bars,
-        problem: group.problem.clone(),
-    })
+        machine,
+        bars: group
+            .bars
+            .iter()
+            .map(|bar| bar_view(limit_label(&bar.kind), bar, now))
+            .collect(),
+        problem: group.problem,
+    }
 }
 
 fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
@@ -92,6 +110,7 @@ pub(super) fn slint_group(group: &PanelGroup) -> LimitGroupView {
     LimitGroupView {
         provider: group.provider.key().into(),
         name: group.provider.name().into(),
+        machine: group.machine.clone().unwrap_or_default().into(),
         bars: model_of(&group.bars, Clone::clone),
         problem: group.problem.clone().unwrap_or_default().into(),
         has_problem: group.problem.is_some(),

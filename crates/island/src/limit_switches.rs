@@ -30,7 +30,7 @@ pub struct LimitSwitch {
     pub shown: bool,
 }
 
-fn kind_of_window_id(id: &str) -> Option<LimitKind> {
+pub fn kind_of_window_id(id: &str) -> Option<LimitKind> {
     match id {
         "5h" => Some(LimitKind::FiveHour),
         "7d" => Some(LimitKind::SevenDay),

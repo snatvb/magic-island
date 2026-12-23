@@ -70,6 +70,8 @@ pub fn merged<'a>(
         rows: listed(rows_of_all(own.snapshot, shown_peers)),
         machines: seen_machines(own, shown_peers),
         limit_groups: own.snapshot.limit_groups.clone(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings: own.snapshot.rings.clone(),
         today_usd: order_free_sum(totals.iter().map(|machine| machine.today_usd)),
         week_usd: order_free_sum(totals.iter().map(|machine| machine.week_usd)),

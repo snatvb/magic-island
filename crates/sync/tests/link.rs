@@ -13,7 +13,7 @@ use magic_island_sync::{
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const PROMPTLY: Duration = Duration::from_secs(5);
-const PEER_HELLO: &str = "{\"hello\":{\"version\":1,\"name\":\"pc\"}}\n";
+const PEER_HELLO: &str = "{\"hello\":{\"version\":2,\"name\":\"pc\"}}\n";
 
 const CALM: LinkTimings = LinkTimings {
     greeting: Duration::from_secs(60),
@@ -57,6 +57,7 @@ impl Talk {
     fn received(&self) -> Message {
         match within(PATIENCE, &self.received) {
             Received::View(view) => Message::View(view),
+            Received::Limits(limits) => Message::Limits(limits),
             Received::State(state) => Message::State(state),
         }
     }
@@ -127,7 +128,7 @@ fn link_with_peer(timings: LinkTimings) -> (Link, Peer) {
         reader: BufReader::new(stream.try_clone().unwrap()),
         stream,
     };
-    let hello = r#"{"hello":{"version":1,"name":"mac"}}"#;
+    let hello = r#"{"hello":{"version":2,"name":"mac"}}"#;
     assert_eq!(peer.read(), Message::from_line(hello).ok());
     (link, peer)
 }
@@ -246,7 +247,7 @@ fn a_greeting_that_is_not_a_fitting_hello_is_refused() {
             "OtherVersion(99)",
         ),
         (
-            b"{\"hello\":{\"version\":1,\"name\":\"Mac\"}}\n",
+            b"{\"hello\":{\"version\":2,\"name\":\"Mac\"}}\n",
             "SameName",
         ),
         (first_state.as_bytes(), "Unexpected"),
@@ -254,7 +255,7 @@ fn a_greeting_that_is_not_a_fitting_hello_is_refused() {
         (b"\r\n", "Unexpected"),
         (b"{\"dance\":{}}\n", "Message(Unreadable("),
         (
-            b"{\"hello\":{\"version\":1,\"name\":\"pc\xff\"}}\n",
+            b"{\"hello\":{\"version\":2,\"name\":\"pc\xff\"}}\n",
             "Message(Unreadable(",
         ),
         (&[b'x'; 300 * 1024], "Message(TooLong)"),
@@ -495,5 +496,4 @@ fn the_text_of_an_end_never_quotes_the_peer() {
     }
     let io = LinkEnd::Io(std::io::Error::other("Secret"));
     assert_eq!(io.to_string(), "connection failed: other error");
-    assert!(LinkEnd::OtherVersion(99).to_string().contains("99"));
 }

@@ -5,9 +5,10 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, NaiveDate, Utc};
 
 use magic_island_domain::period::Period;
-use magic_island_island::{Collapsed, IslandSnapshot, SessionRow};
-use magic_island_settings::MachineIcon;
+use magic_island_island::{Collapsed, IslandSnapshot, MachineLimits, OtherLimits, SessionRow};
+use magic_island_settings::{AgentSwitches, MachineIcon};
 
+use crate::limits::Account;
 use crate::merge::{Counted, Machine, merged, running_count};
 use crate::registry::key_of;
 
@@ -32,6 +33,8 @@ pub struct Viewer {
     own: Option<IslandSnapshot>,
     peers: BTreeMap<String, Peer>,
     icons: BTreeMap<String, MachineIcon>,
+    limits: BTreeMap<String, PeerLimits>,
+    agents: AgentSwitches,
     waiting: Waiting,
     last_shown: Option<Instant>,
     panel_open: bool,
@@ -42,6 +45,12 @@ struct Peer {
     snapshot: IslandSnapshot,
     counted_on: NaiveDate,
     gone_at: Option<DateTime<Utc>>,
+}
+
+#[derive(PartialEq)]
+struct PeerLimits {
+    name: String,
+    limits: Vec<MachineLimits>,
 }
 
 impl Peer {
@@ -144,11 +153,33 @@ impl Viewer {
         }
     }
 
+    pub fn peer_limits(&mut self, peer: &str, limits: Vec<MachineLimits>) {
+        let told = PeerLimits {
+            name: peer.to_string(),
+            limits,
+        };
+        let key = key_of(peer);
+        if self.limits.get(&key) != Some(&told) {
+            self.limits.insert(key, told);
+            self.waiting = self.waiting.max(Waiting::ForInterval);
+        }
+    }
+
+    pub fn switch_agents(&mut self, agents: AgentSwitches) {
+        if self.agents != agents {
+            self.agents = agents;
+            self.waiting = Waiting::ForNextTick;
+        }
+    }
+
     pub fn peer_left(&mut self, peer: &str, now: Moment) -> Option<IslandSnapshot> {
         self.forget_peers_of_other_days(now.today);
         let before = self.everything();
-        let known = self.peers.get_mut(&key_of(peer))?;
-        known.gone_at = known.gone_at.or(Some(now.utc));
+        let key = key_of(peer);
+        self.limits.remove(&key);
+        if let Some(known) = self.peers.get_mut(&key) {
+            known.gone_at = known.gone_at.or(Some(now.utc));
+        }
         self.peers.retain(|_, known| !known.outdated(now.today));
         if self.everything() == before {
             None
@@ -222,11 +253,41 @@ impl Viewer {
         };
         let peers = seen.iter().map(|(key, peer, snapshot)| Machine {
             name: &peer.name,
-            icon: self.icons.get(*key).copied().unwrap_or_default(),
+            icon: self.icon_of(key),
             snapshot,
             gone_at: peer.gone_at,
         });
-        merged(own, peers, self.counted)
+        let other_limits = self.other_limits(own.snapshot);
+        IslandSnapshot {
+            own_machine: (!other_limits.is_empty()).then(|| self.own_name.clone()),
+            other_limits,
+            ..merged(own, peers, self.counted)
+        }
+    }
+
+    fn other_limits(&self, own: &IslandSnapshot) -> Vec<OtherLimits> {
+        let mut accounts: Vec<Account> = own.limit_groups.iter().map(Account::of_group).collect();
+        let mut others = Vec::new();
+        for (key, told) in &self.limits {
+            for limits in &told.limits {
+                let account = Account::of_limits(limits);
+                let is_shown = self.agents.limits_shown(limits.provider);
+                if !is_shown || accounts.iter().any(|known| known.is_same(&account)) {
+                    continue;
+                }
+                accounts.push(account);
+                others.push(OtherLimits {
+                    machine: told.name.clone(),
+                    icon: self.icon_of(key),
+                    limits: limits.clone(),
+                });
+            }
+        }
+        others
+    }
+
+    fn icon_of(&self, key: &str) -> MachineIcon {
+        self.icons.get(key).copied().unwrap_or_default()
     }
 
     fn forget_peers_of_other_days(&mut self, today: NaiveDate) {

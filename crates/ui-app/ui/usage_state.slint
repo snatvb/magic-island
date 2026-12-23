@@ -59,6 +59,7 @@ export struct UsageLimit {
 export struct UsageLimitGroup {
     provider: string,
     name: string,
+    machine: string,
     limits: [UsageLimit],
     problem: string,
     has-problem: bool,
