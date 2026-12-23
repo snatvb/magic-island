@@ -27,7 +27,7 @@ use magic_island_motion::Side;
 use magic_island_protocol::DataEvent;
 use slint::winit_030::winit::window::WindowAttributes;
 use slint::{ComponentHandle, Timer, TimerMode};
-use sync_bridge::{Show, SyncBridge};
+use sync_bridge::{BridgeControl, Show, SyncBridge};
 
 const TURN_TICK_EVERY: Duration = Duration::from_secs(1);
 const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
@@ -196,6 +196,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             data_events: data_events.clone(),
             latest: latest.clone(),
             speed: switches.speed.clone(),
+            machines: Rc::new(BridgeControl(sync_bridge.clone())),
             table: settings_window::PriceTable::embedded(),
         });
 

@@ -31,6 +31,7 @@ fn the_sync_section_reads_and_writes_back_the_same_fields() {
     assert_eq!(
         settings.sync,
         SyncSettings {
+            enabled: true,
             name: Some("mac".to_string()),
             port: Some(47615),
             connect: names(&["home-pc"]),

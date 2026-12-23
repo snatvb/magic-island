@@ -230,6 +230,10 @@ fn sync_needs_a_machine_in_a_list_and_a_machine_name() {
         connect: Vec::new(),
         ..named(Some("pc"))
     };
+    let switched_off = SyncSettings {
+        enabled: false,
+        ..named(Some("pc"))
+    };
     for (sync, created) in [
         (SyncSettings::default(), false),
         (no_machines, false),
@@ -237,6 +241,7 @@ fn sync_needs_a_machine_in_a_list_and_a_machine_name() {
         (named(Some("a/b")), false),
         (named(Some("pc")), true),
         (only_accepts, true),
+        (switched_off, false),
     ] {
         let desk = Desk::switched_off(Arc::new(OnlyMac(None)));
         desk.bridge.apply(&sync);
@@ -380,6 +385,7 @@ fn the_last_shown_snapshot_holds_the_newest_numbers_of_both_threads() {
 fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
     for (port, expected_port) in [(Some(5_000), 5_000), (None, 47_615)] {
         let sync = SyncSettings {
+            enabled: true,
             name: Some("pc".to_string()),
             port,
             connect: vec!["mac".to_string(), "laptop".to_string()],

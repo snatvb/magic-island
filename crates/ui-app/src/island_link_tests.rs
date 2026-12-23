@@ -5,15 +5,25 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use magic_island_island::IslandSnapshot;
-use magic_island_protocol::{Clock, DataEvent};
-use magic_island_settings::Settings;
+use magic_island_protocol::{Clock, DataEvent, HubStatus};
+use magic_island_settings::{Settings, SyncSettings};
 use magic_island_ui_island::IslandWindow;
 use magic_island_ui_island::bridge::{DisplaySwitches, IslandOdometers};
 use magic_island_ui_island::control::IslandLink;
 use magic_island_ui_island::placement::Placed;
 
-use crate::settings_window::{SettingsPanel, SettingsPanelParams};
+use crate::settings_window::{MachinesControl, SettingsPanel, SettingsPanelParams};
 use crate::test_prices::test_prices;
+
+pub struct SyncOff;
+
+impl MachinesControl for SyncOff {
+    fn apply(&self, _sync: &SyncSettings) {}
+
+    fn status(&self) -> Option<HubStatus> {
+        None
+    }
+}
 
 pub struct IslandParts {
     pub island: slint::Weak<IslandWindow>,
@@ -30,6 +40,24 @@ pub fn panel_on_island(
     data_events: Sender<DataEvent>,
     latest: Arc<Mutex<Option<IslandSnapshot>>>,
 ) -> Rc<SettingsPanel> {
+    panel_with_machines(
+        parts,
+        settings,
+        settings_file,
+        data_events,
+        latest,
+        Rc::new(SyncOff),
+    )
+}
+
+pub fn panel_with_machines(
+    parts: IslandParts,
+    settings: Rc<RefCell<Settings>>,
+    settings_file: Option<PathBuf>,
+    data_events: Sender<DataEvent>,
+    latest: Arc<Mutex<Option<IslandSnapshot>>>,
+    machines: Rc<dyn MachinesControl>,
+) -> Rc<SettingsPanel> {
     let speed = parts.switches.speed.clone();
     let link = link_from(parts, &latest);
     SettingsPanel::new(SettingsPanelParams {
@@ -40,6 +68,7 @@ pub fn panel_on_island(
         latest,
         speed,
         table: test_prices(),
+        machines,
     })
 }
 

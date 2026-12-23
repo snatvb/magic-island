@@ -28,6 +28,8 @@ mod choices;
 mod cursor_key;
 mod groups;
 mod limit_alerts;
+mod machine_text;
+mod machines;
 mod panel_limits;
 mod panel_params;
 mod position;
@@ -38,8 +40,10 @@ mod price_link;
 mod price_rows;
 mod rings;
 
+pub use machines::MachinesControl;
 pub use panel_params::SettingsPanelParams;
 pub use price_collect::*;
+use price_link::break_link_into_copy;
 
 fn state(window: &AppWindow) -> SettingsState<'_> {
     window.global::<SettingsState>()
@@ -74,6 +78,7 @@ pub struct SettingsPanel {
     limit_views: Rc<VecModel<LimitSwitchRowView>>,
     alerts: limit_alerts::AlertCard,
     agents: agents::AgentCard,
+    machines: machines::MachinesCard,
     pending: Timer,
     speed: SpeedWindowSwitches,
     me: RefCell<RcWeak<SettingsPanel>>,
@@ -101,6 +106,7 @@ impl SettingsPanel {
             limit_views: Rc::new(VecModel::default()),
             alerts: limit_alerts::AlertCard::default(),
             agents: agents::AgentCard::default(),
+            machines: machines::MachinesCard::new(params.machines),
             pending: Timer::default(),
             speed: params.speed,
             me: RefCell::new(RcWeak::new()),
@@ -169,6 +175,7 @@ impl SettingsPanel {
         self.bind_limit_alerts(window);
         self.bind_agents(window);
         self.bind_cursor_key(window);
+        self.bind_machines(window);
     }
 
     fn shown(&self) -> Option<AppWindow> {
@@ -484,13 +491,6 @@ impl SettingsPanel {
             }
             Err(error) => self.set_status(&format!("Not saved: {error}"), false),
         }
-    }
-}
-
-fn break_link_into_copy(row: &mut PriceRow) {
-    if matches!(row.source, Source::Linked { .. }) {
-        let origin = row.source.origin().map(str::to_string);
-        row.source = Source::Custom { origin };
     }
 }
 

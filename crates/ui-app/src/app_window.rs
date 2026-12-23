@@ -142,8 +142,10 @@ impl AppWindowSlot {
         let slot: Weak<RefCell<Option<AppWindow>>> = Rc::downgrade(&self.window);
         let policy = Rc::clone(&self.policy);
         let urgency = self.backfill_urgency.clone();
+        let settings = Rc::clone(&self.settings);
         window.window().on_close_requested(move || {
             note_page(&urgency, None);
+            settings.watch_machines(false);
             let slot = slot.clone();
             let policy = Rc::clone(&policy);
             Timer::single_shot(Duration::ZERO, move || {
@@ -178,6 +180,7 @@ fn became_visible(
         Page::Settings | Page::Prices | Page::Labs => settings.open(),
         Page::Appearance | Page::About => {}
     }
+    settings.watch_machines(page == Page::Labs);
 }
 
 #[cfg(test)]

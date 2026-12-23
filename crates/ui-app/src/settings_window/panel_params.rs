@@ -10,6 +10,8 @@ use magic_island_protocol::{DataEvent, SpeedWindowSwitches};
 use magic_island_settings::Settings;
 use magic_island_ui_kit::island_control::IslandControl;
 
+use super::machines::MachinesControl;
+
 pub struct SettingsPanelParams {
     pub island: Rc<dyn IslandControl>,
     pub settings: Rc<RefCell<Settings>>,
@@ -18,4 +20,5 @@ pub struct SettingsPanelParams {
     pub latest: Arc<Mutex<Option<IslandSnapshot>>>,
     pub speed: SpeedWindowSwitches,
     pub table: PriceTable,
+    pub machines: Rc<dyn MachinesControl>,
 }

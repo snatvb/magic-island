@@ -12,6 +12,7 @@ mod rings;
 mod shares;
 mod speed;
 mod sync;
+mod sync_changes;
 mod updates;
 
 use super::*;

@@ -6,11 +6,12 @@ use chrono::Local;
 
 use magic_island_engine::PeerOutput;
 use magic_island_island::IslandSnapshot;
-use magic_island_protocol::{Clock, DataEvent, ViewSettings};
+use magic_island_protocol::{Clock, DataEvent, HubStatus, ViewSettings};
 use magic_island_settings::SyncSettings;
 use magic_island_sync::{
-    Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer, is_machine_name,
+    Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer,
 };
+use magic_island_ui_app::settings_window::MachinesControl;
 
 #[cfg(test)]
 mod tests;
@@ -148,8 +149,7 @@ impl SyncBridge {
         );
     }
 
-    #[cfg(test)]
-    pub(crate) fn status(&self) -> Option<magic_island_sync::HubStatus> {
+    pub(crate) fn status(&self) -> Option<HubStatus> {
         self.hub().map(|hub| hub.status())
     }
 
@@ -179,19 +179,31 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn hub_settings(sync: &SyncSettings) -> Option<HubSettings> {
-    if sync.is_empty() {
+    if !sync.is_on() {
         return None;
     }
-    let Some(name) = sync.name.as_ref().filter(|name| is_machine_name(name)) else {
+    let Some(name) = sync.usable_name() else {
         log_line!("sync: off, set a name in [sync]");
         return None;
     };
     Some(HubSettings {
-        name: name.clone(),
+        name: name.to_string(),
         port: sync.port(),
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
     })
+}
+
+pub(crate) struct BridgeControl(pub(crate) Arc<SyncBridge>);
+
+impl MachinesControl for BridgeControl {
+    fn apply(&self, sync: &SyncSettings) {
+        self.0.apply(sync);
+    }
+
+    fn status(&self) -> Option<HubStatus> {
+        self.0.status()
+    }
 }
 
 struct HubOutput(Arc<SyncBridge>);
