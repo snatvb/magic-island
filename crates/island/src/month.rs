@@ -15,7 +15,7 @@ use magic_island_pricing::{CacheReads, ModelPricing};
 
 use super::limit_share::{LimitShares, Weigher};
 use super::rows::{Candidate, MAX_ROWS, RowKey, RowSpend, cold_candidate, row_order};
-use super::{Share, sorted_shares};
+use super::{AgentTotals, ModelTotals, Share, agent_shares, model_shares};
 
 #[cfg(test)]
 mod tests;
@@ -139,8 +139,8 @@ struct Tally<'p> {
     weighted_costs: SessionMap<f64>,
     ledger_sessions: SessionMap<LedgerSession>,
     facts: BTreeMap<String, ModelFacts<'p>>,
-    models: BTreeMap<String, (f64, u64)>,
-    agents: BTreeMap<&'static str, (f64, u64)>,
+    models: ModelTotals,
+    agents: AgentTotals,
 }
 
 struct ModelFacts<'p> {
@@ -186,15 +186,15 @@ impl<'p> Tally<'p> {
         spend.usd += usd;
         spend.tokens += tokens;
         add_share(
-            entry_with(&mut self.models, &facts.label, || (0.0, 0)),
+            entry_with(
+                self.models.entry(row.provider).or_default(),
+                &facts.label,
+                || (0.0, 0),
+            ),
             usd,
             tokens,
         );
-        add_share(
-            self.agents.entry(row.provider.name()).or_default(),
-            usd,
-            tokens,
-        );
+        add_share(self.agents.entry(row.provider).or_default(), usd, tokens);
     }
 }
 
@@ -225,7 +225,7 @@ impl MonthScan {
             }
         }
         let (models, agents) = if complete {
-            (sorted_shares(tally.models), sorted_shares(tally.agents))
+            (model_shares(tally.models), agent_shares(tally.agents))
         } else {
             (Vec::new(), Vec::new())
         };

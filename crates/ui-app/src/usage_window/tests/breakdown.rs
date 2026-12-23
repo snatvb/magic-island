@@ -70,24 +70,37 @@ fn the_breakdown_switches_between_models_and_days() {
 }
 
 #[test]
-fn model_dots_take_the_colour_of_their_agent() {
-    let window = shown(report());
-    let claude = state(&window)
-        .get_breakdown()
-        .row_data(0)
-        .expect("the opus row");
+fn model_dots_take_shades_of_their_agent_and_keep_them_under_a_search() {
+    let mut report = report();
+    let mut haiku = report.models[0].clone();
+    haiku.label = "haiku".to_string();
+    report.models.push(haiku);
+    let window = shown(report.clone());
+    let dots = || -> Vec<(String, slint::Color)> {
+        state(&window)
+            .get_breakdown()
+            .iter()
+            .map(|row| (row.leading.to_string(), row.colour))
+            .collect()
+    };
+    let light_claude = slint::Color::from_rgb_u8(0xfe, 0xab, 0x8a);
     assert_eq!(
-        claude.colour,
-        magic_island_ui_kit::agent_colour::of(Provider::Claude)
+        dots(),
+        [
+            (
+                "opus".to_string(),
+                slint::Color::from_rgb_u8(0xe0, 0x7a, 0x4f)
+            ),
+            (
+                "qwen".to_string(),
+                slint::Color::from_rgb_u8(0x0a, 0x84, 0xff)
+            ),
+            ("haiku".to_string(), light_claude),
+        ]
     );
-    let opencode = state(&window)
-        .get_breakdown()
-        .row_data(1)
-        .expect("the qwen row");
-    assert_eq!(
-        opencode.colour,
-        magic_island_ui_kit::agent_colour::of(Provider::OpenCode)
-    );
+    state(&window).set_breakdown_search("haiku".into());
+    render(&window, &report);
+    assert_eq!(dots(), [("haiku".to_string(), light_claude)]);
 }
 
 #[test]

@@ -129,7 +129,7 @@ fn a_message_inside_today_and_one_before_it_land_in_today_and_week() {
 }
 
 #[test]
-fn claude_and_opencode_labels_merge_by_short_name() {
+fn a_model_merges_by_short_name_within_an_agent_and_stays_apart_between_agents() {
     let now = utc("2026-12-02T12:00:00Z");
     let claude = finished("cl", "qwen3.8-flash-next", utc("2026-12-02T10:00:00Z"), 0);
     let mut oc = Session::new(Provider::OpenCode, "ses_x".to_string());
@@ -194,10 +194,18 @@ fn claude_and_opencode_labels_merge_by_short_name() {
             cache_reads: CacheReads::default(),
         },
     );
-    let labelled: Vec<(&str, f64)> = snapshot
+    let shares: Vec<(&str, Provider, f64)> = snapshot
         .week_models
         .iter()
-        .map(|share| (share.label.as_str(), share.usd))
+        .map(|share| (share.label.as_str(), share.provider, share.usd))
         .collect();
-    assert_eq!(labelled, vec![("opus", 4.0), ("qwen3.8-flash-next", 2.0)]);
+    assert_eq!(
+        shares,
+        [
+            ("opus", Provider::Claude, 3.0),
+            ("qwen3.8-flash-next", Provider::OpenCode, 2.0),
+            ("opus", Provider::OpenCode, 1.0),
+            ("qwen3.8-flash-next", Provider::Claude, 0.0),
+        ]
+    );
 }

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use magic_island_island::IslandSnapshot;
 use magic_island_pricing::money::format_usd;
 use magic_island_settings::{HiddenLimits, SharePeriod, ShareRings};
+use magic_island_ui_kit::agent_colour::{self, Rgb};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
 
@@ -13,7 +14,7 @@ use super::{
 
 mod ring;
 pub(super) use ring::slices_from_sweeps;
-use ring::{INNER, Measure, flipped_ring, legend_rows, measure_of, ring};
+use ring::{INNER, Measure, legend_rows, measure_of, ring};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {
@@ -38,7 +39,7 @@ pub struct ExpandedView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SliceView {
     pub commands: String,
-    pub colour: (u8, u8, u8),
+    pub colour: Rgb,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,17 +47,11 @@ pub struct LegendView {
     pub label: String,
     pub amount: String,
     pub percent: String,
-    pub colour: (u8, u8, u8),
+    pub colour: Rgb,
 }
 
 pub(crate) const TOTAL_ROOM: f32 = (2.0 * INNER - 4.0) as f32;
-pub(super) const OTHER_COLOUR: (u8, u8, u8) = (0x66, 0x66, 0x66);
-pub(super) const MODEL_COLOURS: [(u8, u8, u8); 4] = [
-    (0xe0, 0x7a, 0x4f),
-    (0x60, 0xa5, 0xfa),
-    (0x34, 0xd3, 0x99),
-    (0xa7, 0x8b, 0xfa),
-];
+pub(super) const OTHER_COLOUR: Rgb = (0x66, 0x66, 0x66);
 
 pub fn flipped_rings(rings: ShareRings) -> ShareRings {
     match rings {
@@ -210,14 +205,8 @@ pub(super) fn expanded_view_hiding(
     };
     let measure = measure_of(shown);
     let setting = measure_of(colour_order);
-    let (model_ring, agent_ring) = if measure == setting {
-        (ring(models, true, measure), ring(agents, false, measure))
-    } else {
-        (
-            flipped_ring(models, true, measure, setting),
-            flipped_ring(agents, false, measure, setting),
-        )
-    };
+    let model_ring = ring(models, measure, setting);
+    let agent_ring = ring(agents, measure, setting);
     ExpandedView {
         rows,
         empty_text: empty_rows_text(snapshot.period).to_string(),
@@ -241,7 +230,7 @@ pub(super) fn expanded_view_hiding(
 pub(super) fn slint_slice(slice: &SliceView) -> ShareSlice {
     ShareSlice {
         commands: slice.commands.as_str().into(),
-        colour: slint::Color::from_rgb_u8(slice.colour.0, slice.colour.1, slice.colour.2),
+        colour: agent_colour::colour(slice.colour),
     }
 }
 
@@ -256,7 +245,7 @@ pub(super) fn slint_legend(
         percent: entry.percent.as_str().into(),
         previous_amount: previous_amount.into(),
         previous_percent: previous_percent.into(),
-        colour: slint::Color::from_rgb_u8(entry.colour.0, entry.colour.1, entry.colour.2),
+        colour: agent_colour::colour(entry.colour),
     }
 }
 

@@ -25,7 +25,7 @@ fn six_models_keep_three_entries_and_merge_the_rest_into_other() {
     assert_eq!(view.model_legend[1].percent, "22%");
     assert_eq!(view.model_slices.len(), 4);
     assert_eq!(view.model_slices[3].colour, OTHER_COLOUR);
-    assert_eq!(view.model_slices[0].colour, MODEL_COLOURS[0]);
+    assert_eq!(view.model_slices[0].colour, CLAUDE_SHADES[0]);
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn exactly_four_models_are_all_shown_with_the_palette_in_order() {
     let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
     assert_eq!(view.model_legend.len(), 4);
     let colours: Vec<(u8, u8, u8)> = view.model_slices.iter().map(|slice| slice.colour).collect();
-    assert_eq!(colours, MODEL_COLOURS.to_vec());
+    assert_eq!(colours, CLAUDE_SHADES.to_vec());
     let agents: Vec<&str> = view
         .agent_legend
         .iter()
@@ -78,7 +78,7 @@ fn a_single_share_rings_as_one_full_ring_path() {
 }
 
 #[test]
-fn slice_paths_open_at_twelve_oclock_and_close() {
+fn slice_paths_open_half_a_gap_past_twelve_oclock_and_close() {
     let snapshot = ring_snapshot(&[("big", 60.0), ("small", 40.0)], &[("Claude", 100.0)]);
     let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
     assert_eq!(view.model_slices.len(), 2);
@@ -88,7 +88,7 @@ fn slice_paths_open_at_twelve_oclock_and_close() {
         assert!(slice.commands.ends_with('Z'), "{}", slice.commands);
     }
     assert!(
-        view.model_slices[0].commands.starts_with("M 20 0 "),
+        view.model_slices[0].commands.starts_with("M 20.5 0.006 "),
         "{}",
         view.model_slices[0].commands
     );
@@ -113,7 +113,7 @@ fn a_zero_week_hides_the_share_line() {
 fn off_hides_the_line_and_today_uses_todays_lists() {
     let mut snapshot = ring_snapshot(&[("opus", 5.0)], &[("Claude", 5.0)]);
     snapshot.today_models = share_list(&[("sonnet", 1.0)]);
-    snapshot.today_agents = share_list(&[("OpenCode", 1.0)]);
+    snapshot.today_agents = agent_list(&[("OpenCode", 1.0)]);
     assert!(!rings(&snapshot, ShareRings::Off, SharePeriod::Week).shares_visible);
     assert!(
         rings(&snapshot, ShareRings::Off, SharePeriod::Week)
@@ -251,38 +251,14 @@ fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mod
     let mixed = {
         let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
         snapshot.week_models = vec![
-            Share {
-                label: "opus".to_string(),
-                usd: 6.0,
-                tokens: 60_000,
-            },
-            Share {
-                label: "sonnet".to_string(),
-                usd: 3.0,
-                tokens: 30_000,
-            },
-            Share {
-                label: "qwen3.8-flash-next".to_string(),
-                usd: 0.4,
-                tokens: 4_000,
-            },
-            Share {
-                label: "free".to_string(),
-                usd: 0.0,
-                tokens: 90_000,
-            },
+            claude_share("opus", 6.0, 60_000),
+            claude_share("sonnet", 3.0, 30_000),
+            claude_share("qwen3.8-flash-next", 0.4, 4_000),
+            claude_share("free", 0.0, 90_000),
         ];
         snapshot.week_agents = vec![
-            Share {
-                label: "Claude".to_string(),
-                usd: 9.4,
-                tokens: 93_000,
-            },
-            Share {
-                label: "OpenCode".to_string(),
-                usd: 0.0,
-                tokens: 91_000,
-            },
+            agent_share(Provider::Claude, 9.4, 93_000),
+            agent_share(Provider::OpenCode, 0.0, 91_000),
         ];
         snapshot
     };
@@ -290,17 +266,9 @@ fn a_model_that_cost_nothing_is_invisible_in_money_mode_and_visible_in_token_mod
         let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
         snapshot.week_models = paid
             .into_iter()
-            .map(|(label, usd)| Share {
-                label: label.to_string(),
-                usd,
-                tokens: 0,
-            })
+            .map(|(label, usd)| claude_share(label, usd, 0))
             .collect();
-        snapshot.week_agents = vec![Share {
-            label: "Claude".to_string(),
-            usd: 9.4,
-            tokens: 0,
-        }];
+        snapshot.week_agents = vec![agent_share(Provider::Claude, 9.4, 0)];
         snapshot
     };
     let mixed_view = rings(&mixed, ShareRings::Money, SharePeriod::Week);

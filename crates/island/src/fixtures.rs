@@ -446,6 +446,10 @@ pub(crate) fn random_prices() -> PriceTable {
     table
 }
 
+fn label_of_agent(share: &Share) -> (&str, Provider) {
+    (share.label.as_str(), share.provider)
+}
+
 pub(crate) fn assert_shares_well_formed(shares: &[Share], expected: f64, what: &str) {
     let sum = share_sum(shares);
     assert!(
@@ -453,12 +457,13 @@ pub(crate) fn assert_shares_well_formed(shares: &[Share], expected: f64, what: &
         "{what}: shares sum {sum} != total {expected}, diff {}",
         sum - expected
     );
-    let seen: BTreeSet<&str> = shares.iter().map(|share| share.label.as_str()).collect();
-    assert_eq!(seen.len(), shares.len(), "{what}: duplicate labels");
+    let seen: BTreeSet<(&str, Provider)> = shares.iter().map(label_of_agent).collect();
+    assert_eq!(seen.len(), shares.len(), "{what}: duplicate shares");
     for pair in shares.windows(2) {
         assert!(
             pair[0].usd > pair[1].usd
-                || (pair[0].usd == pair[1].usd && pair[0].label < pair[1].label),
+                || (pair[0].usd == pair[1].usd
+                    && label_of_agent(&pair[0]) < label_of_agent(&pair[1])),
             "{what}: order {pair:?}"
         );
     }

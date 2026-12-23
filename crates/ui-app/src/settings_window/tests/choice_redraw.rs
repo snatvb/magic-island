@@ -1,4 +1,5 @@
 use super::*;
+use magic_island_domain::session::Provider;
 
 #[test]
 fn the_outer_ring_choice_swaps_the_island_at_once() {
@@ -79,7 +80,6 @@ fn the_speed_control_starts_at_the_saved_choice() {
 
 #[test]
 fn a_speed_choice_reaches_the_island_the_rows_and_the_file_at_once() {
-    use magic_island_domain::session::Provider;
     use magic_island_island::SessionRow;
     magic_island_ui_kit::test_platform::install();
     let island = IslandWindow::new().expect("island on the software platform");
@@ -153,11 +153,13 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
     snapshot.week_usd = 5.0;
     snapshot.week_models = vec![magic_island_island::Share {
         label: "opus".to_string(),
+        provider: Provider::Claude,
         usd: 5.0,
         tokens: 0,
     }];
     snapshot.week_agents = vec![magic_island_island::Share {
         label: "Claude".to_string(),
+        provider: Provider::Claude,
         usd: 5.0,
         tokens: 0,
     }];
@@ -202,11 +204,13 @@ fn a_rings_choice_redraws_the_open_panel_at_once() {
         month.month_usd = Some(7.0);
         month.month_models = vec![magic_island_island::Share {
             label: "opus".to_string(),
+            provider: Provider::Claude,
             usd: 7.0,
             tokens: 0,
         }];
         month.month_agents = vec![magic_island_island::Share {
             label: "Claude".to_string(),
+            provider: Provider::Claude,
             usd: 7.0,
             tokens: 0,
         }];
