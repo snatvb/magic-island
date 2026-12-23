@@ -19,7 +19,6 @@ pub struct AgentCard {
 fn session_views(switches: &AgentSwitches, grok_name: GrokName) -> Vec<SessionSwitchView> {
     Provider::ALL
         .into_iter()
-        .filter(|provider| provider.has_sessions())
         .map(|provider| SessionSwitchView {
             provider: provider.key().into(),
             name: grok_name.agent_name(provider).into(),

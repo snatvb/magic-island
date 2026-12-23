@@ -343,6 +343,11 @@ fn macos_data_paths_live_under_home_and_library() {
         ),
         (grok_home(None, None, env(&home)), Some("/Users/u/.grok")),
         (
+            gemini_home(None, None, env(&home)),
+            Some("/Users/u/.gemini"),
+        ),
+        (gemini_home(None, Some(Path::new("/l")), env(&home)), None),
+        (
             t3_db(None, None, env(&home)),
             Some("/Users/u/.t3/userdata/statev2.sqlite"),
         ),

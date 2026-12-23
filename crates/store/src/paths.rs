@@ -59,6 +59,20 @@ pub fn grok_home(
     agent_home(flag, logs_dir_flag, env, "GROK_HOME", ".grok")
 }
 
+pub fn gemini_home(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if logs_dir_flag.is_some() {
+        return None;
+    }
+    Some(non_empty(&env, HOME_VAR)?.join(".gemini"))
+}
+
 fn agent_home(
     flag: Option<&Path>,
     logs_dir_flag: Option<&Path>,

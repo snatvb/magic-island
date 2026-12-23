@@ -10,11 +10,12 @@ fn session_rows(rig: &Rig) -> Vec<(String, bool)> {
         .collect()
 }
 
-fn with_codex(on: bool) -> [(String, bool); 4] {
+fn with_codex(on: bool) -> [(String, bool); 5] {
     [
         ("Claude".to_string(), true),
         ("OpenCode".to_string(), true),
         ("Codex".to_string(), on),
+        ("Antigravity".to_string(), true),
         ("Grok Build".to_string(), true),
     ]
 }

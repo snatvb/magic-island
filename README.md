@@ -22,7 +22,7 @@ apps.
 | ![Expanded panel](docs/images/03-panel.png) | **Hover for details.** Every session with its cost, limit bars with reset times, shares by model and agent, totals for today, 7 days and 30 days. |
 | ![Usage window](docs/images/04-usage.png) | **Usage history.** 24 hours, 7 days or 30 days: daily cost chart, Claude vs OpenCode, tokens, cache savings, cost by type and by model. |
 
-- **Agents:** Claude Code (with subagents), OpenCode, Grok Build, T3 Code.
+- **Agents:** Claude Code (with subagents), OpenCode, Codex, Antigravity, Grok Build, T3 Code.
 - **Money:** built-in model prices, or your own per model (long-context tier too). Choose the period the island sums:
   today, last 24 hours, 7 days or 30 days.
 - **Limits:** Claude 5-hour and weekly limits as rings and bars, coloured by risk: green on pace, yellow when little
@@ -118,7 +118,7 @@ rebuilds only what sits above it and each crate's tests run on their own (`cargo
 | base | `shared`, `update`, `motion`, `pricing`, `tail`, `log`, `testkit` | Screen geometry, self-update, animation curves, prices, file tailing, the log file; test-only time zones. |
 | domain | `domain` | Sessions, turns, limits, the agent interface, calendar periods. |
 | data | `ledger`, `settings` | Day ledger, settings file format. |
-| agents | `agent-claude`, `agent-codex`, `agent-opencode`, `agent-antigravity`, `agent-grok` | Reading each agent's logs and limits; Antigravity reads limits only. |
+| agents | `agent-claude`, `agent-codex`, `agent-opencode`, `agent-antigravity`, `agent-grok` | Reading each agent's logs and limits. |
 | platform | `win`, `mac`, `platform` | Win32 and AppKit wrappers; `platform` picks the one for the OS. |
 | view | `island`, `store`, `protocol` | What the island shows; settings and ledger on disk; messages between the UI and the data thread. |
 | threads | `limit-fetch`, `engine` | Limits from the agent CLIs; the data thread. No Slint. |

@@ -37,13 +37,6 @@ impl Provider {
         }
     }
 
-    pub const fn has_sessions(self) -> bool {
-        match self {
-            Provider::Claude | Provider::OpenCode | Provider::Codex | Provider::Grok => true,
-            Provider::Antigravity => false,
-        }
-    }
-
     pub const fn has_limits(self) -> bool {
         match self {
             Provider::Claude | Provider::Codex | Provider::Antigravity | Provider::Grok => true,
