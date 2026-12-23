@@ -1,5 +1,9 @@
 use super::*;
 
+use std::sync::atomic::AtomicUsize;
+
+use crate::peers::Peers;
+
 const WANTED: DataEvent = DataEvent::PeersWanted(true);
 const NOT_WANTED: DataEvent = DataEvent::PeersWanted(false);
 
@@ -90,4 +94,26 @@ fn an_unwanted_output_costs_as_much_as_none() {
         reads
     };
     assert_eq!(reads_with(Sync::On), reads_with(Sync::Off));
+}
+
+#[test]
+fn a_quiet_turn_without_watchers_does_not_look_at_the_data() {
+    let root = running_logs("peers-quiet");
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&reads);
+    let clock: Clock = Box::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        utc(NOON)
+    });
+    let source = scanned_source(&root, SpeedWindowSwitches::default(), clock);
+    let (output, heard) = heard_output();
+    let mut peers = Peers::new(Some(output));
+    let mut reads_of_a_turn = || {
+        let before = reads.load(Ordering::SeqCst);
+        peers.refresh_ticking(&source, Instant::now());
+        reads.load(Ordering::SeqCst) - before
+    };
+
+    assert_eq!(reads_of_a_turn(), 0);
+    assert!(heard.try_iter().next().is_none());
 }

@@ -14,7 +14,7 @@ fn machines_are_shown_with_the_icons_they_chose() {
     let desk = Desk::switched_off(Arc::new(OnlyMac(None)));
     desk.bridge.own_changed(running(1, 1.0));
     desk.bridge.apply(&with_icon(Some(MachineIcon::Cloud)));
-    desk.hub_events.joined("mac", MachineIcon::Gamepad);
+    desk.hub_events.joined("mac", MachineIcon::Gamepad, None);
     desk.hub_events.state("mac", running(2, 2.0));
     let shown = desk.newly_shown().pop().unwrap();
     let icons: Vec<MachineIcon> = shown.machines.iter().map(|seen| seen.icon).collect();
@@ -44,4 +44,15 @@ fn another_icon_starts_the_link_again_and_the_usual_one_made_explicit_does_not()
         status.machines[0].link,
         LinkStatus::Failed { .. }
     ));
+}
+
+#[test]
+fn a_machine_leaves_the_island_under_its_former_name() {
+    let own = running(1, 1.0);
+    let desk = Desk::with_own_and_peer(&own, &running(2, 2.0));
+    desk.hub_events.left("mac");
+    desk.newly_shown();
+    desk.hub_events
+        .joined("macbook", MachineIcon::Laptop, Some("mac"));
+    assert_eq!(desk.newly_shown(), [own]);
 }

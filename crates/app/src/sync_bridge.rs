@@ -308,7 +308,10 @@ impl HubEvents {
 }
 
 impl PeerEvents for HubEvents {
-    fn joined(&self, peer: &str, icon: MachineIcon) {
+    fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>) {
+        if let Some(former_name) = former_name {
+            self.redraw(|viewer, now| viewer.peer_renamed(former_name, now));
+        }
         self.redraw(|viewer, now| viewer.peer_joined(peer, icon, now));
     }
 

@@ -119,3 +119,24 @@ fn another_icon_is_shown_at_once_and_the_same_one_is_not_drawn_again() {
     assert_eq!(icons(&shown), [Desktop, Cloud]);
     assert_eq!(viewer.peer_joined("mac", Cloud, clock.at(2)), None);
 }
+
+#[test]
+fn a_renamed_machine_is_counted_once_also_when_its_old_link_ends_later() {
+    for old_link_ends_first in [true, false] {
+        let clock = Clock::new();
+        let mut viewer = viewer_with(&idle(1.0), &[("mac", &idle(10.0))], clock.at(0));
+        if old_link_ends_first {
+            viewer.peer_left("mac", clock.at(1));
+            let shown = viewer.peer_renamed("Mac", clock.at(2)).unwrap();
+            assert_eq!(names(&shown), [""; 0]);
+        } else {
+            assert_eq!(viewer.peer_renamed("Mac", clock.at(1)), None);
+            viewer.peer_left("mac", clock.at(2));
+        }
+        let shown = viewer.peer_changed("macbook", idle(10.0), clock.at(3));
+        let shown = shown.unwrap();
+        assert_eq!(names(&shown), ["", "macbook"]);
+        assert_eq!(shown.today_usd, 11.0);
+        assert_eq!(viewer.peer_renamed("mac", clock.at(4)), None);
+    }
+}

@@ -164,3 +164,60 @@ fn the_listener_fails_while_the_port_is_taken_and_listens_soon_after() {
     drop(occupant);
     island.wait_until_it_listens();
 }
+
+#[test]
+fn of_two_machines_with_one_name_only_the_linked_one_is_connected_and_dialled() {
+    let (home, home_address) = peer_host();
+    let work = TcpListener::bind(ADDRESS_NO_OTHER_TEST_LOGS).unwrap();
+    work.set_nonblocking(true).unwrap();
+    let island = Setup::new("mac")
+        .dials("home", home_address)
+        .dials("work", work.local_addr().unwrap())
+        .start();
+    let shares_its_name = failed("two machines are called pc, rename one");
+    let mut at_home = Peer::greet(dialled(&home), "pc");
+    island.wait_for_link("home", &connected("pc"));
+
+    let at_work = Peer::greet(dialled(&work), "PC");
+    assert_eq!(at_home.read(), None);
+    island.wait_for_link("work", &connected("pc"));
+    assert_eq!(island.link_of("home"), shares_its_name);
+    assert_stays(|| (island.lookups(), island.hub.status()));
+
+    drop((work, at_work));
+    let _at_home = Peer::greet(dialled(&home), "pc");
+    island.wait_for_link("home", &connected("pc"));
+    assert_eq!(island.link_of("work"), shares_its_name);
+}
+
+#[test]
+fn a_machine_stays_connected_when_its_second_island_leaves() {
+    let island = Setup::new("mac").listens().start();
+    let _first = Peer::greet(island.connection(), "pc");
+    island.wait_for_link("any", &connected("pc"));
+    let second = Peer::greet(island.connection(), "pc-dev");
+    island.wait_for_link("any", &connected("pc-dev"));
+
+    drop(second);
+
+    island.events.wait_for(&left("pc-dev"));
+    assert_eq!(island.link_of("any"), connected("pc"));
+}
+
+#[test]
+fn only_the_second_failure_to_open_the_port_is_shown() {
+    for (failures, opens) in [(1, true), (usize::MAX, false)] {
+        let mut setup = Setup::new("mac").listens();
+        setup.network.without_address = failures;
+        setup.timings.retry = [LONG; 5];
+        let island = setup.start();
+        let mut last = ListenerStatus::Waiting;
+        eventually("an end of the tries", || {
+            last = island.hub.status().listener;
+            last != ListenerStatus::Waiting
+        });
+        assert_eq!(last == ListenerStatus::Listening, opens, "{last:?}");
+        assert_stays(|| island.hub.status().listener);
+        assert_eq!(island.network.listens.load(SeqCst), 2);
+    }
+}

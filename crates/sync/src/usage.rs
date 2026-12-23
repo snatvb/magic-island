@@ -66,7 +66,7 @@ struct ModelState {
 #[derive(Serialize, Deserialize)]
 struct UsedState {
     #[serde(default, skip_serializing_if = "is_zero")]
-    usd: Usd,
+    usd: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     tokens: u64,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -79,15 +79,15 @@ struct UsedState {
 #[serde(default)]
 struct CostState {
     #[serde(skip_serializing_if = "is_zero")]
-    input: Usd,
+    input: f64,
     #[serde(skip_serializing_if = "is_zero")]
-    output: Usd,
+    output: f64,
     #[serde(skip_serializing_if = "is_zero")]
-    cache_write: Usd,
+    cache_write: f64,
     #[serde(skip_serializing_if = "is_zero")]
-    cache_read: Usd,
+    cache_read: f64,
     #[serde(skip_serializing_if = "is_zero")]
-    reported: Usd,
+    reported: f64,
 }
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
@@ -101,27 +101,6 @@ struct TokenState {
     cache_write: u64,
     #[serde(skip_serializing_if = "is_zero")]
     cache_read: u64,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(into = "f64", try_from = "f64")]
-struct Usd(f64);
-
-impl From<Usd> for f64 {
-    fn from(usd: Usd) -> f64 {
-        usd.0
-    }
-}
-
-impl TryFrom<f64> for Usd {
-    type Error = String;
-
-    fn try_from(usd: f64) -> Result<Usd, String> {
-        if usd < 0.0 {
-            return Err(format!("money {usd} is negative"));
-        }
-        Ok(Usd(usd))
-    }
 }
 
 fn is_zero<T: Default + PartialEq>(value: &T) -> bool {
@@ -186,7 +165,7 @@ impl AgentState {
     fn into_known_usage(self) -> Option<ProviderUsage> {
         Some(ProviderUsage {
             provider: known_provider(&self.provider)?,
-            usd: self.used.usd.0,
+            usd: self.used.usd,
             processed_tokens: self.used.tokens,
             split: self.used.into_split(),
         })
@@ -206,7 +185,7 @@ impl ModelState {
         Some(ModelUsage {
             provider: known_provider(&self.provider)?,
             label: self.label,
-            usd: self.used.usd.0,
+            usd: self.used.usd,
             processed_tokens: self.used.tokens,
             split: self.used.into_split(),
         })
@@ -216,14 +195,14 @@ impl ModelState {
 impl UsedState {
     fn of(usd: f64, tokens: u64, split: &TypeSplit) -> UsedState {
         UsedState {
-            usd: Usd(usd),
+            usd,
             tokens,
             cost: CostState {
-                input: Usd(split.cost.input),
-                output: Usd(split.cost.output),
-                cache_write: Usd(split.cost.cache_write),
-                cache_read: Usd(split.cost.cache_read),
-                reported: Usd(split.cost.agent_reported),
+                input: split.cost.input,
+                output: split.cost.output,
+                cache_write: split.cost.cache_write,
+                cache_read: split.cost.cache_read,
+                reported: split.cost.agent_reported,
             },
             split: TokenState {
                 input: split.tokens.input,
@@ -237,11 +216,11 @@ impl UsedState {
     fn into_split(self) -> TypeSplit {
         TypeSplit {
             cost: CostByType {
-                input: self.cost.input.0,
-                output: self.cost.output.0,
-                cache_write: self.cost.cache_write.0,
-                cache_read: self.cost.cache_read.0,
-                agent_reported: self.cost.reported.0,
+                input: self.cost.input,
+                output: self.cost.output,
+                cache_write: self.cost.cache_write,
+                cache_read: self.cost.cache_read,
+                agent_reported: self.cost.reported,
             },
             tokens: TokenTotals {
                 input: self.split.input,

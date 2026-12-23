@@ -1,3 +1,5 @@
+use std::net::{IpAddr, Ipv4Addr};
+
 use super::{Hosts, LinkStatus};
 use crate::{Hub, HubSettings, HubStatus};
 use magic_island_protocol::{ListenerStatus, MachineStatus};
@@ -45,8 +47,9 @@ fn every_listed_machine_waits_once_in_settings_order_before_the_start() {
 #[test]
 fn a_link_clears_the_failure_of_every_entry_of_that_machine() {
     let mut hosts = Hosts::listed(&names(&["pc", "pc-alias", "tv"]), &[]);
-    hosts.greeted("pc", "office".to_string());
-    hosts.greeted("pc-alias", "office".to_string());
+    let address = IpAddr::from(Ipv4Addr::new(100, 64, 0, 1));
+    hosts.greeted("pc", "office".to_string(), address);
+    hosts.greeted("pc-alias", "office".to_string(), address);
     for host in ["pc", "pc-alias", "tv"] {
         hosts.failed(host, "asleep".to_string());
     }

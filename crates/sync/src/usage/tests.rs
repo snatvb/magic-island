@@ -143,13 +143,14 @@ fn a_broken_report_is_an_error() {
         )
     };
     let (day, fine) = ("2026-12-02T00:00:00", r#""usd":1"#);
-    assert!(read(&report("7d", "0", day, fine)).is_ok());
+    for used in [fine, r#""usd":-0.01,"cost":{"output":-0.01}"#] {
+        assert!(read(&report("7d", "0", day, used)).is_ok(), "{used}");
+    }
     for broken in [
         report("today", "0", day, fine),
         report("7d", "9223372036854775807", day, fine),
         report("7d", "0", "yesterday", fine),
-        report("7d", "0", day, r#""usd":-0.01"#),
-        report("7d", "0", day, r#""cost":{"output":-1}"#),
+        report("7d", "0", day, r#""usd":"much""#),
         report("7d", "0", day, r#""tokens":18446744073709551616"#),
         report("7d", "0", day, r#""split":{"input":18446744073709551616}"#),
         report("7d", "0", day, r#""tokens":-1"#),

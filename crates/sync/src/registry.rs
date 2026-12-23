@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream};
+use std::net::{IpAddr, Shutdown, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
 
-use crate::status::{Host, Hosts};
+use crate::listen::OpenPort;
+use crate::status::{Greeted, Host, Hosts};
 use crate::{HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
 
 #[cfg(test)]
@@ -45,7 +46,7 @@ struct Links {
     hosts: Hosts,
     greetings: Vec<Arc<TcpStream>>,
     listener: ListenerStatus,
-    listening_on: Option<SocketAddr>,
+    open_port: Option<OpenPort>,
 }
 
 impl Links {
@@ -58,14 +59,27 @@ impl Links {
     }
 
     fn status_of(&self, host: &Host) -> LinkStatus {
-        match self.link_to(&host.name) {
-            Some(link) => LinkStatus::Connected {
-                name: link.name.clone(),
-                icon: link.icon,
-                last_change: link.last_change,
+        let Some(greeted) = &host.greeted else {
+            return host.status_without_link();
+        };
+        if let Some(link) = self.link_from(greeted) {
+            return link.status();
+        }
+        match self.live.get(&greeted.peer_key) {
+            Some(link) => LinkStatus::Failed {
+                reason: format!("two machines are called {}, rename one", link.name),
             },
             None => host.status_without_link(),
         }
+    }
+
+    fn link_from(&self, greeted: &Greeted) -> Option<&LiveLink> {
+        let is_from_there = |link: &&LiveLink| link.address == greeted.address;
+        let under_its_name = self.live.get(&greeted.peer_key).filter(is_from_there);
+        under_its_name.or_else(|| {
+            let links = self.live.values().filter(is_from_there);
+            links.min_by(|one, other| one.name.cmp(&other.name))
+        })
     }
 }
 
@@ -77,6 +91,16 @@ struct LiveLink {
     outbox: Arc<Outbox>,
     in_callback: bool,
     last_change: Option<Instant>,
+}
+
+impl LiveLink {
+    fn status(&self) -> LinkStatus {
+        LinkStatus::Connected {
+            name: self.name.clone(),
+            icon: self.icon,
+            last_change: self.last_change,
+        }
+    }
 }
 
 pub(crate) struct Member {
@@ -165,7 +189,7 @@ impl Registry {
         is_new
     }
 
-    pub fn stop(&self) -> Option<SocketAddr> {
+    pub fn stop(&self) -> Option<OpenPort> {
         let mut links = self.links();
         if links.phase != Phase::Running {
             return None;
@@ -186,7 +210,7 @@ impl Registry {
         ] {
             event.notify_all();
         }
-        links.listening_on.take()
+        links.open_port.take()
     }
 
     pub fn wait_for_callbacks(&self) {
@@ -225,13 +249,13 @@ impl Registry {
         }
     }
 
-    pub fn listening(&self, address: SocketAddr) -> bool {
+    pub fn listening(&self, port: OpenPort) -> bool {
         let mut links = self.links();
         if links.is_stopped() {
             return false;
         }
         links.listener = ListenerStatus::Listening;
-        links.listening_on = Some(address);
+        links.open_port = Some(port);
         true
     }
 
@@ -255,8 +279,8 @@ impl Registry {
         })
     }
 
-    pub fn greeted(&self, host: &str, peer: &str) {
-        self.links().hosts.greeted(host, key_of(peer));
+    pub fn greeted(&self, host: &str, peer: &str, address: IpAddr) -> Option<String> {
+        self.links().hosts.greeted(host, key_of(peer), address)
     }
 
     pub fn failed(&self, host: &str, reason: String) {
@@ -284,6 +308,12 @@ impl Registry {
         let links = self.links();
         let link = links.live.get(&key_of(peer))?;
         Some(Arc::clone(&link.outbox))
+    }
+
+    pub fn outboxes(&self) -> Vec<Arc<Outbox>> {
+        let links = self.links();
+        let outboxes = links.live.values().map(|link| Arc::clone(&link.outbox));
+        outboxes.collect()
     }
 
     pub fn join(

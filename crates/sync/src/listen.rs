@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
+use std::time::Duration;
 
 use magic_island_log::log_line;
 
@@ -17,7 +18,14 @@ mod tests;
 
 const MAX_INCOMING: usize = 16;
 const MAX_REMEMBERED: usize = 16;
+const PORT_RELEASE_PAUSE: Duration = Duration::from_millis(100);
+const LAST_WAKE_PAUSES: usize = 10;
 const INCOMING_THREAD: &str = "sync-incoming";
+
+pub(crate) struct OpenPort {
+    address: SocketAddr,
+    listener: Weak<TcpListener>,
+}
 
 pub(crate) fn keep_listening(station: &Arc<Station>) {
     let Some(listener) = wait_for_listener(station) else {
@@ -54,28 +62,55 @@ pub(crate) fn keep_listening(station: &Arc<Station>) {
     }
 }
 
-pub(crate) fn wake(listener: SocketAddr) {
+pub(crate) fn wake(port: &OpenPort) {
     let timings = HubTimings::default();
+    let knock = || TcpStream::connect_timeout(&port.address, timings.connect).map(drop);
+    knock_until_heard(&port.listener, timings, knock, thread::sleep);
+}
+
+fn knock_until_heard<Listener>(
+    listener: &Weak<Listener>,
+    timings: HubTimings,
+    mut knock: impl FnMut() -> io::Result<()>,
+    mut wait: impl FnMut(Duration),
+) {
     let mut pauses = Pauses::new(timings);
-    while let Err(error) = TcpStream::connect_timeout(&listener, timings.connect) {
-        if error.kind() == ErrorKind::ConnectionRefused {
+    for _ in 0..timings.retry.len() - 1 + LAST_WAKE_PAUSES {
+        if listener.strong_count() == 0 {
             return;
         }
-        thread::sleep(pauses.next_in_row());
+        match knock() {
+            Err(error) if error.kind() != ErrorKind::ConnectionRefused => {
+                wait(pauses.next_in_row());
+            }
+            _ => return,
+        }
     }
 }
 
-fn wait_for_listener(station: &Station) -> Option<TcpListener> {
+fn wait_for_listener(station: &Station) -> Option<Arc<TcpListener>> {
     let port = station.settings.port;
     let mut pauses = Pauses::new(station.timings);
     let mut trouble = Trouble::default();
+    let mut may_be_released_soon = true;
     loop {
         let reason = match open_port(station) {
             Ok((listener, address)) => {
-                return station.registry.listening(address).then_some(listener);
+                let listener = Arc::new(listener);
+                let port = OpenPort {
+                    address,
+                    listener: Arc::downgrade(&listener),
+                };
+                return station.registry.listening(port).then_some(listener);
             }
             Err(reason) => reason,
         };
+        if std::mem::take(&mut may_be_released_soon) {
+            if !station.registry.keeps_running_for(PORT_RELEASE_PAUSE) {
+                return None;
+            }
+            continue;
+        }
         if trouble.is_news(&reason) {
             log_line!("sync: cannot listen on port {port}: {reason}");
         }
@@ -103,10 +138,10 @@ fn serve(station: &Station, incoming: &Incoming, stream: TcpStream, from: IpAddr
     let registry = &station.registry;
     match station.greet(stream) {
         Ok(link) => {
-            registry.greeted(&host, link.peer());
+            let former_name = registry.greeted(&host, link.peer(), from);
             if let Some(member) = registry.join(link.peer(), link.peer_icon(), from, OpenedBy::Them)
             {
-                station.talk(link, &member);
+                station.talk(link, &member, former_name);
             }
         }
         Err(end @ (LinkEnd::OtherVersion(_) | LinkEnd::SameName)) => {

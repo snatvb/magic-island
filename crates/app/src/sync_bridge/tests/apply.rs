@@ -47,6 +47,29 @@ fn is_open(stream: &mut TcpStream) -> bool {
     }
 }
 
+#[derive(Default)]
+struct FirstLookup {
+    data_events: Mutex<Option<Receiver<DataEvent>>>,
+    told_before: Mutex<Option<Vec<DataEvent>>>,
+}
+
+impl Network for FirstLookup {
+    fn listen_on(&self, _port: u16) -> Option<SocketAddr> {
+        None
+    }
+
+    fn addresses_of(&self, _host: &str, _port: u16) -> Vec<SocketAddr> {
+        if let Some(data_events) = self.data_events.lock().unwrap().take() {
+            *self.told_before.lock().unwrap() = Some(data_events.try_iter().collect());
+        }
+        Vec::new()
+    }
+
+    fn accepted_host(&self, _from: IpAddr, _accept: &[String]) -> Option<String> {
+        None
+    }
+}
+
 fn off() -> SyncSettings {
     SyncSettings::default()
 }
@@ -235,4 +258,22 @@ fn the_last_of_quick_changes_wins_and_leaves_one_link() {
     });
     let wanted = [true, false, true, false, true].map(DataEvent::PeersWanted);
     assert_eq!(desk.newly_sent(), wanted);
+}
+
+#[test]
+fn the_engine_is_told_before_the_first_machine_is_looked_up() {
+    let network = Arc::new(FirstLookup::default());
+    let desk = Desk::switched_off(Arc::clone(&network));
+    *network.data_events.lock().unwrap() = Some(desk.data_events);
+    let enough_to_meet_a_late_message = (0..100).map(|number| format!("pc-{number}"));
+
+    desk.bridge.apply(&SyncSettings {
+        connect: enough_to_meet_a_late_message.collect(),
+        ..on()
+    });
+
+    let told_before = || network.told_before.lock().unwrap().clone();
+    eventually("a lookup", || told_before().is_some());
+    assert_eq!(told_before(), Some(vec![DataEvent::PeersWanted(true)]));
+    desk.bridge.apply(&off());
 }

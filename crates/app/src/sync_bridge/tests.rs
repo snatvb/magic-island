@@ -61,7 +61,7 @@ impl Desk {
         desk
     }
 
-    fn switched_off(network: Arc<OnlyMac>) -> Desk {
+    fn switched_off(network: Arc<impl Network>) -> Desk {
         let (screen, shown) = mpsc::channel();
         let next_show_is_slow = Arc::<AtomicBool>::default();
         let slow = Arc::clone(&next_show_is_slow);
