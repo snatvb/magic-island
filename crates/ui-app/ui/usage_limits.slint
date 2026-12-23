@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon } from "@kit/common.slint";
+import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon, LimitsEmpty } from "@kit/common.slint";
 import { UsageState, UsageLimit } from "usage_state.slint";
 
 component LimitStripItem inherits Rectangle {
@@ -125,7 +125,7 @@ export component LimitStrip inherits VerticalLayout {
     }
     if UsageState.limit-groups.length == 0 : Text {
         height: 44px;
-        text: "Limits not known yet";
+        text: LimitsEmpty.text;
         color: Theme.secondary;
         font-size: 12px;
         vertical-alignment: center;
