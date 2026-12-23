@@ -22,21 +22,15 @@ fn provider_serde_names_are_keys_and_names_are_distinct() {
 }
 
 #[test]
-fn each_provider_says_whether_it_has_sessions_and_limits() {
+fn each_provider_says_whether_it_has_limits() {
     let rows = [
-        (Provider::Claude, true, true),
-        (Provider::OpenCode, true, false),
-        (Provider::Codex, true, true),
-        (Provider::Antigravity, false, true),
-        (Provider::Grok, false, true),
+        (Provider::Claude, true),
+        (Provider::OpenCode, false),
+        (Provider::Codex, true),
+        (Provider::Antigravity, true),
+        (Provider::Grok, true),
     ];
-    for (provider, sessions, limits) in rows {
-        assert_eq!(
-            provider.has_sessions(),
-            sessions,
-            "sessions of {}",
-            provider.name()
-        );
+    for (provider, limits) in rows {
         assert_eq!(
             provider.has_limits(),
             limits,

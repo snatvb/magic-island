@@ -20,6 +20,8 @@ pub struct Options {
     pub codex_home: Option<PathBuf>,
     pub agy: Option<PathBuf>,
     pub grok: Option<PathBuf>,
+    pub grok_home: Option<PathBuf>,
+    pub gemini_home: Option<PathBuf>,
     pub t3_db: Option<PathBuf>,
     pub ledger: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
@@ -77,6 +79,14 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
             "--grok" => {
                 let path = arguments.next().ok_or("--grok needs a path")?;
                 options.grok = Some(PathBuf::from(path));
+            }
+            "--grok-home" => {
+                let path = arguments.next().ok_or("--grok-home needs a path")?;
+                options.grok_home = Some(PathBuf::from(path));
+            }
+            "--gemini-home" => {
+                let path = arguments.next().ok_or("--gemini-home needs a path")?;
+                options.gemini_home = Some(PathBuf::from(path));
             }
             "--t3-db" => {
                 let path = arguments.next().ok_or("--t3-db needs a path")?;
@@ -277,6 +287,8 @@ mod tests {
                 codex_home: None,
                 agy: None,
                 grok: None,
+                grok_home: None,
+                gemini_home: None,
                 t3_db: Some(PathBuf::from("D:\\t3.sqlite")),
                 ledger: None,
                 log_file: None,
@@ -313,6 +325,24 @@ mod tests {
     fn codex_home_without_value_fails_naming_the_flag() {
         let error = parse_strs(&["--codex-home"]).unwrap_err();
         assert!(error.contains("--codex-home"), "{error}");
+    }
+
+    #[test]
+    fn grok_home_takes_a_path() {
+        let options = parse_strs(&["--grok-home", "D:\\grok"]).unwrap();
+        assert_eq!(options.grok_home, Some(PathBuf::from("D:\\grok")));
+    }
+
+    #[test]
+    fn grok_home_without_value_fails_naming_the_flag() {
+        let error = parse_strs(&["--grok-home"]).unwrap_err();
+        assert!(error.contains("--grok-home"), "{error}");
+    }
+
+    #[test]
+    fn gemini_home_takes_a_path() {
+        let options = parse_strs(&["--gemini-home", "D:\\gemini"]).unwrap();
+        assert_eq!(options.gemini_home, Some(PathBuf::from("D:\\gemini")));
     }
 
     #[test]

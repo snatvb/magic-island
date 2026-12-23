@@ -48,17 +48,49 @@ pub fn codex_home(
     logs_dir_flag: Option<&Path>,
     env: impl Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
+    agent_home(flag, logs_dir_flag, env, "CODEX_HOME", ".codex")
+}
+
+pub fn grok_home(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
+    agent_home(flag, logs_dir_flag, env, "GROK_HOME", ".grok")
+}
+
+pub fn gemini_home(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
     if let Some(path) = flag {
         return Some(path.to_path_buf());
     }
     if logs_dir_flag.is_some() {
         return None;
     }
-    if let Some(codex_home) = non_empty(&env, "CODEX_HOME") {
-        return Some(codex_home);
+    Some(non_empty(&env, HOME_VAR)?.join(".gemini"))
+}
+
+fn agent_home(
+    flag: Option<&Path>,
+    logs_dir_flag: Option<&Path>,
+    env: impl Fn(&str) -> Option<OsString>,
+    home_var: &str,
+    folder: &str,
+) -> Option<PathBuf> {
+    if let Some(path) = flag {
+        return Some(path.to_path_buf());
+    }
+    if logs_dir_flag.is_some() {
+        return None;
+    }
+    if let Some(home) = non_empty(&env, home_var) {
+        return Some(home);
     }
     let home = non_empty(&env, HOME_VAR)?;
-    Some(home.join(".codex"))
+    Some(home.join(folder))
 }
 
 pub fn t3_db(

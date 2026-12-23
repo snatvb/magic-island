@@ -4,9 +4,9 @@ use magic_island_shared::color::Rgb;
 use slint::Color;
 
 const PAGE_WIDTH: u32 = 880;
-const PAGE_HEIGHT: u32 = 1100;
+const PAGE_HEIGHT: u32 = 1200;
 const SWATCH_TOLERANCE: u8 = 3;
-const LIMIT_COLOURS_TOP_ROW: usize = 712;
+const LIMIT_COLOURS_TOP_ROW: usize = 802;
 
 fn appearance_page_with_blue_swatch(name: &str) -> Rig {
     let rig = rig(name, "");

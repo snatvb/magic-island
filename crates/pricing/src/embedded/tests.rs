@@ -192,6 +192,30 @@ fn embedded_openai_prices() {
                 source: PriceSource::Exact,
             },
         },
+        Case {
+            model: "grok-4.7",
+            usage: TokenUsage {
+                output: MILLION,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+            expected: Expected::Priced {
+                usd: 6.0,
+                source: PriceSource::Exact,
+            },
+        },
+        Case {
+            model: "grok-4.7",
+            usage: TokenUsage {
+                input: 250_000,
+                ..TokenUsage::default()
+            },
+            speed: Speed::Standard,
+            expected: Expected::Priced {
+                usd: 1.0,
+                source: PriceSource::Exact,
+            },
+        },
     ];
     for case in &cases {
         match case.expected {

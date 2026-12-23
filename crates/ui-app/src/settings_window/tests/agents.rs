@@ -10,11 +10,13 @@ fn session_rows(rig: &Rig) -> Vec<(String, bool)> {
         .collect()
 }
 
-fn with_codex(on: bool) -> [(String, bool); 3] {
+fn with_codex(on: bool) -> [(String, bool); 5] {
     [
         ("Claude".to_string(), true),
         ("OpenCode".to_string(), true),
         ("Codex".to_string(), on),
+        ("Antigravity".to_string(), true),
+        ("Grok Build".to_string(), true),
     ]
 }
 
@@ -59,12 +61,23 @@ fn shown_agent(window: &AppWindow, provider: Provider) -> String {
         .to_string()
 }
 
+fn session_row_name(window: &AppWindow, provider: Provider) -> String {
+    state(window)
+        .get_session_switch_rows()
+        .iter()
+        .find(|row| row.provider == provider.key())
+        .expect("a session switch row")
+        .name
+        .to_string()
+}
+
 #[test]
 fn grok_build_is_renamed_to_cursor_and_back_without_touching_other_agents() {
     let rig = rig("agent-grok-name", Some("zebra = 1\n"), Vec::new());
     for (index, name, word) in [(1, "Cursor", "cursor"), (0, "Grok Build", "grok_build")] {
         state(&rig.window).invoke_choice_changed("grok_name".into(), index);
         assert_eq!(shown_agent(&rig.window, Provider::Grok), name);
+        assert_eq!(session_row_name(&rig.window, Provider::Grok), name);
         assert_eq!(shown_agent(&rig.window, Provider::Codex), "Codex");
         assert_eq!(
             magic_island_ui_island::agent_look::shown_name(&rig.island, Provider::Grok),

@@ -1,9 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use magic_island_agent_antigravity::{AntigravityLimits, antigravity_program};
+use magic_island_agent_antigravity::{AntigravityLimits, AntigravitySpec, antigravity_program};
 use magic_island_agent_claude::ClaudeSpec;
-use magic_island_agent_grok::{ApiReply, ApiRequest, CursorPools, GrokLimits, grok_program};
+use magic_island_agent_grok::{
+    ApiReply, ApiRequest, CursorPools, GrokLimits, GrokSpec, grok_program,
+};
 use magic_island_domain::agent::{AgentSpec, KeyedLimits};
 use magic_island_domain::session::Provider;
 use magic_island_settings::Settings;
@@ -14,8 +16,8 @@ use magic_island_limit_fetch::LimitsSource;
 use magic_island_platform::{HOME_VAR, http_post, running_process};
 use magic_island_store::cli::Options;
 use magic_island_store::{
-    codex_home, cursor_key_file, environment, load_cursor_key, logs_root, opencode_db,
-    settings_file,
+    codex_home, cursor_key_file, environment, gemini_home, grok_home, load_cursor_key, logs_root,
+    opencode_db, settings_file,
 };
 
 const CURSOR_TIMEOUT: Duration = Duration::from_secs(10);
@@ -44,6 +46,20 @@ pub(super) fn agent_specs(
         environment,
     ) {
         specs.push(Arc::new(CodexSpec::new(home).with_home_var(HOME_VAR)));
+    }
+    if let Some(home) = gemini_home(
+        options.gemini_home.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        specs.push(Arc::new(AntigravitySpec::new(home)));
+    }
+    if let Some(home) = grok_home(
+        options.grok_home.as_deref(),
+        options.logs_dir.as_deref(),
+        environment,
+    ) {
+        specs.push(Arc::new(GrokSpec::new(home)));
     }
     Ok(specs)
 }
