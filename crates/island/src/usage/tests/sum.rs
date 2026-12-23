@@ -150,7 +150,7 @@ fn an_hour_goes_to_the_bucket_that_holds_its_start() {
             [9.0, 2.0, 4.0],
         ),
         ("a clock ahead", "2026-12-02T13:00:00Z", [1.0, 2.0, 12.0]),
-        ("too early", "2026-12-02T09:59:59Z", [1.0, 2.0, 4.0]),
+        ("a clock behind", "2026-12-02T09:59:59Z", [9.0, 2.0, 4.0]),
     ] {
         let other = parts(UsagePeriod::Hours24, vec![point(start, 5, Some(8.0))]);
         let sum = added_up(&frame_of(&own), &[&own, &other]);
@@ -167,7 +167,7 @@ fn an_hour_goes_to_the_bucket_that_holds_its_start() {
 }
 
 #[test]
-fn days_add_up_by_local_date_and_the_tomorrow_of_another_zone_is_today() {
+fn days_add_up_by_local_date_and_days_out_of_the_frame_go_to_its_ends() {
     let own = parts(
         UsagePeriod::Days7,
         vec![
@@ -185,7 +185,50 @@ fn days_add_up_by_local_date_and_the_tomorrow_of_another_zone_is_today() {
         ],
     );
     let sum = added_up(&frame_of(&own), &[&own, &east]);
-    assert_eq!(dollars(&sum), [Some(9.0), Some(50.0)]);
+    assert_eq!(dollars(&sum), [Some(13.0), Some(50.0)]);
+}
+
+fn days_of_work(first_day: u32, period: UsagePeriod) -> UsageParts {
+    let mut work = parts(period, Vec::new());
+    for index in 0..4 {
+        let usd = f64::from(first_day * 10 + index);
+        let mut day = point("2026-12-01T00:00:00Z", 0, Some(usd));
+        let later = TimeDelta::days(i64::from(first_day + index));
+        day.start += later;
+        day.start_local += later;
+        work.points.push(day);
+        work.models.push(model(Provider::Claude, "Opus", usd, 1));
+    }
+    work
+}
+
+#[test]
+fn every_sum_agrees_wherever_the_days_of_another_machine_begin() {
+    for period in [
+        UsagePeriod::Hours24,
+        UsagePeriod::Days7,
+        UsagePeriod::Days30,
+    ] {
+        let own = days_of_work(6, period);
+        for first_day in [1, 5, 6, 7, 12] {
+            let other = days_of_work(first_day, period);
+            let sum = added_up(&frame_of(&own), &[&own, &other]);
+            let usd = f64::from((6 + first_day) * 40 + 12);
+            let days: f64 = sum.breakdown.iter().map(|day| day.usd).sum();
+            let chart: f64 = dollars(&sum).into_iter().flatten().sum();
+            let all = [
+                sum.usd,
+                sum.models[0].usd,
+                sum.providers[0].usd,
+                sum.cost_by_type.input,
+                days,
+                chart,
+            ];
+            assert_eq!(all, [usd; 6], "{period:?} from day {first_day}");
+            assert_eq!(sum.models[0].processed_tokens, 8);
+            assert_eq!(sum.processed_tokens, 8);
+        }
+    }
 }
 
 #[test]

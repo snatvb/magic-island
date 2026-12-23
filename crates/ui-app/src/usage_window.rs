@@ -4,6 +4,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use magic_island_domain::period::UsagePeriod;
+use magic_island_domain::session::Provider;
 use magic_island_island::usage::UsageReport;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -61,6 +62,7 @@ pub struct UsageShared {
     shown: Option<UsageReport>,
     limits: LimitStrip,
     machines: Machines,
+    harness: Option<Provider>,
 }
 
 #[derive(Clone, Copy)]
@@ -90,8 +92,8 @@ impl UsageShared {
             Shown::Report(report) => Some(*report),
             Shown::Loading | Shown::NotAnswered(_) => None,
         };
-        if let Some(report) = self.shown.as_ref().filter(|_| self.machines.has_others()) {
-            breakdown::keep_harness(window, report);
+        if let Some(report) = &self.shown {
+            breakdown::point_at_harness(window, report, self.harness);
         }
         match (&self.shown, redraw) {
             (Some(report), Redraw::Afresh) => render(window, report),
@@ -159,6 +161,7 @@ impl UsagePanel {
     }
 
     pub fn attach(self: &Rc<Self>, window: &AppWindow) {
+        self.handle.lock().unwrap().harness = None;
         let for_period = Rc::clone(self);
         state(window).on_period_chosen(move |index| {
             let Some(window) = for_period.window() else {
@@ -199,6 +202,7 @@ impl UsagePanel {
         state(window).on_breakdown_harness_chosen(move |index| {
             if let Some(window) = for_harness.window() {
                 state(&window).set_breakdown_harness_index(index);
+                for_harness.remember_harness(index);
                 for_harness.refresh_breakdown(&window);
             }
         });
@@ -258,6 +262,14 @@ impl UsagePanel {
         if shared.report.is_some() {
             shared.show(window, Redraw::Afresh);
         }
+    }
+
+    fn remember_harness(&self, index: i32) {
+        let mut shared = self.handle.lock().unwrap();
+        shared.harness = shared
+            .shown
+            .as_ref()
+            .and_then(|report| breakdown::harness_at(report, index));
     }
 
     fn refresh_breakdown(&self, window: &AppWindow) {

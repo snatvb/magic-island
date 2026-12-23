@@ -10,7 +10,11 @@ use magic_island_protocol::{HubStatus, LinkStatus, ListenerStatus, MachineStatus
 use magic_island_settings::{MachineIcon, Settings, SyncSettings};
 use magic_island_ui_kit::test_platform::advance_time;
 
+mod asking;
 mod choosing;
+mod extremes;
+mod harness;
+mod hosts;
 mod hover;
 mod watching;
 
@@ -167,6 +171,11 @@ impl Desk {
                 (group.provider.into(), group.machine.into(), limits)
             })
             .collect()
+    }
+
+    fn breakdown_labels(&self) -> Vec<String> {
+        let rows = self.state().get_breakdown();
+        rows.iter().map(|row| row.leading.into()).collect()
     }
 
     fn breakdown_place(&self, label: &str) -> usize {
@@ -407,23 +416,6 @@ fn the_progress_of_older_days_here_stays_beside_the_sum() {
     assert_eq!(progress(), "Recounting older days…");
     choose(&desk, 2);
     assert_eq!(progress(), "");
-}
-
-#[test]
-fn the_chosen_harness_stays_when_the_order_of_agents_changes() {
-    let desk = Desk::with_own(vec![on("mac")]);
-    desk.state().invoke_breakdown_harness_chosen(2);
-    let chosen = || {
-        let names = desk.state().get_breakdown_harnesses();
-        let index = desk.state().get_breakdown_harness_index();
-        names.row_data(index as usize).unwrap().to_string()
-    };
-    assert_eq!(chosen(), "OpenCode");
-    desk.answer("mac", mac_usage());
-    assert_eq!(chosen(), "OpenCode");
-    assert_eq!(desk.state().get_breakdown_harness_index(), 3);
-    choose(&desk, 2);
-    assert_eq!(chosen(), "All");
 }
 
 fn told(machine: &str, provider: Provider, repeats: bool) -> OtherLimits {

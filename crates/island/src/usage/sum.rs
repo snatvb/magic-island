@@ -108,7 +108,8 @@ fn fill(same_moment: &mut [Option<Bucket>], providers: &[ProviderUsage]) {
 
 fn places_of(frame: &UsageReport, point: &UsagePoint) -> Range<usize> {
     let begins = |place: &UsagePoint| bucket_moment(frame.period, place);
-    let moment = begins(point);
+    let earliest = frame.points.first().map(begins);
+    let moment = earliest.map_or(begins(point), |earliest| earliest.max(begins(point)));
     let end = frame
         .points
         .partition_point(|place| begins(place) <= moment);
