@@ -1,0 +1,192 @@
+import { Theme, LinkText } from "@kit/common.slint";
+import { TextField } from "@kit/text_field.slint";
+import { IosSwitch } from "settings_prices.slint";
+import { SettingsState, MachineView, MachineTone } from "settings_state.slint";
+
+component Separator inherits Rectangle {
+    height: 1px;
+    background: Theme.separator;
+}
+
+component RowLabel inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <color> note-color: Theme.secondary;
+    horizontal-stretch: 1;
+    alignment: center;
+    spacing: 4px;
+    Text {
+        text: root.title;
+        color: Theme.label;
+        font-size: 14px;
+        overflow: elide;
+    }
+    if root.note != "" : Text {
+        text: root.note;
+        color: root.note-color;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+}
+
+component SwitchRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <color> note-color: Theme.secondary;
+    in property <bool> checked;
+    in property <bool> switchable: true;
+    callback toggled(bool);
+    spacing: 12px;
+    RowLabel {
+        title: root.title;
+        note: root.note;
+        note-color: root.note-color;
+    }
+    if root.switchable : VerticalLayout {
+        alignment: center;
+        IosSwitch {
+            checked: root.checked;
+            toggled(on) => {
+                root.toggled(on);
+            }
+        }
+    }
+}
+
+component NameRow inherits HorizontalLayout {
+    property <string> typed: SettingsState.sync.name;
+    property <bool> by-enter;
+    spacing: 12px;
+    RowLabel {
+        title: "Name of this machine";
+    }
+    VerticalLayout {
+        width: 240px;
+        spacing: 4px;
+        TextField {
+            placeholder: "For example, work-pc";
+            value: root.typed;
+            edited(text) => {
+                root.typed = text;
+            }
+            accepted => {
+                root.by-enter = true;
+            }
+            committed(text) => {
+                SettingsState.machine-name-committed(text);
+                if !root.by-enter {
+                    root.typed = SettingsState.sync.name;
+                }
+                root.by-enter = false;
+            }
+        }
+        if SettingsState.sync.name-warning != "" : Text {
+            text: SettingsState.sync.name-warning;
+            color: Theme.red;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component MachineRow inherits HorizontalLayout {
+    in property <MachineView> machine;
+    property <color> state-color: root.machine.tone == MachineTone.good
+        ? Theme.green
+        : root.machine.tone == MachineTone.bad ? Theme.red : Theme.secondary;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.machine.tone == MachineTone.quiet ? Theme.tertiary : root.state-color;
+        }
+    }
+    RowLabel {
+        title: root.machine.title;
+        note: root.machine.state;
+        note-color: root.state-color;
+    }
+    LinkText {
+        text: "Remove";
+        font-size: 14px;
+        vertical-alignment: center;
+        clicked => {
+            SettingsState.machine-removed(root.machine.host);
+        }
+    }
+}
+
+component AddMachineRow inherits HorizontalLayout {
+    spacing: 12px;
+    RowLabel {
+        title: "Add a machine";
+    }
+    TextField {
+        width: 240px;
+        placeholder: "Its name in Tailscale";
+        value: SettingsState.new-machine;
+        edited(text) => {
+            SettingsState.new-machine = text;
+        }
+        accepted(text) => {
+            SettingsState.add-machine(text);
+        }
+    }
+    LinkText {
+        text: "Add";
+        font-size: 14px;
+        vertical-alignment: center;
+        clicked => {
+            SettingsState.add-machine(SettingsState.new-machine);
+        }
+    }
+}
+
+export component MachinesCard inherits Rectangle {
+    background: Theme.card;
+    border-radius: 10px;
+    clip: true;
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        SwitchRow {
+            title: "Show agents of my other machines";
+            note: "The machines below see your session titles, models and costs. Works only inside your Tailscale network.";
+            checked: SettingsState.sync.enabled;
+            switchable: SettingsState.machines.length > 0;
+            toggled(on) => {
+                SettingsState.sync-toggled(on);
+            }
+        }
+        Separator { }
+        NameRow { }
+        for machine in SettingsState.machines : VerticalLayout {
+            spacing: 12px;
+            Separator { }
+            MachineRow {
+                machine: machine;
+            }
+        }
+        Separator { }
+        AddMachineRow { }
+        if SettingsState.machines.length > 0 : VerticalLayout {
+            spacing: 12px;
+            Separator { }
+            SwitchRow {
+                title: "Let other machines connect to this one";
+                note: SettingsState.sync.incoming-note;
+                note-color: SettingsState.sync.incoming-failed ? Theme.red : Theme.secondary;
+                checked: SettingsState.sync.incoming;
+                toggled(on) => {
+                    SettingsState.incoming-toggled(on);
+                }
+            }
+        }
+    }
+}

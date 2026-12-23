@@ -1,5 +1,12 @@
 use super::*;
 
+pub(super) fn break_link_into_copy(row: &mut PriceRow) {
+    if matches!(row.source, Source::Linked { .. }) {
+        let origin = row.source.origin().map(str::to_string);
+        row.source = Source::Custom { origin };
+    }
+}
+
 impl SettingsPanel {
     pub(super) fn row_clicked(&self, row: i32) {
         let Ok(index) = usize::try_from(row) else {

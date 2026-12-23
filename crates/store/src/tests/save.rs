@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-use magic_island_settings::AgentSwitches;
+use magic_island_settings::{AgentSwitches, SyncSettings};
 
 type Saver = fn(&Path) -> std::io::Result<()>;
 
@@ -25,6 +25,14 @@ fn loaded_with(warning: Option<&str>) -> LoadedSettings {
     LoadedSettings {
         settings: Settings::default(),
         warning: warning.map(str::to_string),
+    }
+}
+
+fn named_sync() -> SyncSettings {
+    SyncSettings {
+        name: Some("pc".to_string()),
+        connect: vec!["mac".to_string()],
+        ..SyncSettings::default()
     }
 }
 
@@ -106,7 +114,7 @@ fn save_position_keeps_an_unknown_key() {
 #[test]
 fn savers_refuse_a_half_typed_file_and_leave_its_bytes() {
     const HALF_TYPED: &str = "session_filters = []\n[prices.other\n";
-    let rows: [(&str, Saver, &str); 4] = [
+    let rows: [(&str, Saver, &str); 5] = [
         (
             "position",
             |file| save_position(file, &moved_position()),
@@ -126,6 +134,11 @@ fn savers_refuse_a_half_typed_file_and_leave_its_bytes() {
             "show_speed",
             |file| save_show_speed(file, true),
             "the speed choice was not saved",
+        ),
+        (
+            "sync",
+            |file| save_sync(file, &named_sync()),
+            "the machines were not saved",
         ),
     ];
     for (name, save, not_saved) in rows {
@@ -278,6 +291,15 @@ fn savers_create_a_missing_file_with_their_choice() {
                 ..Settings::default()
             },
         },
+        FreshRow {
+            name: "sync",
+            save: |file| save_sync(file, &named_sync()),
+            written: &["[sync]", "name = \"pc\"", "connect = [\"mac\"]"],
+            expected: Settings {
+                sync: named_sync(),
+                ..Settings::default()
+            },
+        },
     ];
     for row in rows {
         let dir = TempDir::new(&format!("fresh-{}", row.name));
@@ -300,6 +322,14 @@ fn savers_create_a_missing_file_with_their_choice() {
 #[test]
 fn savers_keep_the_other_keys_and_write_only_their_own() {
     let rows = [
+        KeepRow {
+            name: "sync",
+            save: |file| save_sync(file, &named_sync()),
+            fixture: "start_hidden = true\n[sync]\nname = \"old\"\naccept = [\"nas\"]\n",
+            written: &["[sync]", "name = \"pc\"", "connect = [\"mac\"]"],
+            kept: &["start_hidden = true"],
+            absent: &["old", "accept", "enabled"],
+        },
         KeepRow {
             name: "share_rings",
             save: |file| save_share_rings(file, ShareRings::Off, SharePeriod::Week),

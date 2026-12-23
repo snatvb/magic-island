@@ -1,5 +1,6 @@
-use super::{Hosts, LinkStatus, ListenerStatus, MachineStatus};
+use super::{Hosts, LinkStatus};
 use crate::{Hub, HubSettings, HubStatus};
+use magic_island_protocol::{ListenerStatus, MachineStatus};
 
 fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| name.to_string()).collect()

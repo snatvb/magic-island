@@ -1,0 +1,180 @@
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use magic_island_protocol::{HubStatus, LinkStatus};
+use magic_island_settings::{SyncSettings, is_machine_name, is_same_machine};
+use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
+
+use super::machine_text::{incoming_note, machine_view, name_warning, refusal_text};
+use super::{SettingsPanel, state};
+use crate::{AppWindow, MachineView, SyncView};
+
+const REFRESH_EVERY: Duration = Duration::from_secs(1);
+
+pub trait MachinesControl {
+    fn apply(&self, sync: &SyncSettings);
+    fn status(&self) -> Option<HubStatus>;
+}
+
+pub struct MachinesCard {
+    control: Rc<dyn MachinesControl>,
+    views: Rc<VecModel<MachineView>>,
+    refresh: Timer,
+}
+
+impl MachinesCard {
+    pub fn new(control: Rc<dyn MachinesControl>) -> MachinesCard {
+        MachinesCard {
+            control,
+            views: Rc::default(),
+            refresh: Timer::default(),
+        }
+    }
+
+    fn show(&self, machines: Vec<MachineView>) {
+        while self.views.row_count() > machines.len() {
+            self.views.remove(self.views.row_count() - 1);
+        }
+        for (index, machine) in machines.into_iter().enumerate() {
+            match self.views.row_data(index) {
+                None => self.views.push(machine),
+                Some(shown) if shown != machine => self.views.set_row_data(index, machine),
+                Some(_) => {}
+            }
+        }
+    }
+}
+
+fn link_to<'a>(status: Option<&'a HubStatus>, host: &str) -> Option<&'a LinkStatus> {
+    let machines = &status?.machines;
+    let machine = machines
+        .iter()
+        .find(|machine| is_same_machine(&machine.host, host))?;
+    Some(&machine.link)
+}
+
+fn machine_views(
+    sync: &SyncSettings,
+    status: Option<&HubStatus>,
+    now: Instant,
+) -> Vec<MachineView> {
+    sync.machines()
+        .iter()
+        .map(|host| machine_view(host, sync.connects_to(host), link_to(status, host), now))
+        .collect()
+}
+
+fn sync_view(sync: &SyncSettings, status: Option<&HubStatus>) -> SyncView {
+    let note = incoming_note(sync, status.map(|status| &status.listener));
+    SyncView {
+        enabled: sync.enabled,
+        name: sync.name.as_deref().unwrap_or_default().into(),
+        name_warning: name_warning(sync).into(),
+        incoming: sync.accepts_incoming(),
+        incoming_note: note.text.into(),
+        incoming_failed: note.failed,
+    }
+}
+
+impl SettingsPanel {
+    pub(super) fn bind_machines(self: &Rc<Self>, window: &AppWindow) {
+        state(window).set_machines(ModelRc::from(self.machines.views.clone()));
+        let for_switch = Rc::clone(self);
+        state(window).on_sync_toggled(move |on| {
+            for_switch.change_sync(|sync| sync.enabled = on);
+        });
+        let for_name = Rc::clone(self);
+        state(window).on_machine_name_committed(move |text| for_name.rename_machine(&text));
+        let for_add = Rc::clone(self);
+        state(window).on_add_machine(move |text| for_add.add_machine(&text));
+        let for_remove = Rc::clone(self);
+        state(window).on_machine_removed(move |host| {
+            for_remove.change_sync(|sync| sync.remove_machine(&host));
+        });
+        let for_incoming = Rc::clone(self);
+        state(window).on_incoming_toggled(move |on| {
+            for_incoming.change_sync(|sync| sync.set_incoming(on));
+        });
+    }
+
+    pub fn watch_machines(&self, page_shown: bool) {
+        if !page_shown {
+            self.machines.refresh.stop();
+            return;
+        }
+        self.refresh_machines();
+        let me = self.me.borrow().clone();
+        self.machines
+            .refresh
+            .start(TimerMode::Repeated, REFRESH_EVERY, move || {
+                if let Some(panel) = me.upgrade() {
+                    panel.refresh_machines();
+                }
+            });
+    }
+
+    fn refresh_machines(&self) {
+        let Some(window) = self.shown() else {
+            return;
+        };
+        let status = self.machines.control.status();
+        let sync = self.settings.borrow().sync.clone();
+        state(&window).set_sync(sync_view(&sync, status.as_ref()));
+        self.machines
+            .show(machine_views(&sync, status.as_ref(), Instant::now()));
+    }
+
+    fn rename_machine(&self, text: &str) {
+        let name = text.trim();
+        if self
+            .settings
+            .borrow()
+            .sync
+            .name
+            .as_deref()
+            .unwrap_or_default()
+            == name
+        {
+            return;
+        }
+        if !is_machine_name(name) {
+            self.set_status("This name cannot be used", false);
+            return;
+        }
+        self.change_sync(|sync| sync.name = Some(name.to_string()));
+    }
+
+    fn add_machine(&self, text: &str) {
+        let mut sync = self.settings.borrow().sync.clone();
+        if let Err(error) = sync.add_machine(text) {
+            self.set_status(&refusal_text(text, error), false);
+            return;
+        }
+        self.commit_sync(sync);
+        if let Some(window) = self.shown() {
+            state(&window).set_new_machine(slint::SharedString::default());
+        }
+    }
+
+    fn change_sync(&self, change: impl FnOnce(&mut SyncSettings)) {
+        let mut sync = self.settings.borrow().sync.clone();
+        change(&mut sync);
+        if sync != self.settings.borrow().sync {
+            self.commit_sync(sync);
+        }
+    }
+
+    fn commit_sync(&self, sync: SyncSettings) {
+        let saved = self
+            .settings_file
+            .as_deref()
+            .map(|path| magic_island_store::save_sync(path, &sync));
+        match saved {
+            Some(Err(error)) => self.set_status(&format!("Not saved: {error}"), false),
+            _ => self.set_status("✓ Saved", true),
+        }
+        self.settings.borrow_mut().sync = sync.clone();
+        self.machines.control.apply(&sync);
+        self.refresh_machines();
+    }
+}

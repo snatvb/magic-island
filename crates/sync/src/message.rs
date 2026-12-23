@@ -5,6 +5,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::is_machine_name;
 
 use crate::MachineState;
 use crate::view::ViewState;
@@ -14,8 +15,6 @@ mod tests;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_LINE_BYTES: usize = 256 * 1024;
-
-const MAX_NAME_CHARS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
@@ -127,13 +126,6 @@ impl HelloState {
             name: self.name,
         }
     }
-}
-
-pub fn is_machine_name(name: &str) -> bool {
-    let name = name.trim();
-    let fits = (1..=MAX_NAME_CHARS).contains(&name.chars().count());
-    let forbidden = |letter: char| letter.is_control() || letter == '/';
-    fits && !name.contains(forbidden)
 }
 
 fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {

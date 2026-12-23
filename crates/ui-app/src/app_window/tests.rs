@@ -1,13 +1,16 @@
 use super::*;
 use crate::SettingsState;
 use crate::compare_window::{ComparePanel, compare_handle};
-use crate::island_link_tests::{IslandParts, panel_on_island};
+use crate::island_link_tests::{IslandParts, SyncOff, panel_with_machines};
+use crate::settings_window::MachinesControl;
 use crate::usage_window::usage_handle;
 use chrono::Utc;
 use magic_island_protocol::Clock;
 use magic_island_protocol::DataEvent;
+use magic_island_protocol::HubStatus;
 use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::Settings;
+use magic_island_settings::SyncSettings;
 use magic_island_ui_island::IslandWindow;
 use magic_island_ui_island::bridge::{DisplaySwitches, IslandOdometers};
 use slint::Model;
@@ -46,6 +49,13 @@ fn slot_with_settings(path: &std::path::Path) -> Rc<AppWindowSlot> {
 }
 
 fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog) {
+    slot_with_machines(path, Rc::new(SyncOff))
+}
+
+fn slot_with_machines(
+    path: &std::path::Path,
+    machines: Rc<dyn MachinesControl>,
+) -> (Rc<AppWindowSlot>, PolicyLog) {
     magic_island_ui_kit::test_platform::install();
     let policies: PolicyLog = Rc::new(RefCell::new(Vec::new()));
     let recorded = Rc::clone(&policies);
@@ -53,7 +63,7 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
     let settings = Rc::new(RefCell::new(
         magic_island_store::load_settings(Some(path)).settings,
     ));
-    let settings_panel = panel_on_island(
+    let settings_panel = panel_with_machines(
         IslandParts {
             island: slint::Weak::default(),
             placed: Rc::new(Cell::new(None)),
@@ -65,6 +75,7 @@ fn slot_with_policy_log(path: &std::path::Path) -> (Rc<AppWindowSlot>, PolicyLog
         Some(path.to_path_buf()),
         events,
         Arc::new(Mutex::new(None)),
+        machines,
     );
     let compare = ComparePanel::new(
         compare_handle(),
@@ -328,4 +339,64 @@ fn the_usage_page_raises_backfill_urgency_until_another_page_or_close() {
     slot.close_window();
     slint::platform::update_timers_and_animations();
     assert!(!urgency.urgent(), "closing kept urgency");
+}
+
+#[derive(Default)]
+struct CountedStatus(Cell<usize>);
+
+impl MachinesControl for CountedStatus {
+    fn apply(&self, _sync: &SyncSettings) {}
+
+    fn status(&self) -> Option<HubStatus> {
+        self.0.set(self.0.get() + 1);
+        None
+    }
+}
+
+#[test]
+fn machines_are_watched_only_while_the_labs_page_is_on_the_screen() {
+    let scratch = Scratch::new("machines-watched");
+    let machines = Rc::new(CountedStatus::default());
+    let (slot, _) = slot_with_machines(&scratch.path, machines.clone());
+    let asked_in_three_seconds = || {
+        machines.0.set(0);
+        for _ in 0..3 {
+            magic_island_ui_kit::test_platform::advance_time(Duration::from_secs(1));
+        }
+        machines.0.get()
+    };
+    let sidebar_click = |index| {
+        let shown = slot.window.borrow();
+        shown.as_ref().unwrap().invoke_choose_page(index);
+    };
+    for (index, page) in [
+        Page::Usage,
+        Page::Compare,
+        Page::Settings,
+        Page::Prices,
+        Page::Appearance,
+        Page::About,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        machines.0.set(0);
+        slot.open(page);
+        assert_eq!(machines.0.get(), 0, "{page:?}");
+        assert_eq!(asked_in_three_seconds(), 0, "{page:?}");
+        if index % 2 == 0 {
+            slot.open(Page::Labs);
+        } else {
+            sidebar_click(5);
+        }
+        assert_eq!(machines.0.get(), 1, "labs after {page:?}");
+        assert_eq!(asked_in_three_seconds(), 3, "labs after {page:?}");
+    }
+    sidebar_click(0);
+    assert_eq!(asked_in_three_seconds(), 0, "a sidebar click left labs");
+    slot.open(Page::Labs);
+    let closed_but_alive = slot.window.borrow().as_ref().map(AppWindow::clone_strong);
+    slot.close_window();
+    assert!(closed_but_alive.is_some());
+    assert_eq!(asked_in_three_seconds(), 0, "the window is closed");
 }

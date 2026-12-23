@@ -1,6 +1,6 @@
 use super::*;
 use crate::app_window::Page;
-use crate::island_link_tests::{IslandParts, link_from, panel_on_island};
+use crate::island_link_tests::{IslandParts, SyncOff, link_from, panel_on_island};
 use crate::test_prices::test_prices;
 use crate::{PriceSource, TagTone};
 use chrono::{DateTime, Utc};
@@ -45,6 +45,7 @@ mod limit_alerts;
 mod link;
 mod link_grid;
 mod link_grid_cells;
+mod machines;
 mod notch;
 mod opencode_add;
 mod overrun;
@@ -225,6 +226,7 @@ fn started_island_priced(
         latest,
         speed,
         table,
+        machines: Rc::new(SyncOff),
     });
     (panel, received)
 }

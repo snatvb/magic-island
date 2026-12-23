@@ -34,7 +34,37 @@ export struct AlertRowView {
     input-invalid: bool,
 }
 
+export enum MachineTone {
+    quiet,
+    good,
+    bad,
+}
+
+export struct MachineView {
+    host: string,
+    title: string,
+    state: string,
+    tone: MachineTone,
+}
+
+export struct SyncView {
+    enabled: bool,
+    name: string,
+    name-warning: string,
+    incoming: bool,
+    incoming-note: string,
+    incoming-failed: bool,
+}
+
 export global SettingsState {
+    in property <SyncView> sync;
+    in property <[MachineView]> machines;
+    in-out property <string> new-machine;
+    callback sync-toggled(bool);
+    callback machine-name-committed(string);
+    callback add-machine(string);
+    callback machine-removed(string);
+    callback incoming-toggled(bool);
     in property <[SessionSwitchView]> session-switch-rows;
     callback agent-sessions-toggled(string);
     in property <[LimitSwitchRowView]> limit-switch-rows;

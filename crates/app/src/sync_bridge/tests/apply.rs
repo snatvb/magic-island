@@ -1,7 +1,9 @@
 use std::io::{ErrorKind, Read};
 
 use magic_island_sync::LinkStatus;
+use magic_island_ui_app::settings_window::MachinesControl;
 
+use super::super::BridgeControl;
 use super::*;
 
 const QUIET: Duration = Duration::from_millis(300);
@@ -118,6 +120,19 @@ fn other_machines_leave_the_island_when_sync_is_changed_or_switched_off() {
         let hosts = status.map(|status| status.machines[0].host.clone());
         assert_eq!(hosts.as_ref(), next.connect.first());
     }
+}
+
+#[test]
+fn the_settings_window_switches_sync_and_reads_its_state_through_the_control() {
+    let desk = Desk::switched_off(Arc::new(OnlyMac(None)));
+    let control = BridgeControl(Arc::clone(&desk.bridge));
+    assert_eq!(control.status(), None);
+
+    MachinesControl::apply(&control, &on());
+
+    let hosts = control.status().map(|status| status.machines.len());
+    assert_eq!(hosts, Some(1));
+    assert_eq!(desk.newly_sent(), [DataEvent::PeersWanted(true)]);
 }
 
 #[test]
