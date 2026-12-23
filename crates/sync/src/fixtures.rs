@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, TimeDelta, Utc};
 
 use magic_island_domain::limits::{LimitKind, LimitWindow};
-use magic_island_domain::period::Period;
+use magic_island_domain::period::{Period, UsagePeriod};
 use magic_island_domain::session::Provider;
+use magic_island_island::usage::UsageParts;
 use magic_island_island::{
     Collapsed, IslandSnapshot, LimitRings, LimitShare, MachineLimits, SessionRow, Share,
 };
@@ -47,6 +48,16 @@ pub(crate) fn week_limits(provider: Provider, resets_in_minutes: i64) -> Machine
             window_minutes: LimitKind::SevenDay.minutes(),
             resets_at: Some(at(NOW_MILLIS) + TimeDelta::minutes(resets_in_minutes)),
         }],
+    }
+}
+
+pub(crate) fn empty_usage(period: UsagePeriod) -> UsageParts {
+    UsageParts {
+        period,
+        complete: true,
+        points: Vec::new(),
+        models: Vec::new(),
+        cache_savings_usd: 0.0,
     }
 }
 

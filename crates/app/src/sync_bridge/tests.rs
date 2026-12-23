@@ -25,6 +25,7 @@ mod apply;
 mod counting;
 mod icon;
 mod limits;
+mod usage;
 
 const ROUNDS: u32 = 500;
 const SLOW_SHOW_YIELDS: usize = 5_000;

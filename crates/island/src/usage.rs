@@ -10,6 +10,10 @@ use magic_island_ledger::{Ledger, LedgerProgress, LedgerRow, row_cost};
 use magic_island_pricing::model_name::model_label;
 use magic_island_pricing::{PriceTable, TokenUsage};
 
+mod sum;
+
+pub use sum::{ModelUsage, UsageParts, added_up};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderUsage {
     pub provider: Provider,
@@ -50,10 +54,10 @@ pub struct TypeSplit {
 
 impl TokenTotals {
     fn add(&mut self, other: &TokenTotals) {
-        self.input += other.input;
-        self.output += other.output;
-        self.cache_write += other.cache_write;
-        self.cache_read += other.cache_read;
+        self.input = self.input.saturating_add(other.input);
+        self.output = self.output.saturating_add(other.output);
+        self.cache_write = self.cache_write.saturating_add(other.cache_write);
+        self.cache_read = self.cache_read.saturating_add(other.cache_read);
     }
 }
 
@@ -126,20 +130,30 @@ pub struct UsageReport {
 }
 
 #[derive(Default)]
-struct ModelTotal {
+struct UsageTotal {
     usd: f64,
     processed_tokens: u64,
     split: TypeSplit,
 }
 
+impl UsageTotal {
+    fn add(&mut self, usd: f64, processed_tokens: u64, split: &TypeSplit) {
+        self.usd += usd;
+        self.processed_tokens = self.processed_tokens.saturating_add(processed_tokens);
+        self.split.add(split);
+    }
+
+    fn is_used(&self) -> bool {
+        self.usd > 0.0 || self.processed_tokens > 0
+    }
+}
+
 #[derive(Default)]
 struct Totals {
-    usd: f64,
-    processed_tokens: u64,
-    split: TypeSplit,
+    all: UsageTotal,
     cache_savings_usd: f64,
-    providers: BTreeMap<Provider, (f64, u64)>,
-    models: BTreeMap<(Provider, String), ModelTotal>,
+    providers: BTreeMap<Provider, UsageTotal>,
+    models: BTreeMap<(Provider, String), UsageTotal>,
 }
 
 impl Totals {
@@ -154,23 +168,59 @@ impl Totals {
             let tokens = row.tokens.processed_tokens();
             let overridden = prices.priced_by_user(&row.model);
             let split = row_split(prices, row, overridden);
-            self.usd += usd;
-            self.processed_tokens += tokens;
-            self.split.add(&split);
             self.cache_savings_usd += cache_savings_usd(prices, row, overridden);
-            let provider = self.providers.entry(row.provider).or_default();
-            provider.0 += usd;
-            provider.1 += tokens;
-            let model = self
-                .models
-                .entry((row.provider, model_label(prices, &row.model)))
-                .or_default();
-            model.usd += usd;
-            model.processed_tokens += tokens;
-            model.split.add(&split);
+            self.add_used(row.provider, usd, tokens, &split);
+            self.add_model(
+                row.provider,
+                model_label(prices, &row.model),
+                usd,
+                tokens,
+                &split,
+            );
             splits.push(split);
         }
         splits
+    }
+
+    fn add_used(&mut self, provider: Provider, usd: f64, tokens: u64, split: &TypeSplit) {
+        self.all.add(usd, tokens, split);
+        let used = self.providers.entry(provider).or_default();
+        used.add(usd, tokens, split);
+    }
+
+    fn add_model(
+        &mut self,
+        provider: Provider,
+        label: String,
+        usd: f64,
+        tokens: u64,
+        split: &TypeSplit,
+    ) {
+        let model = self.models.entry((provider, label)).or_default();
+        model.add(usd, tokens, split);
+    }
+
+    fn into_report(
+        self,
+        period: UsagePeriod,
+        points: Vec<UsagePoint>,
+        oldest_first: Vec<TimeShare>,
+        complete: bool,
+    ) -> UsageReport {
+        UsageReport {
+            period,
+            points,
+            complete,
+            ledger: LedgerProgress::default(),
+            usd: self.all.usd,
+            processed_tokens: self.all.processed_tokens,
+            providers: provider_shares(&self.providers, self.all.usd),
+            tokens: self.all.split.tokens,
+            cost_by_type: self.all.split.cost,
+            cache_savings_usd: self.cache_savings_usd,
+            models: model_shares(&self.models, self.all.usd),
+            breakdown: oldest_first.into_iter().rev().collect(),
+        }
     }
 }
 
@@ -305,43 +355,22 @@ fn build_report<Tz: TimeZone>(
             providers,
         });
     }
-    breakdown.reverse();
-    let providers = provider_shares(&totals.providers, totals.usd);
-    let models = model_shares(&totals.models, totals.usd);
-    UsageReport {
-        period,
-        points,
-        complete,
-        ledger: LedgerProgress::default(),
-        usd: totals.usd,
-        processed_tokens: totals.processed_tokens,
-        providers,
-        tokens: totals.split.tokens,
-        cost_by_type: totals.split.cost,
-        cache_savings_usd: totals.cache_savings_usd,
-        models,
-        breakdown,
-    }
-}
-
-#[derive(Default)]
-struct ProviderTotal {
-    usd: f64,
-    processed_tokens: u64,
-    split: TypeSplit,
+    totals.into_report(period, points, breakdown, complete)
 }
 
 fn provider_usages(rows: &[LedgerRow], costs: &[f64], splits: &[TypeSplit]) -> Vec<ProviderUsage> {
-    let mut totals: BTreeMap<Provider, ProviderTotal> = BTreeMap::new();
+    let mut totals = BTreeMap::new();
     for ((row, &usd), split) in rows.iter().zip(costs).zip(splits) {
-        let entry = totals.entry(row.provider).or_default();
-        entry.usd += usd;
-        entry.processed_tokens += row.tokens.processed_tokens();
-        entry.split.add(split);
+        let entry: &mut UsageTotal = totals.entry(row.provider).or_default();
+        entry.add(usd, row.tokens.processed_tokens(), split);
     }
+    used_providers(totals)
+}
+
+fn used_providers(totals: BTreeMap<Provider, UsageTotal>) -> Vec<ProviderUsage> {
     totals
         .into_iter()
-        .filter(|(_, total)| total.usd > 0.0 || total.processed_tokens > 0)
+        .filter(|(_, total)| total.is_used())
         .map(|(provider, total)| ProviderUsage {
             provider,
             usd: total.usd,
@@ -351,15 +380,15 @@ fn provider_usages(rows: &[LedgerRow], costs: &[f64], splits: &[TypeSplit]) -> V
         .collect()
 }
 
-fn provider_shares(totals: &BTreeMap<Provider, (f64, u64)>, total_usd: f64) -> Vec<ProviderShare> {
+fn provider_shares(totals: &BTreeMap<Provider, UsageTotal>, total_usd: f64) -> Vec<ProviderShare> {
     let mut shares: Vec<ProviderShare> = totals
         .iter()
-        .filter(|(_, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|(provider, (usd, processed_tokens))| ProviderShare {
+        .filter(|(_, used)| used.is_used())
+        .map(|(provider, used)| ProviderShare {
             provider: *provider,
-            usd: *usd,
-            processed_tokens: *processed_tokens,
-            share_percent: percent(*usd, total_usd),
+            usd: used.usd,
+            processed_tokens: used.processed_tokens,
+            share_percent: percent(used.usd, total_usd),
         })
         .collect();
     shares.sort_by(|a, b| {
@@ -371,12 +400,12 @@ fn provider_shares(totals: &BTreeMap<Provider, (f64, u64)>, total_usd: f64) -> V
 }
 
 fn model_shares(
-    totals: &BTreeMap<(Provider, String), ModelTotal>,
+    totals: &BTreeMap<(Provider, String), UsageTotal>,
     total_usd: f64,
 ) -> Vec<ModelShare> {
     let mut shares: Vec<ModelShare> = totals
         .iter()
-        .filter(|(_, model)| model.usd > 0.0 || model.processed_tokens > 0)
+        .filter(|(_, model)| model.is_used())
         .map(|((provider, label), model)| ModelShare {
             label: label.clone(),
             provider: *provider,

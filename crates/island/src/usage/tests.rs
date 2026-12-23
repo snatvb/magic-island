@@ -4,6 +4,7 @@ mod days;
 mod hours;
 mod links;
 mod split;
+mod sum;
 mod totals;
 
 use super::*;

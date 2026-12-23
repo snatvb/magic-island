@@ -1,14 +1,17 @@
+use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use magic_island_domain::period::UsagePeriod;
+use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
 
 use crate::registry::Registry;
 use crate::station::{Station, spawn};
-use crate::{HubStatus, LinkTimings, MachineState, dial, listen};
+use crate::{HubStatus, LinkStatus, LinkTimings, MachineState, dial, listen};
 
 const LISTENER_THREAD: &str = "sync-listen";
 const DIALLER_THREAD: &str = "sync-dial";
@@ -26,8 +29,10 @@ pub struct HubSettings {
 pub trait PeerEvents: Send + Sync + 'static {
     fn joined(&self, peer: &str, icon: MachineIcon);
     fn view(&self, peer: &str, view: ViewSettings);
+    fn usage_wanted(&self, peer: &str, period: UsagePeriod);
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>);
     fn state(&self, peer: &str, snapshot: IslandSnapshot);
+    fn usage(&self, peer: &str, usage: UsageParts);
     fn left(&self, peer: &str);
 }
 
@@ -129,6 +134,30 @@ impl Hub {
         if let Some(outbox) = self.registry.outbox(peer) {
             outbox.state(MachineState::of(snapshot));
         }
+    }
+
+    pub fn ask_usage(&self, period: UsagePeriod) {
+        for peer in self.linked_peers() {
+            if let Some(outbox) = self.registry.outbox(&peer) {
+                outbox.ask_usage(period);
+            }
+        }
+    }
+
+    pub fn usage(&self, peer: &str, usage: &UsageParts) {
+        if let Some(outbox) = self.registry.outbox(peer) {
+            outbox.usage(usage);
+        }
+    }
+
+    fn linked_peers(&self) -> BTreeSet<String> {
+        let machines = self.registry.status().machines.into_iter();
+        machines
+            .filter_map(|machine| match machine.link {
+                LinkStatus::Connected { name, .. } => Some(name),
+                _ => None,
+            })
+            .collect()
     }
 }
 

@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use serde::de::Error as _;
 
+use magic_island_domain::period::UsagePeriod;
 use magic_island_island::MachineLimits;
+use magic_island_island::usage::UsageParts;
 use magic_island_log::log_line;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
@@ -46,8 +48,10 @@ pub struct Link {
 
 pub enum Received {
     View(Box<ViewSettings>),
+    UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
+    Usage(Box<UsageParts>),
 }
 
 #[derive(Debug)]
@@ -178,8 +182,10 @@ fn receive_all(
     loop {
         match read_message(&mut reader, || Instant::now() + silence) {
             Ok(Message::View(view)) => received(Received::View(view)),
+            Ok(Message::UsageWanted(period)) => received(Received::UsageWanted(period)),
             Ok(Message::Limits(limits)) => received(Received::Limits(limits)),
             Ok(Message::State(state)) => received(Received::State(state)),
+            Ok(Message::Usage(usage)) => received(Received::Usage(usage)),
             Ok(Message::Ping) => {}
             Ok(Message::Hello(_)) => return LinkEnd::Unexpected,
             Err(end) => return end,

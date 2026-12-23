@@ -57,8 +57,8 @@ impl Talk {
     fn received(&self) -> Message {
         match within(PATIENCE, &self.received) {
             Received::View(view) => Message::View(view),
-            Received::Limits(limits) => Message::Limits(limits),
             Received::State(state) => Message::State(state),
+            _ => panic!("neither a view nor a state"),
         }
     }
 }

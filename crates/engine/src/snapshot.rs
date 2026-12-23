@@ -16,7 +16,7 @@ use super::shown::{shown_ledger, shown_limits};
 
 pub struct PeerView {
     pub(super) switches: SpeedWindowSwitches,
-    prices: PriceTable,
+    pub(super) prices: PriceTable,
 }
 
 impl<Tz: TimeZone> DataSource<Tz> {

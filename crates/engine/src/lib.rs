@@ -253,11 +253,24 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     pub fn usage_report(&self, period: UsagePeriod) -> UsageReport {
-        let input = self.report_input();
+        self.usage_report_with(&self.speed, &self.prices, period)
+    }
+
+    pub fn usage_report_for(&self, view: &PeerView, period: UsagePeriod) -> UsageReport {
+        self.usage_report_with(&view.switches, &view.prices, period)
+    }
+
+    fn usage_report_with(
+        &self,
+        switches: &SpeedWindowSwitches,
+        prices: &PriceTable,
+        period: UsagePeriod,
+    ) -> UsageReport {
+        let input = self.report_input(switches);
         let mut report = usage_report(
-            self.shown_sessions(&self.speed),
+            self.shown_sessions(switches),
             &input.merged,
-            &self.prices,
+            prices,
             input.memory,
             period,
             input.now,
@@ -270,7 +283,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
     }
 
     pub fn compare_report(&self, query: &CompareQuery) -> CompareReport {
-        let input = self.report_input();
+        let input = self.report_input(&self.speed);
         let scope = BucketScope {
             sessions: self.shown_sessions(&self.speed).collect(),
             ledger: &input.merged,
@@ -302,7 +315,7 @@ struct ReportInput<'a> {
 }
 
 impl<Tz: TimeZone> DataSource<Tz> {
-    fn report_input(&self) -> ReportInput<'_> {
+    fn report_input(&self, switches: &SpeedWindowSwitches) -> ReportInput<'_> {
         let now = (self.clock)();
         let empty = Ledger::new(self.prices.tiers(), Vec::new());
         let ledger = self.ledger.as_ref().unwrap_or(&empty);
@@ -321,7 +334,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             now,
             memory,
             dates,
-            merged: shown_ledger(merged, &self.speed),
+            merged: shown_ledger(merged, switches),
         }
     }
 
