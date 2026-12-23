@@ -78,7 +78,7 @@ fn a_single_share_rings_as_one_full_ring_path() {
 }
 
 #[test]
-fn slice_paths_open_at_twelve_oclock_and_close() {
+fn slice_paths_open_half_a_gap_past_twelve_oclock_and_close() {
     let snapshot = ring_snapshot(&[("big", 60.0), ("small", 40.0)], &[("Claude", 100.0)]);
     let view = rings(&snapshot, ShareRings::Money, SharePeriod::Week);
     assert_eq!(view.model_slices.len(), 2);
@@ -88,7 +88,7 @@ fn slice_paths_open_at_twelve_oclock_and_close() {
         assert!(slice.commands.ends_with('Z'), "{}", slice.commands);
     }
     assert!(
-        view.model_slices[0].commands.starts_with("M 20 0 "),
+        view.model_slices[0].commands.starts_with("M 20.5 0.006 "),
         "{}",
         view.model_slices[0].commands
     );

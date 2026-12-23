@@ -10,6 +10,7 @@ use super::{LegendView, OTHER_COLOUR, SliceView, amount_text, total_text};
 pub(super) const OUTER: f64 = 20.0;
 pub(super) const INNER: f64 = 13.0;
 
+const SECTOR_GAP: f64 = 1.0;
 const MAX_ENTRIES: usize = 4;
 const FULL_RING_FROM: f64 = 359.99;
 
@@ -26,37 +27,58 @@ fn point(radius: f64, degrees: f64) -> (f64, f64) {
     )
 }
 
-fn sector_path(start: f64, end: f64) -> String {
-    let (x0, y0) = point(OUTER, start);
-    let (x1, y1) = point(OUTER, end);
-    let (i0x, i0y) = point(INNER, start);
-    let (i1x, i1y) = point(INNER, end);
-    let large = if end - start > 180.0 { 1 } else { 0 };
-    format!(
-        "M {} {} A 20 20 0 {large} 1 {} {} L {} {} A 13 13 0 {large} 0 {} {} Z",
-        coordinate(x0),
-        coordinate(y0),
-        coordinate(x1),
-        coordinate(y1),
-        coordinate(i1x),
-        coordinate(i1y),
-        coordinate(i0x),
-        coordinate(i0y),
-    )
+struct Arc {
+    start: f64,
+    end: f64,
+    radius: f64,
+}
+
+impl Arc {
+    fn inside_gaps(start: f64, sweep: f64, radius: f64) -> Arc {
+        let half_gap = (SECTOR_GAP / 2.0 / radius).asin().to_degrees();
+        let trim = half_gap.min(sweep / 4.0);
+        Arc {
+            start: start + trim,
+            end: start + sweep - trim,
+            radius,
+        }
+    }
+
+    fn large_flag(&self) -> u8 {
+        u8::from(self.end - self.start > 180.0)
+    }
+
+    fn ends(&self) -> [String; 2] {
+        [self.start, self.end].map(|degrees| {
+            let (x, y) = point(self.radius, degrees);
+            format!("{} {}", coordinate(x), coordinate(y))
+        })
+    }
+
+    fn is_a_point(&self) -> bool {
+        let [start, end] = self.ends();
+        start == end
+    }
+}
+
+fn sector_path(start: f64, sweep: f64) -> Option<String> {
+    let outer = Arc::inside_gaps(start, sweep, OUTER);
+    let inner = Arc::inside_gaps(start, sweep, INNER);
+    if outer.is_a_point() && inner.is_a_point() {
+        return None;
+    }
+    let [outer_start, outer_end] = outer.ends();
+    let [inner_start, inner_end] = inner.ends();
+    Some(format!(
+        "M {outer_start} A 20 20 0 {} 1 {outer_end} L {inner_end} A 13 13 0 {} 0 {inner_start} Z",
+        outer.large_flag(),
+        inner.large_flag(),
+    ))
 }
 
 fn full_ring_path() -> String {
     "M 20 0 A 20 20 0 1 1 20 40 A 20 20 0 1 1 20 0 M 20 7 A 13 13 0 1 0 20 33 A 13 13 0 1 0 20 7 Z"
         .to_string()
-}
-
-fn same_point(from: (f64, f64), to: (f64, f64)) -> bool {
-    (coordinate(from.0), coordinate(from.1)) == (coordinate(to.0), coordinate(to.1))
-}
-
-fn slice_invisible(start: f64, sweep: f64) -> bool {
-    same_point(point(OUTER, start), point(OUTER, start + sweep))
-        && same_point(point(INNER, start), point(INNER, start + sweep))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -198,11 +220,8 @@ pub(in crate::bridge) fn slices_from_sweeps(sweeps: &[f64], colours: &[Rgb]) -> 
                 commands: full_ring_path(),
                 colour,
             });
-        } else if !slice_invisible(start, *sweep) {
-            slices.push(SliceView {
-                commands: sector_path(start, start + *sweep),
-                colour,
-            });
+        } else if let Some(commands) = sector_path(start, *sweep) {
+            slices.push(SliceView { commands, colour });
         }
         start += sweep;
     }

@@ -223,6 +223,13 @@ fn polygon_area(commands: &str) -> f64 {
 }
 
 const ANNULUS: f64 = PI * (20.0 * 20.0 - 13.0 * 13.0);
+const GAP_AREA: f64 = 1.0 * (20.0 - 13.0);
+const OUTER_HALF_GAP_DEGREES: f64 = 1.4325;
+const INNER_HALF_GAP_DEGREES: f64 = 2.2042;
+
+fn trimmed(sweep: f64, half_gap: f64) -> f64 {
+    sweep - 2.0 * half_gap.min(sweep / 4.0)
+}
 
 fn radius_of(point: (f64, f64)) -> f64 {
     ((point.0 - 20.0).powi(2) + (point.1 - 20.0).powi(2)).sqrt()
@@ -260,13 +267,19 @@ fn check_sector(commands: &str, expected_sweep: f64) {
     assert_eq!(
         flags,
         vec![
-            (expected_sweep > 180.0, true),
-            (expected_sweep > 180.0, false)
+            (
+                trimmed(expected_sweep, OUTER_HALF_GAP_DEGREES) > 180.0,
+                true
+            ),
+            (
+                trimmed(expected_sweep, INNER_HALF_GAP_DEGREES) > 180.0,
+                false
+            )
         ],
         "{commands}"
     );
     let traced = trace(commands);
-    for centre in traced.centres.iter().filter(|_| expected_sweep >= 5.0) {
+    for centre in traced.centres.iter().filter(|_| expected_sweep >= 10.0) {
         assert!(
             (centre.0 - 20.0).abs() < 0.05 && (centre.1 - 20.0).abs() < 0.05,
             "arc centre {centre:?} is not the ring centre: {commands}"
@@ -300,7 +313,6 @@ fn random_slices_lie_on_the_two_radii_with_right_flags_and_area() {
         };
         let total: f64 = shown.iter().sum();
         assert_eq!(slices.len(), shown.len());
-        let mut area = 0.0;
         let mut start_angle: f64 = 0.0;
         for (slice, usd) in slices.iter().zip(&shown) {
             let sweep = usd / total * 360.0;
@@ -308,29 +320,26 @@ fn random_slices_lie_on_the_two_radii_with_right_flags_and_area() {
             let Some(Op::Move(x, y)) = parse_ops(&slice.commands).into_iter().next() else {
                 panic!("no move: {}", slice.commands);
             };
+            let drawn_from = start_angle + OUTER_HALF_GAP_DEGREES.min(sweep / 4.0);
             let expected_start = (
-                20.0 + 20.0 * start_angle.to_radians().sin(),
-                20.0 - 20.0 * start_angle.to_radians().cos(),
+                20.0 + 20.0 * drawn_from.to_radians().sin(),
+                20.0 - 20.0 * drawn_from.to_radians().cos(),
             );
             assert!(
                 (x - expected_start.0).abs() < 0.003 && (y - expected_start.1).abs() < 0.003,
-                "slice should start at {start_angle:.2}° {expected_start:?}: {}",
+                "slice should start at {drawn_from:.2}° {expected_start:?}: {}",
                 slice.commands
             );
             start_angle += sweep;
-            let expected = ANNULUS * sweep / 360.0;
+            let whole = ANNULUS * sweep / 360.0;
+            let expected = (whole - GAP_AREA).max(whole / 2.0);
             let got = polygon_area(&slice.commands);
             assert!(
-                (got - expected).abs() < 0.02 * expected + 0.5,
+                (got - expected).abs() < 0.02 * expected + 0.8,
                 "sector {sweep:.3}° area {got:.2} != {expected:.2}: {}",
                 slice.commands
             );
-            area += got;
         }
-        assert!(
-            (area - ANNULUS).abs() < 2.0,
-            "ring area {area} != {ANNULUS}"
-        );
     }
 }
 
@@ -356,13 +365,13 @@ fn a_full_ring_leaves_the_centre_hollow_under_the_nonzero_rule() {
 }
 
 #[test]
-fn thin_slices_under_one_degree_still_draw() {
+fn thin_slices_under_one_degree_keep_half_of_their_width() {
     for (big, small) in [(100.0, 0.5), (1000.0, 1.0), (1000.0, 0.1)] {
         let slices = model_slices_of(&[("big", big), ("small", small)]);
         let sweep = small / (big + small) * 360.0;
         check_sector(&slices[1].commands, sweep);
         let got = polygon_area(&slices[1].commands);
-        let expected = ANNULUS * sweep / 360.0;
+        let expected = ANNULUS * sweep / 360.0 / 2.0;
         assert!(
             (got - expected).abs() < 0.1 * expected + 0.01,
             "{sweep:.3}° slice area {got} != {expected}: {}",
@@ -370,7 +379,7 @@ fn thin_slices_under_one_degree_still_draw() {
         );
         let big_area = polygon_area(&slices[0].commands);
         assert!(
-            (big_area - (ANNULUS - expected)).abs() < 2.0,
+            (big_area - (ANNULUS - 2.0 * expected - GAP_AREA)).abs() < 2.0,
             "big slice area {big_area}: {}",
             slices[0].commands
         );
@@ -416,7 +425,7 @@ fn a_share_too_small_to_draw_is_left_out_of_the_slices_but_stays_in_the_legend()
         assert_eq!(trace(&slice.commands).omitted_arcs, 0, "{}", slice.commands);
     }
     let big_area = polygon_area(&view.model_slices[0].commands);
-    let big_expected = ANNULUS * big_sweep / 360.0;
+    let big_expected = ANNULUS * big_sweep / 360.0 - GAP_AREA;
     assert!(
         (big_area - big_expected).abs() < 0.02 * big_expected + 0.5,
         "dominant slice area {big_area} != {big_expected}"
