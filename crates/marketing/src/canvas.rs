@@ -26,7 +26,8 @@ impl Canvas {
     }
 
     pub fn place(&mut self, source: &Canvas, left: u32, top: u32) {
-        for y in 0..source.height {
+        let rows = source.height.min(self.height.saturating_sub(top));
+        for y in 0..rows {
             for x in 0..source.width {
                 let over = source.pixel(x, y);
                 let under = self.pixel(left + x, top + y);
@@ -106,4 +107,28 @@ fn unpremultiplied(pixel: &PremultipliedRgbaColor) -> [u8; 3] {
     }
     let scale = |channel: u8| (u32::from(channel) * 255 / u32::from(pixel.alpha)).min(255) as u8;
     [scale(pixel.red), scale(pixel.green), scale(pixel.blue)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_past_the_bottom_edge_is_cut_there() {
+        let white = PremultipliedRgbaColor {
+            red: 255,
+            green: 255,
+            blue: 255,
+            alpha: 255,
+        };
+        let picture = Canvas {
+            width: 1,
+            height: 3,
+            pixels: vec![white; 3],
+        };
+        let mut scene = Canvas::transparent(1, 3);
+        scene.place(&picture, 0, 1);
+        let alphas: Vec<u8> = scene.pixels.iter().map(|pixel| pixel.alpha).collect();
+        assert_eq!(alphas, [0, 255, 255]);
+    }
 }
