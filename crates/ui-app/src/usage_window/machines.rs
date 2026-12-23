@@ -15,6 +15,7 @@ use super::{
 use crate::app_window::Page;
 
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+const LOOKS_BETWEEN_QUESTIONS: u32 = 10;
 const MOST_SEGMENTS: usize = 3;
 const LONGEST_SEGMENT_CHARS: usize = 12;
 
@@ -58,6 +59,34 @@ impl OtherMachine {
     fn is_known(&self) -> bool {
         self.connected || self.usage.is_some()
     }
+
+    fn is_answer_awaited(&self) -> bool {
+        self.connected && self.usage.as_ref().is_none_or(|usage| !usage.complete)
+    }
+}
+
+struct ToldHost {
+    place: usize,
+    was_known: bool,
+    has_joined: bool,
+    other: OtherMachine,
+}
+
+fn one_host_per_machine(mut hosts: Vec<ToldHost>) -> Vec<ToldHost> {
+    hosts.sort_by_key(|host| (!host.other.connected, !host.was_known));
+    let mut kept: Vec<ToldHost> = Vec::with_capacity(hosts.len());
+    for host in hosts {
+        let name = &host.other.machine.name;
+        let twin = kept
+            .iter_mut()
+            .find(|kept| is_same_machine(&kept.other.machine.name, name));
+        match twin {
+            Some(twin) => twin.other.usage = twin.other.usage.take().or(host.other.usage),
+            None => kept.push(host),
+        }
+    }
+    kept.sort_by_key(|host| host.place);
+    kept
 }
 
 #[derive(Clone, Default)]
@@ -102,6 +131,7 @@ pub(super) struct Machines {
     others: Vec<OtherMachine>,
     choice: Choice,
     answers_are_late: bool,
+    looks_since_question: u32,
 }
 
 impl Machines {
@@ -111,6 +141,7 @@ impl Machines {
 
     fn ask_anew(&mut self) {
         self.answers_are_late = false;
+        self.looks_since_question = 0;
         for other in &mut self.others {
             other.usage = None;
         }
@@ -118,22 +149,49 @@ impl Machines {
 
     fn look(&mut self, own: Machine, status: Option<HubStatus>) -> bool {
         self.own = own;
+        let chosen_name = self.chosen_other().map(|other| other.machine.name.clone());
         let mut before = mem::take(&mut self.others);
-        let mut someone_joined = false;
-        for told in status.map(|status| status.machines).unwrap_or_default() {
+        let told = status.map(|status| status.machines).unwrap_or_default();
+        let hosts = told.into_iter().enumerate().map(|(place, told)| {
             let same_host = before.iter().position(|other| other.host == told.host);
             let known = same_host.map(|index| before.swap_remove(index));
+            let was_known = known.is_some();
             let was_connected = known.as_ref().is_some_and(|other| other.connected);
             let other = OtherMachine::told(told, known);
-            if self.of_name(&other.machine.name).is_none() {
-                someone_joined |= other.connected && !was_connected;
-                self.others.push(other);
+            ToldHost {
+                place,
+                was_known,
+                has_joined: other.connected && !was_connected,
+                other,
             }
-        }
-        if matches!(self.choice, Choice::Other { .. }) && self.chosen_other().is_none() {
-            self.choice = Choice::All;
+        });
+        let hosts = one_host_per_machine(hosts.collect());
+        let someone_joined = hosts.iter().any(|host| host.has_joined);
+        self.others = hosts.into_iter().map(|host| host.other).collect();
+        if let Some(name) = chosen_name
+            && self.chosen_other().is_none()
+        {
+            self.choose_named(&name);
         }
         someone_joined
+    }
+
+    fn choose_named(&mut self, name: &str) {
+        self.choice = self.of_name(name).map_or(Choice::All, |other| {
+            let host = other.host.clone();
+            Choice::Other { host }
+        });
+    }
+
+    fn is_time_to_ask(&mut self, someone_joined: bool) -> bool {
+        self.looks_since_question += 1;
+        let is_again = self.looks_since_question >= LOOKS_BETWEEN_QUESTIONS
+            && self.others.iter().any(OtherMachine::is_answer_awaited);
+        let is_time = someone_joined || is_again;
+        if is_time {
+            self.looks_since_question = 0;
+        }
+        is_time
     }
 
     fn answered(&mut self, name: &str, usage: UsageParts) -> bool {
@@ -389,8 +447,9 @@ impl UsagePanel {
             shared.show_limits(&window);
             shared.show(&window, Redraw::InPlace);
         }
+        let is_time_to_ask = shared.machines.is_time_to_ask(someone_joined);
         drop(shared);
-        if someone_joined {
+        if is_time_to_ask {
             sync.link.ask_usage(requested_period(&window));
         }
     }

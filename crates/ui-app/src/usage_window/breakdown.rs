@@ -55,14 +55,14 @@ pub(super) fn update(window: &AppWindow, report: &UsageReport) {
     }
 }
 
-pub(super) fn keep_harness(window: &AppWindow, report: &UsageReport) {
-    let index = state(window).get_breakdown_harness_index();
-    let chosen = usize::try_from(index)
-        .ok()
-        .and_then(|index| state(window).get_breakdown_harnesses().row_data(index));
+pub(super) fn point_at_harness(
+    window: &AppWindow,
+    report: &UsageReport,
+    harness: Option<Provider>,
+) {
     let place = harness_options(report)
         .iter()
-        .position(|provider| chosen.as_ref().is_some_and(|name| name == provider.name()))
+        .position(|provider| Some(*provider) == harness)
         .map_or(0, |place| place + 1);
     state(window).set_breakdown_harness_index(i32::try_from(place).unwrap_or_default());
 }
@@ -120,7 +120,7 @@ fn harness_options(report: &UsageReport) -> Vec<Provider> {
         .collect()
 }
 
-fn harness_at(report: &UsageReport, index: i32) -> Option<Provider> {
+pub(super) fn harness_at(report: &UsageReport, index: i32) -> Option<Provider> {
     let position = usize::try_from(index).ok()?.checked_sub(1)?;
     report.providers.get(position).map(|share| share.provider)
 }

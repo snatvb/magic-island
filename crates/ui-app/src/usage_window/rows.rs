@@ -69,7 +69,9 @@ fn amounts(dollars: f64, processed_tokens: u64, share: f64, tokens: bool) -> Usa
 
 pub(super) fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {
     let totals = report.tokens;
-    let processed = totals.input + totals.output + totals.cache_write + totals.cache_read;
+    let processed = [totals.output, totals.cache_write, totals.cache_read]
+        .into_iter()
+        .fold(totals.input, u64::saturating_add);
     [
         ("Processed tokens", token_count(processed)),
         ("Cached input", token_count(totals.cache_read)),
