@@ -6,10 +6,10 @@ use chrono::Local;
 
 use magic_island_engine::PeerOutput;
 use magic_island_island::IslandSnapshot;
-use magic_island_protocol::{Clock, DataEvent, HubStatus, ViewSettings};
+use magic_island_protocol::{Clock, DataEvent, HubStatus, SpeedWindowSwitches, ViewSettings};
 use magic_island_settings::SyncSettings;
 use magic_island_sync::{
-    Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer,
+    Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer,
 };
 use magic_island_ui_app::settings_window::MachinesControl;
 
@@ -33,6 +33,7 @@ struct Screen {
     viewer: Option<Viewer>,
     latest: Latest,
     panel_open: bool,
+    switches: SpeedWindowSwitches,
     clock: Clock,
     stopwatch: Stopwatch,
     show: Show,
@@ -40,9 +41,11 @@ struct Screen {
 
 impl Screen {
     fn moment(&self) -> Moment {
+        let utc = (self.clock)();
         Moment {
             instant: (self.stopwatch)(),
-            today: (self.clock)().with_timezone(&Local).date_naive(),
+            utc,
+            today: utc.with_timezone(&Local).date_naive(),
         }
     }
 
@@ -52,10 +55,14 @@ impl Screen {
         }
     }
 
-    fn expect_machines(&mut self) {
+    fn counted(&self) -> Counted {
+        Counted::chosen(self.switches.choices())
+    }
+
+    fn expect_machines(&mut self, own_name: &str) {
         let own = lock(&self.latest).clone();
         let now = self.moment();
-        let mut viewer = Viewer::default();
+        let mut viewer = Viewer::new(own_name, self.counted());
         viewer.panel_opened(self.panel_open, now);
         if let Some(own) = own {
             viewer.own_changed(own, now);
@@ -69,6 +76,11 @@ impl Screen {
             return;
         }
         self.redraw(|viewer, now| Some(viewer.own_changed(snapshot, now)));
+    }
+
+    fn recount(&mut self) {
+        let counted = self.counted();
+        self.redraw(|viewer, now| viewer.count(counted, now));
     }
 
     fn panel_opened(&mut self, open: bool) {
@@ -91,11 +103,17 @@ impl Screen {
 }
 
 impl SyncBridge {
-    pub(crate) fn new(latest: Latest, clock: Clock, show: Show) -> Arc<SyncBridge> {
+    pub(crate) fn new(
+        latest: Latest,
+        switches: SpeedWindowSwitches,
+        clock: Clock,
+        show: Show,
+    ) -> Arc<SyncBridge> {
         let screen = Screen {
             viewer: None,
             latest,
             panel_open: false,
+            switches,
             clock,
             stopwatch: Box::new(Instant::now),
             show,
@@ -139,7 +157,7 @@ impl SyncBridge {
             self.tell_engine(DataEvent::PeersWanted(false));
             return;
         };
-        lock(&self.screen).expect_machines();
+        lock(&self.screen).expect_machines(&settings.name);
         let new = hub.insert(Hub::new(settings));
         self.tell_engine(DataEvent::PeersWanted(true));
         new.start_on(
@@ -147,6 +165,10 @@ impl SyncBridge {
             Arc::clone(&self.network),
             self.timings,
         );
+    }
+
+    pub(crate) fn recount(&self) {
+        lock(&self.screen).recount();
     }
 
     pub(crate) fn status(&self) -> Option<HubStatus> {
@@ -203,6 +225,10 @@ impl MachinesControl for BridgeControl {
 
     fn status(&self) -> Option<HubStatus> {
         self.0.status()
+    }
+
+    fn recount(&self) {
+        self.0.recount();
     }
 }
 

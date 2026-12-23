@@ -8,6 +8,7 @@ pub enum Refresh {
     Redraw,
     Rebuild,
     RedrawAndRebuild,
+    Recount,
 }
 
 impl Refresh {
@@ -17,6 +18,10 @@ impl Refresh {
 
     pub fn redraws(self) -> bool {
         matches!(self, Refresh::Redraw | Refresh::RedrawAndRebuild)
+    }
+
+    pub fn recounts(self) -> bool {
+        self == Refresh::Recount
     }
 }
 
@@ -148,6 +153,30 @@ pub const ROW_SPEED_WINDOW: Stored<SpeedWindow> = Stored {
     refresh: Refresh::Rebuild,
 };
 
+pub const MACHINES_IN_ISLAND: Stored<CountedMachines> = Stored {
+    key: "machines_in_island",
+    retired: &[],
+    not_saved: "the machines counted in the island were not saved",
+    field: |settings| &mut settings.machines_in_island,
+    refresh: Refresh::Recount,
+};
+
+pub const MACHINES_IN_ROWS: Stored<CountedMachines> = Stored {
+    key: "machines_in_rows",
+    retired: &[],
+    not_saved: "the machines counted in the sessions were not saved",
+    field: |settings| &mut settings.machines_in_rows,
+    refresh: Refresh::Recount,
+};
+
+pub const MACHINES_IN_TOTALS: Stored<CountedMachines> = Stored {
+    key: "machines_in_totals",
+    retired: &[],
+    not_saved: "the machines counted in the totals were not saved",
+    field: |settings| &mut settings.machines_in_totals,
+    refresh: Refresh::Recount,
+};
+
 pub trait AnyChoice: Sync {
     fn key(&self) -> &'static str;
     fn not_saved(&self) -> &'static str;
@@ -213,6 +242,9 @@ pub const CHOICES: &[&dyn AnyChoice] = &[
     &ISLAND_SPEED_WINDOW,
     &ROW_SPEED_WINDOW,
     &GROK_NAME,
+    &MACHINES_IN_ISLAND,
+    &MACHINES_IN_ROWS,
+    &MACHINES_IN_TOTALS,
 ];
 
 pub fn choice_slot(key: &str) -> Option<usize> {

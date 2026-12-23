@@ -5,12 +5,13 @@ use chrono::NaiveDate;
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, SessionRow};
+use magic_island_settings::CountedMachines;
 
 use super::{Moment, Viewer};
-use crate::fixtures::{NOW_MILLIS, at, full_snapshot, idle_snapshot};
-use crate::merged;
+use crate::fixtures::{NOW_MILLIS, at, full_snapshot, idle_snapshot, merged};
 
 mod gone;
+mod machines;
 
 struct Clock {
     start: Instant,
@@ -34,6 +35,7 @@ impl Clock {
     fn on_day(&self, day: u32, millis: u64) -> Moment {
         Moment {
             instant: self.start + Duration::from_millis(millis),
+            utc: at(NOW_MILLIS + millis as i64),
             today: NaiveDate::from_ymd_opt(2026, 12, day).unwrap(),
         }
     }
@@ -75,6 +77,13 @@ fn viewer_with(own: &IslandSnapshot, peers: &[(&str, &IslandSnapshot)], now: Mom
 
 fn both(own: &IslandSnapshot, peer: &IslandSnapshot) -> Option<IslandSnapshot> {
     Some(merged(own, [("mac", peer)]))
+}
+
+fn left_at(shown: Option<IslandSnapshot>, moment: Moment) -> Option<IslandSnapshot> {
+    let mut shown = shown?;
+    let mac = shown.machines.iter_mut().find(|seen| seen.name == "mac")?;
+    mac.gone_at = Some(moment.utc);
+    Some(shown)
 }
 
 #[test]
@@ -248,7 +257,7 @@ fn a_peer_that_left_shows_its_work_finished() {
     finished.live_tokens_per_second = None;
     finished.combined = None;
     let shown = viewer.peer_left("mac", clock.at(1));
-    assert_eq!(shown, both(&own, &finished));
+    assert_eq!(shown, left_at(both(&own, &finished), clock.at(1)));
     assert_eq!(shown.unwrap().collapsed, Collapsed::Idle { usd: Some(2.5) });
     assert_eq!(viewer.peer_left("mac", clock.at(2)), None);
 }
@@ -288,6 +297,7 @@ fn the_idle_dollars_of_a_peer_that_left_follow_the_period() {
 fn an_idle_peer_leaves_unseen_and_its_dollars_stay() {
     let clock = Clock::new();
     let mut viewer = viewer_with(&idle(1.0), &[("mac", &idle(2.0))], clock.at(0));
+    viewer.counted.rows = CountedMachines::Own;
     assert_eq!(viewer.peer_left("mac", clock.at(1)), None);
     assert_eq!(viewer.tick(clock.at(60_000)), None);
     assert_eq!(
@@ -305,7 +315,10 @@ fn an_idle_peer_that_shows_a_speed_loses_it_when_it_leaves() {
         ..idle(2.0)
     };
     let mut viewer = viewer_with(&own, &[("mac", &peer)], clock.at(0));
-    assert_eq!(viewer.peer_left("mac", clock.at(1)), both(&own, &idle(2.0)));
+    assert_eq!(
+        viewer.peer_left("mac", clock.at(1)),
+        left_at(both(&own, &idle(2.0)), clock.at(1))
+    );
 }
 
 #[test]
@@ -371,6 +384,7 @@ fn every_call_of_a_new_day_forgets_the_peer_that_left() {
 fn forgetting_a_peer_that_added_nothing_draws_nothing() {
     let clock = Clock::new();
     let mut viewer = viewer_with(&idle(1.0), &[("mac", &idle(0.0))], clock.at(0));
+    viewer.counted.rows = CountedMachines::Own;
     viewer.peer_left("mac", clock.at(1));
     assert_eq!(viewer.tick(clock.tomorrow(60_000)), None);
 }
@@ -399,9 +413,11 @@ fn a_waiting_change_outlives_the_leaving_of_its_idle_peer() {
     let clock = Clock::new();
     let own = idle(1.0);
     let mut viewer = viewer_with(&own, &[("mac", &idle(2.0))], clock.at(0));
+    viewer.counted.rows = CountedMachines::Own;
     viewer.peer_changed("mac", idle(3.0), clock.at(1));
     assert_eq!(viewer.peer_left("mac", clock.at(2)), None);
-    assert_eq!(viewer.tick(clock.at(5_000)), both(&own, &idle(3.0)));
+    let shown = viewer.tick(clock.at(5_000)).unwrap();
+    assert_eq!(shown.today_usd, 4.0);
 }
 
 #[test]
@@ -416,7 +432,10 @@ fn a_peer_that_left_does_not_touch_the_other_one() {
     );
     assert_eq!(
         viewer.peer_left("mac", clock.at(1)),
-        Some(merged(&own, [("mac", &idle(2.0)), ("server", &server)]))
+        left_at(
+            Some(merged(&own, [("mac", &idle(2.0)), ("server", &server)])),
+            clock.at(1)
+        )
     );
 }
 

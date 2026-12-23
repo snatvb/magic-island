@@ -6,10 +6,30 @@ use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, LimitShare, SessionRow, Share};
 
+use crate::merge::{self, Counted, Machine};
+
 pub(crate) const NOW_MILLIS: i64 = 1_790_000_000_123;
 
 pub(crate) fn at(millis: i64) -> DateTime<Utc> {
     DateTime::from_timestamp_millis(millis).unwrap()
+}
+
+pub(crate) fn machine<'a>(name: &'a str, snapshot: &'a IslandSnapshot) -> Machine<'a> {
+    Machine {
+        name,
+        snapshot,
+        gone_at: None,
+    }
+}
+
+pub(crate) fn merged<'a>(
+    own: &'a IslandSnapshot,
+    peers: impl IntoIterator<Item = (&'a str, &'a IslandSnapshot)>,
+) -> IslandSnapshot {
+    let peers = peers
+        .into_iter()
+        .map(|(name, snapshot)| machine(name, snapshot));
+    merge::merged(machine("", own), peers, Counted::default())
 }
 
 pub(crate) fn words(words: &[&str]) -> BTreeSet<String> {
@@ -36,6 +56,7 @@ pub(crate) fn idle_snapshot() -> IslandSnapshot {
         combined: None,
         period: Period::Today,
         rows: Vec::new(),
+        machines: Vec::new(),
         limit_groups: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 0.0,
@@ -68,6 +89,7 @@ fn full_row() -> SessionRow {
             week: Some(3.5),
             five_hour: Some(17.25),
         },
+        machine: None,
         children: vec![
             SessionRow {
                 tokens: 7,
@@ -92,6 +114,7 @@ pub(crate) fn full_snapshot() -> IslandSnapshot {
             full_row(),
             SessionRow::new(Provider::Antigravity, "finished"),
         ],
+        machines: Vec::new(),
         limit_groups: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 1.5,

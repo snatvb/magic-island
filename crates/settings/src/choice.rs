@@ -340,6 +340,25 @@ impl Choice for IslandSpeedMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CountedMachines {
+    Own,
+    #[default]
+    All,
+}
+
+impl Choice for CountedMachines {
+    const ALL: &'static [Self] = &[CountedMachines::Own, CountedMachines::All];
+    const LABELS: &'static [&'static str] = &["This machine", "All"];
+
+    fn word(self) -> &'static str {
+        match self {
+            CountedMachines::Own => "this_machine",
+            CountedMachines::All => "all",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeedWindow {
     S5,

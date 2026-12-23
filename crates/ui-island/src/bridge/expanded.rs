@@ -8,9 +8,7 @@ use std::rc::Rc;
 
 use crate::{LegendEntry, RowView, ShareSlice};
 
-use super::{
-    MAX_SUB_ROWS, PanelLimits, RowOptions, empty_rows_text, row_view, shown_panel_limits, usd_text,
-};
+use super::{PanelLimits, RowOptions, empty_rows_text, panel_rows, shown_panel_limits, usd_text};
 
 mod ring;
 pub(super) use ring::slices_from_sweeps;
@@ -181,16 +179,6 @@ pub(super) fn expanded_view_hiding(
     row_options: RowOptions<'_>,
     hidden: &HiddenLimits,
 ) -> ExpandedView {
-    let mut rows: Vec<RowView> = Vec::new();
-    for row in &snapshot.rows {
-        rows.push(row_view(row, false, now, row_options));
-        rows.extend(
-            row.children
-                .iter()
-                .take(MAX_SUB_ROWS)
-                .map(|child| row_view(child, true, now, row_options)),
-        );
-    }
     let (models, agents) = if shown == ShareRings::Off {
         (&Vec::new(), &Vec::new())
     } else {
@@ -208,7 +196,7 @@ pub(super) fn expanded_view_hiding(
     let model_ring = ring(models, measure, setting);
     let agent_ring = ring(agents, measure, setting);
     ExpandedView {
-        rows,
+        rows: panel_rows(snapshot, now, row_options),
         empty_text: empty_rows_text(snapshot.period).to_string(),
         limits: shown_panel_limits(snapshot, now, hidden),
         today: format_usd(snapshot.today_usd),

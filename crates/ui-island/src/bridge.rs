@@ -375,7 +375,12 @@ fn advance_flip(
 }
 
 pub fn needs_turn_tick(side: Side, snapshot: &IslandSnapshot) -> bool {
-    side == Side::Expanded && snapshot.rows.iter().any(|row| row.running_since.is_some())
+    let turn_runs = || snapshot.rows.iter().any(|row| row.running_since.is_some());
+    let machine_is_gone = || {
+        let mut machines = snapshot.machines.iter();
+        machines.any(|machine| machine.gone_at.is_some())
+    };
+    side == Side::Expanded && (turn_runs() || machine_is_gone())
 }
 
 #[cfg(test)]

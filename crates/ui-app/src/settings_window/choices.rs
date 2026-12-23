@@ -106,6 +106,9 @@ impl SettingsPanel {
             self.redraw_collapsed();
             self.redraw_rings();
         }
+        if refresh.recounts() {
+            self.recount_machines();
+        }
     }
 
     fn written_together(

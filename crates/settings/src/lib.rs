@@ -251,6 +251,24 @@ pub struct Settings {
         deserialize_with = "lenient_sync"
     )]
     pub sync: SyncSettings,
+    #[serde(
+        default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
+    pub machines_in_island: CountedMachines,
+    #[serde(
+        default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
+    pub machines_in_rows: CountedMachines,
+    #[serde(
+        default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
+    pub machines_in_totals: CountedMachines,
     #[serde(default, skip_serializing_if = "is_false")]
     pub cache_zero_migrated: bool,
 }

@@ -18,6 +18,9 @@ island_speed_window = "60s"
 row_speed_window = "5m"
 check_updates = "3h"
 update_channel = "stable"
+machines_in_island = "all"
+machines_in_rows = "all"
+machines_in_totals = "all"
 cache_zero_migrated = true
 
 [position.placement]
@@ -59,6 +62,9 @@ fn literal_defaults() -> Settings {
         limit_colors: None,
         overrun_color: None,
         panel_limits: HiddenLimits::default(),
+        machines_in_island: CountedMachines::All,
+        machines_in_rows: CountedMachines::All,
+        machines_in_totals: CountedMachines::All,
         ..Default::default()
     }
 }

@@ -347,6 +347,8 @@ struct CountedStatus(Cell<usize>);
 impl MachinesControl for CountedStatus {
     fn apply(&self, _sync: &SyncSettings) {}
 
+    fn recount(&self) {}
+
     fn status(&self) -> Option<HubStatus> {
         self.0.set(self.0.get() + 1);
         None

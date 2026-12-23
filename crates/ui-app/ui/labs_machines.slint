@@ -3,12 +3,12 @@ import { TextField } from "@kit/text_field.slint";
 import { IosSwitch } from "settings_prices.slint";
 import { SettingsState, MachineView, MachineTone } from "settings_state.slint";
 
-component Separator inherits Rectangle {
+export component Separator inherits Rectangle {
     height: 1px;
     background: Theme.separator;
 }
 
-component RowLabel inherits VerticalLayout {
+export component RowLabel inherits VerticalLayout {
     in property <string> title;
     in property <string> note;
     in property <color> note-color: Theme.secondary;

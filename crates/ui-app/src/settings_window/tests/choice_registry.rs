@@ -99,7 +99,7 @@ fn turning_the_speed_on_undims_the_three_speed_rows() {
     }
 }
 
-const PINNED_REFRESH: [(&str, Refresh); 15] = [
+const PINNED_REFRESH: [(&str, Refresh); 18] = [
     ("period", Refresh::Rebuild),
     ("share_rings", Refresh::Redraw),
     ("share_period", Refresh::Redraw),
@@ -115,6 +115,9 @@ const PINNED_REFRESH: [(&str, Refresh); 15] = [
     ("island_speed_window", Refresh::Rebuild),
     ("row_speed_window", Refresh::Rebuild),
     ("grok_name", Refresh::Redraw),
+    ("machines_in_island", Refresh::Recount),
+    ("machines_in_rows", Refresh::Recount),
+    ("machines_in_totals", Refresh::Recount),
 ];
 
 fn pinned_refresh(key: &str) -> Option<Refresh> {
@@ -214,7 +217,11 @@ fn page_holding(key: &str) -> Page {
 #[test]
 fn every_registered_choice_has_a_control_whose_pixels_follow_its_selection() {
     let scratch = Scratch::new("registry-draws");
-    let (_panel, _path, window) = attached_panel(&scratch, "session_filters = []\n");
+    let (panel, _path, window) = attached_panel(
+        &scratch,
+        "session_filters = []\n[sync]\nconnect = [\"mac\"]\n",
+    );
+    panel.watch_machines(true);
     let rows = state(&window).get_choices();
     for page in [Page::Settings, Page::Labs, Page::Appearance] {
         window.set_page(page);

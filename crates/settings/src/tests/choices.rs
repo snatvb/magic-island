@@ -192,6 +192,11 @@ fn every_stored_default_is_the_default_of_its_choice() {
 }
 
 #[test]
+fn the_counted_machines_choices_are_labelled_in_order() {
+    assert_eq!(labels::<CountedMachines>(), ["This machine", "All"]);
+}
+
+#[test]
 fn a_refresh_wakes_the_data_loop_and_redraws_by_its_group() {
     assert!(!Refresh::Redraw.wakes_data());
     assert!(Refresh::Redraw.redraws());
@@ -199,6 +204,10 @@ fn a_refresh_wakes_the_data_loop_and_redraws_by_its_group() {
     assert!(!Refresh::Rebuild.redraws());
     assert!(Refresh::RedrawAndRebuild.wakes_data());
     assert!(Refresh::RedrawAndRebuild.redraws());
+    assert!(!Refresh::Recount.wakes_data());
+    assert!(!Refresh::Recount.redraws());
+    assert!(Refresh::Recount.recounts());
+    assert!(!Refresh::RedrawAndRebuild.recounts());
 }
 
 #[test]
@@ -267,7 +276,7 @@ fn every_registered_choice_writes_each_word_under_its_key() {
 
 #[test]
 fn every_choice_option_is_written_as_its_on_disk_word() {
-    let rows: [(&dyn AnyChoice, &str, u8, &str); 20] = [
+    let rows: [(&dyn AnyChoice, &str, u8, &str); 26] = [
         (&PERIOD, "period", 0, "today"),
         (&PERIOD, "period", 1, "24h"),
         (&PERIOD, "period", 2, "7d"),
@@ -288,6 +297,12 @@ fn every_choice_option_is_written_as_its_on_disk_word() {
         (&TIME_MARK, "time_mark", 0, "off"),
         (&TIME_MARK, "time_mark", 1, "tint"),
         (&TIME_MARK, "time_mark", 2, "on"),
+        (&MACHINES_IN_ISLAND, "machines_in_island", 0, "this_machine"),
+        (&MACHINES_IN_ISLAND, "machines_in_island", 1, "all"),
+        (&MACHINES_IN_ROWS, "machines_in_rows", 0, "this_machine"),
+        (&MACHINES_IN_ROWS, "machines_in_rows", 1, "all"),
+        (&MACHINES_IN_TOTALS, "machines_in_totals", 0, "this_machine"),
+        (&MACHINES_IN_TOTALS, "machines_in_totals", 1, "all"),
     ];
     for (choice, key, index, word) in rows {
         let text = with_choice_index("", choice, index).expect("the option is in range");
