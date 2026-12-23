@@ -62,6 +62,12 @@ decides whether the other machines count in the island, the sessions, the totals
 or all of them together. Each island counts the other machine's sessions with its own period, prices and model groups; one
 account used on two machines has its limits shown once. Compare stays local.
 
+Two more switches in **Labs › Machines** keep the machines alike: one for settings, one for prices and model groups. Turn
+a switch on on every machine; if they differ, the page asks whose to start with. After that the latest change wins, model by
+model, and a machine that was offline catches up when it connects. While a row on the Prices page is not finished, the
+prices of the other machines wait. The island's place, size and font, the machine's name and the list of machines always
+stay its own. **Take its prices** copies the prices of one machine once, without the switch.
+
 The same settings are in `settings.toml`:
 
 ```toml
@@ -70,6 +76,8 @@ name = "work-pc"
 icon = "desktop"
 connect = ["macbook-pro"]     # machines this one connects to
 accept = []                   # machines that may connect to this one
+share_settings = true         # keep settings the same on my machines
+share_prices = true           # keep prices and model groups the same
 ```
 
 One connection serves both directions. The port is 47615; set `port` on both machines to change it. Both machines need the
@@ -80,8 +88,8 @@ same or a close version of Magic Island; the page says which one to update.
 - Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
   is sent anywhere, unless you connect your own machines.
 - With other machines connected, the ones you list, and only they, get what the panel and Usage show: session titles and
-  ids, models, tokens, cost, speed, times, and how much of your limits is left. Prompts, answers, code, folder names,
-  subagent tasks and accounts are not sent. The app listens and connects only inside your Tailscale network, which
+  ids, models, tokens, cost, speed, times, how much of your limits is left, your prices and model groups, and the rest of
+  the settings if you turn that on. Prompts, answers, code, folder names, subagent tasks and accounts are not sent. The app listens and connects only inside your Tailscale network, which
   encrypts the traffic.
 - Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads their
   tokens, credentials or cookies.
