@@ -73,8 +73,17 @@ fn ago(elapsed: Duration) -> String {
 
 pub fn incoming_note(sync: &SyncSettings, listener: Option<&ListenerStatus>) -> IncomingNote {
     let port = sync.port();
-    let (text, failed) = match listener.filter(|_| sync.accepts_incoming()) {
-        None => (INCOMING_HINT.to_string(), false),
+    if !sync.accepts_incoming() {
+        return IncomingNote {
+            text: INCOMING_HINT.to_string(),
+            failed: false,
+        };
+    }
+    let (text, failed) = match listener {
+        None => (
+            format!("It will listen on port {port} once sync is on"),
+            false,
+        ),
         Some(ListenerStatus::Listening) => (format!("Listening on port {port}"), false),
         Some(ListenerStatus::Failed { reason }) => {
             (format!("Cannot open port {port} · {reason}"), true)

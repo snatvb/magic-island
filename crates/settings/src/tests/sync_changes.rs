@@ -161,3 +161,54 @@ fn an_unknown_key_of_the_table_is_dropped_on_save_like_in_agents() {
     let saved = with_sync(&saved, &lists(&["mac"], &[])).unwrap();
     assert_eq!(saved.matches("future").count(), 0, "{saved}");
 }
+
+#[test]
+fn letting_machines_in_outlives_the_last_machine_until_the_next_one() {
+    let mut sync = lists(&["pc"], &["PC"]);
+    sync.remove_machine("pc");
+    assert!(sync.accepts_incoming() && !sync.is_on());
+    let written = with_sync("zebra = 1\n", &sync).unwrap();
+    assert!(written.contains("incoming = true"), "{written}");
+
+    let mut read = Settings::from_toml(&written).unwrap().sync;
+    assert_eq!(read, sync);
+    assert_eq!(read.add_machine("nas"), Ok(()));
+    assert_eq!(read, lists(&["nas"], &["nas"]));
+    let written = with_sync(&written, &read).unwrap();
+    assert!(!written.contains("incoming"), "{written}");
+}
+
+#[test]
+fn incoming_is_remembered_only_when_it_was_on_and_no_machine_is_left() {
+    for (connect, accept, on_after) in [
+        (vec!["pc"], vec![], false),
+        (vec!["nas"], vec!["pc"], false),
+        (vec!["nas"], vec!["nas", "pc"], true),
+        (vec![], vec!["pc"], true),
+    ] {
+        let mut sync = lists(&connect, &accept);
+        sync.remove_machine("pc");
+        assert_eq!(sync.accepts_incoming(), on_after, "{connect:?} {accept:?}");
+        assert_eq!(sync.incoming, on_after && sync.is_empty());
+    }
+    let mut switched = lists(&[], &[]);
+    for on in [true, false] {
+        switched.set_incoming(on);
+        assert_eq!(switched.accepts_incoming(), on);
+    }
+}
+
+#[test]
+fn a_written_incoming_counts_only_as_true_and_without_machines() {
+    for (written, on) in [
+        ("incoming = true", true),
+        ("incoming = false", false),
+        ("incoming = 1", false),
+        ("incoming = \"true\"", false),
+        ("incoming = true\nconnect = [\"pc\"]", false),
+    ] {
+        let text = format!("[sync]\n{written}\n");
+        let sync = Settings::from_toml(&text).unwrap().sync;
+        assert_eq!(sync.accepts_incoming(), on, "{written}");
+    }
+}

@@ -417,6 +417,7 @@ fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
             port,
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],
+            incoming: false,
         };
         let expected = HubSettings {
             name: "pc".to_string(),

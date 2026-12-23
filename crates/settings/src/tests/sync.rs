@@ -37,6 +37,7 @@ fn the_sync_section_reads_and_writes_back_the_same_fields() {
             port: Some(47615),
             connect: names(&["home-pc"]),
             accept: names(&["work-pc"]),
+            incoming: false,
         }
     );
     assert_eq!(Settings::from_toml(&settings.to_toml()).unwrap(), settings);

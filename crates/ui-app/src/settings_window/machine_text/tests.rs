@@ -90,7 +90,12 @@ fn the_incoming_note_follows_the_switch_and_the_port() {
     for (accepts, listener, text, failed) in [
         (false, None, INCOMING_HINT, false),
         (false, Some(ListenerStatus::Off), INCOMING_HINT, false),
-        (true, None, INCOMING_HINT, false),
+        (
+            true,
+            None,
+            "It will listen on port 5000 once sync is on",
+            false,
+        ),
         (
             true,
             Some(ListenerStatus::Waiting),
