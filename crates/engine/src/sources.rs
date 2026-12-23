@@ -36,7 +36,8 @@ pub fn source_from_options(
             DataSource::new(prices.clone(), clock, Local),
             DataSource::with_agent,
         )
-        .with_speed_switches(SpeedWindowSwitches::from_settings(settings));
+        .with_speed_switches(SpeedWindowSwitches::from_settings(settings))
+        .with_backfill_thread_priority(set_thread_urgent);
     let (ledger, provisional) = match ledger_file(options) {
         Some(path) => {
             let loaded = load_ledgers(&path, &prices, &settings.session_filters);
@@ -70,6 +71,14 @@ pub fn source_from_options(
         source = source.with_t3(db);
     }
     Ok(source)
+}
+
+fn set_thread_urgent(urgent: bool) {
+    if urgent {
+        magic_island_platform::leave_background_mode();
+    } else {
+        magic_island_platform::run_in_background_mode();
+    }
 }
 
 pub fn clock_from_options(options: &Options) -> Clock {

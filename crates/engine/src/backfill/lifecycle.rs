@@ -141,12 +141,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
         self.backfill_running = true;
         self.backfill_cancel = Some(Arc::clone(&cancel));
         let urgency = self.backfill_urgency.clone();
+        let set_urgent = self.set_backfill_thread_urgent;
         let join = std::thread::spawn(move || {
-            magic_island_platform::run_in_background_mode();
+            set_urgent(false);
             let mut control = BackfillControl {
                 cancel,
                 urgency,
-                set_urgent: Box::new(set_thread_urgent),
+                set_urgent: Box::new(set_urgent),
             };
             run_backfill(job, &mut control, &mut |message| {
                 let _ = sender.send(message);
@@ -205,14 +206,6 @@ impl<Tz: TimeZone> DataSource<Tz> {
             self.receive_backfill(message, Instant::now());
         });
         self.backfill_retry = retry;
-    }
-}
-
-fn set_thread_urgent(urgent: bool) {
-    if urgent {
-        magic_island_platform::leave_background_mode();
-    } else {
-        magic_island_platform::run_in_background_mode();
     }
 }
 
