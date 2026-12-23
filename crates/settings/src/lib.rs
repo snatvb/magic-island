@@ -13,6 +13,7 @@ mod limit_alerts;
 mod migrate;
 mod panel_limits;
 mod rings;
+mod shared;
 mod stored;
 mod sync;
 
@@ -23,6 +24,7 @@ pub use limit_alerts::*;
 use migrate::migrate;
 pub use panel_limits::*;
 pub use rings::*;
+pub use shared::*;
 pub use stored::*;
 pub use sync::*;
 

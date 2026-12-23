@@ -88,7 +88,10 @@ where
     D: Deserializer<'de>,
 {
     read_value(deserializer, |value| {
-        value.clone().try_into().unwrap_or_default()
+        let groups = value.as_table().into_iter().flatten();
+        groups
+            .filter_map(|(name, members)| Some((name.clone(), members.clone().try_into().ok()?)))
+            .collect()
     })
 }
 

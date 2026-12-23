@@ -29,6 +29,10 @@ pub struct SyncSettings {
     pub accept: Vec<String>,
     #[serde(skip_serializing_if = "is_false")]
     pub incoming: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub share_settings: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    pub share_prices: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,12 +52,15 @@ impl Default for SyncSettings {
             connect: Vec::new(),
             accept: Vec::new(),
             incoming: false,
+            share_settings: false,
+            share_prices: false,
         }
     }
 }
 
 impl SyncSettings {
     pub fn read(value: &Value) -> SyncSettings {
+        let is_on = |key| value.get(key).and_then(Value::as_bool).unwrap_or(false);
         let mut sync = SyncSettings {
             enabled: value
                 .get("enabled")
@@ -65,9 +72,10 @@ impl SyncSettings {
             connect: machine_names(value.get("connect")),
             accept: machine_names(value.get("accept")),
             incoming: false,
+            share_settings: is_on("share_settings"),
+            share_prices: is_on("share_prices"),
         };
-        let incoming = value.get("incoming").and_then(Value::as_bool);
-        sync.remember_incoming(incoming.unwrap_or(false));
+        sync.remember_incoming(is_on("incoming"));
         sync
     }
 
