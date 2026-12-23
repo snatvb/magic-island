@@ -34,7 +34,7 @@ fn state_with_session(name: &str) -> Message {
 
 fn hello_line_of(bytes: usize) -> String {
     let line = |padding: &str| {
-        json!({"hello": {"version": 1, "name": "mac", "padding": padding}}).to_string()
+        json!({"hello": {"version": 2, "name": "mac", "padding": padding}}).to_string()
     };
     line(&"x".repeat(bytes - line("").len()))
 }
@@ -134,11 +134,11 @@ fn the_icon_travels_in_a_hello_that_a_build_without_icons_still_reads() {
 #[test]
 fn a_hello_without_a_known_icon_comes_from_a_desktop() {
     for line in [
-        r#"{"hello":{"version":1,"name":"mac"}}"#,
-        r#"{"hello":{"version":1,"name":"mac","icon":"toaster"}}"#,
-        r#"{"hello":{"version":1,"name":"mac","icon":5}}"#,
-        r#"{"hello":{"version":1,"name":"mac","icon":null}}"#,
-        r#"{"hello":{"version":1,"name":"mac","icon":{"word":"cloud"}}}"#,
+        r#"{"hello":{"version":2,"name":"mac"}}"#,
+        r#"{"hello":{"version":2,"name":"mac","icon":"toaster"}}"#,
+        r#"{"hello":{"version":2,"name":"mac","icon":5}}"#,
+        r#"{"hello":{"version":2,"name":"mac","icon":null}}"#,
+        r#"{"hello":{"version":2,"name":"mac","icon":{"word":"cloud"}}}"#,
     ] {
         let expected = Hello {
             version: PROTOCOL_VERSION,
@@ -180,7 +180,7 @@ fn a_machine_name_is_trimmed_and_checked() {
         ("a\u{7}", None),
         (" mac ", Some("mac")),
     ] {
-        let line = json!({"hello": {"version": 1, "name": name}}).to_string();
+        let line = json!({"hello": {"version": 2, "name": name}}).to_string();
         match read_as {
             Some(expected) => {
                 assert_eq!(Message::from_line(&line).unwrap(), hello(expected));
@@ -195,13 +195,13 @@ fn anything_but_one_known_kind_is_unreadable() {
     for line in [
         r#"{"dance":{}}"#,
         "{}",
-        r#"{"hello":{"version":1,"name":"mac"},"view":{}}"#,
-        r#"{"hello":{"version":1,"name":"mac"},"hello":{"version":1,"name":"mac"}}"#,
+        r#"{"hello":{"version":2,"name":"mac"},"view":{}}"#,
+        r#"{"hello":{"version":2,"name":"mac"},"hello":{"version":2,"name":"mac"}}"#,
         "[]",
         "7",
         r#""hello""#,
-        r#"{"hello":{"version":1"#,
-        r#"{"hello":{"version":1,"name":"mac"}} {}"#,
+        r#"{"hello":{"version":2"#,
+        r#"{"hello":{"version":2,"name":"mac"}} {}"#,
     ] {
         assert_unreadable(line);
     }

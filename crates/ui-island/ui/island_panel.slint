@@ -244,6 +244,7 @@ export component IslandPanel inherits VerticalLayout {
         AgentLabel {
             provider: group.provider;
             name: group.name;
+            machine: group.machine;
         }
         for bar in group.bars : LimitBar { bar: bar; }
         if group.has-problem : LimitProblem { text: group.problem; }

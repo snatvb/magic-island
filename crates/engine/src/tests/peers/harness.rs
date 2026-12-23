@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 
 use magic_island_agent_codex::CodexSpec;
 use magic_island_domain::period::Period;
+use magic_island_island::MachineLimits;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::SpeedWindow;
 
@@ -24,6 +25,7 @@ pub(super) const CODEX_ANSWER: &str = r#"{"type":"token_usage_record","timestamp
 pub(super) enum Heard {
     Own,
     OwnView(ViewSettings),
+    Limits(String, Vec<MachineLimits>),
     State(String, Box<IslandSnapshot>),
 }
 
@@ -32,6 +34,12 @@ pub(super) struct HeardOutput(Sender<Heard>);
 impl PeerOutput for HeardOutput {
     fn own_view(&mut self, view: ViewSettings) {
         let _ = self.0.send(Heard::OwnView(view));
+    }
+
+    fn limits(&mut self, peer: &str, limits: &[MachineLimits]) {
+        let _ = self
+            .0
+            .send(Heard::Limits(peer.to_string(), limits.to_vec()));
     }
 
     fn state(&mut self, peer: &str, snapshot: &IslandSnapshot) {
@@ -43,10 +51,11 @@ impl PeerOutput for HeardOutput {
 pub(super) fn trace(heard: &[Heard]) -> Vec<String> {
     heard
         .iter()
-        .map(|one| match one {
-            Heard::Own => "own".to_string(),
-            Heard::OwnView(_) => "own view".to_string(),
-            Heard::State(peer, _) => peer.clone(),
+        .filter_map(|one| match one {
+            Heard::Own => Some("own".to_string()),
+            Heard::OwnView(_) => Some("own view".to_string()),
+            Heard::Limits(..) => None,
+            Heard::State(peer, _) => Some(peer.clone()),
         })
         .collect()
 }

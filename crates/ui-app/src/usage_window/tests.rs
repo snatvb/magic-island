@@ -9,6 +9,7 @@ mod hover_card;
 mod island;
 mod layout_pixels;
 mod limit_strip;
+mod machine_limits;
 mod notes;
 mod pixel_parity;
 mod progress;
@@ -317,6 +318,8 @@ fn plain_snapshot() -> IslandSnapshot {
         rows: Vec::new(),
         machines: Vec::new(),
         limit_groups: Vec::new(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 12.5,
         week_usd: 120.0,

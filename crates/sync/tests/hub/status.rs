@@ -111,8 +111,17 @@ fn a_dial_that_fails_during_a_link_is_forgotten_when_the_link_ends() {
 #[test]
 fn a_machine_that_does_not_fit_fails_on_both_sides_until_it_links() {
     for (version, name, reason) in [
-        (1, "Mac", "both machines have the same name"),
-        (77, "pc", "other protocol version: 77"),
+        (2, "Mac", "both machines have the same name"),
+        (
+            77,
+            "pc",
+            "the other machine has a newer Magic Island, update this one",
+        ),
+        (
+            1,
+            "pc",
+            "the other machine has an older Magic Island, update it",
+        ),
     ] {
         let (host, address) = peer_host();
         let port = TcpListener::bind(ADDRESS_NO_OTHER_TEST_LOGS).unwrap();

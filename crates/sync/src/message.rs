@@ -4,22 +4,25 @@ use std::fmt;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use magic_island_island::MachineLimits;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::{Choice, MachineIcon, is_machine_name};
 
 use crate::MachineState;
+use crate::limits::{LimitsState, known_limits, limits_states};
 use crate::view::ViewState;
 
 #[cfg(test)]
 mod tests;
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_LINE_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
     Hello(Hello),
     View(Box<ViewSettings>),
+    Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
     Ping,
 }
@@ -58,6 +61,7 @@ impl Message {
         let mut line = match self {
             Message::Hello(hello) => json_of(&Body::Hello(HelloState::of(hello))),
             Message::View(view) => json_of(&Body::View(ViewState::of(view))),
+            Message::Limits(limits) => json_of(&Body::Limits(limits_states(limits))),
             Message::State(state) => json_of(&Body::State(state.as_ref())),
             Message::Ping => Ok(String::new()),
         }?;
@@ -77,6 +81,7 @@ impl Message {
         Ok(match body {
             Body::Hello(hello) => Message::Hello(hello.into_hello()),
             Body::View(view) => Message::View(Box::new(view.into_view())),
+            Body::Limits(states) => Message::Limits(known_limits(states)),
             Body::State(state) => Message::State(state),
         })
     }
@@ -103,6 +108,7 @@ fn check_length(content: &str) -> Result<(), MessageError> {
 enum Body<State> {
     Hello(HelloState),
     View(ViewState),
+    Limits(Vec<LimitsState>),
     State(State),
 }
 

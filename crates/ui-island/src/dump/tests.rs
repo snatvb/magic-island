@@ -63,6 +63,8 @@ fn base(rows: Vec<SessionRow>) -> IslandSnapshot {
         rows,
         machines: Vec::new(),
         limit_groups: Vec::new(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 0.0,
         week_usd: 0.0,

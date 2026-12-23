@@ -1,10 +1,13 @@
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 
+use magic_island_domain::limits::{LimitKind, LimitWindow};
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
-use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, LimitShare, SessionRow, Share};
+use magic_island_island::{
+    Collapsed, IslandSnapshot, LimitRings, LimitShare, MachineLimits, SessionRow, Share,
+};
 
 use magic_island_settings::MachineIcon;
 
@@ -35,6 +38,18 @@ pub(crate) fn merged<'a>(
     merge::merged(machine("", own), peers, Counted::default())
 }
 
+pub(crate) fn week_limits(provider: Provider, resets_in_minutes: i64) -> MachineLimits {
+    MachineLimits {
+        provider,
+        windows: vec![LimitWindow {
+            kind: LimitKind::SevenDay,
+            used_percent: 25.0,
+            window_minutes: LimitKind::SevenDay.minutes(),
+            resets_at: Some(at(NOW_MILLIS) + TimeDelta::minutes(resets_in_minutes)),
+        }],
+    }
+}
+
 pub(crate) fn words(words: &[&str]) -> BTreeSet<String> {
     words.iter().map(|word| word.to_string()).collect()
 }
@@ -61,6 +76,8 @@ pub(crate) fn idle_snapshot() -> IslandSnapshot {
         rows: Vec::new(),
         machines: Vec::new(),
         limit_groups: Vec::new(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 0.0,
         week_usd: 0.0,
@@ -119,6 +136,8 @@ pub(crate) fn full_snapshot() -> IslandSnapshot {
         ],
         machines: Vec::new(),
         limit_groups: Vec::new(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 1.5,
         week_usd: 2.5,

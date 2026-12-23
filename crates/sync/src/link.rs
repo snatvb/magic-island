@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::Error as _;
 
+use magic_island_island::MachineLimits;
 use magic_island_log::log_line;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
@@ -45,6 +46,7 @@ pub struct Link {
 
 pub enum Received {
     View(Box<ViewSettings>),
+    Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
 }
 
@@ -66,7 +68,13 @@ impl fmt::Display for LinkEnd {
             LinkEnd::Closed => write!(f, "the other machine closed the connection"),
             LinkEnd::Stopped => write!(f, "stopped by this machine"),
             LinkEnd::Silent => write!(f, "the other machine does not respond"),
-            LinkEnd::OtherVersion(version) => write!(f, "other protocol version: {version}"),
+            LinkEnd::OtherVersion(version) if *version < PROTOCOL_VERSION => {
+                write!(f, "the other machine has an older Magic Island, update it")
+            }
+            LinkEnd::OtherVersion(_) => write!(
+                f,
+                "the other machine has a newer Magic Island, update this one"
+            ),
             LinkEnd::SameName => write!(f, "both machines have the same name"),
             LinkEnd::Unexpected => write!(f, "message out of order"),
             LinkEnd::Message(error) => write!(f, "{error}"),
@@ -170,6 +178,7 @@ fn receive_all(
     loop {
         match read_message(&mut reader, || Instant::now() + silence) {
             Ok(Message::View(view)) => received(Received::View(view)),
+            Ok(Message::Limits(limits)) => received(Received::Limits(limits)),
             Ok(Message::State(state)) => received(Received::State(state)),
             Ok(Message::Ping) => {}
             Ok(Message::Hello(_)) => return LinkEnd::Unexpected,

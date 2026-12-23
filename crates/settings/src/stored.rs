@@ -177,6 +177,14 @@ pub const MACHINES_IN_TOTALS: Stored<CountedMachines> = Stored {
     refresh: Refresh::Recount,
 };
 
+pub const MACHINES_IN_LIMITS: Stored<CountedMachines> = Stored {
+    key: "machines_in_limits",
+    retired: &[],
+    not_saved: "the machines shown in the limits were not saved",
+    field: |settings| &mut settings.machines_in_limits,
+    refresh: Refresh::Redraw,
+};
+
 pub const MACHINES_LOOK: Stored<MachinesLook> = Stored {
     key: "machines_look",
     retired: &[],
@@ -253,6 +261,7 @@ pub const CHOICES: &[&dyn AnyChoice] = &[
     &MACHINES_IN_ISLAND,
     &MACHINES_IN_ROWS,
     &MACHINES_IN_TOTALS,
+    &MACHINES_IN_LIMITS,
     &MACHINES_LOOK,
 ];
 

@@ -11,6 +11,7 @@ use super::{Moment, Viewer};
 use crate::fixtures::{NOW_MILLIS, at, full_snapshot, idle_snapshot, merged};
 
 mod gone;
+mod limits;
 mod machines;
 
 struct Clock {

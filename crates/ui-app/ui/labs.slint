@@ -61,6 +61,14 @@ component CountCard inherits Rectangle {
                 key: "machines_in_totals";
             }
         }
+        Separator { }
+        CountRow {
+            title: "Limits in the panel";
+            ChoiceSlot {
+                width: 240px;
+                key: "machines_in_limits";
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@ mod dial;
 #[cfg(test)]
 mod fixtures;
 mod hub;
+mod limits;
 mod link;
 mod listen;
 mod merge;

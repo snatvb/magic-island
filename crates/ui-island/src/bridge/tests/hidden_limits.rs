@@ -35,7 +35,7 @@ fn claude_and_codex() -> IslandSnapshot {
     ])
 }
 
-fn hiding(agents: &[&str], windows: &[&str]) -> HiddenLimits {
+pub(super) fn hiding(agents: &[&str], windows: &[&str]) -> HiddenLimits {
     HiddenLimits {
         hidden_agents: agents.iter().map(|agent| agent.to_string()).collect(),
         hidden_windows: windows.iter().map(|window| window.to_string()).collect(),

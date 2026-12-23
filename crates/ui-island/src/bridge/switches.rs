@@ -6,11 +6,13 @@ use magic_island_island::IslandSnapshot;
 use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::{
     HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING,
-    MACHINES_LOOK, OUTER_RING, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
+    MACHINES_IN_LIMITS, MACHINES_LOOK, OUTER_RING, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW,
+    SpeedWindow, TIME_MARK,
 };
 
 use super::{
-    CollapsedView, ExpandedView, RowOptions, collapsed_view, expanded_view_hiding, flipped_rings,
+    CollapsedView, ExpandedView, LimitOptions, RowOptions, collapsed_view, expanded_view_hiding,
+    flipped_rings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +136,11 @@ impl DisplaySwitches {
             hovered_row: hovered_row.as_deref(),
         };
         let hidden = self.hidden_limits.borrow();
-        expanded_view_hiding(snapshot, now, shown, rings, period, rows, &hidden)
+        let limits = LimitOptions {
+            hidden: &hidden,
+            machines: choices.get(&MACHINES_IN_LIMITS),
+        };
+        expanded_view_hiding(snapshot, now, shown, rings, period, rows, limits)
     }
 
     pub fn views(

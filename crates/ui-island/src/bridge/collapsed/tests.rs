@@ -14,6 +14,8 @@ fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         rows: Vec::new(),
         machines: Vec::new(),
         limit_groups: Vec::new(),
+        own_machine: None,
+        other_limits: Vec::new(),
         rings,
         today_usd: 0.0,
         week_usd: 0.0,

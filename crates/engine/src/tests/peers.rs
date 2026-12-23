@@ -5,6 +5,7 @@ use magic_island_protocol::ViewSettings;
 use magic_island_settings::{AgentSwitches, PERIOD, SpeedWindow};
 
 mod harness;
+mod limits;
 mod same_view;
 mod shared_names;
 mod speed;
