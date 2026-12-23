@@ -74,9 +74,9 @@ model groups. Limits, Usage and Compare stay local.
 
 - Your session logs stay on your machine. Magic Island reads the agents' local logs and databases; nothing from them
   is sent anywhere, unless you connect your own machines.
-- With `[sync]` the machines you list, and only they, get what the panel shows: names of sessions and subagent tasks,
-  models, tokens, cost, speed and times. Prompts, answers, code and accounts are not sent. The app listens and connects
-  only inside your Tailscale network, which encrypts the traffic.
+- With `[sync]` the machines you list, and only they, get what the panel shows: session titles and ids, models, tokens,
+  cost, speed and times. Prompts, answers, code, folder names, subagent tasks and accounts are not sent. The app listens
+  and connects only inside your Tailscale network, which encrypts the traffic.
 - Limits come from the agents' own CLIs (`claude`, `codex`, `agy`, `grok`). Magic Island never reads their
   tokens, credentials or cookies.
 - One exception you turn on yourself: a Cursor API key pasted in **Settings › Appearance**. It splits the Cursor limit
