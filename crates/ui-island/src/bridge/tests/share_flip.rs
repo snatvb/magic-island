@@ -1,26 +1,29 @@
 use super::*;
 
-const NOW: &str = "2026-11-25T06:20:00Z";
+pub(super) const NOW: &str = "2026-11-25T06:20:00Z";
 
 fn both_shares(entries: &[(&str, f64, u64)]) -> Vec<Share> {
     entries
         .iter()
-        .map(|(label, usd, tokens)| Share {
-            label: (*label).to_string(),
-            usd: *usd,
-            tokens: *tokens,
-        })
+        .map(|(label, usd, tokens)| claude_share(label, *usd, *tokens))
+        .collect()
+}
+
+fn both_agents(entries: &[(&str, f64, u64)]) -> Vec<Share> {
+    entries
+        .iter()
+        .map(|(name, usd, tokens)| agent_share(agent_named(name), *usd, *tokens))
         .collect()
 }
 
 fn week_flip_snapshot(models: &[(&str, f64, u64)], agents: &[(&str, f64, u64)]) -> IslandSnapshot {
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = both_shares(models);
-    snapshot.week_agents = both_shares(agents);
+    snapshot.week_agents = both_agents(agents);
     snapshot
 }
 
-fn hovered(rings: ShareRings) -> DisplaySwitches {
+pub(super) fn hovered(rings: ShareRings) -> DisplaySwitches {
     let switches = switches(
         rings,
         SharePeriod::Week,
@@ -32,7 +35,7 @@ fn hovered(rings: ShareRings) -> DisplaySwitches {
     switches
 }
 
-fn labels(legend: &[LegendView]) -> Vec<&str> {
+pub(super) fn labels(legend: &[LegendView]) -> Vec<&str> {
     legend.iter().map(|entry| entry.label.as_str()).collect()
 }
 
@@ -75,7 +78,7 @@ fn the_money_view_shows_money_amounts_and_the_palette_in_display_order() {
     assert_eq!(amounts(&view.model_legend), ["$10", "$5.0", "$1.0"]);
     assert_eq!(
         colours(&view.model_legend),
-        [MODEL_COLOURS[0], MODEL_COLOURS[1], MODEL_COLOURS[2]]
+        [CLAUDE_SHADES[0], CLAUDE_SHADES[1], CLAUDE_SHADES[2]]
     );
 }
 
@@ -87,10 +90,10 @@ fn hovering_shows_the_setting_rows_with_shown_measure_amounts_and_total() {
     assert_eq!(amounts(&view.model_legend), ["100", "300", "200"]);
     assert_eq!(
         colours(&view.model_legend),
-        [MODEL_COLOURS[0], MODEL_COLOURS[1], MODEL_COLOURS[2]]
+        [CLAUDE_SHADES[0], CLAUDE_SHADES[1], CLAUDE_SHADES[2]]
     );
     assert_eq!(
-        view.model_slices[0].colour, MODEL_COLOURS[0],
+        view.model_slices[0].colour, CLAUDE_SHADES[0],
         "the ring slice must match the legend colour"
     );
     assert_eq!(view.model_total, "600");
@@ -129,7 +132,7 @@ fn the_unflipped_token_setting_shows_token_amounts_and_the_palette_in_display_or
     assert_eq!(labels(&view.model_legend), ["B", "C", "A"]);
     assert_eq!(
         colours(&view.model_legend),
-        [MODEL_COLOURS[0], MODEL_COLOURS[1], MODEL_COLOURS[2]]
+        [CLAUDE_SHADES[0], CLAUDE_SHADES[1], CLAUDE_SHADES[2]]
     );
 }
 
@@ -141,7 +144,7 @@ fn hovering_the_token_setting_shows_money_on_the_token_ordered_rows() {
     assert_eq!(amounts(&view.model_legend), ["$5.0", "$1.0", "$10"]);
     assert_eq!(
         colours(&view.model_legend),
-        [MODEL_COLOURS[0], MODEL_COLOURS[1], MODEL_COLOURS[2]]
+        [CLAUDE_SHADES[0], CLAUDE_SHADES[1], CLAUDE_SHADES[2]]
     );
 }
 
@@ -165,7 +168,7 @@ fn hovering_the_token_setting_rolls_money_onto_the_token_rows() {
         amounts(&view.model_legend),
         ["$1.6k", "$23", "$2.7", "$7.3"]
     );
-    assert_eq!(colours(&view.model_legend), MODEL_COLOURS.to_vec());
+    assert_eq!(colours(&view.model_legend), CLAUDE_SHADES.to_vec());
     assert_eq!(view.model_total, "$1.6k");
     let plain = rings(&snapshot, ShareRings::Tokens, SharePeriod::Week);
     assert_eq!(
@@ -173,7 +176,7 @@ fn hovering_the_token_setting_rolls_money_onto_the_token_rows() {
         ["opus", "qwen", "haiku", "sonnet"]
     );
     assert_eq!(amounts(&plain.model_legend), ["87M", "36M", "2.6M", "1.8M"]);
-    assert_eq!(colours(&plain.model_legend), MODEL_COLOURS.to_vec());
+    assert_eq!(colours(&plain.model_legend), CLAUDE_SHADES.to_vec());
 }
 
 #[test]
@@ -199,7 +202,7 @@ fn an_unnamed_share_with_a_shown_value_appends_a_grey_other_row() {
     assert_eq!(view.model_legend[2].colour, OTHER_COLOUR);
     assert_eq!(
         colours(&view.model_legend),
-        [MODEL_COLOURS[0], MODEL_COLOURS[1], OTHER_COLOUR]
+        [CLAUDE_SHADES[0], CLAUDE_SHADES[1], OTHER_COLOUR]
     );
     assert_eq!(view.share_legend_rows, 3);
 }
@@ -223,9 +226,9 @@ fn a_fourth_named_row_becomes_other_when_unnamed_shares_have_a_shown_value() {
     assert_eq!(
         colours(&view.model_legend),
         [
-            MODEL_COLOURS[0],
-            MODEL_COLOURS[1],
-            MODEL_COLOURS[2],
+            CLAUDE_SHADES[0],
+            CLAUDE_SHADES[1],
+            CLAUDE_SHADES[2],
             OTHER_COLOUR
         ]
     );
@@ -412,7 +415,7 @@ fn legend_rows_count_one_for_the_only_share_of_a_setting_measure() {
 fn legend_rows_are_zero_for_an_unknown_month() {
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.month_models = both_shares(&[("opus", 5.0, 10)]);
-    snapshot.month_agents = both_shares(&[("Claude", 5.0, 10)]);
+    snapshot.month_agents = both_agents(&[("Claude", 5.0, 10)]);
     assert_eq!(
         rings(&snapshot, ShareRings::Money, SharePeriod::Month).share_legend_rows,
         0
@@ -440,14 +443,14 @@ fn the_ring_slices_are_exactly_the_sweeps_painted_with_the_legend_colours() {
 
 #[test]
 fn a_full_sweep_becomes_the_full_ring_and_a_thin_slice_is_skipped() {
-    let full = slices_from_sweeps(&[360.0], &[MODEL_COLOURS[0]]);
+    let full = slices_from_sweeps(&[360.0], &[CLAUDE_SHADES[0]]);
     assert_eq!(full.len(), 1);
     assert_eq!(
         full[0].commands,
         "M 20 0 A 20 20 0 1 1 20 40 A 20 20 0 1 1 20 0 M 20 7 A 13 13 0 1 0 20 33 A 13 13 0 1 0 20 7 Z"
     );
-    assert_eq!(full[0].colour, MODEL_COLOURS[0]);
-    let thin = slices_from_sweeps(&[0.001, 359.999], &[MODEL_COLOURS[0], MODEL_COLOURS[1]]);
+    assert_eq!(full[0].colour, CLAUDE_SHADES[0]);
+    let thin = slices_from_sweeps(&[0.001, 359.999], &[CLAUDE_SHADES[0], CLAUDE_SHADES[1]]);
     assert_eq!(
         thin.len(),
         1,
@@ -461,7 +464,7 @@ fn a_full_sweep_becomes_the_full_ring_and_a_thin_slice_is_skipped() {
 
 #[test]
 fn a_sweep_without_a_colour_of_its_own_is_drawn_grey() {
-    let slices = slices_from_sweeps(&[180.0, 180.0], &[MODEL_COLOURS[0]]);
+    let slices = slices_from_sweeps(&[180.0, 180.0], &[CLAUDE_SHADES[0]]);
     assert_eq!(slices.len(), 2);
     assert_eq!(slices[1].colour, OTHER_COLOUR);
 }

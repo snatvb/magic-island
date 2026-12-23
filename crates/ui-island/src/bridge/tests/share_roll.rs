@@ -11,11 +11,7 @@ fn flip_snapshot() -> IslandSnapshot {
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = [("opus", 10.0, 300_u64), ("sonnet", 5.0, 100)]
         .into_iter()
-        .map(|(label, usd, tokens)| Share {
-            label: label.to_string(),
-            usd,
-            tokens,
-        })
+        .map(|(label, usd, tokens)| claude_share(label, usd, tokens))
         .collect();
     snapshot
 }
@@ -148,20 +144,12 @@ fn agent_flip_snapshot() -> IslandSnapshot {
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = [("A", 10.0, 100_u64), ("B", 5.0, 300), ("C", 1.0, 200)]
         .into_iter()
-        .map(|(label, usd, tokens)| Share {
-            label: label.to_string(),
-            usd,
-            tokens,
-        })
+        .map(|(label, usd, tokens)| claude_share(label, usd, tokens))
         .collect();
-    snapshot.week_agents = [("Claude", 5.0, 50_u64), ("OpenCode", 3.0, 70)]
-        .into_iter()
-        .map(|(label, usd, tokens)| Share {
-            label: label.to_string(),
-            usd,
-            tokens,
-        })
-        .collect();
+    snapshot.week_agents = vec![
+        agent_share(Provider::Claude, 5.0, 50),
+        agent_share(Provider::OpenCode, 3.0, 70),
+    ];
     snapshot
 }
 

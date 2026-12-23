@@ -36,22 +36,10 @@ fn two_groups() -> Vec<LimitGroup> {
 fn shares_snapshot() -> IslandSnapshot {
     let mut shot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     shot.week_models = vec![
-        Share {
-            label: "opus".to_string(),
-            usd: 10.0,
-            tokens: 300,
-        },
-        Share {
-            label: "sonnet".to_string(),
-            usd: 5.0,
-            tokens: 100,
-        },
+        claude_share("opus", 10.0, 300),
+        claude_share("sonnet", 5.0, 100),
     ];
-    shot.week_agents = vec![Share {
-        label: "claude".to_string(),
-        usd: 15.0,
-        tokens: 400,
-    }];
+    shot.week_agents = vec![agent_share(Provider::Claude, 15.0, 400)];
     shot.limit_groups = two_groups();
     shot
 }

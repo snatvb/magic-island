@@ -84,6 +84,7 @@ impl SessionRow {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Share {
     pub label: String,
+    pub provider: Provider,
     pub usd: f64,
     pub tokens: u64,
 }
@@ -156,10 +157,10 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
     let mut unpriced_models = BTreeSet::new();
     let mut models_seen = BTreeSet::new();
     let mut reported_models = BTreeSet::new();
-    let mut today_by_model: BTreeMap<String, (f64, u64)> = BTreeMap::new();
-    let mut week_by_model: BTreeMap<String, (f64, u64)> = BTreeMap::new();
-    let mut today_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
-    let mut week_by_agent: BTreeMap<&'static str, (f64, u64)> = BTreeMap::new();
+    let mut today_by_model = ModelTotals::new();
+    let mut week_by_model = ModelTotals::new();
+    let mut today_by_agent = AgentTotals::new();
+    let mut week_by_agent = AgentTotals::new();
 
     let all: Vec<&Session> = sessions.into_iter().collect();
     let limit_shares = LimitShares::new(
@@ -206,11 +207,14 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         );
         today_usd += tally.today.usd;
         week_usd += tally.week.usd;
-        let agent = session.provider().name();
+        let agent = session.provider();
         add_agent_share(&mut today_by_agent, agent, tally.today);
         add_agent_share(&mut week_by_agent, agent, tally.week);
-        add_label_shares(&mut today_by_model, &tally.today_labels);
-        add_label_shares(&mut week_by_model, &tally.week_labels);
+        add_label_shares(
+            today_by_model.entry(agent).or_default(),
+            &tally.today_labels,
+        );
+        add_label_shares(week_by_model.entry(agent).or_default(), &tally.week_labels);
         unpriced_models.extend(tally.unpriced_models);
         models_seen.extend(tally.models_seen);
         reported_models.extend(tally.reported_models);
@@ -312,10 +316,10 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         today_usd,
         week_usd,
         month_usd: month.total_usd(),
-        today_models: sorted_shares(today_by_model),
-        today_agents: sorted_shares(today_by_agent),
-        week_models: sorted_shares(week_by_model),
-        week_agents: sorted_shares(week_by_agent),
+        today_models: model_shares(today_by_model),
+        today_agents: agent_shares(today_by_agent),
+        week_models: model_shares(week_by_model),
+        week_agents: agent_shares(week_by_agent),
         month_models: month.models().to_vec(),
         month_agents: month.agents().to_vec(),
         unpriced_models,
@@ -331,6 +335,9 @@ fn window_usd(sessions: &[&Session], prices: &PriceTable, window: PeriodWindow) 
         .sum()
 }
 
+type ModelTotals = BTreeMap<Provider, BTreeMap<String, (f64, u64)>>;
+type AgentTotals = BTreeMap<Provider, (f64, u64)>;
+
 fn add_label_shares(totals: &mut BTreeMap<String, (f64, u64)>, shares: &[LabelSpend]) {
     for share in shares {
         let entry = totals.entry(share.label.clone()).or_default();
@@ -339,28 +346,37 @@ fn add_label_shares(totals: &mut BTreeMap<String, (f64, u64)>, shares: &[LabelSp
     }
 }
 
-fn add_agent_share(
-    totals: &mut BTreeMap<&'static str, (f64, u64)>,
-    agent: &'static str,
-    spend: Spend,
-) {
+fn add_agent_share(totals: &mut AgentTotals, agent: Provider, spend: Spend) {
     let entry = totals.entry(agent).or_default();
     entry.0 += spend.usd;
     entry.1 += spend.tokens;
 }
 
-fn sorted_shares<K>(totals: BTreeMap<K, (f64, u64)>) -> Vec<Share>
-where
-    K: Ord + AsRef<str>,
-{
-    let mut shares: Vec<Share> = totals
-        .into_iter()
-        .filter(|(_label, (usd, tokens))| *usd > 0.0 || *tokens > 0)
-        .map(|(label, (usd, tokens))| Share {
-            label: label.as_ref().to_string(),
+fn model_shares(totals: ModelTotals) -> Vec<Share> {
+    let shares = totals.into_iter().flat_map(|(provider, labels)| {
+        labels.into_iter().map(move |(label, (usd, tokens))| Share {
+            label,
+            provider,
             usd,
             tokens,
         })
+    });
+    sorted_shares(shares)
+}
+
+fn agent_shares(totals: AgentTotals) -> Vec<Share> {
+    let shares = totals.into_iter().map(|(provider, (usd, tokens))| Share {
+        label: provider.name().to_string(),
+        provider,
+        usd,
+        tokens,
+    });
+    sorted_shares(shares)
+}
+
+fn sorted_shares(shares: impl Iterator<Item = Share>) -> Vec<Share> {
+    let mut shares: Vec<Share> = shares
+        .filter(|share| share.usd > 0.0 || share.tokens > 0)
         .collect();
     shares.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.label.cmp(&b.label)));
     shares

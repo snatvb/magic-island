@@ -16,17 +16,20 @@ fn shares_print_their_order_and_money_after_the_week_line() {
     snapshot.week_models = vec![
         Share {
             label: "opus".to_string(),
+            provider: Provider::Claude,
             usd: 6.0,
             tokens: 6_400_000,
         },
         Share {
             label: "sonnet".to_string(),
+            provider: Provider::Claude,
             usd: 1.0,
             tokens: 250_000,
         },
     ];
     snapshot.week_agents = vec![Share {
         label: "Claude".to_string(),
+        provider: Provider::Claude,
         usd: 7.0,
         tokens: 6_600_000,
     }];
@@ -45,16 +48,19 @@ fn token_share_lines_sort_by_tokens_and_leave_out_the_zero_token_shares() {
     snapshot.week_models = vec![
         Share {
             label: "opus".to_string(),
+            provider: Provider::Claude,
             usd: 9.0,
             tokens: 100,
         },
         Share {
             label: "sonnet".to_string(),
+            provider: Provider::Claude,
             usd: 1.0,
             tokens: 5_000,
         },
         Share {
             label: "free".to_string(),
+            provider: Provider::Claude,
             usd: 0.0,
             tokens: 0,
         },
@@ -73,11 +79,13 @@ fn the_money_lines_leave_out_models_that_cost_nothing_while_the_token_lines_keep
     snapshot.week_models = vec![
         Share {
             label: "opus".to_string(),
+            provider: Provider::Claude,
             usd: 6.0,
             tokens: 1_000,
         },
         Share {
             label: "qwen".to_string(),
+            provider: Provider::OpenCode,
             usd: 0.0,
             tokens: 9_000,
         },
@@ -85,11 +93,13 @@ fn the_money_lines_leave_out_models_that_cost_nothing_while_the_token_lines_keep
     snapshot.week_agents = vec![
         Share {
             label: "Claude".to_string(),
+            provider: Provider::Claude,
             usd: 6.0,
             tokens: 10_000,
         },
         Share {
             label: "OpenCode".to_string(),
+            provider: Provider::OpenCode,
             usd: 0.0,
             tokens: 1_000,
         },
@@ -113,11 +123,13 @@ fn the_month_line_shows_the_ledger_sum_or_a_dash() {
     known.month_usd = Some(12345.674);
     known.month_models = vec![Share {
         label: "opus".to_string(),
+        provider: Provider::Claude,
         usd: 12345.674,
         tokens: 1_000_000,
     }];
     known.month_agents = vec![Share {
         label: "Claude".to_string(),
+        provider: Provider::Claude,
         usd: 12345.674,
         tokens: 1_000_000,
     }];
@@ -129,6 +141,7 @@ fn the_month_line_shows_the_ledger_sum_or_a_dash() {
     let mut unknown = empty_snapshot();
     unknown.month_models = vec![Share {
         label: "opus".to_string(),
+        provider: Provider::Claude,
         usd: 3.0,
         tokens: 1,
     }];

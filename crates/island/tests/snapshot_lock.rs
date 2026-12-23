@@ -12,6 +12,10 @@ use magic_island_pricing::{
     CacheReads, ModelPrice, PriceOverride, PriceSettings, PriceTable, Speed, TokenUsage,
 };
 use magic_island_settings::SpeedWindows;
+use shares::{claude_share, opencode_share};
+
+#[path = "support/shares.rs"]
+mod shares;
 
 const NOW: &str = "2026-12-16T12:00:00Z";
 const HAIKU: &str = "claude-haiku-5-5";
@@ -50,14 +54,6 @@ struct Expected {
     unpriced_models: &'static [&'static str],
     models_seen: &'static [&'static str],
     reported_models: &'static [&'static str],
-}
-
-fn share(label: &str, usd: f64, tokens: u64) -> Share {
-    Share {
-        label: label.to_string(),
-        usd,
-        tokens,
-    }
 }
 
 fn names(list: &[&str]) -> BTreeSet<String> {
@@ -489,17 +485,17 @@ fn cases() -> Vec<Case> {
                 today_usd: 12.0025,
                 week_usd: 19.0025,
                 today_models: vec![
-                    share("sonnet", 10.0, 5_000_000),
-                    share("haiku", 2.0025, 4_001_000),
+                    claude_share("sonnet", 10.0, 5_000_000),
+                    claude_share("haiku", 2.0025, 4_001_000),
                 ],
                 week_models: vec![
-                    share("sonnet", 16.0, 8_000_000),
-                    share("haiku", 3.0025, 6_001_000),
-                    share("exact-floor", 0.0, 300_000),
-                    share("new-mystery", 0.0, 800_000),
+                    claude_share("sonnet", 16.0, 8_000_000),
+                    claude_share("haiku", 3.0025, 6_001_000),
+                    claude_share("exact-floor", 0.0, 300_000),
+                    claude_share("new-mystery", 0.0, 800_000),
                 ],
-                today_agents: vec![share("Claude", 12.0025, 9_001_000)],
-                week_agents: vec![share("Claude", 19.0025, 15_101_000)],
+                today_agents: vec![claude_share("Claude", 12.0025, 9_001_000)],
+                week_agents: vec![claude_share("Claude", 19.0025, 15_101_000)],
                 unpriced_models: &["exact-floor", "new-mystery"],
                 models_seen: &[
                     "claude-haiku-5-5",
@@ -539,15 +535,15 @@ fn cases() -> Vec<Case> {
                 today_usd: 15.0,
                 week_usd: 15.0,
                 today_models: vec![
-                    share("opus", 12.0, 3_000_000),
-                    share("fleet", 3.0, 3_000_000),
+                    claude_share("opus", 12.0, 3_000_000),
+                    claude_share("fleet", 3.0, 3_000_000),
                 ],
                 week_models: vec![
-                    share("opus", 12.0, 3_000_000),
-                    share("fleet", 3.0, 3_000_000),
+                    claude_share("opus", 12.0, 3_000_000),
+                    claude_share("fleet", 3.0, 3_000_000),
                 ],
-                today_agents: vec![share("Claude", 15.0, 6_000_000)],
-                week_agents: vec![share("Claude", 15.0, 6_000_000)],
+                today_agents: vec![claude_share("Claude", 15.0, 6_000_000)],
+                week_agents: vec![claude_share("Claude", 15.0, 6_000_000)],
                 unpriced_models: &[],
                 models_seen: &["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"],
                 reported_models: &[],
@@ -563,15 +559,15 @@ fn cases() -> Vec<Case> {
                 today_usd: 2.5,
                 week_usd: 2.5,
                 today_models: vec![
-                    share("sonnet", 2.0, 1_000_000),
-                    share("haiku", 0.5, 1_000_000),
+                    claude_share("sonnet", 2.0, 1_000_000),
+                    claude_share("haiku", 0.5, 1_000_000),
                 ],
                 week_models: vec![
-                    share("sonnet", 2.0, 1_000_000),
-                    share("haiku", 0.5, 1_000_000),
+                    claude_share("sonnet", 2.0, 1_000_000),
+                    claude_share("haiku", 0.5, 1_000_000),
                 ],
-                today_agents: vec![share("Claude", 2.5, 2_000_000)],
-                week_agents: vec![share("Claude", 2.5, 2_000_000)],
+                today_agents: vec![claude_share("Claude", 2.5, 2_000_000)],
+                week_agents: vec![claude_share("Claude", 2.5, 2_000_000)],
                 unpriced_models: &[],
                 models_seen: &[
                     "Vendor/Claude-SONNET-9.1-Preview",
@@ -590,21 +586,21 @@ fn cases() -> Vec<Case> {
                 today_usd: 0.949999988079071,
                 week_usd: 1.074999988079071,
                 today_models: vec![
-                    share("haiku", 0.699999988079071, 1_100),
-                    share("mystery-1", 0.25, 1_100),
+                    claude_share("haiku", 0.699999988079071, 1_100),
+                    opencode_share("mystery-1", 0.25, 1_100),
                 ],
                 week_models: vec![
-                    share("haiku", 0.699999988079071, 1_100),
-                    share("mystery-1", 0.25, 1_100),
-                    share("edge-report", 0.125, 1_100),
+                    claude_share("haiku", 0.699999988079071, 1_100),
+                    opencode_share("mystery-1", 0.25, 1_100),
+                    opencode_share("edge-report", 0.125, 1_100),
                 ],
                 today_agents: vec![
-                    share("Claude", 0.699999988079071, 1_100),
-                    share("OpenCode", 0.25, 1_100),
+                    claude_share("Claude", 0.699999988079071, 1_100),
+                    opencode_share("OpenCode", 0.25, 1_100),
                 ],
                 week_agents: vec![
-                    share("Claude", 0.699999988079071, 1_100),
-                    share("OpenCode", 0.375, 2_200),
+                    claude_share("Claude", 0.699999988079071, 1_100),
+                    opencode_share("OpenCode", 0.375, 2_200),
                 ],
                 unpriced_models: &[],
                 models_seen: &[
@@ -629,10 +625,10 @@ fn cases() -> Vec<Case> {
             expected: Expected {
                 today_usd: 0.01175,
                 week_usd: 0.01175,
-                today_models: vec![share("haiku", 0.01175, 201_500)],
-                week_models: vec![share("haiku", 0.01175, 201_500)],
-                today_agents: vec![share("Claude", 0.01175, 201_500)],
-                week_agents: vec![share("Claude", 0.01175, 201_500)],
+                today_models: vec![claude_share("haiku", 0.01175, 201_500)],
+                week_models: vec![claude_share("haiku", 0.01175, 201_500)],
+                today_agents: vec![claude_share("Claude", 0.01175, 201_500)],
+                week_agents: vec![claude_share("Claude", 0.01175, 201_500)],
                 unpriced_models: &[],
                 models_seen: &["claude-haiku-5-5"],
                 reported_models: &[],
@@ -647,10 +643,10 @@ fn cases() -> Vec<Case> {
             expected: Expected {
                 today_usd: 0.01175,
                 week_usd: 0.01175,
-                today_models: vec![share("haiku", 0.01175, 1_500)],
-                week_models: vec![share("haiku", 0.01175, 1_500)],
-                today_agents: vec![share("Claude", 0.01175, 1_500)],
-                week_agents: vec![share("Claude", 0.01175, 1_500)],
+                today_models: vec![claude_share("haiku", 0.01175, 1_500)],
+                week_models: vec![claude_share("haiku", 0.01175, 1_500)],
+                today_agents: vec![claude_share("Claude", 0.01175, 1_500)],
+                week_agents: vec![claude_share("Claude", 0.01175, 1_500)],
                 unpriced_models: &[],
                 models_seen: &["claude-haiku-5-5"],
                 reported_models: &[],
@@ -665,10 +661,10 @@ fn cases() -> Vec<Case> {
             expected: Expected {
                 today_usd: 8.20144405,
                 week_usd: 8.20144405,
-                today_models: vec![share("fleet", 8.20144405, 22_166_065)],
-                week_models: vec![share("fleet", 8.20144405, 22_166_065)],
-                today_agents: vec![share("Claude", 8.20144405, 22_166_065)],
-                week_agents: vec![share("Claude", 8.20144405, 22_166_065)],
+                today_models: vec![claude_share("fleet", 8.20144405, 22_166_065)],
+                week_models: vec![claude_share("fleet", 8.20144405, 22_166_065)],
+                today_agents: vec![claude_share("Claude", 8.20144405, 22_166_065)],
+                week_agents: vec![claude_share("Claude", 8.20144405, 22_166_065)],
                 unpriced_models: &[],
                 models_seen: &["claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5"],
                 reported_models: &[],
@@ -683,22 +679,22 @@ fn cases() -> Vec<Case> {
             expected: Expected {
                 today_usd: 9_007_199_254_740_994.0,
                 week_usd: 9_007_199_254_740_994.0,
-                today_models: vec![share(
+                today_models: vec![claude_share(
                     "fleet",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
                 )],
-                week_models: vec![share(
+                week_models: vec![claude_share(
                     "fleet",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
                 )],
-                today_agents: vec![share(
+                today_agents: vec![claude_share(
                     "Claude",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
                 )],
-                week_agents: vec![share(
+                week_agents: vec![claude_share(
                     "Claude",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
@@ -717,22 +713,22 @@ fn cases() -> Vec<Case> {
             expected: Expected {
                 today_usd: 9_007_199_254_740_994.0,
                 week_usd: 9_007_199_254_740_994.0,
-                today_models: vec![share(
+                today_models: vec![claude_share(
                     "fleet",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
                 )],
-                week_models: vec![share(
+                week_models: vec![claude_share(
                     "fleet",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
                 )],
-                today_agents: vec![share(
+                today_agents: vec![claude_share(
                     "Claude",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,
                 )],
-                week_agents: vec![share(
+                week_agents: vec![claude_share(
                     "Claude",
                     9_007_199_254_740_994.0,
                     9_007_199_254_740_994_000,

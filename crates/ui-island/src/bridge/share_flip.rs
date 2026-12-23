@@ -51,7 +51,6 @@ fn swept(from: &[f64], to: &[f64], progress: f64) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::MODEL_COLOURS;
 
     fn ms(value: u64) -> Duration {
         Duration::from_millis(value)
@@ -61,7 +60,7 @@ mod tests {
         FlipFrames {
             model_from: vec![90.0, 270.0],
             model_to: vec![270.0, 90.0],
-            model_colours: vec![MODEL_COLOURS[0], MODEL_COLOURS[1]],
+            model_colours: vec![(0xe0, 0x7a, 0x4f), (0x0a, 0x84, 0xff)],
             agent_from: Vec::new(),
             agent_to: Vec::new(),
             agent_colours: Vec::new(),

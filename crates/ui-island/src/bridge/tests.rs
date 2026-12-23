@@ -12,6 +12,7 @@ mod ring_render;
 mod row_flip;
 mod row_view;
 mod share_flip;
+mod share_groups;
 mod share_panel;
 mod share_roll;
 mod share_totals;
@@ -373,39 +374,76 @@ fn running_row(name: &str) -> SessionRow {
     )
 }
 
+const CLAUDE_SHADES: [(u8, u8, u8); 4] = [
+    (0xe0, 0x7a, 0x4f),
+    (0xfe, 0xab, 0x8a),
+    (0xae, 0x57, 0x31),
+    (0xfe, 0xdf, 0xd2),
+];
+
+fn model_share(provider: Provider, label: &str, usd: f64, tokens: u64) -> Share {
+    Share {
+        label: label.to_string(),
+        provider,
+        usd,
+        tokens,
+    }
+}
+
+fn claude_share(label: &str, usd: f64, tokens: u64) -> Share {
+    model_share(Provider::Claude, label, usd, tokens)
+}
+
+fn agent_share(provider: Provider, usd: f64, tokens: u64) -> Share {
+    model_share(provider, provider.name(), usd, tokens)
+}
+
+fn agent_named(name: &str) -> Provider {
+    Provider::ALL
+        .into_iter()
+        .find(|provider| provider.name() == name)
+        .unwrap_or_else(|| panic!("no agent is called {name}"))
+}
+
 fn share_list(entries: &[(&str, f64)]) -> Vec<Share> {
     entries
         .iter()
-        .map(|(label, usd)| Share {
-            label: (*label).to_string(),
-            usd: *usd,
-            tokens: 0,
-        })
+        .map(|(label, usd)| claude_share(label, *usd, 0))
         .collect()
 }
 
 fn token_share_list(entries: &[(&str, u64)]) -> Vec<Share> {
     entries
         .iter()
-        .map(|(label, tokens)| Share {
-            label: (*label).to_string(),
-            usd: 0.0,
-            tokens: *tokens,
-        })
+        .map(|(label, tokens)| claude_share(label, 0.0, *tokens))
+        .collect()
+}
+
+fn agent_list(entries: &[(&str, f64)]) -> Vec<Share> {
+    entries
+        .iter()
+        .map(|(name, usd)| agent_share(agent_named(name), *usd, 0))
+        .collect()
+}
+
+fn token_agent_list(entries: &[(&str, u64)]) -> Vec<Share> {
+    entries
+        .iter()
+        .map(|(name, tokens)| agent_share(agent_named(name), 0.0, *tokens))
         .collect()
 }
 
 fn ring_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnapshot {
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = share_list(models);
-    snapshot.week_agents = share_list(agents);
+    snapshot.week_agents = agent_list(agents);
     snapshot
 }
 
 fn token_snapshot(models: &[(&str, u64)], agents: &[(&str, u64)]) -> IslandSnapshot {
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.week_models = token_share_list(models);
-    snapshot.week_agents = token_share_list(agents);
+    snapshot.week_agents = token_agent_list(agents);
     snapshot
 }
 
@@ -413,7 +451,7 @@ fn month_snapshot(models: &[(&str, f64)], agents: &[(&str, f64)]) -> IslandSnaps
     let mut snapshot = snapshot(Collapsed::Idle { usd: Some(0.0) }, LimitRings::default());
     snapshot.month_usd = Some(models.iter().map(|(_, usd)| *usd).sum());
     snapshot.month_models = share_list(models);
-    snapshot.month_agents = share_list(agents);
+    snapshot.month_agents = agent_list(agents);
     snapshot
 }
 

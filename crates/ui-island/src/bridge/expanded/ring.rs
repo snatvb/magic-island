@@ -1,13 +1,16 @@
+use std::collections::BTreeMap;
+
 use magic_island_domain::session::Provider;
 use magic_island_island::Share;
 use magic_island_settings::ShareRings;
-use magic_island_ui_kit::agent_colour;
+use magic_island_ui_kit::agent_colour::{ModelShades, Rgb};
 
-use super::{LegendView, MODEL_COLOURS, OTHER_COLOUR, SliceView, amount_text, total_text};
+use super::{LegendView, OTHER_COLOUR, SliceView, amount_text, total_text};
 
 pub(super) const OUTER: f64 = 20.0;
 pub(super) const INNER: f64 = 13.0;
 
+const MAX_ENTRIES: usize = 4;
 const FULL_RING_FROM: f64 = 359.99;
 
 fn coordinate(value: f64) -> String {
@@ -72,8 +75,7 @@ pub(super) fn measure_of(rings: ShareRings) -> Measure {
 pub(super) struct Displayed {
     label: String,
     value: f64,
-    amount: String,
-    colour: (u8, u8, u8),
+    colour: Rgb,
 }
 
 pub(super) fn measure_value(share: &Share, measure: Measure) -> f64 {
@@ -83,58 +85,90 @@ pub(super) fn measure_value(share: &Share, measure: Measure) -> f64 {
     }
 }
 
-fn entry_colour(colour: (u8, u8, u8), label: &str, model: bool) -> (u8, u8, u8) {
-    if model {
-        return colour;
-    }
-    Provider::ALL
-        .into_iter()
-        .find(|provider| provider.name() == label)
-        .map_or(colour, agent_colour::rgb)
+struct NamedShare<'a> {
+    share: &'a Share,
+    colour: Rgb,
 }
 
-fn ordered_shares(shares: &[Share], measure: Measure) -> Vec<&Share> {
-    let mut ordered: Vec<&Share> = shares.iter().collect();
-    if measure == Measure::Tokens {
-        ordered.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.label.cmp(&b.label)));
-    }
-    ordered
-}
-
-fn displayed_entries(shares: &[&Share], measure: Measure, model: bool) -> Vec<Displayed> {
-    let counted: Vec<&&Share> = shares
+fn counted_shares(shares: &[Share], setting: Measure) -> Vec<&Share> {
+    let mut counted: Vec<&Share> = shares
         .iter()
-        .filter(|share| measure_value(share, measure) > 0.0)
+        .filter(|share| measure_value(share, setting) > 0.0)
         .collect();
-    let named_count = if counted.len() <= 4 { counted.len() } else { 3 };
-    let mut entries: Vec<Displayed> = counted[..named_count]
+    if setting == Measure::Tokens {
+        counted.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.label.cmp(&b.label)));
+    }
+    counted
+}
+
+fn named_shares<'a>(counted: &[&'a Share], setting: Measure) -> Vec<NamedShare<'a>> {
+    let named_count = if counted.len() <= MAX_ENTRIES {
+        counted.len()
+    } else {
+        MAX_ENTRIES - 1
+    };
+    let mut shades = ModelShades::default();
+    let mut named: Vec<NamedShare> = counted[..named_count]
         .iter()
-        .enumerate()
-        .map(|(index, share)| {
-            let value = measure_value(share, measure);
-            Displayed {
-                label: share.label.clone(),
-                value,
-                amount: amount_text(value, measure),
-                colour: entry_colour(MODEL_COLOURS[index], &share.label, model),
-            }
+        .map(|share| NamedShare {
+            share,
+            colour: shades.take(share.provider),
         })
         .collect();
-    if counted.len() <= 4 {
-        return entries;
+    let mut agent_totals: BTreeMap<Provider, f64> = BTreeMap::new();
+    for share in counted {
+        *agent_totals.entry(share.provider).or_default() += measure_value(share, setting);
     }
-    let merged: f64 = counted
-        .iter()
-        .skip(3)
-        .map(|share| measure_value(share, measure))
-        .sum();
-    entries.push(Displayed {
-        label: "Other".to_string(),
-        value: merged,
-        amount: amount_text(merged, measure),
-        colour: OTHER_COLOUR,
+    named.sort_by(|a, b| {
+        let (a, b) = (a.share.provider, b.share.provider);
+        agent_totals[&b]
+            .total_cmp(&agent_totals[&a])
+            .then_with(|| a.cmp(&b))
     });
+    named
+}
+
+fn position_of(named: &[NamedShare], share: &Share) -> Option<usize> {
+    named
+        .iter()
+        .position(|entry| std::ptr::eq(entry.share, share))
+}
+
+fn displayed_entries(shares: &[Share], shown: Measure, setting: Measure) -> Vec<Displayed> {
+    let counted = counted_shares(shares, setting);
+    let Some(smallest) = counted.last() else {
+        return Vec::new();
+    };
+    let named = named_shares(&counted, setting);
+    let mut entries: Vec<Displayed> = named
+        .iter()
+        .map(|entry| Displayed {
+            label: entry.share.label.clone(),
+            value: measure_value(entry.share, shown),
+            colour: entry.colour,
+        })
+        .collect();
+    let unnamed: f64 = shares
+        .iter()
+        .filter(|share| position_of(&named, share).is_none())
+        .map(|share| measure_value(share, shown))
+        .sum();
+    if named.len() == MAX_ENTRIES && unnamed > 0.0 {
+        if let Some(index) = position_of(&named, smallest) {
+            entries[index] = other(entries[index].value + unnamed);
+        }
+    } else if named.len() < counted.len() || unnamed > 0.0 {
+        entries.push(other(unnamed));
+    }
     entries
+}
+
+fn other(value: f64) -> Displayed {
+    Displayed {
+        label: "Other".to_string(),
+        value,
+        colour: OTHER_COLOUR,
+    }
 }
 
 fn percent_of(value: f64, total: f64) -> String {
@@ -154,10 +188,7 @@ fn percent_shown(value: f64, total: f64) -> String {
     }
 }
 
-pub(in crate::bridge) fn slices_from_sweeps(
-    sweeps: &[f64],
-    colours: &[(u8, u8, u8)],
-) -> Vec<SliceView> {
+pub(in crate::bridge) fn slices_from_sweeps(sweeps: &[f64], colours: &[Rgb]) -> Vec<SliceView> {
     let mut slices = Vec::new();
     let mut start = 0.0;
     for (index, sweep) in sweeps.iter().enumerate() {
@@ -178,6 +209,7 @@ pub(in crate::bridge) fn slices_from_sweeps(
     slices
 }
 
+#[derive(Default)]
 pub(super) struct RingOutput {
     pub(super) slices: Vec<SliceView>,
     pub(super) legend: Vec<LegendView>,
@@ -186,26 +218,12 @@ pub(super) struct RingOutput {
     pub(super) visible: bool,
 }
 
-fn blank_ring() -> RingOutput {
-    RingOutput {
-        slices: Vec::new(),
-        legend: Vec::new(),
-        sweeps: Vec::new(),
-        total: String::new(),
-        visible: false,
+pub(super) fn ring(shares: &[Share], shown: Measure, setting: Measure) -> RingOutput {
+    let entries = displayed_entries(shares, shown, setting);
+    if entries.is_empty() {
+        return RingOutput::default();
     }
-}
-
-fn ring_from(
-    entries: &[Displayed],
-    shown: Measure,
-    keep_zero: bool,
-    setting_counted: usize,
-) -> RingOutput {
     let total: f64 = entries.iter().map(|entry| entry.value).sum();
-    if entries.is_empty() || !(keep_zero || total > 0.0) {
-        return blank_ring();
-    }
     let sweeps: Vec<f64> = entries
         .iter()
         .map(|entry| {
@@ -216,108 +234,23 @@ fn ring_from(
             }
         })
         .collect();
-    let colours: Vec<(u8, u8, u8)> = entries.iter().map(|entry| entry.colour).collect();
+    let colours: Vec<Rgb> = entries.iter().map(|entry| entry.colour).collect();
     let legend = entries
         .iter()
         .map(|entry| LegendView {
             label: entry.label.clone(),
-            amount: entry.amount.clone(),
+            amount: amount_text(entry.value, shown),
             percent: percent_shown(entry.value, total),
             colour: entry.colour,
         })
         .collect();
-    let slices = slices_from_sweeps(&sweeps, &colours);
-    let visible = if keep_zero {
-        setting_counted > 0
-    } else {
-        !slices.is_empty()
-    };
     RingOutput {
-        slices,
+        slices: slices_from_sweeps(&sweeps, &colours),
         legend,
         sweeps,
         total: total_text(total, shown),
-        visible,
+        visible: true,
     }
-}
-
-fn displayed(
-    label: &str,
-    value: f64,
-    shown: Measure,
-    colour: (u8, u8, u8),
-    model: bool,
-) -> Displayed {
-    Displayed {
-        label: label.to_string(),
-        value,
-        amount: amount_text(value, shown),
-        colour: entry_colour(colour, label, model),
-    }
-}
-
-pub(super) fn ring(shares: &[Share], model: bool, shown: Measure) -> RingOutput {
-    let ordered = ordered_shares(shares, shown);
-    let entries = displayed_entries(&ordered, shown, model);
-    ring_from(&entries, shown, false, 0)
-}
-
-pub(super) fn flipped_ring(
-    shares: &[Share],
-    model: bool,
-    shown: Measure,
-    setting: Measure,
-) -> RingOutput {
-    let (entries, counted) = flipped_entries(shares, shown, setting, model);
-    ring_from(&entries, shown, true, counted)
-}
-
-fn flipped_entries(
-    shares: &[Share],
-    shown: Measure,
-    setting: Measure,
-    model: bool,
-) -> (Vec<Displayed>, usize) {
-    let counted: Vec<&Share> = ordered_shares(shares, setting)
-        .into_iter()
-        .filter(|share| measure_value(share, setting) > 0.0)
-        .collect();
-    let named_count = if counted.len() <= 4 { counted.len() } else { 3 };
-    let named: Vec<&str> = counted[..named_count]
-        .iter()
-        .map(|share| share.label.as_str())
-        .collect();
-    let mut entries: Vec<Displayed> = counted[..named_count]
-        .iter()
-        .enumerate()
-        .map(|(index, share)| {
-            displayed(
-                &share.label,
-                measure_value(share, shown),
-                shown,
-                MODEL_COLOURS[index],
-                model,
-            )
-        })
-        .collect();
-    let merged: f64 = shares
-        .iter()
-        .filter(|share| !named.contains(&share.label.as_str()))
-        .map(|share| measure_value(share, shown))
-        .sum();
-    if named.len() < counted.len() {
-        entries.push(displayed("Other", merged, shown, OTHER_COLOUR, model));
-    } else if merged > 0.0 {
-        if let Some(last) = entries.get_mut(3) {
-            last.value += merged;
-            last.amount = amount_text(last.value, shown);
-            last.label = "Other".to_string();
-            last.colour = OTHER_COLOUR;
-        } else {
-            entries.push(displayed("Other", merged, shown, OTHER_COLOUR, model));
-        }
-    }
-    (entries, counted.len())
 }
 
 fn other_measure(measure: Measure) -> Measure {
@@ -332,12 +265,12 @@ fn plain_rows(shares: &[Share], setting: Measure) -> usize {
         .iter()
         .filter(|share| measure_value(share, setting) > 0.0)
         .count()
-        .min(MODEL_COLOURS.len())
+        .min(MAX_ENTRIES)
 }
 
 fn flipped_rows(shares: &[Share], setting: Measure) -> usize {
     let counted = plain_rows(shares, setting);
-    if counted == MODEL_COLOURS.len() {
+    if counted == MAX_ENTRIES {
         return counted;
     }
     let shown = other_measure(setting);
