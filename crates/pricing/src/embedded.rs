@@ -2,10 +2,11 @@ use std::collections::BTreeMap;
 
 use super::{PriceFile, PriceTable};
 
-const PRICE_FILES: [(&str, &str); 3] = [
+const PRICE_FILES: [(&str, &str); 4] = [
     ("claude", include_str!("../prices/claude.json")),
     ("openai", include_str!("../prices/openai.json")),
     ("gemini", include_str!("../prices/gemini.json")),
+    ("grok", include_str!("../prices/grok.json")),
 ];
 
 impl PriceTable {
