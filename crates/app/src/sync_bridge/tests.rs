@@ -25,6 +25,7 @@ mod apply;
 mod counting;
 mod icon;
 mod limits;
+mod sharing;
 mod usage;
 
 const ROUNDS: u32 = 500;

@@ -4,12 +4,61 @@ use magic_island_pricing::PriceSettings;
 
 use super::*;
 
+pub(super) enum SettingsFile {
+    Read(Box<Settings>),
+    Broken,
+    Lost,
+}
+
 impl SettingsPanel {
     pub(super) fn price_settings(&self) -> PriceSettings {
         let settings = self.settings.borrow();
         PriceSettings {
             prices: settings.prices.clone(),
             groups: settings.model_groups.clone(),
+        }
+    }
+
+    pub(super) fn refresh_prices_from_file(&self) {
+        let file = self.read_settings_file();
+        let loaded = match &file {
+            SettingsFile::Read(loaded) => loaded,
+            SettingsFile::Broken => {
+                return self.set_status(
+                    "settings.toml has an error, prices are not saved until it is fixed",
+                    false,
+                );
+            }
+            SettingsFile::Lost => return,
+        };
+        let theirs = PriceSettings {
+            prices: loaded.prices.clone(),
+            groups: loaded.model_groups.clone(),
+        };
+        if theirs != self.price_settings() {
+            {
+                let mut settings = self.settings.borrow_mut();
+                settings.prices = theirs.prices.clone();
+                settings.model_groups = theirs.groups.clone();
+            }
+            let _ = self.data_events.send(DataEvent::Prices(theirs));
+        }
+    }
+
+    pub(super) fn read_settings_file(&self) -> SettingsFile {
+        let Some(path) = self.settings_file.as_deref().filter(|path| path.exists()) else {
+            return SettingsFile::Lost;
+        };
+        let loaded = magic_island_store::load_settings(Some(path));
+        if loaded.warning.is_some() {
+            return SettingsFile::Broken;
+        }
+        let forgot_the_machines =
+            loaded.settings.sync.is_empty() && !self.settings.borrow().sync.is_empty();
+        if forgot_the_machines {
+            SettingsFile::Lost
+        } else {
+            SettingsFile::Read(Box::new(loaded.settings))
         }
     }
 

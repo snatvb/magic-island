@@ -180,6 +180,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     sync_bridge.connect_engine(data_events.clone());
+    if let Some(file) = magic_island_store::shared_book_file(&options) {
+        sync_bridge.keep_shared_settings_in(file);
+    }
     sync_bridge.connect_usage(move |machine, parts| {
         let usage_for_machines = usage_for_machines.clone();
         let machine = machine.to_string();
@@ -262,8 +265,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_driver = driver.clone();
     let tick_switches = switches.clone();
     let tick_odometers = odometers.clone();
+    let tick_settings = Rc::clone(&settings_panel);
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
+        tick_settings.keep_shared();
         sync_bridge.tick(tick_driver.side() == Side::Expanded);
         let Ok(guard) = tick_latest.lock() else {
             return;
@@ -397,6 +402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.show()?;
     let ran = slint::run_event_loop_until_quit();
     settings_panel.flush_pending();
+    settings_panel.keep_shared();
     ran?;
     drop(island_tray);
     drop(data_events);

@@ -165,7 +165,7 @@ impl SettingsPanel {
         }
     }
 
-    fn show_rings(&self, window: &AppWindow) {
+    pub(super) fn show_rings(&self, window: &AppWindow) {
         let settings = self.settings.borrow();
         let style = settings.ring_style.unwrap_or_default();
         let state = state(window);

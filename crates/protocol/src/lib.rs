@@ -7,7 +7,7 @@ mod view;
 
 pub use choice_switches::ChoiceSwitches;
 pub use event::{Clock, DataEvent};
-pub use machines::{HubStatus, LinkStatus, ListenerStatus, MachineStatus};
+pub use machines::{HubStatus, LinkStatus, ListenerStatus, MachineCopy, MachineStatus};
 pub use switches::SpeedWindowSwitches;
 pub use urgency::BackfillUrgency;
 pub use view::ViewSettings;

@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use magic_island_settings::MachineIcon;
+use magic_island_pricing::PriceSettings;
+use magic_island_settings::{MachineIcon, SharedNews};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HubStatus {
@@ -36,4 +37,12 @@ pub enum ListenerStatus {
     Failed {
         reason: String,
     },
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MachineCopy {
+    pub name: String,
+    pub prices: Option<PriceSettings>,
+    pub differing_prices: usize,
+    pub shared: SharedNews,
 }

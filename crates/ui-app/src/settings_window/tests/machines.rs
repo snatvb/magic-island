@@ -13,9 +13,10 @@ mod focus;
 mod icons;
 mod limits;
 mod removing;
+mod sharing;
 mod status_line;
 
-const SIZE: (u32, u32) = (720, 900);
+const SIZE: (u32, u32) = (720, 1080);
 const SECOND: Duration = Duration::from_secs(1);
 const FIELD_X: f32 = 500.0;
 const SWITCH_X: f32 = 640.0;
@@ -39,6 +40,7 @@ struct FakeSync {
     status: RefCell<Option<HubStatus>>,
     applied: RefCell<Vec<SyncSettings>>,
     recounts: Cell<usize>,
+    share: sharing::FakeShare,
 }
 
 impl MachinesControl for FakeSync {
@@ -59,6 +61,7 @@ struct Rig {
     window: AppWindow,
     panel: Rc<SettingsPanel>,
     sync: Rc<FakeSync>,
+    events: mpsc::Receiver<DataEvent>,
     path: PathBuf,
     _scratch: Scratch,
 }
@@ -75,7 +78,7 @@ impl Rig {
         let loaded = magic_island_store::load_settings(Some(&path));
         let sync = Rc::new(FakeSync::default());
         *sync.status.borrow_mut() = status;
-        let (events, _received) = mpsc::channel();
+        let (events, received) = mpsc::channel();
         let panel = panel_with_machines(
             started_parts(),
             Rc::new(RefCell::new(loaded.settings)),
@@ -95,6 +98,7 @@ impl Rig {
             window,
             panel,
             sync,
+            events: received,
             path,
             _scratch: scratch,
         }

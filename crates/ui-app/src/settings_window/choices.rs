@@ -142,7 +142,7 @@ impl SettingsPanel {
         }
     }
 
-    fn refresh_choice_rows(&self) {
+    pub(super) fn refresh_choice_rows(&self) {
         let mut settings = self.settings.borrow().clone();
         for row in 0..self.choice_views.row_count() {
             let Some(mut view) = self.choice_views.row_data(row) else {
@@ -157,7 +157,7 @@ impl SettingsPanel {
         }
     }
 
-    fn rename_limits_sources(&self) {
+    pub(super) fn rename_limits_sources(&self) {
         let settings = self.settings.borrow().clone();
         let row = self
             .choice_views
@@ -279,7 +279,7 @@ impl SettingsPanel {
         self.redraw_rings();
     }
 
-    fn wake_data_loop(&self) {
+    pub(super) fn wake_data_loop(&self) {
         let _ = self.data_events.send(DataEvent::ViewChanged);
     }
 
@@ -295,7 +295,7 @@ impl SettingsPanel {
         }
     }
 
-    fn redraw_collapsed(&self) {
+    pub(super) fn redraw_collapsed(&self) {
         self.island.redraw_collapsed();
     }
 }
