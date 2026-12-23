@@ -4,7 +4,7 @@ use std::fs;
 use chrono::TimeDelta;
 
 use crate::sessions::fixture::{META, OTHER_SESSION, SESSION, TempHome, USAGE, at, set_modified};
-use crate::sessions::folder::{META_FILE, MODEL_FILE, STARTED_FILE, USAGE_FILE};
+use crate::sessions::folder::{META_FILE, MODEL_FILE, STARTED_FILE, USAGE_FILE, WAL_FILE};
 
 fn window(since: DateTime<Utc>) -> ReadWindow {
     ReadWindow {
@@ -158,4 +158,25 @@ fn the_watch_passes_the_turn_files_and_the_end_of_a_turn() {
     assert!(!(*filter)(ChangeKind::Other, &folder.join(USAGE_FILE)));
     assert!((*filter)(ChangeKind::Modify, &folder.join(USAGE_FILE)));
     assert!(!(*filter)(ChangeKind::Create, &folder.join(MODEL_FILE)));
+}
+
+#[test]
+fn a_running_turn_is_read_again_without_a_file_event() {
+    let home = TempHome::new("grok-agent-quiet");
+    home.session(SESSION);
+    home.write_active(&active_list(SESSION));
+    set_modified(&home.session_file(SESSION, STARTED_FILE, ""), at(0));
+    let wal = home.session_file(SESSION, WAL_FILE, "");
+    set_modified(&wal, at(0));
+    let mut agent = GrokAgent::new(home.path.clone());
+    agent.read_window(from_the_start()).unwrap();
+    assert_eq!(running(&agent, at(12)), None);
+
+    set_modified(&wal, at(11));
+    agent.read_changes(Vec::new(), from_the_start());
+    assert_eq!(running(&agent, at(12)), Some(at(0)));
+
+    home.write_active("[]");
+    agent.read_changes(Vec::new(), from_the_start());
+    assert_eq!(running(&agent, at(12)), None);
 }

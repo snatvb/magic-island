@@ -96,6 +96,14 @@ impl GrokAgent {
         folders.len()
     }
 
+    fn with_started_run(&self, root: &Path) -> Vec<String> {
+        self.sessions
+            .keys()
+            .filter(|id| root.join(id).join(STARTED_FILE).exists())
+            .cloned()
+            .collect()
+    }
+
     fn reload(&mut self, id: &str, active: Option<&[String]>) {
         let folder = sessions_dir(&self.home).join(id);
         let outcome = read_session(&folder, active);
@@ -153,10 +161,11 @@ impl Agent for GrokAgent {
 
     fn read_changes(&mut self, paths: Vec<PathBuf>, _window: ReadWindow) -> usize {
         let root = sessions_dir(&self.home);
-        let changed: BTreeSet<String> = paths
+        let mut changed: BTreeSet<String> = paths
             .iter()
             .filter_map(|path| folder_id(&root, path))
             .collect();
+        changed.extend(self.with_started_run(&root));
         self.reload_all(changed)
     }
 
