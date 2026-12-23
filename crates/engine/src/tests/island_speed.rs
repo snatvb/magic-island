@@ -1,4 +1,5 @@
 use super::*;
+use crate::speed_tick::speed_rebuild_interval;
 use magic_island_settings::Choice;
 use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow};
 use std::sync::atomic::Ordering;
@@ -58,6 +59,45 @@ fn a_running_session_takes_the_island_speed_out_within_five_seconds_of_its_minut
     );
     assert_eq!(faded.live_tokens_per_second, None);
     expect_quiet_for(&time, &snapshots, Duration::from_secs(6));
+    drop(events);
+    handle.join().expect("the loop thread ends");
+}
+
+#[test]
+fn a_row_speed_goes_out_after_its_window_although_the_island_speed_went_out_earlier() {
+    let root = TempRoot::new("loop-row-speed-fade");
+    let content = format!(
+        "{}\n{}",
+        prompt("2026-12-04T12:00:00.000Z"),
+        assistant(
+            "2026-12-04T12:00:20.000Z",
+            "msg_live",
+            "claude-opus-5-5",
+            "tool_use",
+            10,
+            1_200,
+        )
+    );
+    root.write("p/live.jsonl", &content, None);
+    let (seconds, clock) = movable_clock(utc("2026-12-04T12:00:40Z"));
+    let speed = SpeedWindowSwitches::new(SpeedWindow::S5, SpeedWindow::M1);
+    speed.set_shown(true);
+    let mut source = root.source(clock).with_speed_switches(speed);
+    source.cold_scan().expect("the cold scan");
+    let (events, snapshots, handle, time) = spawn_loop(source, loop_timings(20, 10_000));
+
+    let first = next_snapshot(&snapshots, Duration::from_secs(2));
+    assert_eq!(first.live_tokens_per_second, None);
+    assert_eq!(first.rows[0].tokens_per_second, Some(60.0));
+
+    seconds.store(utc("2026-12-04T12:01:21Z").timestamp(), Ordering::SeqCst);
+    let faded = snapshot_at_the_wake(
+        &time,
+        &snapshots,
+        Duration::from_secs(5),
+        "while a row shows a speed the loop must wake at least every five seconds",
+    );
+    assert_eq!(faded.rows[0].tokens_per_second, None);
     drop(events);
     handle.join().expect("the loop thread ends");
 }

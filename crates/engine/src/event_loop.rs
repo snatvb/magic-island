@@ -12,9 +12,9 @@ use magic_island_island::IslandSnapshot;
 use magic_island_island::compare::CompareReport;
 use magic_island_island::usage::UsageReport;
 use magic_island_pricing::PriceSettings;
-use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, SpeedWindow};
 
 use super::*;
+use crate::speed_tick::shown_speed_interval;
 
 pub(super) fn log_agent_warning(agent: &mut dyn Agent) {
     if let Some(warning) = agent.take_warning() {
@@ -23,13 +23,6 @@ pub(super) fn log_agent_warning(agent: &mut dyn Agent) {
 }
 
 pub(crate) const BACKFILL_POLL: Duration = Duration::from_millis(100);
-const SPEED_REBUILD: Duration = Duration::from_secs(5);
-
-pub(super) fn speed_rebuild_interval(island_window: SpeedWindow) -> Duration {
-    SPEED_REBUILD.min(Duration::from_secs_f64(
-        island_window.seconds() as f64 / 2.0,
-    ))
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopTimings {
@@ -339,24 +332,13 @@ pub fn run_loop<Tz, M, S, U, C>(
         } else {
             timings.idle_rebuild
         };
-        let mode = source.speed.choices().get(&ISLAND_SPEED_MODE);
-        let speed_shown = source.speed.shown()
-            && match mode {
-                IslandSpeedMode::Throughput => last.live_tokens_per_second.is_some(),
-                IslandSpeedMode::Combined => last.combined.is_some(),
-            };
+        let speed_tick = shown_speed_interval(&source.speed, &last);
         let timeout = if source.backfill_running {
             base.min(BACKFILL_POLL)
         } else {
             base
         };
-        let timeout = if speed_shown {
-            timeout.min(speed_rebuild_interval(
-                source.speed.choices().get(&ISLAND_SPEED_WINDOW),
-            ))
-        } else {
-            timeout
-        };
+        let timeout = speed_tick.map_or(timeout, |tick| timeout.min(tick));
         let first = match time.recv(&events, timeout) {
             Ok(event) => event,
             Err(RecvTimeoutError::Disconnected) => return,
@@ -382,7 +364,7 @@ pub fn run_loop<Tz, M, S, U, C>(
                 };
                 let landing = land_backfill(&mut source, &backfill_rx, time.now());
                 let died = !landing.received && source.note_backfill_stopped(time.now());
-                if read || landing.received || died || speed_shown {
+                if read || landing.received || died || speed_tick.is_some() {
                     let snapshot = source.snapshot();
                     if snapshot != last {
                         on_snapshot(snapshot.clone());

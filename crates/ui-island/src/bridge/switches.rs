@@ -1,17 +1,13 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use chrono::{DateTime, Utc};
 use magic_island_island::IslandSnapshot;
+use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::{
     HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, OUTER_RING,
-    ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
+    SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
 };
-use slint::SharedString;
-
-use crate::RowView;
-use magic_island_protocol::SpeedWindowSwitches;
 
 use super::{
     CollapsedView, ExpandedView, RowOptions, collapsed_view, expanded_view_hiding, flipped_rings,
@@ -24,18 +20,10 @@ pub struct SpeedContext {
     pub island_window: SpeedWindow,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RowSpeedContext {
-    pub shown: bool,
-    pub row_window: SpeedWindow,
-}
-
 #[derive(Default)]
 pub struct SpeedHold {
     island_context: Option<SpeedContext>,
     island: Option<String>,
-    row_context: Option<RowSpeedContext>,
-    rows: HashMap<(SharedString, SharedString), SharedString>,
 }
 
 impl SpeedHold {
@@ -43,13 +31,6 @@ impl SpeedHold {
         if self.island_context != Some(context) {
             self.island_context = Some(context);
             self.island = None;
-        }
-    }
-
-    fn keep_row_context(&mut self, context: RowSpeedContext) {
-        if self.row_context != Some(context) {
-            self.row_context = Some(context);
-            self.rows.clear();
         }
     }
 
@@ -65,33 +46,6 @@ impl SpeedHold {
             self.island = Some(view.speed.clone());
             view.speed.clone()
         }
-    }
-
-    pub fn row_speeds(&mut self, rows: &[RowView], context: RowSpeedContext) -> Vec<SharedString> {
-        self.keep_row_context(context);
-        if !context.shown {
-            return vec![SharedString::default(); rows.len()];
-        }
-        let keys: Vec<(SharedString, SharedString)> = rows
-            .iter()
-            .map(|row| (row.provider.clone(), row.id.clone()))
-            .collect();
-        self.rows.retain(|key, _| keys.contains(key));
-        rows.iter()
-            .zip(&keys)
-            .map(|(row, key)| {
-                if !row.running {
-                    self.rows.remove(key);
-                    return row.speed.clone();
-                }
-                if row.speed.is_empty() {
-                    self.rows.get(key).cloned().unwrap_or_default()
-                } else {
-                    self.rows.insert(key.clone(), row.speed.clone());
-                    row.speed.clone()
-                }
-            })
-            .collect()
     }
 }
 
@@ -121,13 +75,6 @@ impl DisplaySwitches {
             shown: self.speed.shown(),
             mode: choices.get(&ISLAND_SPEED_MODE),
             island_window: choices.get(&ISLAND_SPEED_WINDOW),
-        }
-    }
-
-    fn row_speed_context(&self) -> RowSpeedContext {
-        RowSpeedContext {
-            shown: self.speed.shown(),
-            row_window: self.speed.choices().get(&ROW_SPEED_WINDOW),
         }
     }
 
@@ -186,15 +133,7 @@ impl DisplaySwitches {
             hovered_row: hovered_row.as_deref(),
         };
         let hidden = self.hidden_limits.borrow();
-        let mut view = expanded_view_hiding(snapshot, now, shown, rings, period, rows, &hidden);
-        let speeds = self
-            .hold
-            .borrow_mut()
-            .row_speeds(&view.rows, self.row_speed_context());
-        for (row, speed) in view.rows.iter_mut().zip(speeds) {
-            row.speed = speed;
-        }
-        view
+        expanded_view_hiding(snapshot, now, shown, rings, period, rows, &hidden)
     }
 
     pub fn views(
