@@ -24,15 +24,19 @@ fn only_tailnet_addresses_are_dialled() {
 #[test]
 fn only_listed_tailnet_machines_are_accepted() {
     for (from, accept, accepted) in [
-        ("100.64.0.1", vec!["100.64.0.2", "100.64.0.1"], true),
-        ("100.64.0.3", vec!["100.64.0.2", "100.64.0.1"], false),
-        ("192.168.0.5", vec!["192.168.0.5"], false),
-        ("127.0.0.1", vec!["127.0.0.1"], false),
+        (
+            "100.64.0.1",
+            vec!["100.64.0.2", "100.64.0.1"],
+            Some("100.64.0.1"),
+        ),
+        ("100.64.0.3", vec!["100.64.0.2", "100.64.0.1"], None),
+        ("192.168.0.5", vec!["192.168.0.5"], None),
+        ("127.0.0.1", vec!["127.0.0.1"], None),
     ] {
         let accept: Vec<String> = accept.into_iter().map(str::to_string).collect();
         assert_eq!(
-            Tailnet.accepts(from.parse().unwrap(), &accept),
-            accepted,
+            Tailnet.accepted_host(from.parse().unwrap(), &accept),
+            accepted.map(str::to_string),
             "{from}"
         );
     }

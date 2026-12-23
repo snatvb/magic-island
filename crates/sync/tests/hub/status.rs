@@ -1,0 +1,155 @@
+use std::io::{Read, Write};
+use std::net::{Ipv6Addr, TcpListener};
+use std::sync::atomic::Ordering::SeqCst;
+use std::time::{Duration, Instant};
+
+use magic_island_domain::period::Period;
+use magic_island_sync::{LinkStatus, ListenerStatus};
+
+use super::support::*;
+
+const NO_ADDRESS: &str = "no tailnet address with this name";
+const ADDRESS_NO_OTHER_TEST_LOGS: (Ipv6Addr, u16) = (Ipv6Addr::LOCALHOST, 0);
+const VISIBLE_PAUSE: Duration = Duration::from_millis(500);
+
+fn connected(name: &str) -> LinkStatus {
+    LinkStatus::Connected {
+        name: name.to_string(),
+        last_change: None,
+    }
+}
+
+#[test]
+fn a_machine_that_dials_us_is_connected_and_not_dialled_until_it_leaves() {
+    let mut setup = Setup::new("mac").listens();
+    setup.unknown_hosts = vec!["pc"];
+    setup.accept = "PC";
+    let island = setup.start();
+    island.wait_for_link("pc", &failed(NO_ADDRESS));
+
+    let mut peer = Peer::greet(island.connection(), "Office");
+    peer.send_view(Period::Today);
+    island.events.wait_for(&view("Office", Period::Today));
+    assert_eq!(island.link_of("pc"), connected("Office"));
+    assert_eq!(island.hub.status().machines.len(), 1);
+    assert_stays(|| island.lookups());
+
+    let before = island.lookups();
+    drop(peer);
+    eventually("a dial after the link", || island.lookups() > before);
+}
+
+#[test]
+fn the_last_change_is_the_moment_of_the_last_state() {
+    let (pc, address) = peer_host();
+    let island = Setup::new("mac").dials("pc-host", address).start();
+    let mut peer = Peer::greet(dialled(&pc), "pc");
+    island.wait_for_link("pc-host", &connected("pc"));
+
+    let mut previous = Instant::now();
+    for today_usd in [1, 2] {
+        let line = state(today_usd).to_line().unwrap();
+        peer.stream.write_all(line.as_bytes()).unwrap();
+        let arrived = Event::State("pc".into(), f64::from(today_usd));
+        island.events.wait_for(&arrived);
+        let LinkStatus::Connected {
+            last_change: Some(last_change),
+            ..
+        } = island.link_of("pc-host")
+        else {
+            panic!("no last change: {:?}", island.hub.status());
+        };
+        assert!(previous < last_change && last_change <= Instant::now());
+        previous = last_change;
+    }
+
+    peer.send_view(Period::Today);
+    island.events.wait_for(&view("pc", Period::Today));
+    let unchanged = LinkStatus::Connected {
+        name: "pc".to_string(),
+        last_change: Some(previous),
+    };
+    assert_eq!(island.link_of("pc-host"), unchanged);
+}
+
+#[test]
+fn a_machine_whose_link_ended_waits_until_the_next_dial_fails() {
+    let (pc, address) = peer_host();
+    let mut setup = Setup::new("mac").dials("pc-host", address);
+    setup.timings.retry = [VISIBLE_PAUSE; 5];
+    let island = setup.start();
+    let peer = Peer::greet(dialled(&pc), "pc");
+    island.wait_for_link("pc-host", &connected("pc"));
+
+    island.network.hosts_are_lost.store(true, SeqCst);
+    drop(peer);
+    island.wait_for_link("pc-host", &LinkStatus::Waiting);
+    island.wait_for_link("pc-host", &failed(NO_ADDRESS));
+}
+
+#[test]
+fn a_dial_that_fails_during_a_link_is_forgotten_when_the_link_ends() {
+    let mut setup = Setup::new("mac").listens();
+    setup.unknown_hosts = vec!["pc"];
+    setup.accept = "pc";
+    setup.timings.retry = [LONG; 5];
+    setup.network.lookup_is_slow.store(true, SeqCst);
+    let island = setup.start();
+    eventually("a lookup", || island.lookups() == 1);
+    let peer = Peer::greet(island.connection(), "pc");
+    island.wait_for_link("pc", &connected("pc"));
+
+    island.network.lookup_is_slow.store(false, SeqCst);
+    assert_stays(|| island.link_of("pc"));
+    drop(peer);
+
+    island.wait_for_link("pc", &LinkStatus::Waiting);
+}
+
+#[test]
+fn a_machine_that_does_not_fit_fails_on_both_sides_until_it_links() {
+    for (version, name, reason) in [
+        (1, "Mac", "both machines have the same name"),
+        (77, "pc", "other protocol version: 77"),
+    ] {
+        let (host, address) = peer_host();
+        let port = TcpListener::bind(ADDRESS_NO_OTHER_TEST_LOGS).unwrap();
+        let mut setup = Setup::new("mac")
+            .dials("host", address)
+            .listens_on(port.local_addr().unwrap());
+        drop(port);
+        setup.accept = "guest";
+        setup.timings.refused = LONG;
+        let island = setup.start();
+        island.wait_until_it_listens();
+        for mut stream in [dialled(&host), island.connection()] {
+            let hello = format!("{{\"hello\":{{\"version\":{version},\"name\":\"{name}\"}}}}\n");
+            stream.write_all(hello.as_bytes()).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        }
+        island.wait_for_link("host", &failed(reason));
+        island.wait_for_link("guest", &failed(reason));
+
+        let guest = Peer::greet(island.connection(), "renamed");
+        island.wait_for_link("guest", &connected("renamed"));
+        drop(guest);
+        island.wait_for_link("guest", &LinkStatus::Waiting);
+        assert_eq!(island.link_of("host"), failed(reason));
+    }
+}
+
+#[test]
+fn the_listener_fails_while_the_port_is_taken_and_listens_soon_after() {
+    let occupant = local_listener();
+    let mut setup = Setup::new("mac").listens_on(occupant.local_addr().unwrap());
+    setup.timings.refused = LONG;
+    let island = setup.start();
+    eventually("a failure", || {
+        matches!(
+            island.hub.status().listener,
+            ListenerStatus::Failed { reason } if reason.starts_with("address in use")
+        )
+    });
+    drop(occupant);
+    island.wait_until_it_listens();
+}

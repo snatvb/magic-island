@@ -19,7 +19,9 @@ use magic_island_sync::{
     PeerEvents, merged,
 };
 
-use super::{HubEvents, Show, SyncBridge, hub_settings};
+use super::{HubEvents, Latest, Screen, Show, SyncBridge, hub_settings};
+
+mod apply;
 
 const ROUNDS: u32 = 500;
 const SLOW_SHOW_YIELDS: usize = 5_000;
@@ -48,33 +50,45 @@ struct Desk {
 
 impl Desk {
     fn new() -> Desk {
+        let desk = Desk::switched_off(Arc::new(OnlyMac(None)));
+        desk.bridge.apply(&named(Some("pc")));
+        assert_eq!(desk.newly_sent(), [DataEvent::PeersWanted(true)]);
+        desk
+    }
+
+    fn switched_off(network: Arc<OnlyMac>) -> Desk {
         let (screen, shown) = mpsc::channel();
         let next_show_is_slow = Arc::<AtomicBool>::default();
         let slow = Arc::clone(&next_show_is_slow);
+        let latest = Latest::default();
+        let shown_last = Arc::clone(&latest);
         let show: Show = Arc::new(move |snapshot| {
             if slow.swap(false, Ordering::Relaxed) {
                 for _ in 0..SLOW_SHOW_YIELDS {
                     thread::yield_now();
                 }
             }
-            screen.send(snapshot).unwrap();
+            *shown_last.lock().unwrap() = Some(snapshot.clone());
+            let _ = screen.send(snapshot);
         });
         let millis = Arc::<AtomicU64>::default();
         let local_time = Arc::new(Mutex::new(local(22, 12, 0)));
         let (start, passed, now) = (Instant::now(), millis.clone(), local_time.clone());
-        let bridge = SyncBridge::with_stopwatch(
-            &named(Some("pc")),
-            Box::new(move || *now.lock().unwrap()),
-            Box::new(move || start + Duration::from_millis(passed.load(Ordering::Relaxed))),
+        let screen = Screen {
+            viewer: None,
+            latest,
+            panel_open: false,
+            clock: Box::new(move || *now.lock().unwrap()),
+            stopwatch: Box::new(move || {
+                start + Duration::from_millis(passed.load(Ordering::Relaxed))
+            }),
             show,
-        )
-        .unwrap();
+        };
+        let bridge = SyncBridge::on_network(screen, network, TIMINGS);
         let (sender, data_events) = mpsc::channel();
+        bridge.connect_engine(sender);
         Desk {
-            hub_events: HubEvents {
-                bridge: Arc::clone(&bridge),
-                data_events: sender,
-            },
+            hub_events: HubEvents(Arc::clone(&bridge)),
             bridge,
             shown,
             next_show_is_slow,
@@ -107,7 +121,7 @@ impl Desk {
     }
 }
 
-struct OnlyMac(SocketAddr);
+struct OnlyMac(Option<SocketAddr>);
 
 impl Network for OnlyMac {
     fn listen_on(&self, _port: u16) -> Option<SocketAddr> {
@@ -115,12 +129,12 @@ impl Network for OnlyMac {
     }
 
     fn addresses_of(&self, host: &str, _port: u16) -> Vec<SocketAddr> {
-        assert_eq!(host, "mac");
-        vec![self.0]
+        let mac = self.0.filter(|_| host == "mac");
+        mac.into_iter().collect()
     }
 
-    fn accepts(&self, _from: IpAddr, _accept: &[String]) -> bool {
-        false
+    fn accepted_host(&self, _from: IpAddr, _accept: &[String]) -> Option<String> {
+        None
     }
 }
 
@@ -206,7 +220,7 @@ fn both(own: &IslandSnapshot, peer: &IslandSnapshot) -> IslandSnapshot {
 }
 
 #[test]
-fn a_bridge_needs_a_machine_in_a_list_and_a_machine_name() {
+fn sync_needs_a_machine_in_a_list_and_a_machine_name() {
     let only_accepts = SyncSettings {
         connect: Vec::new(),
         accept: vec!["mac".to_string()],
@@ -224,9 +238,10 @@ fn a_bridge_needs_a_machine_in_a_list_and_a_machine_name() {
         (named(Some("pc")), true),
         (only_accepts, true),
     ] {
-        let bridge =
-            SyncBridge::from_settings(&sync, Box::new(|| DateTime::UNIX_EPOCH), Arc::new(|_| {}));
-        assert_eq!(bridge.is_some(), created, "{sync:?}");
+        let desk = Desk::switched_off(Arc::new(OnlyMac(None)));
+        desk.bridge.apply(&sync);
+        assert_eq!(desk.bridge.status().is_some(), created, "{sync:?}");
+        assert_eq!(desk.newly_sent().len(), usize::from(created), "{sync:?}");
     }
 }
 
@@ -365,7 +380,7 @@ fn the_last_shown_snapshot_holds_the_newest_numbers_of_both_threads() {
 fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
     for (port, expected_port) in [(Some(5_000), 5_000), (None, 47_615)] {
         let sync = SyncSettings {
-            name: None,
+            name: Some("pc".to_string()),
             port,
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],
@@ -376,13 +391,16 @@ fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],
         };
-        assert_eq!(hub_settings("pc", &sync), expected);
+        assert_eq!(hub_settings(&sync), Some(expected));
     }
 }
 
 #[test]
 fn the_own_view_and_a_state_reach_a_connected_machine() {
-    let desk = Desk::new();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let desk = Desk::switched_off(Arc::new(OnlyMac(Some(address))));
+    desk.bridge.apply(&named(Some("pc")));
     let mut output = desk.bridge.peer_output();
     let view = ViewSettings {
         period: Period::Days30,
@@ -390,10 +408,6 @@ fn the_own_view_and_a_state_reach_a_connected_machine() {
     };
     output.own_view(view.clone());
 
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let network = OnlyMac(listener.local_addr().unwrap());
-    let hub = &desk.bridge.hub;
-    hub.start_on(Arc::new(desk.hub_events), Arc::new(network), TIMINGS);
     let mut mac = Mac::dialled(listener);
     assert_eq!(mac.read(), hello("pc"));
     assert_eq!(mac.read(), Message::View(Box::new(view)));

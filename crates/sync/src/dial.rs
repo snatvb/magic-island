@@ -1,58 +1,56 @@
 use std::fmt;
 use std::net::{IpAddr, TcpStream};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use magic_island_log::log_line;
 
-use crate::hub::{Station, Trouble};
+use crate::hub::Trouble;
 use crate::registry::OpenedBy;
+use crate::station::Station;
 use crate::{HubTimings, Link, LinkEnd};
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) fn keep_connected(station: &Station, host: &str) {
+    let registry = &station.registry;
     let mut pauses = Pauses::new(station.timings);
     let mut trouble = Trouble::default();
-    let mut greeted_last = None;
     loop {
-        let pause = match stay_linked(station, host, &mut greeted_last) {
+        let pause = match stay_linked(station, host) {
             Ok(lived) => {
                 trouble.over();
                 pauses.after_link(lived)
             }
             Err(failure) => {
+                if registry.is_stopped() {
+                    return;
+                }
                 let reason = failure.to_string();
                 if trouble.is_news(&reason) {
                     log_line!("sync: cannot connect to {host}: {reason}");
                 }
+                registry.failed(host, reason);
                 pauses.after_failure(&failure)
             }
         };
-        thread::sleep(pause);
+        if !registry.keeps_running_for(pause) {
+            return;
+        }
     }
 }
 
-fn stay_linked(
-    station: &Station,
-    host: &str,
-    greeted_last: &mut Option<String>,
-) -> Result<Duration, Failure> {
+fn stay_linked(station: &Station, host: &str) -> Result<Duration, Failure> {
     let registry = &station.registry;
-    let mut turn = None;
-    if let Some(peer) = greeted_last {
-        turn = registry.dial_turn(peer);
-        if turn.is_none() {
-            let linked = Instant::now();
-            registry.wait_until_gone(peer);
-            return Ok(linked.elapsed());
-        }
-    }
+    let Some(turn) = registry.dial_turn(host) else {
+        let linked = Instant::now();
+        registry.wait_until_gone(host);
+        return Ok(linked.elapsed());
+    };
     let (link, address) = dial(station, host)?;
     let linked = Instant::now();
-    let peer = greeted_last.insert(link.peer().to_string());
-    let member = registry.join(peer, address, OpenedBy::Us);
+    registry.greeted(host, link.peer());
+    let member = registry.join(link.peer(), address, OpenedBy::Us);
     drop(turn);
     match member {
         Some(member) => station.talk(link, &member),
@@ -64,6 +62,9 @@ fn stay_linked(
 fn dial(station: &Station, host: &str) -> Result<(Link, IpAddr), Failure> {
     let mut failure = Failure::NoAddress;
     for address in station.network.addresses_of(host, station.settings.port) {
+        if station.registry.is_stopped() {
+            return Err(Failure::Link(LinkEnd::Stopped));
+        }
         match TcpStream::connect_timeout(&address, station.timings.connect) {
             Ok(stream) => {
                 let link = station.greet(stream).map_err(Failure::Link)?;
@@ -90,13 +91,13 @@ impl fmt::Display for Failure {
     }
 }
 
-struct Pauses {
+pub(crate) struct Pauses {
     timings: HubTimings,
     failures: usize,
 }
 
 impl Pauses {
-    fn new(timings: HubTimings) -> Pauses {
+    pub fn new(timings: HubTimings) -> Pauses {
         Pauses {
             timings,
             failures: 0,
@@ -117,7 +118,7 @@ impl Pauses {
         }
     }
 
-    fn next_in_row(&mut self) -> Duration {
+    pub fn next_in_row(&mut self) -> Duration {
         let row = self.timings.retry;
         let pause = row[self.failures.min(row.len() - 1)];
         self.failures += 1;

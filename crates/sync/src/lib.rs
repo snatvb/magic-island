@@ -10,6 +10,8 @@ mod network;
 mod outbox;
 mod registry;
 mod state;
+mod station;
+mod status;
 mod tailnet;
 mod view;
 mod viewer;
@@ -23,5 +25,6 @@ pub use message::{
 pub use network::Tailnet;
 pub use outbox::Outbox;
 pub use state::MachineState;
+pub use status::{HubStatus, LinkStatus, ListenerStatus, MachineStatus};
 pub use tailnet::{accepted_host, host_addresses, tailnet_address};
 pub use viewer::{Moment, Viewer};

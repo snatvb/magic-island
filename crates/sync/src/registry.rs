@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::net::IpAddr;
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use magic_island_protocol::ViewSettings;
 
-use crate::Outbox;
+use crate::status::{Host, Hosts};
+use crate::{HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
 
 #[cfg(test)]
 mod tests;
@@ -21,14 +23,48 @@ pub(crate) struct Registry {
     callback_ended: Condvar,
     machine_gone: Condvar,
     dial_ended: Condvar,
+    hub_stopped: Condvar,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    New,
+    Running,
+    Stopped,
 }
 
 #[derive(Default)]
 struct Links {
+    phase: Phase,
     own_view: Option<ViewSettings>,
     live: HashMap<String, LiveLink>,
     dialled: HashSet<String>,
     shared_names: HashSet<String>,
+    hosts: Hosts,
+    greetings: Vec<Arc<TcpStream>>,
+    listener: ListenerStatus,
+    listening_on: Option<SocketAddr>,
+}
+
+impl Links {
+    fn is_stopped(&self) -> bool {
+        self.phase == Phase::Stopped
+    }
+
+    fn link_to(&self, host: &str) -> Option<&LiveLink> {
+        self.live.get(self.hosts.peer_key(host)?)
+    }
+
+    fn status_of(&self, host: &Host) -> LinkStatus {
+        match self.link_to(&host.name) {
+            Some(link) => LinkStatus::Connected {
+                name: link.name.clone(),
+                last_change: link.last_change,
+            },
+            None => host.status_without_link(),
+        }
+    }
 }
 
 struct LiveLink {
@@ -37,6 +73,7 @@ struct LiveLink {
     address: IpAddr,
     outbox: Arc<Outbox>,
     in_callback: bool,
+    last_change: Option<Instant>,
 }
 
 pub(crate) struct Member {
@@ -62,13 +99,29 @@ impl Member {
 
 pub(crate) struct DialTurn<'a> {
     registry: &'a Registry,
-    key: String,
+    peer_key: Option<String>,
 }
 
 impl Drop for DialTurn<'_> {
     fn drop(&mut self) {
-        self.registry.links().dialled.remove(&self.key);
-        self.registry.dial_ended.notify_all();
+        if let Some(key) = &self.peer_key {
+            self.registry.links().dialled.remove(key);
+            self.registry.dial_ended.notify_all();
+        }
+    }
+}
+
+pub(crate) struct Greeting<'a> {
+    registry: &'a Registry,
+    stream: Arc<TcpStream>,
+}
+
+impl Drop for Greeting<'_> {
+    fn drop(&mut self) {
+        let mut links = self.registry.links();
+        links
+            .greetings
+            .retain(|stream| !Arc::ptr_eq(stream, &self.stream));
     }
 }
 
@@ -80,6 +133,139 @@ impl Registry {
             callback_ended: Condvar::new(),
             machine_gone: Condvar::new(),
             dial_ended: Condvar::new(),
+            hub_stopped: Condvar::new(),
+        }
+    }
+
+    pub fn for_machines(settings: &HubSettings) -> Registry {
+        let listener = if settings.accept.is_empty() {
+            ListenerStatus::Off
+        } else {
+            ListenerStatus::Waiting
+        };
+        Registry {
+            links: Mutex::new(Links {
+                hosts: Hosts::listed(&settings.connect, &settings.accept),
+                listener,
+                ..Links::default()
+            }),
+            ..Registry::new(&settings.name)
+        }
+    }
+
+    pub fn start(&self) -> bool {
+        let mut links = self.links();
+        let is_new = links.phase == Phase::New;
+        if is_new {
+            links.phase = Phase::Running;
+        }
+        is_new
+    }
+
+    pub fn stop(&self) -> Option<SocketAddr> {
+        let mut links = self.links();
+        if links.phase != Phase::Running {
+            return None;
+        }
+        links.phase = Phase::Stopped;
+        links.listener = ListenerStatus::Off;
+        for link in links.live.values() {
+            link.outbox.close();
+        }
+        for stream in &links.greetings {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        for event in [
+            &self.callback_ended,
+            &self.machine_gone,
+            &self.dial_ended,
+            &self.hub_stopped,
+        ] {
+            event.notify_all();
+        }
+        links.listening_on.take()
+    }
+
+    pub fn wait_for_callbacks(&self) {
+        let mut links = self
+            .callback_ended
+            .wait_while(self.links(), |links| {
+                links.is_stopped() && links.live.values().any(|link| link.in_callback)
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        if links.is_stopped() {
+            links.live.clear();
+        }
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.links().is_stopped()
+    }
+
+    pub fn keeps_running_for(&self, pause: Duration) -> bool {
+        let (links, _) = self
+            .hub_stopped
+            .wait_timeout_while(self.links(), pause, |links| !links.is_stopped())
+            .unwrap_or_else(PoisonError::into_inner);
+        !links.is_stopped()
+    }
+
+    pub fn status(&self) -> HubStatus {
+        let links = self.links();
+        let machines = links.hosts.iter().map(|host| MachineStatus {
+            host: host.name.clone(),
+            link: links.status_of(host),
+        });
+        HubStatus {
+            machines: machines.collect(),
+            listener: links.listener.clone(),
+        }
+    }
+
+    pub fn listening(&self, address: SocketAddr) -> bool {
+        let mut links = self.links();
+        if links.is_stopped() {
+            return false;
+        }
+        links.listener = ListenerStatus::Listening;
+        links.listening_on = Some(address);
+        true
+    }
+
+    pub fn cannot_listen(&self, reason: String) {
+        let mut links = self.links();
+        if !links.is_stopped() {
+            links.listener = ListenerStatus::Failed { reason };
+        }
+    }
+
+    pub fn greeting(&self, stream: TcpStream) -> Option<Greeting<'_>> {
+        let mut links = self.links();
+        if links.is_stopped() {
+            return None;
+        }
+        let stream = Arc::new(stream);
+        links.greetings.push(Arc::clone(&stream));
+        Some(Greeting {
+            registry: self,
+            stream,
+        })
+    }
+
+    pub fn greeted(&self, host: &str, peer: &str) {
+        self.links().hosts.greeted(host, key_of(peer));
+    }
+
+    pub fn failed(&self, host: &str, reason: String) {
+        let mut links = self.links();
+        if links.link_to(host).is_none() {
+            links.hosts.failed(host, reason);
+        }
+    }
+
+    pub fn state_arrived(&self, member: &Member) {
+        if let Some(link) = self.links().live.get_mut(&member.key) {
+            link.last_change = Some(Instant::now());
         }
     }
 
@@ -102,6 +288,10 @@ impl Registry {
         let mut links = self.wait_while(&self.callback_ended, |links| {
             links.live.get(&key).is_some_and(|link| link.in_callback)
         });
+        if links.is_stopped() {
+            return None;
+        }
+        let last_change = links.live.get(&key).and_then(|old| old.last_change);
         let name = match links.live.get(&key) {
             Some(old) if !self.is_replaced(&key, old.opened_by, opened_by) => return None,
             Some(old) => {
@@ -127,8 +317,10 @@ impl Registry {
                 address,
                 outbox: Arc::clone(&outbox),
                 in_callback: false,
+                last_change,
             },
         );
+        links.hosts.linked(&key);
         Some(Member {
             key,
             name,
@@ -158,22 +350,24 @@ impl Registry {
         self.machine_gone.notify_all();
     }
 
-    pub fn dial_turn(&self, peer: &str) -> Option<DialTurn<'_>> {
-        let key = key_of(peer);
-        let mut links = self.wait_while(&self.dial_ended, |links| links.dialled.contains(&key));
-        if links.live.contains_key(&key) {
+    pub fn dial_turn(&self, host: &str) -> Option<DialTurn<'_>> {
+        let mut links = self.wait_while(&self.dial_ended, |links| {
+            let peer_key = links.hosts.peer_key(host);
+            peer_key.is_some_and(|key| links.dialled.contains(key))
+        });
+        if links.is_stopped() || links.link_to(host).is_some() {
             return None;
         }
-        links.dialled.insert(key.clone());
+        let peer_key = links.hosts.peer_key(host).map(str::to_string);
+        links.dialled.extend(peer_key.clone());
         Some(DialTurn {
             registry: self,
-            key,
+            peer_key,
         })
     }
 
-    pub fn wait_until_gone(&self, peer: &str) {
-        let key = key_of(peer);
-        drop(self.wait_while(&self.machine_gone, |links| links.live.contains_key(&key)));
+    pub fn wait_until_gone(&self, host: &str) {
+        drop(self.wait_while(&self.machine_gone, |links| links.link_to(host).is_some()));
     }
 
     fn is_replaced(&self, peer_key: &str, old: OpenedBy, new: OpenedBy) -> bool {
@@ -187,6 +381,9 @@ impl Registry {
 
     fn enter_callback(&self, member: &Member) -> bool {
         let mut links = self.links();
+        if links.is_stopped() {
+            return false;
+        }
         let current = links
             .live
             .get_mut(&member.key)
@@ -206,7 +403,9 @@ impl Registry {
         condition: impl Fn(&Links) -> bool,
     ) -> MutexGuard<'_, Links> {
         event
-            .wait_while(self.links(), |links| condition(links))
+            .wait_while(self.links(), |links| {
+                !links.is_stopped() && condition(links)
+            })
             .unwrap_or_else(PoisonError::into_inner)
     }
 

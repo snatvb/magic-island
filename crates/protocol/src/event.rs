@@ -27,6 +27,7 @@ pub enum DataEvent {
     ViewChanged,
     UsageRequested(UsagePeriod),
     CompareRequested(CompareQuery),
+    PeersWanted(bool),
     PeerView {
         peer: String,
         view: Option<Box<ViewSettings>>,

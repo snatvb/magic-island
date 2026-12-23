@@ -9,12 +9,15 @@ use std::time::{Duration, Instant};
 use magic_island_domain::period::Period;
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::ViewSettings;
-use magic_island_sync::{Hub, HubSettings, HubTimings, LinkTimings, Message, Network, PeerEvents};
+use magic_island_sync::{
+    Hub, HubSettings, HubTimings, LinkStatus, LinkTimings, ListenerStatus, Message, Network,
+    PeerEvents,
+};
 
 pub const PATIENCE: Duration = Duration::from_secs(20);
 pub const QUIET: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_millis(5);
-const LONG: Duration = Duration::from_secs(60);
+pub const LONG: Duration = Duration::from_secs(60);
 const PORT: u16 = 4711;
 
 pub const TIMINGS: HubTimings = HubTimings {
@@ -43,7 +46,7 @@ pub fn assert_stays<T: PartialEq + std::fmt::Debug>(observed: impl Fn() -> T) {
     assert_eq!(observed(), before);
 }
 
-fn local_listener() -> TcpListener {
+pub fn local_listener() -> TcpListener {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()
 }
 
@@ -152,6 +155,7 @@ impl Relay {
 pub struct TestNetwork {
     pub hosts: Vec<(&'static str, SocketAddr)>,
     pub own: Option<Arc<Relay>>,
+    pub port_address: Option<SocketAddr>,
     pub without_address: usize,
     pub refuses: bool,
     pub slow_checks: usize,
@@ -159,6 +163,8 @@ pub struct TestNetwork {
     pub checks: AtomicUsize,
     pub listens: AtomicUsize,
     pub lookups: AtomicUsize,
+    pub hosts_are_lost: AtomicBool,
+    pub lookup_is_slow: AtomicBool,
 }
 
 impl Network for TestNetwork {
@@ -167,7 +173,9 @@ impl Network for TestNetwork {
         if self.listens.fetch_add(1, SeqCst) < self.without_address {
             return None;
         }
-        let free = local_listener().local_addr().unwrap();
+        let free = self
+            .port_address
+            .unwrap_or_else(|| local_listener().local_addr().unwrap());
         *self.own.as_ref()?.target.lock().unwrap() = Some(free);
         Some(free)
     }
@@ -175,23 +183,31 @@ impl Network for TestNetwork {
     fn addresses_of(&self, host: &str, port: u16) -> Vec<SocketAddr> {
         assert_eq!(port, PORT);
         self.lookups.fetch_add(1, SeqCst);
+        while self.lookup_is_slow.load(SeqCst) {
+            thread::sleep(POLL);
+        }
+        if self.hosts_are_lost.load(SeqCst) {
+            return Vec::new();
+        }
         let known = self.hosts.iter().filter(|(name, _)| *name == host);
         known.map(|(_, address)| *address).collect()
     }
 
-    fn accepts(&self, _from: IpAddr, accept: &[String]) -> bool {
+    fn accepted_host(&self, _from: IpAddr, accept: &[String]) -> Option<String> {
         assert!(!accept.is_empty());
         if self.checks.fetch_add(1, SeqCst) < self.slow_checks {
             while !self.slow_checks_end.load(SeqCst) {
                 thread::sleep(POLL);
             }
         }
-        !self.refuses
+        accept.first().filter(|_| !self.refuses).cloned()
     }
 }
 
 pub struct Setup {
     pub name: &'static str,
+    pub unknown_hosts: Vec<&'static str>,
+    pub accept: &'static str,
     pub network: TestNetwork,
     pub timings: HubTimings,
     pub view: Option<Period>,
@@ -208,6 +224,8 @@ impl Setup {
     pub fn new(name: &'static str) -> Setup {
         Setup {
             name,
+            unknown_hosts: Vec::new(),
+            accept: "any",
             network: TestNetwork::default(),
             timings: TIMINGS,
             view: None,
@@ -229,6 +247,11 @@ impl Setup {
         self.listens_behind(&Relay::start())
     }
 
+    pub fn listens_on(mut self, address: SocketAddr) -> Setup {
+        self.network.port_address = Some(address);
+        self.listens()
+    }
+
     pub fn view(mut self, period: Period) -> Setup {
         self.view = Some(period);
         self
@@ -240,12 +263,22 @@ impl Setup {
     }
 
     pub fn start(self) -> Island {
-        let hosts = self.network.hosts.iter();
+        self.start_after(|_| {})
+    }
+
+    pub fn start_after(self, before_start: impl Fn(&Hub)) -> Island {
+        let hosts = self.network.hosts.iter().map(|(name, _)| name);
+        let hosts = hosts.chain(&self.unknown_hosts);
         let hub = Hub::new(HubSettings {
             name: self.name.to_string(),
             port: PORT,
-            connect: hosts.map(|(name, _)| name.to_string()).collect(),
-            accept: self.network.own.iter().map(|_| "any".into()).collect(),
+            connect: hosts.map(|name| name.to_string()).collect(),
+            accept: self
+                .network
+                .own
+                .iter()
+                .map(|_| self.accept.into())
+                .collect(),
         });
         if let Some(period) = self.view {
             hub.own_view(view_of(period));
@@ -257,6 +290,7 @@ impl Setup {
         });
         let network = Arc::new(self.network);
         let (seen, wires) = (Arc::clone(&events), Arc::clone(&network));
+        before_start(&hub);
         hub.start_on(seen, wires, self.timings);
         Island {
             hub,
@@ -269,6 +303,28 @@ impl Setup {
 impl Island {
     pub fn lookups(&self) -> usize {
         self.network.lookups.load(SeqCst)
+    }
+
+    pub fn link_of(&self, host: &str) -> LinkStatus {
+        let machines = self.hub.status().machines;
+        let machine = machines.into_iter().find(|machine| machine.host == host);
+        machine.unwrap().link
+    }
+
+    pub fn wait_for_link(&self, host: &str, link: &LinkStatus) {
+        eventually(&format!("{host} {link:?}"), || self.link_of(host) == *link);
+    }
+
+    pub fn wait_until_it_listens(&self) {
+        eventually("listening", || {
+            self.hub.status().listener == ListenerStatus::Listening
+        });
+    }
+
+    pub fn wait_until_threads_end(&self) {
+        eventually("the end of all threads", || {
+            Arc::strong_count(&self.network) == 1 && Arc::strong_count(&self.events) == 1
+        });
     }
 
     pub fn connection(&self) -> TcpStream {
@@ -333,6 +389,12 @@ impl Peer {
 
     pub fn send_view(&mut self, period: Period) {
         self.stream.write_all(view_line(period).as_bytes()).unwrap();
+    }
+}
+
+pub fn failed(reason: &str) -> LinkStatus {
+    LinkStatus::Failed {
+        reason: reason.to_string(),
     }
 }
 
