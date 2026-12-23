@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -10,6 +10,9 @@ const CLI_FOLDER: &str = "antigravity-cli";
 const CONVERSATIONS: &str = "conversations";
 const DB_SUFFIX: &str = ".db";
 const WAL_SUFFIX: &str = ".db-wal";
+const BRAIN: &str = "brain";
+const TRANSCRIPT_TAIL: [&str; 3] = [".system_generated", "logs", "transcript.jsonl"];
+const SHM_HEADER_BYTES: usize = 48;
 
 pub fn conversation_folders(home: &Path) -> [PathBuf; 2] {
     [DESKTOP_FOLDER, CLI_FOLDER].map(|product| home.join(product).join(CONVERSATIONS))
@@ -19,6 +22,28 @@ pub fn present(home: &Path) -> bool {
     conversation_folders(home)
         .iter()
         .any(|folder| folder.is_dir())
+}
+
+pub fn changed_database(path: &Path) -> Option<PathBuf> {
+    if is_conversation_file(path) {
+        return Some(database_of(path));
+    }
+    transcript_database(path)
+}
+
+fn transcript_database(path: &Path) -> Option<PathBuf> {
+    let mut folder = path;
+    for name in TRANSCRIPT_TAIL.iter().rev() {
+        if folder.file_name() != Some(OsStr::new(name)) {
+            return None;
+        }
+        folder = folder.parent()?;
+    }
+    let id = folder.file_name()?.to_str()?;
+    let brain = folder.parent()?;
+    let product = brain.parent()?;
+    let db = product.join(CONVERSATIONS).join(format!("{id}{DB_SUFFIX}"));
+    (brain.file_name() == Some(OsStr::new(BRAIN)) && is_conversation_file(&db)).then_some(db)
 }
 
 pub fn is_conversation_file(path: &Path) -> bool {
@@ -79,6 +104,7 @@ struct FileStamp {
 pub struct ChangeStamp {
     db: FileStamp,
     wal: Option<FileStamp>,
+    shm_header: Option<[u8; SHM_HEADER_BYTES]>,
 }
 
 impl ChangeStamp {
@@ -87,13 +113,23 @@ impl ChangeStamp {
             return Ok(None);
         };
         let wal = file_stamp(&wal_path(db))?;
-        Ok(Some(ChangeStamp { db: db_stamp, wal }))
+        Ok(Some(ChangeStamp {
+            db: db_stamp,
+            wal,
+            shm_header: shm_header(&shm_path(db)),
+        }))
     }
 
     pub fn modified(&self) -> SystemTime {
         self.wal
             .map_or(self.db.modified, |wal| wal.modified.max(self.db.modified))
     }
+}
+
+fn shm_header(path: &Path) -> Option<[u8; SHM_HEADER_BYTES]> {
+    let mut header = [0; SHM_HEADER_BYTES];
+    File::open(path).ok()?.read_exact(&mut header).ok()?;
+    Some(header)
 }
 
 fn file_stamp(path: &Path) -> io::Result<Option<FileStamp>> {

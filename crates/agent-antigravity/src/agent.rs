@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -15,6 +16,7 @@ pub struct AntigravityAgent {
     home: PathBuf,
     store: ConversationStore,
     reads: FileReads,
+    since: Option<SystemTime>,
 }
 
 impl AntigravityAgent {
@@ -23,12 +25,22 @@ impl AntigravityAgent {
             home,
             store: ConversationStore::default(),
             reads: FileReads::default(),
+            since: None,
         }
     }
 
     fn ingest_logged(&mut self, db: &Path) {
         let outcome = self.store.ingest(db);
         self.reads.note(db, &outcome);
+    }
+
+    fn recent(&self, since: SystemTime) -> std::io::Result<Vec<PathBuf>> {
+        let files = layout::conversations(&self.home)?;
+        Ok(files
+            .into_iter()
+            .filter(|file| file.modified >= since)
+            .map(|file| file.db)
+            .collect())
     }
 
     fn listing_error(&self, error: std::io::Error) -> AgentError {
@@ -42,7 +54,7 @@ impl AntigravityAgent {
 fn conversation_filter() -> ChangeFilter {
     Arc::new(|kind: ChangeKind, path: &Path| {
         matches!(kind, ChangeKind::Create | ChangeKind::Modify)
-            && layout::is_conversation_file(path)
+            && layout::changed_database(path).is_some()
     })
 }
 
@@ -77,12 +89,10 @@ impl Agent for AntigravityAgent {
     fn read_window(&mut self, window: ReadWindow) -> Result<ReadReport, AgentError> {
         self.reads.clear();
         let since = SystemTime::from(window.since);
-        let files = layout::conversations(&self.home).map_err(|error| self.listing_error(error))?;
-        let recent: Vec<PathBuf> = files
-            .into_iter()
-            .filter(|file| file.modified >= since)
-            .map(|file| file.db)
-            .collect();
+        self.since = Some(since);
+        let recent = self
+            .recent(since)
+            .map_err(|error| self.listing_error(error))?;
         for db in &recent {
             self.ingest_logged(db);
         }
@@ -92,12 +102,15 @@ impl Agent for AntigravityAgent {
         })
     }
 
-    fn read_changes(&mut self, paths: Vec<PathBuf>, _window: ReadWindow) -> usize {
-        let dbs: Vec<PathBuf> = paths
+    fn read_changes(&mut self, paths: Vec<PathBuf>, window: ReadWindow) -> usize {
+        let since = SystemTime::from(window.since);
+        self.since = Some(since);
+        let mut dbs: BTreeSet<PathBuf> = paths
             .iter()
-            .filter(|path| layout::is_conversation_file(path))
-            .map(|path| layout::database_of(path))
+            .filter_map(|path| layout::changed_database(path))
             .collect();
+        dbs.extend(self.recent(since).unwrap_or_default());
+        dbs.retain(|db| !self.store.is_current(db));
         for db in &dbs {
             self.ingest_logged(db);
         }
@@ -116,6 +129,18 @@ impl Agent for AntigravityAgent {
 
     fn complete(&self) -> bool {
         self.reads.complete()
+    }
+
+    fn polls(&self) -> bool {
+        true
+    }
+
+    fn unchanged(&self) -> bool {
+        let Some(since) = self.since else {
+            return false;
+        };
+        self.recent(since)
+            .is_ok_and(|dbs| dbs.iter().all(|db| self.store.is_current(db)))
     }
 
     fn take_warning(&mut self) -> Option<String> {

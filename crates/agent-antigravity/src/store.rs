@@ -49,6 +49,10 @@ impl ConversationStore {
         Ok(())
     }
 
+    pub fn is_current(&self, db: &Path) -> bool {
+        matches!(ChangeStamp::of(db), Ok(Some(stamp)) if self.stamps.get(db) == Some(&stamp))
+    }
+
     fn keep(&mut self, db: &Path, modified: SystemTime, loaded: Loaded) {
         self.note_warnings(loaded.warnings);
         let id = loaded.session.id().to_string();

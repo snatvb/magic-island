@@ -46,3 +46,29 @@ fn the_newer_file_of_a_repeated_id_is_kept() {
         vec![file("/h/antigravity-cli/conversations/a.db", 20)]
     );
 }
+
+#[test]
+fn a_transcript_names_the_database_of_its_conversation() {
+    let rows: [(&str, Option<&str>); 4] = [
+        (
+            "/h/antigravity-cli/brain/a/.system_generated/logs/transcript.jsonl",
+            Some("/h/antigravity-cli/conversations/a.db"),
+        ),
+        (
+            "/h/antigravity/brain/a/.system_generated/logs/chunks/transcript.jsonl",
+            None,
+        ),
+        (
+            "/h/other/brain/a/.system_generated/logs/transcript.jsonl",
+            None,
+        ),
+        ("/h/antigravity/brain/a/transcript.jsonl", None),
+    ];
+    for (path, expected) in rows {
+        assert_eq!(
+            changed_database(Path::new(path)),
+            expected.map(PathBuf::from),
+            "{path}"
+        );
+    }
+}
