@@ -79,6 +79,7 @@ pub struct DataSource<Tz: TimeZone> {
     backfill_retry: Option<Instant>,
     ledger_warned: bool,
     backfill_tx: Option<Sender<BackfillMessage>>,
+    set_backfill_thread_urgent: fn(bool),
     backfill_join: Option<std::thread::JoinHandle<()>>,
     backfill_urgency: BackfillUrgency,
     backfill_urgent_seen: bool,
@@ -112,6 +113,7 @@ impl<Tz: TimeZone> DataSource<Tz> {
             backfill_retry: None,
             ledger_warned: false,
             backfill_tx: None,
+            set_backfill_thread_urgent: |_| {},
             backfill_join: None,
             backfill_urgency: BackfillUrgency::default(),
             backfill_urgent_seen: false,
@@ -126,6 +128,13 @@ impl<Tz: TimeZone> DataSource<Tz> {
 
     pub fn attach_backfill_tx(&mut self, tx: Sender<BackfillMessage>) {
         self.backfill_tx = Some(tx);
+    }
+
+    pub fn with_backfill_thread_priority(self, set_urgent: fn(bool)) -> DataSource<Tz> {
+        DataSource {
+            set_backfill_thread_urgent: set_urgent,
+            ..self
+        }
     }
 
     pub fn with_speed_switches(self, speed: SpeedWindowSwitches) -> DataSource<Tz> {
