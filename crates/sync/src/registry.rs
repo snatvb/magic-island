@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::MachineIcon;
+use magic_island_settings::{MachineIcon, SharedNews};
 
 use crate::listen::OpenPort;
 use crate::status::{Greeted, Host, Hosts};
@@ -40,6 +40,7 @@ enum Phase {
 struct Links {
     phase: Phase,
     own_view: Option<ViewSettings>,
+    own_shared: Option<SharedNews>,
     live: HashMap<String, LiveLink>,
     dialled: HashSet<String>,
     shared_names: HashSet<String>,
@@ -304,6 +305,14 @@ impl Registry {
         links.own_view = Some(view);
     }
 
+    pub fn own_shared(&self, news: SharedNews) {
+        let mut links = self.links();
+        for link in links.live.values() {
+            link.outbox.shared(&news);
+        }
+        links.own_shared = Some(news);
+    }
+
     pub fn outbox(&self, peer: &str) -> Option<Arc<Outbox>> {
         let links = self.links();
         let link = links.live.get(&key_of(peer))?;
@@ -347,6 +356,9 @@ impl Registry {
         let outbox = Arc::<Outbox>::default();
         if let Some(view) = &links.own_view {
             outbox.view(view);
+        }
+        if let Some(news) = &links.own_shared {
+            outbox.shared(news);
         }
         links.live.insert(
             key.clone(),

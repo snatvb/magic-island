@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
 
 use magic_island_domain::period::Period;
-use magic_island_sync::{LinkStatus, ListenerStatus};
+use magic_island_sync::{LinkStatus, ListenerStatus, PROTOCOL_VERSION};
 
 use super::support::*;
 
@@ -111,7 +111,7 @@ fn a_dial_that_fails_during_a_link_is_forgotten_when_the_link_ends() {
 #[test]
 fn a_machine_that_does_not_fit_fails_on_both_sides_until_it_links() {
     for (version, name, reason) in [
-        (2, "Mac", "both machines have the same name"),
+        (PROTOCOL_VERSION, "Mac", "both machines have the same name"),
         (
             77,
             "pc",

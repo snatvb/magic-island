@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use magic_island_domain::period::Period;
 
+use magic_island_sync::PROTOCOL_VERSION;
+
 use super::support::*;
 
 const HELLO: &[u8] = b"{\"hello\":{\"version\":1,\"name\":\"stranger\"}}\n";
@@ -102,7 +104,7 @@ fn the_listener_logs_once_why_a_machine_does_not_fit() {
             "pc",
             "the other machine has a newer Magic Island, update this one",
         ),
-        (2, "Twin", "both machines have the same name"),
+        (PROTOCOL_VERSION, "Twin", "both machines have the same name"),
     ];
     for (version, name, reason) in cases {
         let line = format!("sync: 127.0.0.1 cannot connect: {reason}");
