@@ -290,13 +290,18 @@ fn preview_bar_widths(buffer: &[slint::Rgb8Pixel], y: usize) -> Vec<usize> {
         .collect()
 }
 
+fn is_preview_bar_row(buffer: &[slint::Rgb8Pixel], y: usize) -> bool {
+    let widths = preview_bar_widths(buffer, y);
+    widths.len() == 4 && widths.iter().all(|&width| width > 100)
+}
+
 #[test]
 fn the_four_preview_columns_share_the_card_width_equally() {
     let rig = rig("preview-equal-columns", "");
     show_appearance(&rig);
     let buffer = render_appearance(&rig);
     let first_bar_row = (LIMIT_COLOURS_TOP_ROW..PAGE_HEIGHT as usize)
-        .find(|&y| preview_bar_widths(&buffer, y).len() == 4)
+        .find(|&y| is_preview_bar_row(&buffer, y))
         .expect("a row crossing the four preview bars");
     let widths = preview_bar_widths(&buffer, first_bar_row + 2);
     let spread = widths.iter().max().unwrap() - widths.iter().min().unwrap();

@@ -4,7 +4,7 @@ use std::sync::mpsc::Sender;
 
 use magic_island_domain::session::Provider;
 use magic_island_protocol::DataEvent;
-use magic_island_settings::AgentSwitches;
+use magic_island_settings::{AgentSwitches, GrokName};
 use slint::{Model, ModelRc, VecModel};
 
 use super::{SettingsPanel, state};
@@ -16,13 +16,13 @@ pub struct AgentCard {
     wake: RefCell<Option<Sender<()>>>,
 }
 
-fn session_views(switches: &AgentSwitches) -> Vec<SessionSwitchView> {
+fn session_views(switches: &AgentSwitches, grok_name: GrokName) -> Vec<SessionSwitchView> {
     Provider::ALL
         .into_iter()
         .filter(|provider| provider.has_sessions())
         .map(|provider| SessionSwitchView {
             provider: provider.key().into(),
-            name: provider.name().into(),
+            name: grok_name.agent_name(provider).into(),
             on: switches.sessions_shown(provider),
         })
         .collect()
@@ -40,9 +40,7 @@ impl SettingsPanel {
     }
 
     pub(super) fn bind_agents(self: &Rc<Self>, window: &AppWindow) {
-        self.agents
-            .session_views
-            .set_vec(session_views(&self.settings.borrow().agents));
+        self.agents.session_views.set_vec(self.session_views());
         state(window).set_session_switch_rows(ModelRc::from(self.agents.session_views.clone()));
         crate::agent_look::apply_to_app(window, self.settings.borrow().grok_name);
         let for_sessions = Rc::clone(self);
@@ -61,6 +59,12 @@ impl SettingsPanel {
         if let Some(window) = self.shown() {
             crate::agent_look::apply_to_app(&window, grok_name);
         }
+        self.show_session_switches();
+    }
+
+    fn session_views(&self) -> Vec<SessionSwitchView> {
+        let settings = self.settings.borrow();
+        session_views(&settings.agents, settings.grok_name)
     }
 
     fn toggle_agent_sessions(&self, key: &str) {
@@ -94,13 +98,13 @@ impl SettingsPanel {
         }
         self.speed.set_agents(agents.clone());
         let _ = self.data_events.send(DataEvent::ViewChanged);
-        self.show_session_switches(&agents);
+        self.show_session_switches();
         self.refresh_limit_switches();
     }
 
-    fn show_session_switches(&self, agents: &AgentSwitches) {
+    fn show_session_switches(&self) {
         let shown = &self.agents.session_views;
-        for (index, view) in session_views(agents).into_iter().enumerate() {
+        for (index, view) in self.session_views().into_iter().enumerate() {
             if shown.row_data(index).as_ref() != Some(&view) {
                 shown.set_row_data(index, view);
             }

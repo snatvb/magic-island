@@ -119,6 +119,26 @@ fn codex_home_prefers_the_flag() {
 }
 
 #[test]
+fn grok_home_prefers_the_flag() {
+    let home = grok_home(
+        Some(Path::new("D:\\grok")),
+        Some(Path::new("D:\\l")),
+        env(&[("GROK_HOME", "D:\\other"), ("USERPROFILE", "C:\\Users\\u")]),
+    );
+    assert_eq!(home, Some(path("D:\\grok")));
+}
+
+#[test]
+fn grok_home_without_the_flag_is_none_when_logs_dir_is_given() {
+    let home = grok_home(
+        None,
+        Some(Path::new("D:\\l")),
+        env(&[("GROK_HOME", "D:\\grok"), ("USERPROFILE", "C:\\Users\\u")]),
+    );
+    assert_eq!(home, None);
+}
+
+#[test]
 fn codex_home_without_the_flag_is_none_when_logs_dir_is_given() {
     let home = codex_home(
         None,
@@ -313,6 +333,15 @@ fn macos_data_paths_live_under_home_and_library() {
             Some("/Users/u/.codex"),
         ),
         (codex_home(None, None, env(&home)), Some("/Users/u/.codex")),
+        (
+            grok_home(
+                None,
+                None,
+                env(&[("GROK_HOME", "/grok"), ("HOME", "/Users/u")]),
+            ),
+            Some("/grok"),
+        ),
+        (grok_home(None, None, env(&home)), Some("/Users/u/.grok")),
         (
             t3_db(None, None, env(&home)),
             Some("/Users/u/.t3/userdata/statev2.sqlite"),
