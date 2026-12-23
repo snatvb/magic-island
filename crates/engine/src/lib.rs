@@ -38,6 +38,7 @@ mod memory;
 mod provisional;
 mod shown;
 mod snapshot;
+mod speed_tick;
 mod t3;
 mod watch;
 pub use event_loop::*;
