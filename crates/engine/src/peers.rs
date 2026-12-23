@@ -199,7 +199,7 @@ impl Peers {
         due: impl Fn(&Watcher) -> bool,
         count: impl Fn(&Watcher) -> IslandSnapshot,
     ) {
-        let Some(output) = self.output.as_mut() else {
+        let Some(output) = self.output.as_mut().filter(|_| !self.watchers.is_empty()) else {
             return;
         };
         let day = source.today();

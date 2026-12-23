@@ -6,6 +6,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::period::day_bounds;
 use magic_island_ledger::{LedgerDay, LedgerRow};
 use magic_island_pricing::{Speed, TokenUsage};
+use magic_island_protocol::ViewSettings;
 use magic_island_settings::AgentSwitches;
 
 const NOW: &str = "2026-12-02T12:00:00Z";
@@ -92,9 +93,8 @@ fn a_switched_off_agent_sessions_leave_the_snapshot_and_the_usage_report() {
     assert!(has_provider(&source.snapshot(), Provider::Codex));
 }
 
-#[test]
-fn a_switched_off_agent_ledger_days_leave_the_thirty_day_total() {
-    let root = TempRoot::new("switch-ledger");
+fn source_with_a_codex_ledger_day(name: &str) -> (TempRoot, DataSource<Utc>) {
+    let root = TempRoot::new(name);
     root.write(
         "p/a.jsonl",
         &dated_session("2026-12-02", "msg_claude"),
@@ -124,6 +124,12 @@ fn a_switched_off_agent_ledger_days_leave_the_thirty_day_total() {
         memory_since: memory_floor(utc(NOW), &Utc),
     });
     source.cold_scan().expect("the scan succeeds");
+    (root, source)
+}
+
+#[test]
+fn a_switched_off_agent_ledger_days_leave_the_thirty_day_total() {
+    let (_root, source) = source_with_a_codex_ledger_day("switch-ledger");
     let switches = source.speed_switches();
     assert_eq!(processed(&source, UsagePeriod::Days30), 2_000_000);
 
@@ -156,4 +162,29 @@ fn a_switched_off_agent_limits_leave_the_groups_and_the_rings() {
     let restored = source.snapshot();
     assert_eq!(restored.limit_groups.len(), 2);
     assert_eq!(fuller_used(&restored), Some(70.0));
+}
+
+#[test]
+fn ledger_days_in_a_report_for_a_peer_follow_the_switches_of_the_peer() {
+    let (_root, source) = source_with_a_codex_ledger_day("switch-peer-ledger");
+    for (own_off, peer_off, tokens) in [
+        (
+            AgentSwitches::default(),
+            sessions_off(Provider::Codex),
+            1_000_000,
+        ),
+        (
+            sessions_off(Provider::Codex),
+            AgentSwitches::default(),
+            2_000_000,
+        ),
+    ] {
+        source.speed_switches().set_agents(own_off);
+        let view = source.peer_view(&ViewSettings {
+            agents: peer_off,
+            ..ViewSettings::default()
+        });
+        let report = source.usage_report_for(&view, UsagePeriod::Days30);
+        assert_eq!(report.processed_tokens, tokens);
+    }
 }

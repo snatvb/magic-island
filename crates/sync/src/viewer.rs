@@ -45,6 +45,7 @@ struct Peer {
     snapshot: IslandSnapshot,
     counted_on: NaiveDate,
     gone_at: Option<DateTime<Utc>>,
+    is_renamed: bool,
 }
 
 #[derive(PartialEq)]
@@ -56,6 +57,10 @@ struct PeerLimits {
 impl Peer {
     fn connected(&self) -> bool {
         self.gone_at.is_none()
+    }
+
+    fn is_forgotten(&self) -> bool {
+        self.is_renamed && !self.connected()
     }
 
     fn outdated(&self, today: NaiveDate) -> bool {
@@ -117,6 +122,17 @@ impl Viewer {
         }
     }
 
+    pub fn peer_renamed(&mut self, former_name: &str, now: Moment) -> Option<IslandSnapshot> {
+        let key = key_of(former_name);
+        let known = self.peers.get_mut(&key)?;
+        if known.connected() {
+            known.is_renamed = true;
+            return None;
+        }
+        self.peers.remove(&key);
+        self.show(now.instant)
+    }
+
     pub fn peer_changed(
         &mut self,
         peer: &str,
@@ -141,6 +157,7 @@ impl Viewer {
                 snapshot,
                 counted_on: now.today,
                 gone_at: None,
+                is_renamed: false,
             },
         );
         if urgent {
@@ -180,7 +197,8 @@ impl Viewer {
         if let Some(known) = self.peers.get_mut(&key) {
             known.gone_at = known.gone_at.or(Some(now.utc));
         }
-        self.peers.retain(|_, known| !known.outdated(now.today));
+        self.peers
+            .retain(|_, known| !known.outdated(now.today) && !known.is_forgotten());
         if self.everything() == before {
             None
         } else {

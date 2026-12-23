@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use magic_island_protocol::LinkStatus;
 
 use crate::registry::key_of;
@@ -10,8 +12,13 @@ pub(crate) struct Hosts(Vec<Host>);
 
 pub(crate) struct Host {
     pub name: String,
-    pub peer_key: Option<String>,
+    pub greeted: Option<Greeted>,
     failure: Option<String>,
+}
+
+pub(crate) struct Greeted {
+    pub peer_key: String,
+    pub address: IpAddr,
 }
 
 impl Host {
@@ -32,7 +39,7 @@ impl Hosts {
             if hosts.get(name).is_none() {
                 hosts.0.push(Host {
                     name: name.clone(),
-                    peer_key: None,
+                    greeted: None,
                     failure: None,
                 });
             }
@@ -45,19 +52,24 @@ impl Hosts {
     }
 
     pub fn peer_key(&self, host: &str) -> Option<&str> {
-        self.get(host)?.peer_key.as_deref()
+        let greeted = self.get(host)?.greeted.as_ref()?;
+        Some(&greeted.peer_key)
     }
 
-    pub fn greeted(&mut self, host: &str, peer_key: String) {
-        if let Some(host) = self.get_mut(host) {
-            host.peer_key = Some(peer_key);
-            host.failure = None;
-        }
+    pub fn greeted(&mut self, host: &str, peer_key: String, address: IpAddr) -> Option<String> {
+        let host = self.get_mut(host)?;
+        host.failure = None;
+        let is_renamed =
+            |before: &Greeted| before.address == address && before.peer_key != peer_key;
+        let former = host.greeted.take().filter(is_renamed);
+        host.greeted = Some(Greeted { peer_key, address });
+        former.map(|before| before.peer_key)
     }
 
     pub fn linked(&mut self, peer_key: &str) {
         for host in &mut self.0 {
-            if host.peer_key.as_deref() == Some(peer_key) {
+            let greeted = host.greeted.as_ref();
+            if greeted.is_some_and(|greeted| greeted.peer_key == peer_key) {
                 host.failure = None;
             }
         }

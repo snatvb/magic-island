@@ -26,7 +26,7 @@ impl Station {
         Link::greet(stream, name, *icon, self.timings.link)
     }
 
-    pub fn talk(&self, link: Link, member: &Member) {
+    pub fn talk(&self, link: Link, member: &Member, former_name: Option<String>) {
         let name = member.name();
         if member.name_found_shared() {
             log_line!("sync: two machines are called {name}");
@@ -36,7 +36,7 @@ impl Station {
         let end = link.talk(member.outbox(), |received| {
             self.registry.while_current(member, || {
                 if let Some(icon) = new_icon.take() {
-                    self.events.joined(name, icon);
+                    self.events.joined(name, icon, former_name.as_deref());
                 }
                 match received {
                     Received::View(view) => self.events.view(name, *view),

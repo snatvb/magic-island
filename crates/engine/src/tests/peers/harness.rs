@@ -55,6 +55,11 @@ impl PeerOutput for HeardOutput {
     }
 }
 
+pub(super) fn heard_output() -> (Box<dyn PeerOutput>, Receiver<Heard>) {
+    let (sender, heard) = mpsc::channel();
+    (Box::new(HeardOutput(sender)), heard)
+}
+
 pub(super) fn trace(heard: &[Heard]) -> Vec<String> {
     heard
         .iter()

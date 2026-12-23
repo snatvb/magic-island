@@ -69,6 +69,7 @@ pub struct Events {
     reaction: Reaction,
     seen: Mutex<Vec<Event>>,
     pub joined: Mutex<Vec<(String, MachineIcon, usize)>>,
+    pub former_names: Mutex<Vec<String>>,
 }
 
 impl Events {
@@ -92,7 +93,9 @@ impl Events {
 }
 
 impl PeerEvents for Events {
-    fn joined(&self, peer: &str, icon: MachineIcon) {
+    fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>) {
+        let mut former_names = self.former_names.lock().unwrap();
+        former_names.extend(former_name.map(str::to_string));
         let events_before = self.all().len();
         let mut joined = self.joined.lock().unwrap();
         joined.push((peer.to_string(), icon, events_before));
@@ -313,6 +316,7 @@ impl Setup {
             reaction: self.reaction,
             seen: Mutex::default(),
             joined: Mutex::default(),
+            former_names: Mutex::default(),
         });
         let network = Arc::new(self.network);
         let (seen, wires) = (Arc::clone(&events), Arc::clone(&network));

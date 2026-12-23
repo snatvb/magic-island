@@ -63,3 +63,20 @@ fn a_wish_and_a_report_of_a_machine_are_heard_under_its_name() {
     assert_eq!(island.events.all(), [wish, answer]);
     assert_eq!(island.events.joined.lock().unwrap()[0].2, 0);
 }
+
+#[test]
+fn a_linked_machine_is_asked_after_its_second_island_left() {
+    let island = Setup::new("mac").listens().start();
+    let mut first = Peer::greet(island.connection(), "pc");
+    first.send_view(Period::Today);
+    island.events.wait_for(&view("pc", Period::Today));
+    let mut second = Peer::greet(island.connection(), "pc-dev");
+    second.send_view(Period::Today);
+    island.events.wait_for(&view("pc-dev", Period::Today));
+    drop(second);
+    island.events.wait_for(&left("pc-dev"));
+
+    island.hub.ask_usage(UsagePeriod::Days7);
+
+    assert_eq!(first.read(), Some(Message::UsageWanted(UsagePeriod::Days7)));
+}

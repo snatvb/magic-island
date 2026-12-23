@@ -38,6 +38,25 @@ fn machines_tell_each_other_their_icons_before_anything_else() {
     }
 }
 
+#[test]
+fn a_machine_that_comes_back_under_another_name_tells_its_former_one() {
+    let island = Setup::new("mac").listens().start();
+    for (name, former_names) in [
+        ("pc", &[][..]),
+        ("pc", &[]),
+        ("office", &["pc"]),
+        ("office", &["pc"]),
+    ] {
+        let lefts = island.events.left_count();
+        let mut peer = Peer::greet(island.connection(), name);
+        peer.send_view(Period::Today);
+        island.events.wait_for(&view(name, Period::Today));
+        drop(peer);
+        eventually("the end of the link", || island.events.left_count() > lefts);
+        assert_eq!(*island.events.former_names.lock().unwrap(), former_names);
+    }
+}
+
 fn view_event() -> Event {
     view("pc", Period::Today)
 }

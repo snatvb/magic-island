@@ -3,6 +3,7 @@ use std::thread;
 use std::time::Duration;
 
 use magic_island_domain::period::Period;
+use magic_island_sync::LinkStatus;
 
 use super::support::*;
 
@@ -89,6 +90,10 @@ fn two_entries_for_one_machine_keep_one_link() {
         let observed = || (relay.counts(), mac.lookups(), pc.events.all());
         settle(observed, |((opened, open), _, _)| *opened > 1 && *open == 1);
         assert_states_pass(&mac, &pc);
+        for host in ["pc", "pc-alias"] {
+            let link = mac.link_of(host);
+            assert!(matches!(link, LinkStatus::Connected { .. }), "{link:?}");
+        }
     });
 }
 

@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +10,7 @@ use magic_island_settings::MachineIcon;
 
 use crate::registry::Registry;
 use crate::station::{Station, spawn};
-use crate::{HubStatus, LinkStatus, LinkTimings, MachineState, dial, listen};
+use crate::{HubStatus, LinkTimings, MachineState, dial, listen};
 
 const LISTENER_THREAD: &str = "sync-listen";
 const DIALLER_THREAD: &str = "sync-dial";
@@ -27,7 +26,7 @@ pub struct HubSettings {
 }
 
 pub trait PeerEvents: Send + Sync + 'static {
-    fn joined(&self, peer: &str, icon: MachineIcon);
+    fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>);
     fn view(&self, peer: &str, view: ViewSettings);
     fn usage_wanted(&self, peer: &str, period: UsagePeriod);
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>);
@@ -110,8 +109,8 @@ impl Hub {
     }
 
     pub fn stop(&self) {
-        if let Some(address) = self.registry.stop() {
-            spawn(WAKER_THREAD, move || listen::wake(address));
+        if let Some(port) = self.registry.stop() {
+            spawn(WAKER_THREAD, move || listen::wake(&port));
         }
         self.registry.wait_for_callbacks();
     }
@@ -137,10 +136,8 @@ impl Hub {
     }
 
     pub fn ask_usage(&self, period: UsagePeriod) {
-        for peer in self.linked_peers() {
-            if let Some(outbox) = self.registry.outbox(&peer) {
-                outbox.ask_usage(period);
-            }
+        for outbox in self.registry.outboxes() {
+            outbox.ask_usage(period);
         }
     }
 
@@ -148,16 +145,6 @@ impl Hub {
         if let Some(outbox) = self.registry.outbox(peer) {
             outbox.usage(usage);
         }
-    }
-
-    fn linked_peers(&self) -> BTreeSet<String> {
-        let machines = self.registry.status().machines.into_iter();
-        machines
-            .filter_map(|machine| match machine.link {
-                LinkStatus::Connected { name, .. } => Some(name),
-                _ => None,
-            })
-            .collect()
     }
 }
 
