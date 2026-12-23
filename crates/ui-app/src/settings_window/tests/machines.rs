@@ -9,8 +9,11 @@ use magic_island_ui_kit::test_platform::{
 use slint::platform::Key;
 use std::time::Instant;
 
+mod focus;
 mod icons;
 mod limits;
+mod removing;
+mod status_line;
 
 const SIZE: (u32, u32) = (720, 900);
 const SECOND: Duration = Duration::from_secs(1);

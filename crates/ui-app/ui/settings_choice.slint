@@ -5,6 +5,7 @@ import { SettingsState } from "settings_state.slint";
 export component ChoiceSlot inherits Rectangle {
     in property <string> key;
     out property <MouseCursor> segment-cursor: MouseCursor.pointer;
+    callback clicked();
     height: 32px;
     for choice in SettingsState.choices : Rectangle {
         width: root.width;
@@ -22,6 +23,7 @@ export component ChoiceSlot inherits Rectangle {
             }
             chosen(index) => {
                 SettingsState.choice-changed(root.key, index);
+                root.clicked();
             }
         }
     }

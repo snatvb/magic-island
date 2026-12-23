@@ -2,7 +2,7 @@ use toml::{Table, Value};
 
 use super::choice::serialize_optional_choice;
 use super::lenient::lenient_optional_choice;
-use super::{Choice, MachineIcon, Settings};
+use super::{Choice, MachineIcon, Settings, is_false};
 
 pub const SYNC_PORT: u16 = 47615;
 
@@ -27,6 +27,8 @@ pub struct SyncSettings {
     pub connect: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub accept: Vec<String>,
+    #[serde(skip_serializing_if = "is_false")]
+    pub incoming: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,13 +47,14 @@ impl Default for SyncSettings {
             port: None,
             connect: Vec::new(),
             accept: Vec::new(),
+            incoming: false,
         }
     }
 }
 
 impl SyncSettings {
     pub fn read(value: &Value) -> SyncSettings {
-        SyncSettings {
+        let mut sync = SyncSettings {
             enabled: value
                 .get("enabled")
                 .and_then(Value::as_bool)
@@ -61,7 +64,15 @@ impl SyncSettings {
             port: value.get("port").and_then(usable_port),
             connect: machine_names(value.get("connect")),
             accept: machine_names(value.get("accept")),
-        }
+            incoming: false,
+        };
+        let incoming = value.get("incoming").and_then(Value::as_bool);
+        sync.remember_incoming(incoming.unwrap_or(false));
+        sync
+    }
+
+    fn remember_incoming(&mut self, on: bool) {
+        self.incoming = on && self.is_empty();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -117,16 +128,19 @@ impl SyncSettings {
             self.accept.push(name.to_string());
         }
         self.connect.push(name.to_string());
+        self.incoming = false;
         Ok(())
     }
 
     pub fn remove_machine(&mut self, name: &str) {
+        let accepted_incoming = self.accepts_incoming();
         self.connect.retain(|listed| !is_same_machine(listed, name));
         self.accept.retain(|listed| !is_same_machine(listed, name));
+        self.remember_incoming(accepted_incoming);
     }
 
     pub fn accepts_incoming(&self) -> bool {
-        !self.accept.is_empty()
+        self.incoming || !self.accept.is_empty()
     }
 
     pub fn set_incoming(&mut self, on: bool) {
@@ -136,6 +150,7 @@ impl SyncSettings {
             self.connect = self.machines();
             self.accept.clear();
         }
+        self.remember_incoming(on);
     }
 }
 

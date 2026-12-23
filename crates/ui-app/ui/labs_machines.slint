@@ -3,6 +3,13 @@ import { TextField } from "@kit/text_field.slint";
 import { IosSwitch } from "settings_prices.slint";
 import { SettingsState, MachineIconView, MachineView, MachineTone } from "settings_state.slint";
 
+export global LabsFocus {
+    out property <int> clicks;
+    public function control-clicked() {
+        self.clicks += 1;
+    }
+}
+
 export component Separator inherits Rectangle {
     height: 1px;
     background: Theme.separator;
@@ -26,6 +33,7 @@ export component RowLabel inherits VerticalLayout {
         color: root.note-color;
         font-size: 13px;
         wrap: word-wrap;
+        min-width: 0px;
     }
 }
 
@@ -48,6 +56,7 @@ component SwitchRow inherits HorizontalLayout {
             checked: root.checked;
             toggled(on) => {
                 root.toggled(on);
+                LabsFocus.control-clicked();
             }
         }
     }
@@ -140,6 +149,7 @@ component IconRow inherits HorizontalLayout {
                 shown: option.word == SettingsState.sync.icon;
                 clicked => {
                     SettingsState.machine-icon-chosen(option.word);
+                    LabsFocus.control-clicked();
                 }
             }
         }
@@ -148,6 +158,8 @@ component IconRow inherits HorizontalLayout {
 
 component MachineRow inherits HorizontalLayout {
     in property <MachineView> machine;
+    in property <bool> removable;
+    callback removed();
     property <color> state-color: root.machine.tone == MachineTone.good
         ? Theme.green
         : root.machine.tone == MachineTone.bad ? Theme.red : Theme.secondary;
@@ -178,9 +190,12 @@ component MachineRow inherits HorizontalLayout {
     }
     LinkText {
         text: "Remove";
+        enabled: root.removable;
         font-size: 14px;
         vertical-alignment: center;
         clicked => {
+            root.removed();
+            LabsFocus.control-clicked();
             SettingsState.machine-removed(root.machine.host);
         }
     }
@@ -208,11 +223,20 @@ component AddMachineRow inherits HorizontalLayout {
         vertical-alignment: center;
         clicked => {
             SettingsState.add-machine(SettingsState.new-machine);
+            LabsFocus.control-clicked();
         }
     }
 }
 
 export component MachinesCard inherits Rectangle {
+    property <bool> removed-just-now;
+    Timer {
+        interval: 500ms;
+        running: root.removed-just-now;
+        triggered => {
+            root.removed-just-now = false;
+        }
+    }
     background: Theme.card;
     border-radius: 10px;
     clip: true;
@@ -240,6 +264,10 @@ export component MachinesCard inherits Rectangle {
             Separator { }
             MachineRow {
                 machine: machine;
+                removable: !root.removed-just-now;
+                removed => {
+                    root.removed-just-now = true;
+                }
             }
         }
         Separator { }

@@ -13,6 +13,7 @@ const SUB_ROW_Y: usize = FIRST_ROW_Y + ROW_PX + 6;
 const SUB_ROW_PX: usize = 18;
 const ICON_PX: usize = 12;
 const SIDE_BEARING_PX: usize = 2;
+const ICON_AND_SHORT_NAME_PX: usize = 40;
 const ICON_IS_WIDER_THAN_A_DOT_BY: usize = 6;
 const USUAL_WIDTH_PX: f32 = 380.0;
 
@@ -229,5 +230,34 @@ fn the_line_of_many_machines_with_long_names_stays_inside_the_panel() {
         let last = right - PANEL_PADDING_PX - 1;
         let to_the_edge = last - inked[inked.len() - 1];
         assert!(to_the_edge <= SIDE_BEARING_PX, "{count}: {to_the_edge}");
+    }
+}
+
+#[test]
+fn a_long_name_in_the_line_does_not_shorten_the_short_ones() {
+    let long = "a-machine-with-a-very-long-name";
+    let first_entry_of = |names: [&str; 3]| {
+        let machines = names.map(|name| seen(name, 0, 12_345.67)).to_vec();
+        let snapshot = snapshot_of(machines, Vec::new());
+        let (island, buffer) = drawn(&view_in(MachinesLook::Icons, &snapshot));
+        assert_eq!(island.get_expanded_width(), USUAL_WIDTH_PX);
+        let left = island.get_island_x() as usize + PANEL_PADDING_PX;
+        let top = (island.get_collapsed_height() + 1.0) as usize + 6 + 16 + 12;
+        let lines = top..top + LINE_PX as usize;
+        lines
+            .flat_map(|y| (left..left + ICON_AND_SHORT_NAME_PX).map(move |x| (x, y)))
+            .map(|(x, y)| buffer[y * ISLAND_W as usize + x])
+            .collect::<Vec<_>>()
+    };
+    for short in ["pc", "mac"] {
+        let beside_short_ones = first_entry_of([short, "nas", "pi"]);
+        assert!(
+            first_entry_of([short, long, "nas"]) == beside_short_ones,
+            "{short}"
+        );
+        assert!(
+            first_entry_of([long, short, "nas"]) != beside_short_ones,
+            "{short}"
+        );
     }
 }

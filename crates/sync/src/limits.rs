@@ -103,6 +103,7 @@ fn kind_text(kind: &LimitKind) -> String {
 pub(crate) struct Account {
     provider: Provider,
     resets: Vec<(LimitKind, DateTime<Utc>)>,
+    unused: bool,
 }
 
 impl Account {
@@ -112,6 +113,7 @@ impl Account {
         Account {
             provider: group.provider,
             resets: resets.collect(),
+            unused: all_unused(group.bars.iter().map(|bar| 100.0 - bar.remaining_percent)),
         }
     }
 
@@ -121,23 +123,33 @@ impl Account {
         Account {
             provider: limits.provider,
             resets: resets.collect(),
+            unused: all_unused(limits.windows.iter().map(|window| window.used_percent)),
         }
     }
 
     pub fn is_same(&self, other: &Account) -> bool {
-        self.provider == other.provider
-            && self
-                .resets
-                .iter()
-                .filter_map(|(kind, at)| Some((kind, *at - other.reset_of(kind)?)))
-                .max_by_key(|(kind, _)| (kind.minutes(), is_plan_window(kind), *kind))
-                .is_some_and(|(_, apart)| apart.abs() <= SAME_RESET)
+        let both_unused = self.unused && other.unused;
+        self.provider == other.provider && (both_unused || self.resets_with(other))
+    }
+
+    fn resets_with(&self, other: &Account) -> bool {
+        self.resets
+            .iter()
+            .filter_map(|(kind, at)| Some((kind, *at - other.reset_of(kind)?)))
+            .max_by_key(|(kind, _)| (kind.minutes(), is_plan_window(kind), *kind))
+            .is_some_and(|(_, apart)| apart.abs() <= SAME_RESET)
     }
 
     fn reset_of(&self, wanted: &LimitKind) -> Option<DateTime<Utc>> {
         let mut resets = self.resets.iter();
         resets.find(|(kind, _)| kind == wanted).map(|(_, at)| *at)
     }
+}
+
+fn all_unused(used_percents: impl Iterator<Item = f64>) -> bool {
+    used_percents
+        .reduce(f64::max)
+        .is_some_and(|most_used| most_used <= 0.0)
 }
 
 fn is_plan_window(kind: &LimitKind) -> bool {

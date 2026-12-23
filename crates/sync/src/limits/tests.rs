@@ -1,8 +1,8 @@
 use chrono::{DateTime, TimeDelta, Utc};
 
-use magic_island_domain::limits::{LimitKind, LimitWindow};
+use magic_island_domain::limits::{LimitKind, LimitWindow, PaceVerdict};
 use magic_island_domain::session::Provider;
-use magic_island_island::MachineLimits;
+use magic_island_island::{LimitBar, LimitGroup, MachineLimits};
 
 use super::Account;
 use crate::fixtures::{NOW_MILLIS, at};
@@ -215,4 +215,52 @@ fn different_agents_never_share_an_account() {
     };
     let claude = Account::of_limits(&claude(windows));
     assert!(!claude.is_same(&Account::of_limits(&codex)));
+}
+
+#[test]
+fn two_unused_readings_of_one_agent_are_one_account() {
+    use LimitKind::{FiveHour, SevenDay};
+    let hours = |hours| Some(at(NOW_MILLIS) + TimeDelta::hours(hours));
+    let unused = [
+        window(FiveHour, 0.0, None),
+        window(SevenDay, 0.0, hours(168)),
+    ];
+    let unused_later = [
+        window(FiveHour, 0.0, None),
+        window(SevenDay, 0.0, hours(170)),
+    ];
+    let never_started = [window(SevenDay, 0.0, None)];
+    let partly_used = [
+        window(FiveHour, 0.5, None),
+        window(SevenDay, 0.0, hours(170)),
+    ];
+    for (one, other, same) in [
+        (unused.to_vec(), unused_later.to_vec(), true),
+        (unused.to_vec(), never_started.to_vec(), true),
+        (never_started.to_vec(), never_started.to_vec(), true),
+        (unused.to_vec(), partly_used.to_vec(), false),
+        (unused_later.to_vec(), partly_used.to_vec(), true),
+        (never_started.to_vec(), Vec::new(), false),
+    ] {
+        let shown_here = LimitGroup::new(Provider::Claude, bars_of(&one));
+        let told = Account::of_limits(&claude(other.clone()));
+        assert_eq!(
+            Account::of_group(&shown_here).is_same(&told),
+            same,
+            "{one:?} {other:?}"
+        );
+        let both_told = Account::of_limits(&claude(one.clone()));
+        assert_eq!(told.is_same(&both_told), same, "{other:?} {one:?}");
+    }
+}
+
+fn bars_of(windows: &[LimitWindow]) -> Vec<LimitBar> {
+    let bar = |window: &LimitWindow| LimitBar {
+        kind: window.kind.clone(),
+        remaining_percent: 100.0 - window.used_percent,
+        time_left_percent: 100.0,
+        verdict: PaceVerdict::OnTrack,
+        resets_at: window.resets_at,
+    };
+    windows.iter().map(bar).collect()
 }
