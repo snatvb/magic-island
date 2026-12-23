@@ -23,6 +23,11 @@ pub use window_tally::{LabelSpend, Spend, TallyWindows, WindowTally};
 
 const ID_NAME_PREFIX: usize = 8;
 const SUB_SESSION_NAME: &str = "sub-session";
+pub const SUBAGENT_NAME: &str = "subagent";
+
+pub fn short_id(id: &str) -> String {
+    id.chars().take(ID_NAME_PREFIX).collect()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AnswerSpeed {
@@ -134,7 +139,11 @@ impl Session {
         if let Some(leaf) = self.cwd.as_deref().and_then(last_path_component) {
             return leaf.to_string();
         }
-        self.id.chars().take(ID_NAME_PREFIX).collect()
+        short_id(&self.id)
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
     }
 
     pub fn model(&self) -> Option<&str> {
@@ -169,7 +178,7 @@ impl Session {
         let name = meta
             .and_then(|meta| meta.description.as_deref())
             .filter(|description| !description.is_empty())
-            .unwrap_or("subagent")
+            .unwrap_or(SUBAGENT_NAME)
             .to_string();
         Some(SubagentRunning {
             agent,

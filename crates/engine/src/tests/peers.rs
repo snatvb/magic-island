@@ -6,6 +6,7 @@ use magic_island_settings::{AgentSwitches, PERIOD, SpeedWindow};
 
 mod harness;
 mod same_view;
+mod shared_names;
 mod speed;
 
 use harness::*;

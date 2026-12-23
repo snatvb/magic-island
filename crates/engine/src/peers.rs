@@ -3,11 +3,13 @@ use std::time::{Duration, Instant};
 
 use chrono::TimeZone;
 
-use magic_island_island::{IslandSnapshot, LimitRings};
+use magic_island_island::IslandSnapshot;
 use magic_island_protocol::{DataEvent, ViewSettings};
 
 use super::speed_tick::shown_speed_interval;
 use super::{DataSource, PeerView};
+
+mod shared;
 
 pub trait PeerOutput: Send {
     fn own_view(&mut self, view: ViewSettings);
@@ -115,6 +117,7 @@ impl Peers {
         }
         let own_view = source.own_view();
         self.refresh(
+            source,
             now,
             |_| true,
             |watcher| {
@@ -129,14 +132,16 @@ impl Peers {
 
     pub(super) fn refresh_ticking<Tz: TimeZone>(&mut self, source: &DataSource<Tz>, now: Instant) {
         self.refresh(
+            source,
             now,
             |watcher| watcher.until_speed_tick(now) == Some(Duration::ZERO),
             |watcher| source.snapshot_for(&watcher.view),
         );
     }
 
-    fn refresh(
+    fn refresh<Tz: TimeZone>(
         &mut self,
+        source: &DataSource<Tz>,
         now: Instant,
         due: impl Fn(&Watcher) -> bool,
         count: impl Fn(&Watcher) -> IslandSnapshot,
@@ -148,20 +153,12 @@ impl Peers {
             if !due(watcher) {
                 continue;
             }
-            let snapshot = without_limits(count(watcher));
+            let snapshot = source.shared_part(count(watcher));
             watcher.built = now;
             if watcher.sent.as_ref() != Some(&snapshot) {
                 output.state(peer, &snapshot);
                 watcher.sent = Some(snapshot);
             }
         }
-    }
-}
-
-fn without_limits(snapshot: IslandSnapshot) -> IslandSnapshot {
-    IslandSnapshot {
-        limit_groups: Vec::new(),
-        rings: LimitRings::default(),
-        ..snapshot
     }
 }
