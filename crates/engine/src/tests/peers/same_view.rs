@@ -43,7 +43,9 @@ fn a_rebuild_counts_a_second_snapshot_only_for_another_view() {
     };
     let alone = reads_with(&[]);
     for (name, periods, extra) in cases {
-        assert_eq!(reads_with(&periods) - alone, extra, "{name}");
+        let reads_of_the_day = usize::from(!periods.is_empty());
+        let reads = reads_with(&periods) - alone;
+        assert_eq!(reads, reads_of_the_day + extra, "{name}");
     }
 }
 

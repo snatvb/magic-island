@@ -154,6 +154,24 @@ fn an_idle_rebuild_of_the_own_snapshot_rebuilds_the_peers_too() {
 }
 
 #[test]
+fn a_quiet_machine_repeats_its_state_once_on_every_new_day() {
+    let served = Served::started(finished_logs("peers-days"), &on_period(Period::Today));
+    served.batch([joins("mac", &on_period(Period::Days7))]);
+
+    let states_after = |instant: &str| {
+        served.move_clock(instant);
+        let heard = [served.pass(IDLE), served.pass(IDLE)].concat();
+        trace(&heard).iter().filter(|name| *name == "mac").count()
+    };
+
+    for day in ["2026-12-05", "2026-12-06"] {
+        assert_eq!(states_after(&format!("{day}T00:00:20Z")), 1, "{day}");
+        assert_eq!(states_after(&format!("{day}T23:59:00Z")), 0, "{day}");
+    }
+    served.stop();
+}
+
+#[test]
 fn without_a_peer_output_a_peer_view_counts_nothing() {
     let served = Served::start(
         running_logs("peers-off"),
