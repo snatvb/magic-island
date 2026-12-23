@@ -12,6 +12,7 @@ export struct UsageAgent {
     amount: string,
     secondary: string,
     colour: color,
+    machine-icon: string,
 }
 
 export struct UsageType {
@@ -82,6 +83,12 @@ export global UsageState {
     in property <[ChartBand]> pending-bands;
     in property <string> period-caption;
     in property <[UsageAgent]> agents;
+    in property <[UsageAgent]> machine-rows;
+    in property <[string]> machines;
+    in property <bool> machines-fit;
+    in property <int> machine-index;
+    in property <string> without;
+    in property <string> unanswered;
     in property <string> chart-title;
     in property <[ChartLayer]> layers;
     in property <[ChartTick]> ticks;
@@ -113,6 +120,7 @@ export global UsageState {
     in-out property <length> status-line-height;
     callback period-chosen(int);
     callback tab-chosen(int);
+    callback machine-chosen(int);
     callback breakdown-chosen(int);
     callback breakdown-search-changed();
     callback breakdown-harness-chosen(int);

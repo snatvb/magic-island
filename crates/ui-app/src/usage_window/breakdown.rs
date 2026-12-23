@@ -1,4 +1,4 @@
-use slint::SharedString;
+use slint::{Model, SharedString, VecModel};
 
 use crate::{AppWindow, UsageEntry};
 use magic_island_domain::session::Provider;
@@ -32,6 +32,42 @@ pub(super) struct SourceRow {
 
 pub(super) fn show(window: &AppWindow, report: &UsageReport) {
     hide_row_tip(window);
+    let rows = shown_rows(window, report);
+    state(window).set_breakdown(model(rows));
+}
+
+pub(super) fn update(window: &AppWindow, report: &UsageReport) {
+    let rows = shown_rows(window, report);
+    let shown = state(window).get_breakdown();
+    let Some(shown) = shown.as_any().downcast_ref::<VecModel<UsageEntry>>() else {
+        state(window).set_breakdown(model(rows));
+        return;
+    };
+    while shown.row_count() > rows.len() {
+        shown.remove(shown.row_count() - 1);
+    }
+    for (index, row) in rows.into_iter().enumerate() {
+        if index < shown.row_count() {
+            shown.set_row_data(index, row);
+        } else {
+            shown.push(row);
+        }
+    }
+}
+
+pub(super) fn keep_harness(window: &AppWindow, report: &UsageReport) {
+    let index = state(window).get_breakdown_harness_index();
+    let chosen = usize::try_from(index)
+        .ok()
+        .and_then(|index| state(window).get_breakdown_harnesses().row_data(index));
+    let place = harness_options(report)
+        .iter()
+        .position(|provider| chosen.as_ref().is_some_and(|name| name == provider.name()))
+        .map_or(0, |place| place + 1);
+    state(window).set_breakdown_harness_index(i32::try_from(place).unwrap_or_default());
+}
+
+fn shown_rows(window: &AppWindow, report: &UsageReport) -> Vec<UsageEntry> {
     let harnesses = harness_options(report);
     let index = state(window)
         .get_breakdown_harness_index()
@@ -60,7 +96,7 @@ pub(super) fn show(window: &AppWindow, report: &UsageReport) {
     let empty =
         rows.is_empty() && had_rows && (!query.search.is_empty() || query.harness.is_some());
     state(window).set_breakdown_empty(empty);
-    state(window).set_breakdown(model(rows));
+    rows
 }
 
 pub(super) fn shown_row(

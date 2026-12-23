@@ -1,0 +1,113 @@
+import { Theme, MachineIcon } from "@kit/common.slint";
+import { UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
+
+export component TotalsRow inherits Rectangle {
+    in property <[UsageEntry]> rows;
+    property <length> row-height: 36px;
+    property <int> columns: root.width >= 630px ? 6 : 3;
+    property <length> column-width: root.width / root.columns;
+    height: Math.ceil(root.rows.length / root.columns) * root.row-height;
+    for entry[index] in root.rows : VerticalLayout {
+        x: Math.mod(index, root.columns) * root.column-width;
+        y: Math.floor(index / root.columns) * root.row-height;
+        width: root.column-width;
+        height: root.row-height;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: entry.leading;
+            color: Theme.secondary;
+            font-size: 11px;
+        }
+        Text {
+            text: entry.amount;
+            color: Theme.label;
+            font-size: 14px;
+        }
+    }
+}
+
+export component UsageAgentRow inherits Rectangle {
+    in property <UsageAgent> agent;
+    height: rows.preferred-height;
+    rows := VerticalLayout {
+        x: 18px;
+        width: parent.width - 18px;
+        alignment: start;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: agent.name;
+                color: Theme.label;
+                font-size: 13px;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: agent.amount;
+                color: Theme.label;
+                font-size: 13px;
+                horizontal-alignment: right;
+            }
+        }
+        Text {
+            text: agent.secondary;
+            color: Theme.secondary;
+            font-size: 11px;
+            horizontal-stretch: 1;
+        }
+    }
+    if agent.machine-icon == "" : Rectangle {
+        x: 0px;
+        y: 4px;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: agent.colour;
+    }
+    if agent.machine-icon != "" : MachineIcon {
+        x: 0px;
+        y: 3px;
+        width: 12px;
+        height: 12px;
+        icon: agent.machine-icon;
+        ink: Theme.secondary;
+    }
+}
+
+export component TypeLegend inherits Rectangle {
+    in property <[UsageType]> types;
+    property <length> row-height: 20px;
+    property <int> columns: max(1, min(root.types.length, Math.floor(root.width / 168px)));
+    property <length> column-width: root.width / root.columns;
+    height: Math.ceil(root.types.length / root.columns) * root.row-height;
+    for kind[index] in root.types : HorizontalLayout {
+        x: Math.mod(index, root.columns) * root.column-width;
+        y: Math.floor(index / root.columns) * root.row-height;
+        width: root.column-width;
+        height: root.row-height;
+        spacing: 6px;
+        Rectangle {
+            width: 8px;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 2px;
+                background: kind.colour;
+            }
+        }
+        Text {
+            text: kind.label;
+            color: Theme.secondary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: kind.amount;
+            color: Theme.label;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}

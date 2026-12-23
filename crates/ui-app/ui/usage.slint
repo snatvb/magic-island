@@ -1,8 +1,10 @@
 import { Theme, Spinner, SegmentedChoice, SectionHeader, RefreshIcon } from "@kit/common.slint";
 import { ScrollArea } from "@kit/scroll_area.slint";
-import { Select, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
+import { SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
-import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
+import { UsageState } from "usage_state.slint";
+import { TotalsRow, UsageAgentRow, TypeLegend } from "usage_rows.slint";
+import { MachinePicker, NameSelect } from "usage_machines.slint";
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels, ChartXLabels } from "usage_chart.slint";
 import { ChartTipLayer } from "chart_tip_layer.slint";
@@ -11,110 +13,6 @@ import { BreakdownList } from "usage_breakdown.slint";
 import { TypeStrip, RowTipLayer } from "usage_row_tip.slint";
 export { ChartGeometry } from "usage_chart.slint";
 export { RowTipTiming } from "usage_row_tip.slint";
-
-component TotalsRow inherits Rectangle {
-    in property <[UsageEntry]> rows;
-    property <length> row-height: 36px;
-    property <int> columns: root.width >= 630px ? 6 : 3;
-    property <length> column-width: root.width / root.columns;
-    height: Math.ceil(root.rows.length / root.columns) * root.row-height;
-    for entry[index] in root.rows : VerticalLayout {
-        x: Math.mod(index, root.columns) * root.column-width;
-        y: Math.floor(index / root.columns) * root.row-height;
-        width: root.column-width;
-        height: root.row-height;
-        spacing: 2px;
-        alignment: start;
-        Text {
-            text: entry.leading;
-            color: Theme.secondary;
-            font-size: 11px;
-        }
-        Text {
-            text: entry.amount;
-            color: Theme.label;
-            font-size: 14px;
-        }
-    }
-}
-
-component UsageAgentRow inherits Rectangle {
-    in property <UsageAgent> agent;
-    height: rows.preferred-height;
-    rows := VerticalLayout {
-        x: 18px;
-        width: parent.width - 18px;
-        alignment: start;
-        spacing: 2px;
-        HorizontalLayout {
-            spacing: 8px;
-            Text {
-                text: agent.name;
-                color: Theme.label;
-                font-size: 13px;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: agent.amount;
-                color: Theme.label;
-                font-size: 13px;
-                horizontal-alignment: right;
-            }
-        }
-        Text {
-            text: agent.secondary;
-            color: Theme.secondary;
-            font-size: 11px;
-            horizontal-stretch: 1;
-        }
-    }
-    Rectangle {
-        x: 0px;
-        y: 4px;
-        width: 10px;
-        height: 10px;
-        border-radius: 5px;
-        background: agent.colour;
-    }
-}
-
-
-component TypeLegend inherits Rectangle {
-    in property <[UsageType]> types;
-    property <length> row-height: 20px;
-    property <int> columns: max(1, min(root.types.length, Math.floor(root.width / 168px)));
-    property <length> column-width: root.width / root.columns;
-    height: Math.ceil(root.types.length / root.columns) * root.row-height;
-    for kind[index] in root.types : HorizontalLayout {
-        x: Math.mod(index, root.columns) * root.column-width;
-        y: Math.floor(index / root.columns) * root.row-height;
-        width: root.column-width;
-        height: root.row-height;
-        spacing: 6px;
-        Rectangle {
-            width: 8px;
-            Rectangle {
-                width: 8px;
-                height: 8px;
-                border-radius: 2px;
-                background: kind.colour;
-            }
-        }
-        Text {
-            text: kind.label;
-            color: Theme.secondary;
-            font-size: 12px;
-            vertical-alignment: center;
-        }
-        Text {
-            text: kind.amount;
-            color: Theme.label;
-            font-size: 12px;
-            vertical-alignment: center;
-        }
-        Rectangle { horizontal-stretch: 1; }
-    }
-}
 
 export component UsagePage inherits Rectangle {
     property <length> margin: 20px;
@@ -157,6 +55,7 @@ export component UsagePage inherits Rectangle {
     out property <length> row-tip-y: row-tip.card-y;
     out property <length> row-tip-width: row-tip.card-width;
     out property <length> row-tip-height: row-tip.card-height;
+    property <length> rows-offset: breakdown-list.absolute-position.y - content-col.absolute-position.y;
     property <bool> pulse-high;
     property <float> dim-opacity: UsageState.counting ? 0.55 : 1.0;
     property <float> live-opacity: UsageState.breathing ? (root.pulse-high ? 0.9 : 0.45) : root.dim-opacity;
@@ -242,6 +141,7 @@ export component UsagePage inherits Rectangle {
                     y: 8px;
                 }
             }
+            if UsageState.machines.length > 0 : MachinePicker { }
         }
         Rectangle { height: 20px; }
         scroll := ScrollArea {
@@ -251,10 +151,15 @@ export component UsagePage inherits Rectangle {
                 padding-left: root.margin;
                 alignment: start;
                 spacing: 16px;
-                LimitStrip {
+                if UsageState.unanswered == "" || UsageState.limit-groups.length > 0 : LimitStrip { }
+                if UsageState.unanswered != "" : Text {
+                    text: UsageState.unanswered;
+                    color: Theme.secondary;
+                    font-size: 13px;
+                    overflow: elide;
                 }
                 body := Rectangle {
-                    visible: !UsageState.loading;
+                    visible: !UsageState.loading && UsageState.unanswered == "";
                     height: body.visible ? body-content.preferred-height : 0px;
                     body-content := VerticalLayout {
                         width: body.width;
@@ -274,6 +179,13 @@ export component UsagePage inherits Rectangle {
                                     opacity: root.live-opacity;
                                     animate opacity { duration: 1300ms; easing: ease-in-out; }
                                 }
+                                if UsageState.without != "" : Text {
+                                    text: UsageState.without;
+                                    color: Theme.secondary;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                    overflow: elide;
+                                }
                                 if UsageState.status-text != "" || UsageState.note != "" || UsageState.progress-shown : UsageStatus { }
                                 Text {
                                     text: UsageState.period-caption;
@@ -282,6 +194,15 @@ export component UsagePage inherits Rectangle {
                                 }
                                 Rectangle { height: 6px; }
                                 for row in UsageState.agents : UsageAgentRow {
+                                    agent: row;
+                                    opacity: root.dim-opacity;
+                                    animate opacity { duration: 300ms; }
+                                }
+                                if UsageState.machine-rows.length > 0 : VerticalLayout {
+                                    padding-top: 8px;
+                                    SectionHeader { text: "By machine"; }
+                                }
+                                for row in UsageState.machine-rows : UsageAgentRow {
                                     agent: row;
                                     opacity: root.dim-opacity;
                                     animate opacity { duration: 300ms; }
@@ -395,40 +316,13 @@ export component UsagePage inherits Rectangle {
                                 font-size: 12px;
                                 vertical-alignment: center;
                             }
-                            harness-sel := Select {
+                            NameSelect {
                                 width: 140px;
                                 popup-width: 160px;
-                                value-view << Text {
-                                    text: UsageState.breakdown-harness-index >= 0
-                                        && UsageState.breakdown-harness-index
-                                            < UsageState.breakdown-harnesses.length
-                                        ? UsageState.breakdown-harnesses[UsageState.breakdown-harness-index]
-                                        : "";
-                                    color: Theme.label;
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                }
-                                harness-rows := SelectRows {
-                                    for g[i] in UsageState.breakdown-harnesses : SelectItem {
-                                        selected: i == UsageState.breakdown-harness-index;
-                                        clicked => {
-                                            UsageState.breakdown-harness-chosen(i);
-                                            harness-sel.close();
-                                        }
-                                        Text {
-                                            x: 8px;
-                                            width: parent.width - 36px;
-                                            height: parent.height;
-                                            text: g;
-                                            color: i == UsageState.breakdown-harness-index
-                                                ? Theme.label
-                                                : Theme.secondary;
-                                            font-size: 13px;
-                                            vertical-alignment: center;
-                                            overflow: elide;
-                                        }
-                                    }
+                                names: UsageState.breakdown-harnesses;
+                                selected: UsageState.breakdown-harness-index;
+                                chosen(index) => {
+                                    UsageState.breakdown-harness-chosen(index);
                                 }
                             }
                         }
@@ -505,6 +399,10 @@ export component UsagePage inherits Rectangle {
         content-top: content-col.absolute-position.y - root.absolute-position.y;
         view-top: scroll.absolute-position.y - root.absolute-position.y;
         view-bottom: self.view-top + scroll.height;
+    }
+
+    changed rows-offset => {
+        row-tip.hide-now();
     }
 
     changed scrolled-by => {

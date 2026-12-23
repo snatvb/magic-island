@@ -259,7 +259,10 @@ impl Viewer {
         });
         let other_limits = self.other_limits(own.snapshot);
         IslandSnapshot {
-            own_machine: (!other_limits.is_empty()).then(|| self.own_name.clone()),
+            own_machine: other_limits
+                .iter()
+                .any(|other| !other.repeats)
+                .then(|| self.own_name.clone()),
             other_limits,
             ..merged(own, peers, self.counted)
         }
@@ -270,16 +273,19 @@ impl Viewer {
         let mut others = Vec::new();
         for (key, told) in &self.limits {
             for limits in &told.limits {
-                let account = Account::of_limits(limits);
-                let is_shown = self.agents.limits_shown(limits.provider);
-                if !is_shown || accounts.iter().any(|known| known.is_same(&account)) {
+                if !self.agents.limits_shown(limits.provider) {
                     continue;
                 }
-                accounts.push(account);
+                let account = Account::of_limits(limits);
+                let repeats = accounts.iter().any(|known| known.is_same(&account));
+                if !repeats {
+                    accounts.push(account);
+                }
                 others.push(OtherLimits {
                     machine: told.name.clone(),
                     icon: self.icon_of(key),
                     limits: limits.clone(),
+                    repeats,
                 });
             }
         }

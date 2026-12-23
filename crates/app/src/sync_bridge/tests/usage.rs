@@ -3,8 +3,10 @@ use magic_island_island::usage::{UsageParts, usage_report};
 use magic_island_ledger::{Ledger, Memory};
 use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_sync::UsagePeriod;
+use magic_island_ui_app::usage_window::MachinesLink;
 
 use super::*;
+use crate::sync_bridge::BridgeControl;
 
 const TITLE: &str = "Rework secret-title";
 const FOLDER: &str = "secret-folder";
@@ -74,6 +76,24 @@ fn a_report_names_agents_and_models_but_no_session_title_or_folder() {
     ] {
         assert!(!line.contains(private), "{private}: {line}");
     }
+}
+
+#[test]
+fn the_usage_page_asks_the_connected_machine_and_nobody_without_sync() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let desk = Desk::switched_off(Arc::new(OnlyMac(Some(address))));
+    let control = BridgeControl(Arc::clone(&desk.bridge));
+    MachinesLink::ask_usage(&control, UsagePeriod::Days7);
+    assert_eq!(MachinesLink::status(&control), None);
+    desk.bridge.apply(&named(Some("pc")));
+    desk.bridge.peer_output().own_view(ViewSettings::default());
+    let mut mac = Mac::dialled(listener);
+    assert_eq!(mac.read(), hello("pc"));
+    assert_eq!(mac.read(), Message::View(Box::default()));
+
+    MachinesLink::ask_usage(&control, UsagePeriod::Days30);
+    assert_eq!(mac.read(), Message::UsageWanted(UsagePeriod::Days30));
 }
 
 #[test]

@@ -26,6 +26,7 @@ fn others(machine: &str, provider: Provider, kinds: &[LimitKind]) -> OtherLimits
             provider,
             windows: kinds.iter().map(window).collect(),
         },
+        repeats: false,
     }
 }
 
@@ -111,6 +112,16 @@ fn groups_of_others_follow_the_own_ones_and_say_their_machine() {
     ] {
         assert_eq!(groups(&panel(&seen(own_groups, other_limits))), expected);
     }
+}
+
+#[test]
+fn a_repeated_account_is_not_in_the_panel() {
+    let mut repeated = others("mac", Provider::Claude, &[LimitKind::FiveHour]);
+    repeated.repeats = true;
+    let own_groups = vec![own(Provider::Claude, &[LimitKind::SevenDay])];
+    let limits = panel(&seen(own_groups, vec![repeated.clone()]));
+    assert_eq!(groups(&limits), [(Provider::Claude, None, vec!["7d"])]);
+    assert!(!panel(&seen(Vec::new(), vec![repeated])).reported);
 }
 
 #[test]
