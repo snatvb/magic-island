@@ -1,36 +1,38 @@
 use super::*;
 use magic_island_island::SeenMachine;
+use magic_island_settings::MachineIcon;
 
-const NOW: &str = "2026-12-23T12:00:00Z";
+pub(super) const NOW: &str = "2026-12-23T12:00:00Z";
 const HEADER_AND_ITS_SPACES_PX: f32 = 18.0 + 6.0 + 6.0;
 const FIRST_HEADER_PX: f32 = 18.0 + 6.0;
 const SECOND_HEADER_CENTRE_Y: f32 = 83.0;
 const FIRST_HEADER_LINES: [usize; 2] = [44, 62];
 
-fn seen(name: &str, running: usize, today_usd: f64) -> SeenMachine {
+pub(super) fn seen(name: &str, running: usize, today_usd: f64) -> SeenMachine {
     SeenMachine {
         name: name.to_string(),
+        icon: MachineIcon::default(),
         running,
         today_usd,
         gone_at: None,
     }
 }
 
-fn gone(name: &str, seconds_ago: i64) -> SeenMachine {
+pub(super) fn gone(name: &str, seconds_ago: i64) -> SeenMachine {
     SeenMachine {
         gone_at: Some(utc(NOW) - chrono::TimeDelta::seconds(seconds_ago)),
         ..seen(name, 0, 0.0)
     }
 }
 
-fn row_on(machine: Option<&str>, id: &str) -> SessionRow {
+pub(super) fn row_on(machine: Option<&str>, id: &str) -> SessionRow {
     SessionRow {
         machine: machine.map(str::to_string),
         ..SessionRow::new(Provider::Claude, id)
     }
 }
 
-fn snapshot_of(machines: Vec<SeenMachine>, rows: Vec<SessionRow>) -> IslandSnapshot {
+pub(super) fn snapshot_of(machines: Vec<SeenMachine>, rows: Vec<SessionRow>) -> IslandSnapshot {
     IslandSnapshot {
         machines,
         ..snapshot_with_rows(rows)

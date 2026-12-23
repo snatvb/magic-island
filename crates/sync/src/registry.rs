@@ -4,6 +4,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::MachineIcon;
 
 use crate::status::{Host, Hosts};
 use crate::{HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
@@ -60,6 +61,7 @@ impl Links {
         match self.link_to(&host.name) {
             Some(link) => LinkStatus::Connected {
                 name: link.name.clone(),
+                icon: link.icon,
                 last_change: link.last_change,
             },
             None => host.status_without_link(),
@@ -69,6 +71,7 @@ impl Links {
 
 struct LiveLink {
     name: String,
+    icon: MachineIcon,
     opened_by: OpenedBy,
     address: IpAddr,
     outbox: Arc<Outbox>,
@@ -283,7 +286,13 @@ impl Registry {
         Some(Arc::clone(&link.outbox))
     }
 
-    pub fn join(&self, peer: &str, address: IpAddr, opened_by: OpenedBy) -> Option<Member> {
+    pub fn join(
+        &self,
+        peer: &str,
+        icon: MachineIcon,
+        address: IpAddr,
+        opened_by: OpenedBy,
+    ) -> Option<Member> {
         let key = key_of(peer);
         let mut links = self.wait_while(&self.callback_ended, |links| {
             links.live.get(&key).is_some_and(|link| link.in_callback)
@@ -313,6 +322,7 @@ impl Registry {
             key.clone(),
             LiveLink {
                 name: name.clone(),
+                icon,
                 opened_by,
                 address,
                 outbox: Arc::clone(&outbox),

@@ -22,7 +22,8 @@ impl Station {
         let Some(_greeting) = self.registry.greeting(stream.try_clone()?) else {
             return Err(LinkEnd::Stopped);
         };
-        Link::greet(stream, &self.settings.name, self.timings.link)
+        let HubSettings { name, icon, .. } = &*self.settings;
+        Link::greet(stream, name, *icon, self.timings.link)
     }
 
     pub fn talk(&self, link: Link, member: &Member) {
@@ -31,12 +32,18 @@ impl Station {
             log_line!("sync: two machines are called {name}");
         }
         log_line!("sync: connected to {name}");
+        let mut new_icon = Some(link.peer_icon());
         let end = link.talk(member.outbox(), |received| {
-            self.registry.while_current(member, || match received {
-                Received::View(view) => self.events.view(name, *view),
-                Received::State(state) => {
-                    self.registry.state_arrived(member);
-                    self.events.state(name, state.into_snapshot());
+            self.registry.while_current(member, || {
+                if let Some(icon) = new_icon.take() {
+                    self.events.joined(name, icon);
+                }
+                match received {
+                    Received::View(view) => self.events.view(name, *view),
+                    Received::State(state) => {
+                        self.registry.state_arrived(member);
+                        self.events.state(name, state.into_snapshot());
+                    }
                 }
             });
         });

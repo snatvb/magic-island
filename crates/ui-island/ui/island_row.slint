@@ -1,12 +1,14 @@
-import { Theme, AgentIcon } from "@kit/common.slint";
+import { Theme, AgentIcon, MachineIcon } from "@kit/common.slint";
 import { Odometer } from "odometer.slint";
-import { RowView } from "island_types.slint";
+import { MachineMark, RowView } from "island_types.slint";
 
 export global RowColumns {
     out property <length> spacing: 8px;
     out property <length> font-size: 12px;
     out property <length> speed-width: 52px;
     out property <int> widest-share-digits: 3;
+    out property <length> dot-size: 6px;
+    out property <length> machine-icon-size: 12px;
 }
 
 export component DragHoverArea inherits TouchArea {
@@ -39,12 +41,13 @@ component SessionRow inherits Rectangle {
     in property <bool> share-column;
     in property <string> font-family;
     in property <length> share-width;
+    property <bool> has-machine-icon: root.session.machine-icon != "";
     height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
         spacing: RowColumns.spacing;
         if root.session.sub : VerticalLayout {
             alignment: center;
-            padding-left: 14px;
+            padding-left: (root.has-machine-icon ? RowColumns.machine-icon-size : RowColumns.dot-size) + RowColumns.spacing;
             Text {
                 text: "└";
                 color: Theme.tertiary;
@@ -54,9 +57,15 @@ component SessionRow inherits Rectangle {
         }
         if !root.session.sub : VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 6px;
-                height: 6px;
+            if root.has-machine-icon : MachineIcon {
+                width: RowColumns.machine-icon-size;
+                height: RowColumns.machine-icon-size;
+                icon: root.session.machine-icon;
+                ink: root.session.running ? Theme.green : Theme.tertiary;
+            }
+            if !root.has-machine-icon : Rectangle {
+                width: RowColumns.dot-size;
+                height: RowColumns.dot-size;
                 border-radius: 3px;
                 background: root.session.running ? Theme.green : Theme.tertiary;
             }
@@ -139,11 +148,11 @@ component MachineHeader inherits Rectangle {
         spacing: RowColumns.spacing;
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
-                background: root.machine.running ? Theme.green : Theme.tertiary;
+            MachineIcon {
+                width: RowColumns.machine-icon-size;
+                height: RowColumns.machine-icon-size;
+                icon: root.machine.machine-icon;
+                ink: root.machine.running ? Theme.green : Theme.tertiary;
             }
         }
         Text {
@@ -173,6 +182,64 @@ component MachineHeader inherits Rectangle {
         }
         if root.speed-column : Rectangle {
             width: RowColumns.speed-width;
+        }
+    }
+}
+
+component MachineEntry inherits HorizontalLayout {
+    in property <MachineMark> machine;
+    in property <bool> named: true;
+    in property <length> name-room;
+    spacing: 4px;
+    VerticalLayout {
+        alignment: center;
+        MachineIcon {
+            width: RowColumns.machine-icon-size;
+            height: RowColumns.machine-icon-size;
+            icon: root.machine.icon;
+            ink: root.machine.gone ? Theme.tertiary : Theme.green;
+        }
+    }
+    name := Text {
+        text: root.named ? root.machine.name : "";
+        color: Theme.secondary;
+        font-size: 12px;
+        overflow: elide;
+        vertical-alignment: center;
+        min-width: min(self.preferred-width, root.name-room);
+    }
+    Text {
+        text: root.machine.amount;
+        color: root.machine.gone ? Theme.tertiary : Theme.label;
+        font-size: 12px;
+        font-weight: root.machine.gone ? 400 : 600;
+        vertical-alignment: center;
+    }
+}
+
+export component MachinesLine inherits Rectangle {
+    in property <[MachineMark]> machines;
+    property <length> entry-spacing: 14px;
+    property <length> shortest-name: 24px;
+    property <length> name-room: max(root.shortest-name, (root.width - unnamed.preferred-width) / max(root.machines.length, 1));
+    out property <length> needed-width: unnamed.preferred-width + root.shortest-name * root.machines.length;
+    height: entries.preferred-height;
+    entries := HorizontalLayout {
+        width: 100%;
+        alignment: start;
+        spacing: root.entry-spacing;
+        for machine in root.machines : MachineEntry {
+            machine: machine;
+            name-room: root.name-room;
+        }
+    }
+    unnamed := HorizontalLayout {
+        width: self.preferred-width;
+        visible: false;
+        spacing: root.entry-spacing;
+        for machine in root.machines : MachineEntry {
+            machine: machine;
+            named: false;
         }
     }
 }

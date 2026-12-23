@@ -13,9 +13,17 @@ export struct RowView {
     sub: bool,
     header: bool,
     note: string,
+    machine-icon: string,
     cost-glyphs: [OdometerGlyph],
     speed-glyphs: [OdometerGlyph],
     share-glyphs: [OdometerGlyph],
+}
+
+export struct MachineMark {
+    icon: string,
+    name: string,
+    amount: string,
+    gone: bool,
 }
 
 export struct BarView {

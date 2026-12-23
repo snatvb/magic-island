@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use magic_island_settings::{
-    AnyChoice, CHOICES, Choice, GROK_NAME, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, LIMITS_FROM,
-    LimitRingMode, LimitsFrom, OUTER_RING, RING_CACHE_READS, ROW_SPEED_WINDOW, SHARE_PERIOD,
-    SHARE_RINGS, Settings, ShareRings,
+    AnyChoice, CHOICES, Choice, CountedMachines, GROK_NAME, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW,
+    LIMITS_FROM, LimitRingMode, LimitsFrom, MACHINES_LOOK, OUTER_RING, RING_CACHE_READS,
+    ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS, Settings, ShareRings,
 };
 use magic_island_shared::screen::IslandSize;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -20,6 +20,8 @@ pub(super) fn dimmed(key: &str, settings: &Settings) -> bool {
         settings.share_rings == ShareRings::Off
     } else if key == OUTER_RING.key {
         settings.limit_ring != LimitRingMode::Both
+    } else if key == MACHINES_LOOK.key {
+        settings.machines_in_rows == CountedMachines::Own
     } else if [
         ISLAND_SPEED_MODE.key,
         ISLAND_SPEED_WINDOW.key,

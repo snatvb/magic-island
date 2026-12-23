@@ -1,9 +1,11 @@
 use std::error::Error;
 
+use serde::Deserialize;
 use serde_json::json;
 
 use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, SessionRow};
+use magic_island_settings::{Choice, MachineIcon};
 
 use super::{Hello, MAX_LINE_BYTES, Message, MessageError, PROTOCOL_VERSION};
 use crate::MachineState;
@@ -13,6 +15,7 @@ fn hello(name: &str) -> Message {
     Message::Hello(Hello {
         version: PROTOCOL_VERSION,
         name: name.to_string(),
+        icon: MachineIcon::default(),
     })
 }
 
@@ -101,12 +104,62 @@ fn a_state_over_the_limit_is_not_sent() {
     assert!(matches!(refused, Err(MessageError::TooLong)));
 }
 
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BodyBeforeIcons {
+    Hello { version: u32, name: String },
+}
+
+#[test]
+fn the_icon_travels_in_a_hello_that_a_build_without_icons_still_reads() {
+    for icon in MachineIcon::ALL.iter().copied() {
+        let hello = Hello {
+            version: 1,
+            name: "mac".to_string(),
+            icon,
+        };
+        let line = Message::Hello(hello.clone()).to_line().unwrap();
+        let word = format!(r#""icon":"{}""#, icon.word());
+        assert!(line.contains(&word), "{line}");
+        assert_eq!(Message::from_line(&line).unwrap(), Message::Hello(hello));
+        let read_before: BodyBeforeIcons = serde_json::from_str(&line).unwrap();
+        let expected = BodyBeforeIcons::Hello {
+            version: 1,
+            name: "mac".to_string(),
+        };
+        assert_eq!(read_before, expected);
+    }
+}
+
+#[test]
+fn a_hello_without_a_known_icon_comes_from_a_desktop() {
+    for line in [
+        r#"{"hello":{"version":1,"name":"mac"}}"#,
+        r#"{"hello":{"version":1,"name":"mac","icon":"toaster"}}"#,
+        r#"{"hello":{"version":1,"name":"mac","icon":5}}"#,
+        r#"{"hello":{"version":1,"name":"mac","icon":null}}"#,
+        r#"{"hello":{"version":1,"name":"mac","icon":{"word":"cloud"}}}"#,
+    ] {
+        let expected = Hello {
+            version: PROTOCOL_VERSION,
+            name: "mac".to_string(),
+            icon: MachineIcon::Desktop,
+        };
+        assert_eq!(
+            Message::from_line(line).unwrap(),
+            Message::Hello(expected),
+            "{line}"
+        );
+    }
+}
+
 #[test]
 fn a_hello_of_another_version_is_readable() {
     let line = r#"{"hello":{"version":99,"name":"mac","mood":"good"}}"#;
     let expected = Hello {
         version: 99,
         name: "mac".to_string(),
+        icon: MachineIcon::default(),
     };
     assert_eq!(Message::from_line(line).unwrap(), Message::Hello(expected));
 }

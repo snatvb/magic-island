@@ -8,7 +8,7 @@ use magic_island_island::{
 };
 use magic_island_protocol::ChoiceSwitches;
 use magic_island_settings::{
-    CountedMachines, MACHINES_IN_ISLAND, MACHINES_IN_ROWS, MACHINES_IN_TOTALS,
+    CountedMachines, MACHINES_IN_ISLAND, MACHINES_IN_ROWS, MACHINES_IN_TOTALS, MachineIcon,
 };
 
 use crate::registry::key_of;
@@ -36,6 +36,7 @@ impl Counted {
 #[derive(Clone, Copy)]
 pub struct Machine<'a> {
     pub name: &'a str,
+    pub icon: MachineIcon,
     pub snapshot: &'a IslandSnapshot,
     pub gone_at: Option<DateTime<Utc>>,
 }
@@ -95,6 +96,7 @@ fn seen_machines(own: Machine, peers: &[Machine]) -> Vec<SeenMachine> {
         .chain(peers)
         .map(|machine| SeenMachine {
             name: machine.name.to_string(),
+            icon: machine.icon,
             running: running_count(machine.snapshot),
             today_usd: machine.snapshot.today_usd,
             gone_at: machine.gone_at,

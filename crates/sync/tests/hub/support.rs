@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use magic_island_domain::period::Period;
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::MachineIcon;
 use magic_island_sync::{
     Hub, HubSettings, HubTimings, LinkStatus, LinkTimings, ListenerStatus, Message, Network,
     PeerEvents,
@@ -63,6 +64,7 @@ pub struct Events {
     hub: Hub,
     reaction: Reaction,
     seen: Mutex<Vec<Event>>,
+    pub joined: Mutex<Vec<(String, MachineIcon, usize)>>,
 }
 
 impl Events {
@@ -86,6 +88,12 @@ impl Events {
 }
 
 impl PeerEvents for Events {
+    fn joined(&self, peer: &str, icon: MachineIcon) {
+        let events_before = self.all().len();
+        let mut joined = self.joined.lock().unwrap();
+        joined.push((peer.to_string(), icon, events_before));
+    }
+
     fn view(&self, peer: &str, view: ViewSettings) {
         self.add(Event::View(peer.to_string(), view.period));
     }
@@ -271,6 +279,7 @@ impl Setup {
         let hosts = hosts.chain(&self.unknown_hosts);
         let hub = Hub::new(HubSettings {
             name: self.name.to_string(),
+            icon: MachineIcon::Server,
             port: PORT,
             connect: hosts.map(|name| name.to_string()).collect(),
             accept: self
@@ -287,6 +296,7 @@ impl Setup {
             hub: hub.clone(),
             reaction: self.reaction,
             seen: Mutex::default(),
+            joined: Mutex::default(),
         });
         let network = Arc::new(self.network);
         let (seen, wires) = (Arc::clone(&events), Arc::clone(&network));

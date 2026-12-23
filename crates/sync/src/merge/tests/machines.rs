@@ -2,7 +2,7 @@ use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, SeenMachine};
 use magic_island_protocol::ChoiceSwitches;
 use magic_island_settings::{
-    CountedMachines, MACHINES_IN_ISLAND, MACHINES_IN_ROWS, MACHINES_IN_TOTALS,
+    CountedMachines, MACHINES_IN_ISLAND, MACHINES_IN_ROWS, MACHINES_IN_TOTALS, MachineIcon,
 };
 
 use super::{idle, limited_snapshot, running, running_row, with_rows};
@@ -15,6 +15,7 @@ const OWN: CountedMachines = CountedMachines::Own;
 fn seen(name: &str, running: usize, today_usd: f64) -> SeenMachine {
     SeenMachine {
         name: name.to_string(),
+        icon: MachineIcon::default(),
         running,
         today_usd,
         gone_at: None,

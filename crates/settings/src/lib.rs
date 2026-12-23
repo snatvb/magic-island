@@ -269,6 +269,12 @@ pub struct Settings {
         serialize_with = "serialize_choice"
     )]
     pub machines_in_totals: CountedMachines,
+    #[serde(
+        default,
+        deserialize_with = "lenient_choice",
+        serialize_with = "serialize_choice"
+    )]
+    pub machines_look: MachinesLook,
     #[serde(default, skip_serializing_if = "is_false")]
     pub cache_zero_migrated: bool,
 }

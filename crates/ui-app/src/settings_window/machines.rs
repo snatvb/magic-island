@@ -2,12 +2,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use magic_island_protocol::{HubStatus, LinkStatus};
-use magic_island_settings::{SyncSettings, is_machine_name, is_same_machine};
+use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name, is_same_machine};
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 
 use super::machine_text::{incoming_note, machine_view, name_warning, refusal_text};
 use super::{SettingsPanel, state};
-use crate::{AppWindow, MachineView, SyncView};
+use crate::{AppWindow, MachineIconView, MachineView, SyncView};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(1);
 
@@ -65,12 +65,21 @@ fn machine_views(
         .collect()
 }
 
+fn icon_views() -> ModelRc<MachineIconView> {
+    let views = MachineIcon::ALL.iter().map(|icon| MachineIconView {
+        word: icon.word().into(),
+        label: icon.label().into(),
+    });
+    ModelRc::from(Rc::new(views.collect::<VecModel<MachineIconView>>()))
+}
+
 fn sync_view(sync: &SyncSettings, status: Option<&HubStatus>) -> SyncView {
     let note = incoming_note(sync, status.map(|status| &status.listener));
     SyncView {
         enabled: sync.enabled,
         name: sync.name.as_deref().unwrap_or_default().into(),
         name_warning: name_warning(sync).into(),
+        icon: sync.shown_icon().word().into(),
         incoming: sync.accepts_incoming(),
         incoming_note: note.text.into(),
         incoming_failed: note.failed,
@@ -86,6 +95,13 @@ impl SettingsPanel {
         });
         let for_name = Rc::clone(self);
         state(window).on_machine_name_committed(move |text| for_name.rename_machine(&text));
+        state(window).set_machine_icons(icon_views());
+        let for_icon = Rc::clone(self);
+        state(window).on_machine_icon_chosen(move |word| {
+            if let Some(icon) = MachineIcon::of_word(&word) {
+                for_icon.change_sync(|sync| sync.icon = Some(icon));
+            }
+        });
         let for_add = Rc::clone(self);
         state(window).on_add_machine(move |text| for_add.add_machine(&text));
         let for_remove = Rc::clone(self);

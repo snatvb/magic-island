@@ -45,12 +45,19 @@ export struct MachineView {
     title: string,
     state: string,
     tone: MachineTone,
+    icon: string,
+}
+
+export struct MachineIconView {
+    word: string,
+    label: string,
 }
 
 export struct SyncView {
     enabled: bool,
     name: string,
     name-warning: string,
+    icon: string,
     incoming: bool,
     incoming-note: string,
     incoming-failed: bool,
@@ -59,9 +66,11 @@ export struct SyncView {
 export global SettingsState {
     in property <SyncView> sync;
     in property <[MachineView]> machines;
+    in property <[MachineIconView]> machine-icons;
     in-out property <string> new-machine;
     callback sync-toggled(bool);
     callback machine-name-committed(string);
+    callback machine-icon-chosen(string);
     callback add-machine(string);
     callback machine-removed(string);
     callback incoming-toggled(bool);

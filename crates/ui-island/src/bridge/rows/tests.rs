@@ -30,6 +30,7 @@ fn options(hovered: Option<&str>) -> RowOptions<'_> {
     RowOptions {
         show_speed: false,
         share_window: ShareWindow::Week,
+        look: MachinesLook::Groups,
         hovered_row: hovered,
     }
 }

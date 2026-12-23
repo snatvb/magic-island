@@ -1,6 +1,8 @@
 use toml::{Table, Value};
 
-use super::Settings;
+use super::choice::serialize_optional_choice;
+use super::lenient::lenient_optional_choice;
+use super::{Choice, MachineIcon, Settings};
 
 pub const SYNC_PORT: u16 = 47615;
 
@@ -13,6 +15,12 @@ pub struct SyncSettings {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_optional_choice",
+        serialize_with = "serialize_optional_choice"
+    )]
+    pub icon: Option<MachineIcon>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -33,6 +41,7 @@ impl Default for SyncSettings {
         SyncSettings {
             enabled: true,
             name: None,
+            icon: None,
             port: None,
             connect: Vec::new(),
             accept: Vec::new(),
@@ -48,6 +57,7 @@ impl SyncSettings {
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
             name: value.get("name").and_then(machine_name),
+            icon: MachineIcon::read(value.get("icon")),
             port: value.get("port").and_then(usable_port),
             connect: machine_names(value.get("connect")),
             accept: machine_names(value.get("accept")),
@@ -68,6 +78,14 @@ impl SyncSettings {
 
     pub fn usable_name(&self) -> Option<&str> {
         self.name.as_deref().filter(|name| is_machine_name(name))
+    }
+
+    pub fn shown_icon(&self) -> MachineIcon {
+        self.icon.unwrap_or(if cfg!(target_os = "macos") {
+            MachineIcon::Laptop
+        } else {
+            MachineIcon::Desktop
+        })
     }
 
     pub fn machines(&self) -> Vec<String> {

@@ -1,5 +1,5 @@
 use magic_island_island::IslandSnapshot;
-use magic_island_settings::CountedMachines;
+use magic_island_settings::{CountedMachines, MachineIcon};
 
 use super::{Clock, idle, running, viewer_with};
 use crate::merge::Counted;
@@ -19,7 +19,7 @@ const ONLY_OWN: Counted = Counted {
 #[test]
 fn this_machine_is_seen_under_the_name_the_viewer_was_given() {
     let clock = Clock::new();
-    let mut viewer = Viewer::new("work-pc", Counted::default());
+    let mut viewer = Viewer::new("work-pc", MachineIcon::Server, Counted::default());
     assert_eq!(names(&viewer.own_changed(idle(1.0), clock.at(0))), [""; 0]);
     let shown = viewer.peer_changed("mac", idle(2.0), clock.at(1)).unwrap();
     assert_eq!(names(&shown), ["work-pc", "mac"]);
@@ -89,4 +89,33 @@ fn another_choice_shows_nothing_before_the_first_own_snapshot() {
     let mut viewer = Viewer::default();
     viewer.peer_changed("mac", idle(2.0), clock.at(0));
     assert_eq!(viewer.count(ONLY_OWN, clock.at(1)), None);
+}
+
+fn icons(snapshot: &IslandSnapshot) -> Vec<MachineIcon> {
+    let machines = snapshot.machines.iter();
+    machines.map(|machine| machine.icon).collect()
+}
+
+#[test]
+fn every_machine_is_seen_with_its_icon_also_after_it_left() {
+    use MachineIcon::{Desktop, Laptop, Server};
+    let clock = Clock::new();
+    let mut viewer = Viewer::new("work-pc", Server, Counted::default());
+    viewer.own_changed(idle(1.0), clock.at(0));
+    assert_eq!(viewer.peer_joined("Mac", Laptop, clock.at(1)), None);
+    viewer.peer_changed("mac", idle(2.0), clock.at(2));
+    let shown = viewer.peer_changed("nas", idle(3.0), clock.at(3)).unwrap();
+    assert_eq!(icons(&shown), [Server, Laptop, Desktop]);
+    let left = viewer.peer_left("mac", clock.at(4)).unwrap();
+    assert_eq!(icons(&left), [Server, Laptop, Desktop]);
+}
+
+#[test]
+fn another_icon_is_shown_at_once_and_the_same_one_is_not_drawn_again() {
+    use MachineIcon::{Cloud, Desktop};
+    let clock = Clock::new();
+    let mut viewer = viewer_with(&idle(1.0), &[("mac", &idle(2.0))], clock.at(0));
+    let shown = viewer.peer_joined("mac", Cloud, clock.at(1)).unwrap();
+    assert_eq!(icons(&shown), [Desktop, Cloud]);
+    assert_eq!(viewer.peer_joined("mac", Cloud, clock.at(2)), None);
 }

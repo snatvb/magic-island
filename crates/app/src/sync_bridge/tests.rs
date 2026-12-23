@@ -13,7 +13,7 @@ use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, SessionRow};
 use magic_island_protocol::{DataEvent, SpeedWindowSwitches, ViewSettings};
-use magic_island_settings::SyncSettings;
+use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_sync::{
     Counted, Hello, HubSettings, HubTimings, LinkTimings, Machine, MachineState, Message, Network,
     PROTOCOL_VERSION, PeerEvents, merged,
@@ -23,6 +23,7 @@ use super::{HubEvents, Latest, Screen, Show, SyncBridge, hub_settings};
 
 mod apply;
 mod counting;
+mod icon;
 
 const ROUNDS: u32 = 500;
 const SLOW_SHOW_YIELDS: usize = 5_000;
@@ -172,7 +173,12 @@ fn hello(name: &str) -> Message {
     Message::Hello(Hello {
         version: PROTOCOL_VERSION,
         name: name.to_string(),
+        icon: usual_icon(),
     })
+}
+
+fn usual_icon() -> MachineIcon {
+    SyncSettings::default().shown_icon()
 }
 
 fn local(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
@@ -222,14 +228,15 @@ fn running(count: usize, today_usd: f64) -> IslandSnapshot {
 }
 
 fn both(own: &IslandSnapshot, peer: &IslandSnapshot) -> IslandSnapshot {
-    let machine = |name, snapshot| Machine {
+    let machine = |name, icon, snapshot| Machine {
         name,
+        icon,
         snapshot,
         gone_at: None,
     };
     merged(
-        machine("pc", own),
-        [machine("mac", peer)],
+        machine("pc", usual_icon(), own),
+        [machine("mac", MachineIcon::Desktop, peer)],
         Counted::default(),
     )
 }
@@ -402,12 +409,14 @@ fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
         let sync = SyncSettings {
             enabled: true,
             name: Some("pc".to_string()),
+            icon: Some(MachineIcon::Cloud),
             port,
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],
         };
         let expected = HubSettings {
             name: "pc".to_string(),
+            icon: MachineIcon::Cloud,
             port: expected_port,
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],

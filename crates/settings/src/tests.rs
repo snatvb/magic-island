@@ -4,6 +4,7 @@ mod compare;
 mod font;
 mod island_size;
 mod link_grid_toml;
+mod machine_icon;
 mod model_groups;
 mod panel_limits;
 mod prices;

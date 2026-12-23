@@ -1,10 +1,12 @@
 use super::*;
+use magic_island_settings::MachineIcon;
 
 const HOST: &str = "macbook-pro";
 
 fn connected(name: &str, last_change: Option<Instant>) -> LinkStatus {
     LinkStatus::Connected {
         name: name.to_string(),
+        icon: MachineIcon::Gamepad,
         last_change,
     }
 }
@@ -54,6 +56,8 @@ fn a_machine_says_how_its_link_is_doing() {
         let shown = (view.title.as_str(), view.state.as_str(), view.tone);
         assert_eq!(shown, (title, state, tone), "{link:?} {we_connect}");
         assert_eq!(view.host, HOST);
+        let shown_icon = if tone == Good { "gamepad" } else { "" };
+        assert_eq!(view.icon, shown_icon, "{link:?}");
     }
 }
 

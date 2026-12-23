@@ -9,6 +9,7 @@ use serde::de::Error as _;
 
 use magic_island_log::log_line;
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::MachineIcon;
 
 use crate::registry::key_of;
 use crate::{Hello, MAX_LINE_BYTES, MachineState, Message, MessageError, Outbox, PROTOCOL_VERSION};
@@ -38,7 +39,7 @@ impl Default for LinkTimings {
 pub struct Link {
     reader: BufReader<TcpStream>,
     writer: Arc<TcpStream>,
-    peer: String,
+    peer: Hello,
     timings: LinkTimings,
 }
 
@@ -95,13 +96,19 @@ fn macos_refuses_options_of_a_closed_socket(kind: ErrorKind) -> bool {
 }
 
 impl Link {
-    pub fn greet(stream: TcpStream, own_name: &str, timings: LinkTimings) -> Result<Link, LinkEnd> {
+    pub fn greet(
+        stream: TcpStream,
+        own_name: &str,
+        own_icon: MachineIcon,
+        timings: LinkTimings,
+    ) -> Result<Link, LinkEnd> {
         let deadline = Instant::now() + timings.greeting;
         let own_name = own_name.trim();
         stream.set_nodelay(true)?;
         let own_hello = Message::Hello(Hello {
             version: PROTOCOL_VERSION,
             name: own_name.to_string(),
+            icon: own_icon,
         });
         let own_line = own_hello.to_line().map_err(LinkEnd::Message)?;
         write_until(deadline, &stream, &own_line)?;
@@ -120,13 +127,17 @@ impl Link {
         Ok(Link {
             reader,
             writer: Arc::new(stream),
-            peer: hello.name,
+            peer: hello,
             timings,
         })
     }
 
     pub fn peer(&self) -> &str {
-        &self.peer
+        &self.peer.name
+    }
+
+    pub fn peer_icon(&self) -> MachineIcon {
+        self.peer.icon
     }
 
     pub fn talk(self, outbox: &Outbox, received: impl FnMut(Received)) -> LinkEnd {

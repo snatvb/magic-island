@@ -1,7 +1,7 @@
-import { Theme, LinkText } from "@kit/common.slint";
+import { Theme, LinkText, MachineIcon } from "@kit/common.slint";
 import { TextField } from "@kit/text_field.slint";
 import { IosSwitch } from "settings_prices.slint";
-import { SettingsState, MachineView, MachineTone } from "settings_state.slint";
+import { SettingsState, MachineIconView, MachineView, MachineTone } from "settings_state.slint";
 
 export component Separator inherits Rectangle {
     height: 1px;
@@ -89,6 +89,63 @@ component NameRow inherits HorizontalLayout {
     }
 }
 
+component IconButton inherits Rectangle {
+    in property <MachineIconView> option;
+    in property <bool> shown;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: touch.pressed
+        ? Theme.separator
+        : root.shown
+            ? Theme.fill
+            : touch.has-hover
+                ? Theme.separator.with-alpha(Theme.hover-alpha)
+                : transparent;
+    animate background { duration: Theme.press-time; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: root.option.label;
+    accessible-checkable: true;
+    accessible-checked: root.shown;
+    accessible-action-default => {
+        root.clicked();
+    }
+    MachineIcon {
+        width: 16px;
+        height: 16px;
+        icon: root.option.word;
+        ink: root.shown ? Theme.label : Theme.secondary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component IconRow inherits HorizontalLayout {
+    spacing: 12px;
+    RowLabel {
+        title: "Icon";
+        note: "Other machines show it too";
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 2px;
+            for option in SettingsState.machine-icons : IconButton {
+                option: option;
+                shown: option.word == SettingsState.sync.icon;
+                clicked => {
+                    SettingsState.machine-icon-chosen(option.word);
+                }
+            }
+        }
+    }
+}
+
 component MachineRow inherits HorizontalLayout {
     in property <MachineView> machine;
     property <color> state-color: root.machine.tone == MachineTone.good
@@ -98,10 +155,20 @@ component MachineRow inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         Rectangle {
-            width: 6px;
-            height: 6px;
-            border-radius: 3px;
-            background: root.machine.tone == MachineTone.quiet ? Theme.tertiary : root.state-color;
+            width: 14px;
+            height: 14px;
+            if root.machine.icon != "" : MachineIcon {
+                width: 100%;
+                height: 100%;
+                icon: root.machine.icon;
+                ink: root.state-color;
+            }
+            if root.machine.icon == "" : Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.machine.tone == MachineTone.quiet ? Theme.tertiary : root.state-color;
+            }
         }
     }
     RowLabel {
@@ -166,6 +233,8 @@ export component MachinesCard inherits Rectangle {
         }
         Separator { }
         NameRow { }
+        Separator { }
+        IconRow { }
         for machine in SettingsState.machines : VerticalLayout {
             spacing: 12px;
             Separator { }

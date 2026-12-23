@@ -15,6 +15,7 @@ const VISIBLE_PAUSE: Duration = Duration::from_millis(500);
 fn connected(name: &str) -> LinkStatus {
     LinkStatus::Connected {
         name: name.to_string(),
+        icon: Default::default(),
         last_change: None,
     }
 }
@@ -67,6 +68,7 @@ fn the_last_change_is_the_moment_of_the_last_state() {
     island.events.wait_for(&view("pc", Period::Today));
     let unchanged = LinkStatus::Connected {
         name: "pc".to_string(),
+        icon: Default::default(),
         last_change: Some(previous),
     };
     assert_eq!(island.link_of("pc-host"), unchanged);

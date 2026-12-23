@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use magic_island_protocol::{LinkStatus, ListenerStatus};
-use magic_island_settings::{AddMachineError, SyncSettings, is_same_machine};
+use magic_island_settings::{AddMachineError, Choice, SyncSettings, is_same_machine};
 
 use crate::{MachineTone, MachineView};
 
@@ -23,6 +23,7 @@ pub fn machine_view(
     now: Instant,
 ) -> MachineView {
     let mut title = host;
+    let mut shown_icon = "";
     let (state, tone) = match link {
         None => (String::new(), MachineTone::Quiet),
         Some(LinkStatus::Waiting) if we_connect => ("Connecting…".to_string(), MachineTone::Quiet),
@@ -30,8 +31,13 @@ pub fn machine_view(
         Some(LinkStatus::Failed { reason }) => {
             (format!("Cannot connect · {reason}"), MachineTone::Bad)
         }
-        Some(LinkStatus::Connected { name, last_change }) => {
+        Some(LinkStatus::Connected {
+            name,
+            icon,
+            last_change,
+        }) => {
             title = name;
+            shown_icon = icon.word();
             let quiet_for = last_change.map(|change| now.saturating_duration_since(change));
             (connected_text(host, name, quiet_for), MachineTone::Good)
         }
@@ -41,6 +47,7 @@ pub fn machine_view(
         title: title.into(),
         state: state.into(),
         tone,
+        icon: shown_icon.into(),
     }
 }
 

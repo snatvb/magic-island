@@ -21,6 +21,7 @@ update_channel = "stable"
 machines_in_island = "all"
 machines_in_rows = "all"
 machines_in_totals = "all"
+machines_look = "groups"
 cache_zero_migrated = true
 
 [position.placement]
@@ -65,6 +66,7 @@ fn literal_defaults() -> Settings {
         machines_in_island: CountedMachines::All,
         machines_in_rows: CountedMachines::All,
         machines_in_totals: CountedMachines::All,
+        machines_look: MachinesLook::Groups,
         ..Default::default()
     }
 }

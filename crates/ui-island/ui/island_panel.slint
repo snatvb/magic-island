@@ -1,8 +1,8 @@
 import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon, LimitsEmpty } from "@kit/common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
-import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
+import { BarView, LegendEntry, LimitGroupView, MachineMark, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
-import { DragHoverArea, PanelRow, RowColumns } from "island_row.slint";
+import { DragHoverArea, MachinesLine, PanelRow, RowColumns } from "island_row.slint";
 
 component ShadowedText inherits Rectangle {
     in property <string> text;
@@ -138,6 +138,8 @@ component LimitBar inherits Rectangle {
 export component IslandPanel inherits VerticalLayout {
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
+    in property <[MachineMark]> machines;
+    out property <length> machines-width: machines-line.needed-width;
     in property <bool> rows-speed-column;
     in property <bool> rows-share-column;
     property <length> share-width: share-digit-probe.digit-width * RowColumns.widest-share-digits + share-percent-probe.preferred-width;
@@ -185,7 +187,7 @@ export component IslandPanel inherits VerticalLayout {
     out property <length> shares-row-gap: root.block-gap;
     spacing: root.block-gap;
     Rectangle {
-        height: rows-box.preferred-height;
+        height: rows-box.preferred-height + (machines-line.visible ? root.block-gap + machines-line.height : 0px);
         rows-box := VerticalLayout {
             x: 0px;
             y: 0px;
@@ -217,6 +219,13 @@ export component IslandPanel inherits VerticalLayout {
                 color: Theme.secondary;
                 font-size: 13px;
             }
+        }
+        machines-line := MachinesLine {
+            x: 0px;
+            y: rows-box.preferred-height + root.block-gap;
+            width: parent.width;
+            visible: root.machines.length > 0;
+            machines: root.machines;
         }
         share-digit-probe := Odometer {
             visible: false;

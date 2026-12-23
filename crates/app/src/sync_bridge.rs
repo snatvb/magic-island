@@ -7,7 +7,7 @@ use chrono::Local;
 use magic_island_engine::PeerOutput;
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::{Clock, DataEvent, HubStatus, SpeedWindowSwitches, ViewSettings};
-use magic_island_settings::SyncSettings;
+use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_sync::{
     Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer,
 };
@@ -59,10 +59,10 @@ impl Screen {
         Counted::chosen(self.switches.choices())
     }
 
-    fn expect_machines(&mut self, own_name: &str) {
+    fn expect_machines(&mut self, own: &HubSettings) {
+        let mut viewer = Viewer::new(&own.name, own.icon, self.counted());
         let own = lock(&self.latest).clone();
         let now = self.moment();
-        let mut viewer = Viewer::new(own_name, self.counted());
         viewer.panel_opened(self.panel_open, now);
         if let Some(own) = own {
             viewer.own_changed(own, now);
@@ -157,7 +157,7 @@ impl SyncBridge {
             self.tell_engine(DataEvent::PeersWanted(false));
             return;
         };
-        lock(&self.screen).expect_machines(&settings.name);
+        lock(&self.screen).expect_machines(&settings);
         let new = hub.insert(Hub::new(settings));
         self.tell_engine(DataEvent::PeersWanted(true));
         new.start_on(
@@ -210,6 +210,7 @@ fn hub_settings(sync: &SyncSettings) -> Option<HubSettings> {
     };
     Some(HubSettings {
         name: name.to_string(),
+        icon: sync.shown_icon(),
         port: sync.port(),
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
@@ -264,6 +265,10 @@ impl HubEvents {
 }
 
 impl PeerEvents for HubEvents {
+    fn joined(&self, peer: &str, icon: MachineIcon) {
+        self.redraw(|viewer, now| viewer.peer_joined(peer, icon, now));
+    }
+
     fn view(&self, peer: &str, view: ViewSettings) {
         self.send_view(peer, Some(view));
     }

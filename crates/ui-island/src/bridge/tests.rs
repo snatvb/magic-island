@@ -5,6 +5,7 @@ mod font;
 mod footer_totals;
 mod hidden_limits;
 mod limit_bars;
+mod machine_icons;
 mod machines;
 mod mark_edge;
 mod odometer;
