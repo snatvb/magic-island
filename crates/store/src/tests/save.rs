@@ -457,3 +457,34 @@ fn save_island_speed_window_replaces_the_old_pill_key_and_keeps_everything_else(
         "{text}"
     );
 }
+
+#[test]
+fn save_shared_writes_only_what_changed_and_refuses_a_broken_file() {
+    let dir = TempDir::new("save-shared");
+    let before = Settings::default();
+    let mut after = before.clone();
+    after.show_speed = true;
+    let file = dir.write("settings.toml", "start_hidden = true\nperiod = \"7d\"\n");
+    save_shared(&file, &before, &after).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.sort_unstable();
+    assert_eq!(
+        lines,
+        [
+            "cache_zero_migrated = true",
+            "period = \"7d\"",
+            "show_speed = true",
+            "start_hidden = true"
+        ]
+    );
+
+    let broken = dir.write("settings.toml", "half = ");
+    let error = save_shared(&broken, &before, &after).unwrap_err();
+    assert!(error.to_string().contains("were not saved"), "{error}");
+    assert_eq!(fs::read_to_string(&broken).unwrap(), "half = ");
+
+    let missing = dir.path.join("missing.toml");
+    save_shared(&missing, &before, &after).unwrap();
+    assert_eq!(read_back(&missing), after);
+}

@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use magic_island_pricing::PriceOverride;
 use magic_island_settings::{
     AgentSwitches, AnyChoice, HiddenLimits, LimitAlerts, Position, Settings, SyncSettings,
-    with_agent_switches, with_choice_index, with_compare_against, with_drag_hint_seen, with_font,
-    with_island_size, with_limit_alerts, with_model_groups, with_panel_limits, with_position,
-    with_price_changes, with_rings, with_show_speed, with_sync,
+    shared_changes, with_agent_switches, with_choice_index, with_compare_against,
+    with_drag_hint_seen, with_font, with_island_size, with_limit_alerts, with_model_groups,
+    with_panel_limits, with_position, with_price_changes, with_rings, with_shared_changes,
+    with_show_speed, with_sync, with_whole,
 };
 use magic_island_shared::screen::IslandSize;
 
@@ -179,6 +180,25 @@ pub fn save_sync(path: &Path, sync: &SyncSettings) -> std::io::Result<()> {
             }
             .to_toml()
         },
+    )
+}
+
+pub fn save_whole(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    save_field(
+        path,
+        "the settings were not saved",
+        |text| with_whole(text, settings),
+        || settings.to_toml(),
+    )
+}
+
+pub fn save_shared(path: &Path, before: &Settings, after: &Settings) -> std::io::Result<()> {
+    let changes = shared_changes(before, after);
+    save_field(
+        path,
+        "the settings of the other machine were not saved",
+        |text| with_shared_changes(text, &changes),
+        || after.to_toml(),
     )
 }
 

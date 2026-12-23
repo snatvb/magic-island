@@ -9,6 +9,7 @@ mod paths;
 #[cfg(test)]
 mod price_tests;
 mod save;
+mod shared_book;
 #[cfg(test)]
 mod test_support;
 
@@ -17,6 +18,7 @@ pub use carry_over::carry_over_old_data;
 pub use cursor_key::*;
 pub use paths::*;
 pub use save::*;
+pub use shared_book::*;
 
 use std::collections::BTreeMap;
 use std::path::Path;

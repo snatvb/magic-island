@@ -1,11 +1,32 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
+mod difference_tests;
+
 use super::{PriceOverride, PriceTable};
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct PriceSettings {
     pub prices: BTreeMap<String, PriceOverride>,
     pub groups: BTreeMap<String, Vec<String>>,
+}
+
+impl PriceSettings {
+    pub fn count_differences(&self, other: &PriceSettings) -> usize {
+        count_differences(&self.prices, &other.prices)
+            + count_differences(&self.groups, &other.groups)
+    }
+}
+
+fn count_differences<T: PartialEq>(
+    one: &BTreeMap<String, T>,
+    other: &BTreeMap<String, T>,
+) -> usize {
+    let changed = one
+        .iter()
+        .filter(|(name, value)| other.get(*name) != Some(*value));
+    let missing = other.keys().filter(|name| !one.contains_key(*name));
+    changed.count() + missing.count()
 }
 
 impl From<BTreeMap<String, PriceOverride>> for PriceSettings {

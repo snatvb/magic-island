@@ -1,8 +1,7 @@
 use super::*;
 use toml::{Table, Value};
 
-const EXAMPLE: &str =
-    "[sync]\nname = \"mac\"\nport = 47615\nconnect = [\"home-pc\"]\naccept = [\"work-pc\"]\n";
+const EXAMPLE: &str = "[sync]\nname = \"mac\"\nport = 47615\nconnect = [\"home-pc\"]\naccept = [\"work-pc\"]\nshare_prices = true\n";
 
 fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| name.to_string()).collect()
@@ -38,6 +37,8 @@ fn the_sync_section_reads_and_writes_back_the_same_fields() {
             connect: names(&["home-pc"]),
             accept: names(&["work-pc"]),
             incoming: false,
+            share_settings: false,
+            share_prices: true,
         }
     );
     assert_eq!(Settings::from_toml(&settings.to_toml()).unwrap(), settings);
