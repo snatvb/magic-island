@@ -14,6 +14,7 @@ use magic_island_sync::{
     Viewer,
 };
 use magic_island_ui_app::settings_window::MachinesControl;
+use magic_island_ui_app::usage_window::MachinesLink;
 
 #[cfg(test)]
 mod tests;
@@ -189,6 +190,12 @@ impl SyncBridge {
         self.hub().map(|hub| hub.status())
     }
 
+    pub(crate) fn ask_usage(&self, period: UsagePeriod) {
+        if let Some(hub) = self.hub() {
+            hub.ask_usage(period);
+        }
+    }
+
     fn hub(&self) -> Option<Hub> {
         lock(&self.hub).clone()
     }
@@ -244,6 +251,16 @@ impl MachinesControl for BridgeControl {
 
     fn recount(&self) {
         self.0.recount();
+    }
+}
+
+impl MachinesLink for BridgeControl {
+    fn status(&self) -> Option<HubStatus> {
+        self.0.status()
+    }
+
+    fn ask_usage(&self, period: UsagePeriod) {
+        self.0.ask_usage(period);
     }
 }
 

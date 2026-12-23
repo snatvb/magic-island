@@ -1,11 +1,10 @@
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use magic_island_domain::period::UsagePeriod;
 use magic_island_island::usage::UsageReport;
-use magic_island_pricing::money::round_to_cents;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{AppWindow, UsageEntry, UsageState};
@@ -14,9 +13,17 @@ use magic_island_protocol::DataEvent;
 use crate::chart::{PlotSize, plot_image};
 pub(crate) use crate::chart::{chart_view, hover_index, point_share};
 
+mod format;
+use format::{axis_amount, percent, share_value};
+pub(crate) use format::{token_count, usd};
+
 mod limit_name;
 mod limits;
 pub use limits::*;
+
+mod machines;
+use machines::{Machines, Shown, Watch};
+pub use machines::{MachinesLink, deliver_of_machine};
 
 mod palette;
 use palette::palette;
@@ -27,7 +34,7 @@ mod breakdown;
 
 mod rows;
 mod series;
-use rows::{agent_rows, totals_rows, type_rows};
+use rows::{agent_rows, machine_rows, totals_rows, type_rows};
 use series::x_labels;
 pub(crate) use series::{chart_axis, chart_layers, chart_ticks, provider_value, stamp};
 
@@ -35,7 +42,7 @@ mod tip;
 pub(crate) use tip::chart_tip;
 
 mod type_tip;
-use type_tip::row_tip;
+use type_tip::{RowTip, row_tip};
 
 fn state(window: &AppWindow) -> UsageState<'_> {
     window.global::<UsageState>()
@@ -51,7 +58,50 @@ pub const PERIODS: [UsagePeriod; 3] = [
 pub struct UsageShared {
     window: Option<slint::Weak<AppWindow>>,
     report: Option<UsageReport>,
+    shown: Option<UsageReport>,
     limits: LimitStrip,
+    machines: Machines,
+}
+
+#[derive(Clone, Copy)]
+enum Redraw {
+    Afresh,
+    InPlace,
+}
+
+impl UsageShared {
+    fn show_limits(&self, window: &AppWindow) {
+        show_limits(window, &self.limits, &self.machines.chosen());
+    }
+
+    fn show(&mut self, window: &AppWindow, redraw: Redraw) {
+        let own = self.report.as_ref();
+        let tokens = state(window).get_tab() == 1;
+        let shown = self.machines.shown(own);
+        self.machines.show_picker(window);
+        let rows = machine_rows(&self.machines.shares(own), tokens);
+        state(window).set_machine_rows(model(rows));
+        state(window).set_loading(matches!(shown, Shown::Loading));
+        state(window).set_unanswered(match &shown {
+            Shown::NotAnswered(name) => slint::format!("{name} has not answered"),
+            Shown::Loading | Shown::Report(_) => SharedString::default(),
+        });
+        self.shown = match shown {
+            Shown::Report(report) => Some(*report),
+            Shown::Loading | Shown::NotAnswered(_) => None,
+        };
+        if let Some(report) = self.shown.as_ref().filter(|_| self.machines.has_others()) {
+            breakdown::keep_harness(window, report);
+        }
+        match (&self.shown, redraw) {
+            (Some(report), Redraw::Afresh) => render(window, report),
+            (Some(report), Redraw::InPlace) => render_in_place(window, report),
+            (None, _) => {
+                state(window).set_hovered(false);
+                hide_row_tip(window);
+            }
+        }
+    }
 }
 
 pub type UsageHandle = Arc<Mutex<UsageShared>>;
@@ -64,14 +114,18 @@ pub struct UsagePanel {
     handle: UsageHandle,
     sender: RefCell<Option<Sender<DataEvent>>>,
     wake: RefCell<Option<Sender<()>>>,
+    watch: Watch,
+    me: Weak<UsagePanel>,
 }
 
 impl UsagePanel {
     pub fn new(handle: UsageHandle) -> Rc<UsagePanel> {
-        Rc::new(UsagePanel {
+        Rc::new_cyclic(|me| UsagePanel {
             handle,
             sender: RefCell::new(None),
             wake: RefCell::new(None),
+            watch: Watch::default(),
+            me: me.clone(),
         })
     }
 
@@ -96,12 +150,11 @@ impl UsagePanel {
     }
 
     pub fn open(&self, window: &AppWindow) {
-        let limits = {
+        {
             let mut shared = self.handle.lock().unwrap();
             shared.window = Some(window.as_weak());
-            shared.limits.clone()
-        };
-        show_limits(window, &limits);
+            shared.show_limits(window);
+        }
         self.request(window);
     }
 
@@ -121,6 +174,12 @@ impl UsagePanel {
             };
             state(&window).set_tab(tab);
             for_tab.render_current(&window);
+        });
+        let for_machine = Rc::clone(self);
+        state(window).on_machine_chosen(move |index| {
+            if let Some(window) = for_machine.window() {
+                for_machine.choose_machine(&window, index);
+            }
         });
         let for_breakdown = Rc::clone(self);
         state(window).on_breakdown_chosen(move |choice| {
@@ -183,62 +242,76 @@ impl UsagePanel {
         state(window).set_hovered(false);
         hide_row_tip(window);
         state(window).set_scroll_y(0.0);
-        if let Some(sender) = self.sender.borrow().as_ref() {
-            let _ = sender.send(DataEvent::UsageRequested(
-                PERIODS[state(window).get_period().clamp(0, 2) as usize],
-            ));
+        {
+            let mut shared = self.handle.lock().unwrap();
+            shared.report = None;
+            shared.shown = None;
         }
+        if let Some(sender) = self.sender.borrow().as_ref() {
+            let _ = sender.send(DataEvent::UsageRequested(requested_period(window)));
+        }
+        self.ask_machines(window);
     }
 
     fn render_current(&self, window: &AppWindow) {
-        let report = self.handle.lock().unwrap().report.clone();
-        if let Some(report) = report {
-            render(window, &report);
+        let mut shared = self.handle.lock().unwrap();
+        if shared.report.is_some() {
+            shared.show(window, Redraw::Afresh);
         }
     }
 
     fn refresh_breakdown(&self, window: &AppWindow) {
-        let report = self.handle.lock().unwrap().report.clone();
-        if let Some(report) = report {
-            breakdown::show(window, &report);
+        if let Some(report) = &self.handle.lock().unwrap().shown {
+            breakdown::show(window, report);
         }
     }
 
     fn hover(&self, window: &AppWindow, share: f64) {
         let shared = self.handle.lock().unwrap();
-        let Some(report) = shared.report.as_ref() else {
-            return;
-        };
-        let count = report.points.len();
-        let index = hover_index(share, count);
-        let tip = chart_tip(report, index, state(window).get_tab() == 1);
-        state(window).set_hovered(tip.is_some());
-        state(window).set_marker_share(point_share(index.max(0) as usize, count));
-        let tip = tip.unwrap_or_default();
-        state(window).set_tip_title(SharedString::from(tip.title.as_str()));
-        state(window).set_tip_rows(model(tip.rows));
-        state(window).set_tip_total(SharedString::from(tip.total.as_str()));
+        if let Some(report) = shared.shown.as_ref() {
+            hover_chart(window, report, share);
+        }
     }
 
     fn fill_row_tip(&self, window: &AppWindow, index: i32) -> bool {
         let shared = self.handle.lock().unwrap();
-        let Some(report) = shared.report.as_ref() else {
-            return false;
-        };
-        let Ok(index) = usize::try_from(index) else {
-            return false;
-        };
-        let tokens = state(window).get_tab() == 1;
-        let Some(tip) = breakdown::shown_row(window, report, index)
-            .and_then(|row| row_tip(&row, tokens, &palette(window)))
-        else {
-            return false;
-        };
-        state(window).set_row_tip_label(tip.label);
-        state(window).set_row_tip_amount(tip.amount);
-        state(window).set_row_tip_types(model(tip.types));
-        true
+        let tip = shared
+            .shown
+            .as_ref()
+            .and_then(|report| tip_of_row(window, report, index));
+        let found = tip.is_some();
+        if let Some(tip) = tip {
+            show_row_tip(window, tip);
+        }
+        found
     }
+}
+
+fn requested_period(window: &AppWindow) -> UsagePeriod {
+    PERIODS[state(window).get_requested_period().clamp(0, 2) as usize]
+}
+
+fn hover_chart(window: &AppWindow, report: &UsageReport, share: f64) {
+    let count = report.points.len();
+    let index = hover_index(share, count);
+    let tip = chart_tip(report, index, state(window).get_tab() == 1);
+    state(window).set_hovered(tip.is_some());
+    state(window).set_marker_share(point_share(index.max(0) as usize, count));
+    let tip = tip.unwrap_or_default();
+    state(window).set_tip_title(SharedString::from(tip.title.as_str()));
+    state(window).set_tip_rows(model(tip.rows));
+    state(window).set_tip_total(SharedString::from(tip.total.as_str()));
+}
+
+fn tip_of_row(window: &AppWindow, report: &UsageReport, index: i32) -> Option<RowTip> {
+    let row = breakdown::shown_row(window, report, usize::try_from(index).ok()?)?;
+    row_tip(&row, state(window).get_tab() == 1, &palette(window))
+}
+
+fn show_row_tip(window: &AppWindow, tip: RowTip) {
+    state(window).set_row_tip_label(tip.label);
+    state(window).set_row_tip_amount(tip.amount);
+    state(window).set_row_tip_types(model(tip.types));
 }
 
 fn hide_row_tip(window: &AppWindow) {
@@ -254,10 +327,9 @@ pub fn deliver(handle: &UsageHandle, report: UsageReport) {
     if period_index(report.period) != state(&window).get_requested_period() {
         return;
     }
-    shared.report = Some(report.clone());
-    state(&window).set_loading(false);
+    shared.report = Some(report);
     state(&window).set_hovered(false);
-    render(&window, &report);
+    shared.show(&window, Redraw::Afresh);
 }
 
 pub fn new_usage_window() -> Result<AppWindow, slint::PlatformError> {
@@ -278,6 +350,27 @@ pub fn new_usage_window() -> Result<AppWindow, slint::PlatformError> {
 }
 
 fn render(window: &AppWindow, report: &UsageReport) {
+    render_figures(window, report);
+    breakdown::show(window, report);
+}
+
+fn render_in_place(window: &AppWindow, report: &UsageReport) {
+    let tip_row = window.get_row_tip_row();
+    render_figures(window, report);
+    breakdown::update(window, report);
+    if state(window).get_hovered() {
+        hover_chart(window, report, f64::from(state(window).get_marker_share()));
+    }
+    let same_row = tip_of_row(window, report, tip_row)
+        .filter(|tip| tip.label == state(window).get_row_tip_label());
+    match same_row {
+        Some(tip) => show_row_tip(window, tip),
+        None if tip_row >= 0 => hide_row_tip(window),
+        None => {}
+    }
+}
+
+fn render_figures(window: &AppWindow, report: &UsageReport) {
     let tokens = state(window).get_tab() == 1;
     let prefix = if report.complete { "" } else { "≥" };
     let amount = if tokens {
@@ -314,7 +407,6 @@ fn render(window: &AppWindow, report: &UsageReport) {
     state(window).set_x_right(SharedString::from(labels.2.as_str()));
     state(window).set_totals(model(totals_rows(report)));
     state(window).set_types(model(type_rows(report, tokens, &colours)));
-    breakdown::show(window, report);
 }
 
 pub(crate) fn period_index(period: UsagePeriod) -> i32 {
@@ -362,77 +454,6 @@ fn entry(
         colour: ink,
         dotted,
     }
-}
-
-const TOKEN_UNITS: [(u64, char); 3] = [(1_000, 'k'), (1_000_000, 'M'), (1_000_000_000, 'B')];
-
-pub(crate) fn token_count(tokens: u64) -> String {
-    if tokens < 1_000 {
-        return tokens.to_string();
-    }
-    let (unit, suffix) = TOKEN_UNITS
-        .into_iter()
-        .find(|(unit, _)| rounded_division(tokens, *unit) < 1_000)
-        .unwrap_or(TOKEN_UNITS[2]);
-    let tenths = rounded_division(tokens.saturating_mul(10), unit);
-    if tenths >= 1_000 {
-        return format!("{}{suffix}", rounded_division(tokens, unit));
-    }
-    match tenths % 10 {
-        0 => format!("{}{suffix}", tenths / 10),
-        digit => format!("{}.{digit}{suffix}", tenths / 10),
-    }
-}
-
-fn rounded_division(value: u64, by: u64) -> u64 {
-    value / by + u64::from(value % by >= by - by / 2)
-}
-
-fn axis_amount(value: f64, tokens: bool) -> String {
-    if tokens {
-        token_count(value.max(0.0).round() as u64)
-    } else if value == 0.0 {
-        "$0".to_string()
-    } else if value >= 1.0 && value.fract() == 0.0 {
-        format!("${}", thousands(value as u64))
-    } else {
-        usd(value)
-    }
-}
-
-fn share_value(part: u64, total: u64) -> f64 {
-    if total > 0 {
-        part as f64 / total as f64 * 100.0
-    } else {
-        0.0
-    }
-}
-
-const SMALLEST_SHOWN_PERCENT: f64 = 0.05;
-
-fn percent(value: f64) -> String {
-    if value > 0.0 && value < SMALLEST_SHOWN_PERCENT {
-        return "<0.1 %".to_string();
-    }
-    format!("{value:.1} %")
-}
-
-pub(crate) fn usd(dollars: f64) -> String {
-    let rounded = round_to_cents(dollars);
-    let sign = if rounded.negative { "-" } else { "" };
-    format!("{sign}${}.{:02}", thousands(rounded.whole), rounded.cents)
-}
-
-fn thousands(whole: u64) -> String {
-    let digits = whole.to_string();
-    let mut out = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 #[cfg(test)]

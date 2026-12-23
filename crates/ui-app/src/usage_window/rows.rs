@@ -3,7 +3,9 @@ use slint::SharedString;
 use crate::usage_window::palette::Palette;
 use crate::{UsageAgent, UsageEntry, UsageType};
 use magic_island_island::usage::{TypeSplit, UsageReport};
+use magic_island_settings::Choice;
 
+use super::machines::MachineShare;
 use super::{entry, percent, share_value, token_count, usd};
 
 pub(super) fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> {
@@ -11,28 +13,58 @@ pub(super) fn agent_rows(report: &UsageReport, tokens: bool) -> Vec<UsageAgent> 
         .providers
         .iter()
         .map(|share| {
-            let money = usd(share.usd);
-            let count = token_count(share.processed_tokens);
-            let usage_percent = percent(if tokens {
+            let usage_percent = if tokens {
                 share_value(share.processed_tokens, report.processed_tokens)
             } else {
                 share.share_percent
-            });
+            };
             UsageAgent {
                 name: SharedString::from(share.provider.name()),
-                amount: SharedString::from(if tokens { &count } else { &money }.as_str()),
-                secondary: SharedString::from(
-                    if tokens {
-                        format!("{usage_percent} · {money}")
-                    } else {
-                        format!("{usage_percent} · {count} tokens")
-                    }
-                    .as_str(),
-                ),
                 colour: magic_island_ui_kit::agent_colour::of(share.provider),
+                ..amounts(share.usd, share.processed_tokens, usage_percent, tokens)
             }
         })
         .collect()
+}
+
+pub(super) fn machine_rows(shares: &[MachineShare], tokens: bool) -> Vec<UsageAgent> {
+    let all_usd: f64 = shares.iter().map(|share| share.usd).sum();
+    let all_tokens = shares.iter().fold(0_u64, |sum, share| {
+        sum.saturating_add(share.processed_tokens)
+    });
+    shares
+        .iter()
+        .map(|share| {
+            let usage_percent = if tokens {
+                share_value(share.processed_tokens, all_tokens)
+            } else if all_usd > 0.0 {
+                share.usd / all_usd * 100.0
+            } else {
+                0.0
+            };
+            UsageAgent {
+                name: share.machine.name.as_str().into(),
+                machine_icon: share.machine.icon.word().into(),
+                ..amounts(share.usd, share.processed_tokens, usage_percent, tokens)
+            }
+        })
+        .collect()
+}
+
+fn amounts(dollars: f64, processed_tokens: u64, share: f64, tokens: bool) -> UsageAgent {
+    let money = usd(dollars);
+    let count = token_count(processed_tokens);
+    let share = percent(share);
+    let secondary = if tokens {
+        format!("{share} · {money}")
+    } else {
+        format!("{share} · {count} tokens")
+    };
+    UsageAgent {
+        amount: SharedString::from(if tokens { count } else { money }),
+        secondary: secondary.into(),
+        ..UsageAgent::default()
+    }
 }
 
 pub(super) fn totals_rows(report: &UsageReport) -> Vec<UsageEntry> {

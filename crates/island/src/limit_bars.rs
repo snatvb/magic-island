@@ -59,7 +59,7 @@ pub struct MachineLimits {
 }
 
 impl MachineLimits {
-    fn group(&self, now: DateTime<Utc>) -> LimitGroup {
+    pub fn group(&self, now: DateTime<Utc>) -> LimitGroup {
         LimitGroup::new(self.provider, provider_bars(&self.windows, now))
     }
 }
@@ -69,6 +69,7 @@ pub struct OtherLimits {
     pub machine: String,
     pub icon: MachineIcon,
     pub limits: MachineLimits,
+    pub repeats: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,7 +89,8 @@ impl MachineGroup {
 
 impl IslandSnapshot {
     pub fn limit_groups_of_all(&self, now: DateTime<Utc>) -> Vec<MachineGroup> {
-        let others = self.other_limits.iter().map(|other| MachineGroup {
+        let first_told = self.other_limits.iter().filter(|other| !other.repeats);
+        let others = first_told.map(|other| MachineGroup {
             machine: Some(other.machine.clone()),
             group: other.limits.group(now),
         });

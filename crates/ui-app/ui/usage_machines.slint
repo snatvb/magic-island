@@ -1,0 +1,64 @@
+import { Theme, SegmentedChoice } from "@kit/common.slint";
+import { Select, SelectRows, SelectItem } from "@kit/select.slint";
+import { UsageState } from "usage_state.slint";
+
+export component NameSelect inherits Rectangle {
+    in property <[string]> names;
+    in property <int> selected;
+    in property <length> popup-width;
+    callback chosen(int);
+    height: 32px;
+    select := Select {
+        width: 100%;
+        popup-width: root.popup-width;
+        value-view << Text {
+            text: root.selected >= 0 && root.selected < root.names.length ? root.names[root.selected] : "";
+            color: Theme.label;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        SelectRows {
+            for name[index] in root.names : SelectItem {
+                selected: index == root.selected;
+                clicked => {
+                    root.chosen(index);
+                    select.close();
+                }
+                Text {
+                    x: 8px;
+                    width: parent.width - 36px;
+                    height: parent.height;
+                    text: name;
+                    color: index == root.selected ? Theme.label : Theme.secondary;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+export component MachinePicker inherits Rectangle {
+    width: UsageState.machines-fit ? UsageState.machines.length * 90px : 180px;
+    height: 32px;
+    if UsageState.machines-fit : SegmentedChoice {
+        width: 100%;
+        options: UsageState.machines;
+        selected: UsageState.machine-index;
+        chosen(index) => {
+            UsageState.machine-chosen(index);
+        }
+    }
+    if !UsageState.machines-fit : NameSelect {
+        width: 100%;
+        popup-width: 180px;
+        names: UsageState.machines;
+        selected: UsageState.machine-index;
+        chosen(index) => {
+            UsageState.machine-chosen(index);
+        }
+    }
+}

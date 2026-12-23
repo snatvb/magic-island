@@ -42,6 +42,7 @@ fn own_claude(resets_in_minutes: i64) -> IslandSnapshot {
 fn shown(snapshot: &IslandSnapshot) -> Vec<(&str, Provider)> {
     let others = snapshot.other_limits.iter();
     others
+        .filter(|other| !other.repeats)
         .map(|other| (other.machine.as_str(), other.limits.provider))
         .collect()
 }
@@ -63,6 +64,7 @@ fn limits_of_the_others_come_by_machine_then_agent_and_leave_the_own_ones_alone(
         machine: machine.to_string(),
         icon,
         limits,
+        repeats: false,
     };
     assert_eq!(
         seen.other_limits,
@@ -107,7 +109,31 @@ fn without_limits_of_others_this_machine_is_not_named() {
     let mut viewer = named_viewer();
     viewer.peer_limits("mac", vec![claude(DAY)]);
     let own = own_claude(DAY);
-    assert_eq!(viewer.own_changed(own.clone(), clock.at(0)), own);
+    let seen = viewer.own_changed(own.clone(), clock.at(0));
+    assert_eq!(seen.own_machine, None);
+    assert_eq!(seen.limit_groups, own.limit_groups);
+    assert_eq!(shown(&seen), []);
+}
+
+#[test]
+fn an_account_seen_before_is_kept_as_a_repeat_of_its_machine() {
+    let clock = Clock::new();
+    let mut viewer = named_viewer();
+    viewer.peer_limits("mac", vec![claude(DAY), codex(DAY)]);
+    viewer.peer_limits("nas", vec![codex(DAY + 1)]);
+    let seen = viewer.own_changed(own_claude(DAY), clock.at(0));
+    let others = seen.other_limits.iter();
+    let kept: Vec<_> = others
+        .map(|other| (other.machine.as_str(), &other.limits, other.repeats))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            ("mac", &claude(DAY), true),
+            ("mac", &codex(DAY), false),
+            ("nas", &codex(DAY + 1), true),
+        ]
+    );
 }
 
 #[test]

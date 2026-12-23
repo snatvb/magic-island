@@ -10,6 +10,7 @@ mod island;
 mod layout_pixels;
 mod limit_strip;
 mod machine_limits;
+mod machines;
 mod notes;
 mod pixel_parity;
 mod progress;

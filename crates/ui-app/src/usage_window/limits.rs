@@ -1,17 +1,21 @@
 use chrono::{DateTime, Utc};
 use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup};
+use magic_island_settings::is_same_machine;
 use slint::SharedString;
 
 use super::limit_name::limit_name;
+use super::machines::ChosenMachine;
 use super::{UsageHandle, model, state};
 use crate::{AppWindow, UsageLimit, UsageLimitGroup};
 use magic_island_ui_kit::limit_text::{bar_kind, reset_label};
 use magic_island_ui_kit::ring::{limit_tone, shown_left, tone_index};
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct LimitStrip {
-    groups: Vec<StripGroup>,
+    all: Vec<StripGroup>,
+    own: Vec<StripGroup>,
+    others: Vec<StripGroup>,
 }
 
 #[derive(Clone)]
@@ -23,47 +27,79 @@ struct StripGroup {
 }
 
 pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Utc>) {
-    push_groups(handle, groups.iter().map(MachineGroup::own), now);
+    let own = strip_groups(groups.iter().map(MachineGroup::own), now);
+    let strip = LimitStrip {
+        all: own.clone(),
+        own,
+        others: Vec::new(),
+    };
+    push_strip(handle, strip);
 }
 
 pub fn push_limits_of_all(handle: &UsageHandle, snapshot: &IslandSnapshot, now: DateTime<Utc>) {
     let groups = snapshot.tell_machines_apart(snapshot.limit_groups_of_all(now));
-    push_groups(handle, groups, now);
+    let others = snapshot.other_limits.iter().map(|other| MachineGroup {
+        machine: Some(other.machine.clone()),
+        group: other.limits.group(now),
+    });
+    let strip = LimitStrip {
+        all: strip_groups(groups, now),
+        own: strip_groups(snapshot.limit_groups.iter().map(MachineGroup::own), now),
+        others: strip_groups(others, now),
+    };
+    push_strip(handle, strip);
 }
 
-fn push_groups(
-    handle: &UsageHandle,
+fn strip_groups(
     groups: impl IntoIterator<Item = MachineGroup>,
     now: DateTime<Utc>,
-) {
+) -> Vec<StripGroup> {
     let groups = groups.into_iter().map(|group| strip_group(group, now));
+    groups.collect()
+}
+
+fn push_strip(handle: &UsageHandle, strip: LimitStrip) {
     let mut shared = handle.lock().unwrap();
-    shared.limits = LimitStrip {
-        groups: groups.collect(),
-    };
+    shared.limits = strip;
     if let Some(window) = shared.window.as_ref().and_then(slint::Weak::upgrade) {
-        show_limits(&window, &shared.limits);
+        shared.show_limits(&window);
     }
 }
 
 const FEWEST_LIMIT_COLUMNS: usize = 3;
 
-pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip) {
-    let groups = strip.groups.iter().map(slint_group).collect();
-    state(window).set_limit_groups(model(groups));
-    state(window).set_limit_columns(strip.columns());
+pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip, chosen: &ChosenMachine) {
+    let groups = strip.groups_of(chosen);
+    state(window).set_limit_columns(columns(&groups));
+    state(window).set_limit_groups(model(groups.iter().map(slint_group).collect()));
 }
 
 impl LimitStrip {
-    fn columns(&self) -> i32 {
-        let widest = self
-            .groups
-            .iter()
-            .map(|group| group.limits.len())
-            .max()
-            .unwrap_or_default();
-        i32::try_from(widest.max(FEWEST_LIMIT_COLUMNS)).unwrap_or(i32::MAX)
+    fn groups_of(&self, chosen: &ChosenMachine) -> Vec<StripGroup> {
+        let name = match chosen {
+            ChosenMachine::All => return self.all.clone(),
+            ChosenMachine::Own => return self.own.clone(),
+            ChosenMachine::Other(name) => name,
+        };
+        let is_chosen = |machine: &String| is_same_machine(machine, name);
+        let of_it = self.others.iter();
+        of_it
+            .filter(|group| group.machine.as_ref().is_some_and(is_chosen))
+            .map(|group| StripGroup {
+                machine: None,
+                ..group.clone()
+            })
+            .collect()
     }
+}
+
+fn columns(groups: &[StripGroup]) -> i32 {
+    let widest = groups
+        .iter()
+        .map(|group| group.limits.len())
+        .max()
+        .unwrap_or_default();
+    i32::try_from(widest.max(FEWEST_LIMIT_COLUMNS)).unwrap_or(i32::MAX)
 }
 
 fn slint_group(group: &StripGroup) -> UsageLimitGroup {

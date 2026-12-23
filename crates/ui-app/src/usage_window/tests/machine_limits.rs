@@ -18,6 +18,7 @@ fn mac(provider: Provider, kinds: &[LimitKind]) -> OtherLimits {
             provider,
             windows: kinds.iter().map(window).collect(),
         },
+        repeats: false,
     }
 }
 

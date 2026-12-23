@@ -126,6 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage_handle = usage_window::usage_handle();
     let usage_panel = usage_window::UsagePanel::new(usage_handle.clone());
     let usage_for_data = usage_handle.clone();
+    let usage_for_machines = usage_handle.clone();
     let compare_handle = compare_window::compare_handle();
     let compare_panel = compare_window::ComparePanel::new(
         compare_handle.clone(),
@@ -179,7 +180,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     sync_bridge.connect_engine(data_events.clone());
-    sync_bridge.connect_usage(|_, _| {});
+    sync_bridge.connect_usage(move |machine, parts| {
+        let usage_for_machines = usage_for_machines.clone();
+        let machine = machine.to_string();
+        let _ = slint::invoke_from_event_loop(move || {
+            usage_window::deliver_of_machine(&usage_for_machines, &machine, parts);
+        });
+    });
+    usage_panel.attach_machines(
+        Rc::new(BridgeControl(sync_bridge.clone())),
+        settings.clone(),
+    );
     sync_bridge.apply(&loaded.settings.sync);
 
     let island_link = IslandLink {
