@@ -1,0 +1,130 @@
+import { Theme, AgentIcon } from "@kit/common.slint";
+import { ChartTipRow } from "usage_state.slint";
+import { TipCard } from "tip_card.slint";
+
+component TipRow inherits HorizontalLayout {
+    in property <ChartTipRow> line;
+    spacing: 6px;
+    VerticalLayout {
+        alignment: center;
+        AgentIcon {
+            provider: root.line.provider;
+            width: 12px;
+            height: 12px;
+        }
+    }
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        y: (parent.height - 8px) / 2;
+        border-radius: 4px;
+        background: root.line.colour;
+    }
+    Text {
+        text: root.line.name;
+        color: Theme.label;
+        font-size: 12px;
+        horizontal-stretch: 1;
+    }
+    Text {
+        text: root.line.amount;
+        color: Theme.label;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: right;
+    }
+}
+
+component ChartCard inherits TipCard {
+    in property <string> title;
+    in property <[ChartTipRow]> rows;
+    in property <string> total;
+    in property <bool> total-shown: true;
+    in property <length> height-limit;
+    property <length> line-pitch: title-text.preferred-height + root.line-gap;
+    property <length> total-height: root.total-shown ? 1px + root.line-gap + root.line-pitch : 0px;
+    property <length> rows-room: root.height-limit - 2 * root.inset - root.line-pitch - root.total-height;
+    property <int> lines-fitting: max(1, Math.floor((root.rows-room + root.line-gap) / root.line-pitch));
+    property <int> rows-hidden: root.rows.length <= root.lines-fitting ? 0 : root.rows.length - root.lines-fitting + 1;
+    least-width: 160px;
+    title-text := Text {
+        text: root.title;
+        color: Theme.secondary;
+        font-size: 12px;
+    }
+    Rectangle {
+        height: max(0px, (root.rows.length - root.rows-hidden) * root.line-pitch - root.line-gap);
+        preferred-width: all-rows.preferred-width;
+        clip: true;
+        all-rows := VerticalLayout {
+            y: 0px;
+            width: 100%;
+            height: root.rows.length * root.line-pitch - root.line-gap;
+            spacing: root.line-gap;
+            for row in root.rows : TipRow {
+                line: row;
+            }
+        }
+    }
+    if root.rows-hidden > 0 : Text {
+        text: "+\{root.rows-hidden} more";
+        color: Theme.tertiary;
+        font-size: 12px;
+    }
+    if root.total-shown : Rectangle {
+        height: 1px;
+        background: Theme.usage-separator;
+    }
+    if root.total-shown : HorizontalLayout {
+        spacing: 6px;
+        Text {
+            text: "Total";
+            color: Theme.secondary;
+            font-size: 12px;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.total;
+            color: Theme.label;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+export component ChartTipLayer inherits Rectangle {
+    in property <bool> shown;
+    in property <string> title;
+    in property <[ChartTipRow]> rows;
+    in property <string> total;
+    in property <bool> total-shown: true;
+    in property <length> chart-x;
+    in property <length> chart-y;
+    in property <length> chart-width;
+    in property <length> chart-height;
+    in property <length> line-x;
+    in property <length> content-left;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    out property <length> card-x-in-chart: root.right-of-line + card.width <= root.chart-width
+        ? root.right-of-line
+        : clamp(root.line-x - root.gap - card.width, root.leftmost, max(root.leftmost, root.chart-width - card.width));
+    out property <length> card-y-in-chart: max(root.view-top - root.chart-y, min(root.centred-y, root.view-bottom - root.chart-y - card.height));
+    out property <length> card-width: card.width;
+    out property <length> card-height: card.height;
+    property <length> gap: 8px;
+    property <length> right-of-line: root.line-x + root.gap;
+    property <length> leftmost: root.content-left - root.chart-x;
+    property <length> centred-y: max(0px, Math.round((root.chart-height - card.height) / 2 / 1px) * 1px);
+    card := ChartCard {
+        x: root.chart-x + root.card-x-in-chart;
+        y: root.chart-y + root.card-y-in-chart;
+        visible: root.shown;
+        title: root.title;
+        rows: root.rows;
+        total: root.total;
+        total-shown: root.total-shown;
+        height-limit: root.view-bottom - root.view-top;
+    }
+}

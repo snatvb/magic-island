@@ -177,3 +177,40 @@ fn the_card_never_covers_the_hover_line_and_stays_in_the_content() {
         }
     }
 }
+
+#[test]
+fn a_card_taller_than_the_chart_stays_in_the_visible_part_of_the_page() {
+    let report = month_report();
+    for (name, height, scroll, rows) in [
+        ("taller than the chart", 620, 0.0, 9),
+        ("taller than the chart in the lowest window", 420, 0.0, 9),
+        ("taller than the page", 420, 0.0, 40),
+        ("the chart is partly scrolled away", 420, 100.0, 2),
+    ] {
+        let (window, _panel) = attached(&report, 0);
+        state(&window).set_scroll_y(scroll);
+        magic_island_ui_kit::test_platform::render_last_window(SCREEN_WIDTH, height);
+        state(&window).invoke_hovered_at(0.5);
+        state(&window).set_tip_rows(model(vec![crate::ChartTipRow::default(); rows]));
+        magic_island_ui_kit::test_platform::render_last_window(SCREEN_WIDTH, height);
+        assert!(state(&window).get_hovered(), "{name}: no card");
+        let top = window.get_chart_y() + window.get_card_y();
+        let bottom = top + window.get_card_height();
+        let (view_top, view_bottom) = (window.get_view_top(), window.get_view_bottom());
+        assert!(
+            top >= view_top && bottom <= view_bottom,
+            "{name}: card {top}..{bottom} in view {view_top}..{view_bottom}"
+        );
+    }
+}
+
+#[test]
+fn scrolling_the_page_hides_the_card() {
+    let (window, _panel) = attached(&month_report(), 0);
+    magic_island_ui_kit::test_platform::render_last_window(SCREEN_WIDTH, 420);
+    state(&window).invoke_hovered_at(0.5);
+    assert!(state(&window).get_hovered());
+    state(&window).set_scroll_y(40.0);
+    magic_island_ui_kit::test_platform::render_last_window(SCREEN_WIDTH, 420);
+    assert!(!state(&window).get_hovered());
+}

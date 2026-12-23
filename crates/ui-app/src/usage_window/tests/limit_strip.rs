@@ -81,7 +81,7 @@ fn the_strip_names_the_limits_as_not_known_yet() {
             pixel.r.max(pixel.g).max(pixel.b) > 60
         })
     });
-    assert!(ink, "the strip shows no 'Limits not known yet' line");
+    assert!(ink, "the strip shows no empty limits note");
 }
 
 #[test]

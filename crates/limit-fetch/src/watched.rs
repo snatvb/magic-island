@@ -47,7 +47,7 @@ impl Watched {
             Ok(windows) => self.asked.record_success(at, windows),
             Err(error) => {
                 log_line!("limits: {error}");
-                self.problem.get_or_insert(error.to_string());
+                self.problem = self.problem.take().or_else(|| error.problem());
             }
         }
     }

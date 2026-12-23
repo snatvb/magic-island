@@ -4,7 +4,8 @@ import { Select, SelectRows, SelectItem, SelectEmpty } from "@kit/select.slint";
 import { TextField } from "@kit/text_field.slint";
 import { UsageState, UsageEntry, UsageAgent, UsageType } from "usage_state.slint";
 import { LimitStrip } from "usage_limits.slint";
-import { UsageChart, ChartAxisLabels } from "usage_chart.slint";
+import { UsageChart, ChartAxisLabels, ChartXLabels } from "usage_chart.slint";
+import { ChartTipLayer } from "chart_tip_layer.slint";
 import { UsageStatus } from "usage_status.slint";
 import { BreakdownList } from "usage_breakdown.slint";
 import { TypeStrip, RowTipLayer } from "usage_row_tip.slint";
@@ -121,10 +122,10 @@ export component UsagePage inherits Rectangle {
     out property <length> chart-y: for-chart.absolute-position.y;
     out property <length> chart-width: for-chart.width;
     out property <length> line-x: for-chart.line-x;
-    out property <length> card-x: for-chart.card-x;
-    out property <length> card-y: for-chart.card-y;
-    out property <length> card-width: for-chart.card-width;
-    out property <length> card-height: for-chart.card-height;
+    out property <length> card-x: chart-tip.card-x-in-chart;
+    out property <length> card-y: chart-tip.card-y-in-chart;
+    out property <length> card-width: chart-tip.card-width;
+    out property <length> card-height: chart-tip.card-height;
     out property <length> content-x: content-col.absolute-position.x + content-col.padding-left;
     out property <length> content-right: content-col.absolute-position.x + content-col.width;
     out property <length> scroll-right: scroll.absolute-position.x + scroll.width;
@@ -310,14 +311,10 @@ export component UsagePage inherits Rectangle {
                                         height: 150px;
                                         layers: UsageState.layers;
                                         ticks: UsageState.ticks;
-                                        tip-title: UsageState.tip-title;
-                                        tip-rows: UsageState.tip-rows;
-                                        tip-total: UsageState.tip-total;
                                         hovered: UsageState.hovered;
                                         marker-share: UsageState.marker-share;
                                         bands: UsageState.pending-bands;
                                         band-opacity: root.live-opacity;
-                                        left-room: self.absolute-position.x - root.content-x;
                                         hovered-at(x) => {
                                             UsageState.hovered-at(x);
                                         }
@@ -332,27 +329,12 @@ export component UsagePage inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Rectangle { width: 40px; }
-                                    x-axis := Rectangle {
+                                    ChartXLabels {
                                         horizontal-stretch: 1;
-                                        height: 14px;
-                                        Text {
-                                            x: 0px;
-                                            text: UsageState.x-left;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                        }
-                                        Text {
-                                            x: clamp(UsageState.x-middle-share * x-axis.width - self.preferred-width / 2, 0px, x-axis.width - self.preferred-width);
-                                            text: UsageState.x-middle;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                        }
-                                        Text {
-                                            x: x-axis.width - self.preferred-width;
-                                            text: UsageState.x-right;
-                                            color: Theme.tertiary;
-                                            font-size: 11px;
-                                        }
+                                        left: UsageState.x-left;
+                                        middle: UsageState.x-middle;
+                                        middle-share: UsageState.x-middle-share;
+                                        right: UsageState.x-right;
                                     }
                                 }
                             }
@@ -498,6 +480,23 @@ export component UsagePage inherits Rectangle {
         }
     }
 
+    chart-tip := ChartTipLayer {
+        width: 100%;
+        height: 100%;
+        shown: UsageState.hovered;
+        title: UsageState.tip-title;
+        rows: UsageState.tip-rows;
+        total: UsageState.tip-total;
+        chart-x: for-chart.absolute-position.x - root.absolute-position.x;
+        chart-y: for-chart.absolute-position.y - root.absolute-position.y;
+        chart-width: for-chart.width;
+        chart-height: for-chart.height;
+        line-x: for-chart.line-x;
+        content-left: root.content-x - root.absolute-position.x;
+        view-top: root.view-top - root.absolute-position.y;
+        view-bottom: root.view-bottom - root.absolute-position.y;
+    }
+
     row-tip := RowTipLayer {
         width: 100%;
         height: 100%;
@@ -510,5 +509,6 @@ export component UsagePage inherits Rectangle {
 
     changed scrolled-by => {
         row-tip.hide-now();
+        UsageState.hover-ended();
     }
 }

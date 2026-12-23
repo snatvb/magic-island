@@ -2,6 +2,8 @@ import { Theme } from "@kit/common.slint";
 
 export component TipCard inherits Rectangle {
     in property <length> least-width;
+    out property <length> inset: 10px;
+    out property <length> line-gap: 5px;
     width: max(root.least-width, content.preferred-width);
     height: content.preferred-height;
     border-radius: 8px;
@@ -9,8 +11,8 @@ export component TipCard inherits Rectangle {
     border-color: Theme.usage-separator;
     background: Theme.card;
     content := VerticalLayout {
-        padding: 10px;
-        spacing: 5px;
+        padding: root.inset;
+        spacing: root.line-gap;
         @children
     }
 }

@@ -98,6 +98,15 @@ impl std::fmt::Display for FetchError {
     }
 }
 
+impl FetchError {
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            FetchError::NotFound(_) => None,
+            _ => Some(self.to_string()),
+        }
+    }
+}
+
 pub fn fetch_source(
     source: &LimitsSource,
     timings: FetchTimings,

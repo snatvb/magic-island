@@ -1,4 +1,4 @@
-import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon } from "@kit/common.slint";
+import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon, LimitsEmpty } from "@kit/common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
 import { BarView, LegendEntry, LimitGroupView, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
@@ -242,7 +242,7 @@ export component IslandPanel inherits VerticalLayout {
         if group.has-problem : LimitProblem { text: group.problem; }
     }
     if !root.limits-reported : Text {
-        text: "Limits unavailable";
+        text: LimitsEmpty.text;
         color: Theme.secondary;
         font-size: 12px;
     }
