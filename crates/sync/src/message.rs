@@ -4,12 +4,15 @@ use std::fmt;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use magic_island_domain::period::UsagePeriod;
 use magic_island_island::MachineLimits;
+use magic_island_island::usage::UsageParts;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::{Choice, MachineIcon, is_machine_name};
 
 use crate::MachineState;
 use crate::limits::{LimitsState, known_limits, limits_states};
+use crate::usage::{UsageState, UsageWish};
 use crate::view::ViewState;
 
 #[cfg(test)]
@@ -22,8 +25,10 @@ pub const MAX_LINE_BYTES: usize = 256 * 1024;
 pub enum Message {
     Hello(Hello),
     View(Box<ViewSettings>),
+    UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
+    Usage(Box<UsageParts>),
     Ping,
 }
 
@@ -61,8 +66,12 @@ impl Message {
         let mut line = match self {
             Message::Hello(hello) => json_of(&Body::Hello(HelloState::of(hello))),
             Message::View(view) => json_of(&Body::View(ViewState::of(view))),
+            Message::UsageWanted(period) => {
+                json_of(&Body::UsageWanted(UsageWish { period: *period }))
+            }
             Message::Limits(limits) => json_of(&Body::Limits(limits_states(limits))),
             Message::State(state) => json_of(&Body::State(state.as_ref())),
+            Message::Usage(parts) => json_of(&Body::Usage(UsageState::of(parts))),
             Message::Ping => Ok(String::new()),
         }?;
         check_length(&line)?;
@@ -81,8 +90,10 @@ impl Message {
         Ok(match body {
             Body::Hello(hello) => Message::Hello(hello.into_hello()),
             Body::View(view) => Message::View(Box::new(view.into_view())),
+            Body::UsageWanted(wish) => Message::UsageWanted(wish.period),
             Body::Limits(states) => Message::Limits(known_limits(states)),
             Body::State(state) => Message::State(state),
+            Body::Usage(usage) => Message::Usage(Box::new(usage.into_known_parts())),
         })
     }
 }
@@ -108,8 +119,10 @@ fn check_length(content: &str) -> Result<(), MessageError> {
 enum Body<State> {
     Hello(HelloState),
     View(ViewState),
+    UsageWanted(UsageWish),
     Limits(Vec<LimitsState>),
     State(State),
+    Usage(UsageState),
 }
 
 #[derive(Serialize, Deserialize)]

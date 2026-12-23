@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 
 use chrono::{NaiveDate, TimeZone};
 
+use magic_island_domain::period::UsagePeriod;
+use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{DataEvent, ViewSettings};
 
@@ -15,6 +17,7 @@ pub trait PeerOutput: Send {
     fn own_view(&mut self, view: ViewSettings);
     fn limits(&mut self, peer: &str, limits: &[MachineLimits]);
     fn state(&mut self, peer: &str, snapshot: &IslandSnapshot);
+    fn usage(&mut self, peer: &str, usage: &UsageParts);
 }
 
 impl<Tz: TimeZone> DataSource<Tz> {
@@ -61,6 +64,7 @@ pub(super) struct Peers {
     wanted: bool,
     own_view: Option<ViewSettings>,
     requests: BTreeMap<String, Option<Box<ViewSettings>>>,
+    usage_wishes: BTreeMap<String, UsagePeriod>,
     watchers: BTreeMap<String, Watcher>,
 }
 
@@ -71,6 +75,7 @@ impl Peers {
             wanted: false,
             own_view: None,
             requests: BTreeMap::new(),
+            usage_wishes: BTreeMap::new(),
             watchers: BTreeMap::new(),
         }
     }
@@ -82,7 +87,13 @@ impl Peers {
         match event {
             DataEvent::PeersWanted(wanted) => self.start_over(*wanted),
             DataEvent::PeerView { peer, view } if self.wanted => {
+                if view.is_none() {
+                    self.usage_wishes.remove(peer);
+                }
                 self.requests.insert(peer.clone(), view.clone());
+            }
+            DataEvent::PeerUsageRequested { peer, period } => {
+                self.usage_wishes.insert(peer.clone(), *period);
             }
             _ => {}
         }
@@ -92,6 +103,7 @@ impl Peers {
         self.wanted = wanted;
         self.own_view = None;
         self.requests.clear();
+        self.usage_wishes.clear();
         self.watchers.clear();
     }
 
@@ -122,6 +134,20 @@ impl Peers {
                 None => {
                     self.watchers.remove(&peer);
                 }
+            }
+        }
+        self.answer_usage_wishes(source);
+    }
+
+    fn answer_usage_wishes<Tz: TimeZone>(&mut self, source: &DataSource<Tz>) {
+        let wishes = std::mem::take(&mut self.usage_wishes);
+        let Some(output) = self.output.as_mut() else {
+            return;
+        };
+        for (peer, period) in wishes {
+            if let Some(watcher) = self.watchers.get(&peer) {
+                let report = source.usage_report_for(&watcher.view, period);
+                output.usage(&peer, &report.parts());
             }
         }
     }

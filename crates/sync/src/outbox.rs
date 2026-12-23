@@ -2,7 +2,9 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use magic_island_domain::period::UsagePeriod;
 use magic_island_island::MachineLimits;
+use magic_island_island::usage::UsageParts;
 use magic_island_protocol::ViewSettings;
 
 use crate::{LinkEnd, MachineState, Message};
@@ -19,8 +21,10 @@ pub struct Outbox {
 #[derive(Default)]
 struct Contents {
     view: Option<Box<ViewSettings>>,
+    usage_wanted: Option<UsagePeriod>,
     limits: Option<Vec<MachineLimits>>,
     state: Option<Box<MachineState>>,
+    usage: Option<Box<UsageParts>>,
     closed: bool,
     connection: Option<Arc<TcpStream>>,
     end: Option<LinkEnd>,
@@ -28,17 +32,27 @@ struct Contents {
 
 impl Contents {
     fn is_empty(&self) -> bool {
-        self.view.is_none() && self.limits.is_none() && self.state.is_none()
+        self.view.is_none()
+            && self.usage_wanted.is_none()
+            && self.limits.is_none()
+            && self.state.is_none()
+            && self.usage.is_none()
     }
 
     fn take_next(&mut self) -> Option<Message> {
         if let Some(view) = self.view.take() {
             return Some(Message::View(view));
         }
+        if let Some(period) = self.usage_wanted.take() {
+            return Some(Message::UsageWanted(period));
+        }
         if let Some(limits) = self.limits.take() {
             return Some(Message::Limits(limits));
         }
-        self.state.take().map(Message::State)
+        if let Some(state) = self.state.take() {
+            return Some(Message::State(state));
+        }
+        self.usage.take().map(Message::Usage)
     }
 }
 
@@ -46,6 +60,10 @@ impl Outbox {
     pub fn view(&self, view: &ViewSettings) {
         let view = Box::new(view.clone());
         self.put(|contents| contents.view = Some(view));
+    }
+
+    pub fn ask_usage(&self, period: UsagePeriod) {
+        self.put(|contents| contents.usage_wanted = Some(period));
     }
 
     pub fn limits(&self, limits: &[MachineLimits]) {
@@ -56,6 +74,11 @@ impl Outbox {
     pub fn state(&self, state: MachineState) {
         let state = Box::new(state);
         self.put(|contents| contents.state = Some(state));
+    }
+
+    pub fn usage(&self, usage: &UsageParts) {
+        let usage = Box::new(usage.clone());
+        self.put(|contents| contents.usage = Some(usage));
     }
 
     pub fn close(&self) {

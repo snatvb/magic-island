@@ -1,8 +1,9 @@
+use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_protocol::ViewSettings;
 
 use super::Outbox;
-use crate::fixtures::{idle_snapshot, week_limits};
+use crate::fixtures::{empty_usage, idle_snapshot, week_limits};
 use crate::{MachineState, Message};
 
 #[test]
@@ -23,4 +24,39 @@ fn the_newest_limits_go_after_the_view_and_before_the_state() {
         Message::State(Box::new(state)),
     ];
     assert_eq!(sent, expected);
+}
+
+#[test]
+fn the_newest_usage_wish_goes_before_the_limits_and_the_newest_report_last() {
+    let outbox = Outbox::default();
+    let state = MachineState::of(&idle_snapshot());
+    for period in [UsagePeriod::Days7, UsagePeriod::Days30] {
+        outbox.usage(&empty_usage(period));
+        outbox.ask_usage(period);
+    }
+    outbox.state(state.clone());
+    outbox.limits(&[]);
+    outbox.view(&ViewSettings::default());
+
+    let mut contents = outbox.contents();
+    let sent: Vec<Message> = std::iter::from_fn(|| contents.take_next()).collect();
+    let expected = [
+        Message::View(Box::default()),
+        Message::UsageWanted(UsagePeriod::Days30),
+        Message::Limits(Vec::new()),
+        Message::State(Box::new(state)),
+        Message::Usage(Box::new(empty_usage(UsagePeriod::Days30))),
+    ];
+    assert_eq!(sent, expected);
+}
+
+#[test]
+fn a_usage_wish_or_report_alone_is_something_to_send() {
+    let wish = Outbox::default();
+    wish.ask_usage(UsagePeriod::Days7);
+    let report = Outbox::default();
+    report.usage(&empty_usage(UsagePeriod::Days7));
+    for outbox in [wish, report] {
+        assert!(!outbox.contents().is_empty());
+    }
 }

@@ -40,11 +40,13 @@ impl Station {
                 }
                 match received {
                     Received::View(view) => self.events.view(name, *view),
+                    Received::UsageWanted(period) => self.events.usage_wanted(name, period),
                     Received::Limits(limits) => self.events.limits(name, limits),
                     Received::State(state) => {
                         self.registry.state_arrived(member);
                         self.events.state(name, state.into_snapshot());
                     }
+                    Received::Usage(usage) => self.events.usage(name, *usage),
                 }
             });
         });

@@ -4,8 +4,9 @@ use std::sync::atomic::AtomicUsize;
 use std::thread::JoinHandle;
 
 use magic_island_agent_codex::CodexSpec;
-use magic_island_domain::period::Period;
+use magic_island_domain::period::{Period, UsagePeriod};
 use magic_island_island::MachineLimits;
+use magic_island_island::usage::UsageParts;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::SpeedWindow;
 
@@ -27,6 +28,8 @@ pub(super) enum Heard {
     OwnView(ViewSettings),
     Limits(String, Vec<MachineLimits>),
     State(String, Box<IslandSnapshot>),
+    OwnUsage,
+    Usage(String, UsageParts),
 }
 
 pub(super) struct HeardOutput(Sender<Heard>);
@@ -46,6 +49,10 @@ impl PeerOutput for HeardOutput {
         let state = Heard::State(peer.to_string(), Box::new(snapshot.clone()));
         let _ = self.0.send(state);
     }
+
+    fn usage(&mut self, peer: &str, usage: &UsageParts) {
+        let _ = self.0.send(Heard::Usage(peer.to_string(), usage.clone()));
+    }
 }
 
 pub(super) fn trace(heard: &[Heard]) -> Vec<String> {
@@ -54,7 +61,7 @@ pub(super) fn trace(heard: &[Heard]) -> Vec<String> {
         .filter_map(|one| match one {
             Heard::Own => Some("own".to_string()),
             Heard::OwnView(_) => Some("own view".to_string()),
-            Heard::Limits(..) => None,
+            Heard::Limits(..) | Heard::OwnUsage | Heard::Usage(..) => None,
             Heard::State(peer, _) => Some(peer.clone()),
         })
         .collect()
@@ -105,6 +112,7 @@ impl Served {
         let (events, receiver) = mpsc::channel();
         let time = ManualTime::new();
         let loop_time = time.clone();
+        let usage_sender = sender.clone();
         let handle = std::thread::spawn(move || {
             run_loop(
                 source,
@@ -116,7 +124,9 @@ impl Served {
                     move |_| {
                         let _ = sender.send(Heard::Own);
                     },
-                    |_| {},
+                    move |_| {
+                        let _ = usage_sender.send(Heard::OwnUsage);
+                    },
                     |_| {},
                 ),
             );
@@ -250,6 +260,13 @@ pub(super) fn peer_view(peer: &str, view: Option<&ViewSettings>) -> DataEvent {
     DataEvent::PeerView {
         peer: peer.to_string(),
         view: view.cloned().map(Box::new),
+    }
+}
+
+pub(super) fn asks_usage(peer: &str, period: UsagePeriod) -> DataEvent {
+    DataEvent::PeerUsageRequested {
+        peer: peer.to_string(),
+        period,
     }
 }
 

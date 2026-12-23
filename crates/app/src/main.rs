@@ -179,6 +179,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     sync_bridge.connect_engine(data_events.clone());
+    sync_bridge.connect_usage(|_, _| {});
     sync_bridge.apply(&loaded.settings.sync);
 
     let island_link = IslandLink {

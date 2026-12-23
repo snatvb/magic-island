@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use magic_island_domain::period::Period;
+use magic_island_domain::period::{Period, UsagePeriod};
+use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
@@ -56,6 +57,8 @@ pub enum Event {
     View(String, Period),
     Limits(String, Vec<MachineLimits>),
     State(String, f64),
+    UsageWanted(String, UsagePeriod),
+    Usage(String, UsageParts),
     Left(String),
 }
 
@@ -105,6 +108,14 @@ impl PeerEvents for Events {
 
     fn state(&self, peer: &str, snapshot: IslandSnapshot) {
         self.add(Event::State(peer.to_string(), snapshot.today_usd));
+    }
+
+    fn usage_wanted(&self, peer: &str, period: UsagePeriod) {
+        self.add(Event::UsageWanted(peer.to_string(), period));
+    }
+
+    fn usage(&self, peer: &str, usage: UsageParts) {
+        self.add(Event::Usage(peer.to_string(), usage));
     }
 
     fn left(&self, peer: &str) {

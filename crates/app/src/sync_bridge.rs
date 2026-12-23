@@ -5,11 +5,13 @@ use std::time::Instant;
 use chrono::Local;
 
 use magic_island_engine::PeerOutput;
+use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{Clock, DataEvent, HubStatus, SpeedWindowSwitches, ViewSettings};
 use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_sync::{
-    Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer,
+    Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, UsagePeriod,
+    Viewer,
 };
 use magic_island_ui_app::settings_window::MachinesControl;
 
@@ -19,12 +21,14 @@ mod tests;
 pub(crate) type Show = Arc<dyn Fn(IslandSnapshot) + Send + Sync>;
 pub(crate) type Latest = Arc<Mutex<Option<IslandSnapshot>>>;
 
+type PeerUsage = Box<dyn Fn(&str, UsageParts) + Send + Sync>;
 type Stopwatch = Box<dyn Fn() -> Instant + Send>;
 
 pub(crate) struct SyncBridge {
     hub: Mutex<Option<Hub>>,
     screen: Mutex<Screen>,
     data_events: OnceLock<Sender<DataEvent>>,
+    peer_usage: OnceLock<PeerUsage>,
     network: Arc<dyn Network>,
     timings: HubTimings,
 }
@@ -135,6 +139,7 @@ impl SyncBridge {
             hub: Mutex::default(),
             screen: Mutex::new(screen),
             data_events: OnceLock::new(),
+            peer_usage: OnceLock::new(),
             network,
             timings,
         })
@@ -146,6 +151,10 @@ impl SyncBridge {
 
     pub(crate) fn connect_engine(&self, data_events: Sender<DataEvent>) {
         let _ = self.data_events.set(data_events);
+    }
+
+    pub(crate) fn connect_usage(&self, arrived: impl Fn(&str, UsageParts) + Send + Sync + 'static) {
+        let _ = self.peer_usage.set(Box::new(arrived));
     }
 
     pub(crate) fn apply(self: &Arc<Self>, sync: &SyncSettings) {
@@ -258,6 +267,12 @@ impl PeerOutput for HubOutput {
             hub.state(peer, snapshot);
         }
     }
+
+    fn usage(&mut self, peer: &str, usage: &UsageParts) {
+        if let Some(hub) = self.0.hub() {
+            hub.usage(peer, usage);
+        }
+    }
 }
 
 struct HubEvents(Arc<SyncBridge>);
@@ -284,6 +299,13 @@ impl PeerEvents for HubEvents {
         self.send_view(peer, Some(view));
     }
 
+    fn usage_wanted(&self, peer: &str, period: UsagePeriod) {
+        self.0.tell_engine(DataEvent::PeerUsageRequested {
+            peer: peer.to_string(),
+            period,
+        });
+    }
+
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>) {
         self.redraw(|viewer, _| {
             viewer.peer_limits(peer, limits);
@@ -293,6 +315,12 @@ impl PeerEvents for HubEvents {
 
     fn state(&self, peer: &str, snapshot: IslandSnapshot) {
         self.redraw(|viewer, now| viewer.peer_changed(peer, snapshot, now));
+    }
+
+    fn usage(&self, peer: &str, usage: UsageParts) {
+        if let Some(arrived) = self.0.peer_usage.get() {
+            arrived(peer, usage);
+        }
     }
 
     fn left(&self, peer: &str) {

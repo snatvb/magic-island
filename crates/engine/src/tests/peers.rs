@@ -9,6 +9,7 @@ mod limits;
 mod same_view;
 mod shared_names;
 mod speed;
+mod usage;
 mod wanted;
 
 use harness::*;

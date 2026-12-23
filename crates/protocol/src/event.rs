@@ -32,4 +32,8 @@ pub enum DataEvent {
         peer: String,
         view: Option<Box<ViewSettings>>,
     },
+    PeerUsageRequested {
+        peer: String,
+        period: UsagePeriod,
+    },
 }
