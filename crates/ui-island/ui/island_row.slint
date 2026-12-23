@@ -1,10 +1,11 @@
 import { Theme, AgentIcon } from "@kit/common.slint";
-import { Odometer, OdometerGlyph } from "odometer.slint";
+import { Odometer } from "odometer.slint";
 import { RowView } from "island_types.slint";
 
 export global RowColumns {
     out property <length> spacing: 8px;
     out property <length> font-size: 12px;
+    out property <length> speed-width: 52px;
     out property <int> widest-share-digits: 3;
 }
 
@@ -32,19 +33,12 @@ export component DragHoverArea inherits TouchArea {
     }
 }
 
-export component SessionRow inherits Rectangle {
+component SessionRow inherits Rectangle {
     in property <RowView> session;
     in property <bool> speed-column;
     in property <bool> share-column;
     in property <string> font-family;
-    in property <[OdometerGlyph]> cost-glyphs;
-    in property <[OdometerGlyph]> speed-glyphs;
-    in property <[OdometerGlyph]> share-glyphs;
     in property <length> share-width;
-    callback drag-pressed();
-    callback drag-moved();
-    callback drag-released();
-    callback hovered(bool);
     height: root.session.sub ? 18px : 22px;
     HorizontalLayout {
         spacing: RowColumns.spacing;
@@ -104,7 +98,7 @@ export component SessionRow inherits Rectangle {
             share-digits := Odometer {
                 x: parent.width - self.width;
                 y: (parent.height - self.height) / 2;
-                glyphs: root.share-glyphs;
+                glyphs: root.session.share-glyphs;
                 font-family: root.font-family;
                 font-size: RowColumns.font-size;
                 ink: Theme.secondary;
@@ -115,7 +109,7 @@ export component SessionRow inherits Rectangle {
             cost-digits := Odometer {
                 x: parent.width - self.width;
                 y: (parent.height - self.height) / 2;
-                glyphs: root.cost-glyphs;
+                glyphs: root.session.cost-glyphs;
                 font-family: root.font-family;
                 font-size: root.session.sub ? 12px : 13px;
                 font-weight: root.session.sub ? 400 : 600;
@@ -123,15 +117,91 @@ export component SessionRow inherits Rectangle {
             }
         }
         if root.speed-column : Rectangle {
-            width: 52px;
+            width: RowColumns.speed-width;
             speed-digits := Odometer {
                 x: parent.width - self.width;
                 y: (parent.height - self.height) / 2;
-                glyphs: root.speed-glyphs;
+                glyphs: root.session.speed-glyphs;
                 font-family: root.font-family;
                 font-size: 12px;
                 ink: Theme.secondary;
             }
+        }
+    }
+}
+
+component MachineHeader inherits Rectangle {
+    in property <RowView> machine;
+    in property <bool> speed-column;
+    in property <string> font-family;
+    height: 18px;
+    HorizontalLayout {
+        spacing: RowColumns.spacing;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: root.machine.running ? Theme.green : Theme.tertiary;
+            }
+        }
+        Text {
+            text: root.machine.name;
+            color: Theme.secondary;
+            font-size: 11px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.machine.note;
+            color: Theme.tertiary;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Odometer {
+                glyphs: root.machine.cost-glyphs;
+                font-family: root.font-family;
+                font-size: RowColumns.font-size;
+                font-weight: 600;
+                ink: Theme.label;
+            }
+        }
+        if root.speed-column : Rectangle {
+            width: RowColumns.speed-width;
+        }
+    }
+}
+
+export component PanelRow inherits Rectangle {
+    in property <RowView> session;
+    in property <bool> first;
+    in property <bool> speed-column;
+    in property <bool> share-column;
+    in property <string> font-family;
+    in property <length> share-width;
+    callback drag-pressed();
+    callback drag-moved();
+    callback drag-released();
+    callback hovered(bool);
+    height: layout.preferred-height;
+    layout := VerticalLayout {
+        padding-top: root.session.header && !root.first ? 6px : 0px;
+        if root.session.header : MachineHeader {
+            machine: root.session;
+            speed-column: root.speed-column;
+            font-family: root.font-family;
+        }
+        if !root.session.header : SessionRow {
+            session: root.session;
+            speed-column: root.speed-column;
+            share-column: root.share-column;
+            font-family: root.font-family;
+            share-width: root.share-width;
         }
     }
     DragHoverArea {
@@ -147,7 +217,9 @@ export component SessionRow inherits Rectangle {
             root.drag-released();
         }
         hovered(hovered) => {
-            root.hovered(hovered);
+            if !root.session.header {
+                root.hovered(hovered);
+            }
         }
     }
 }

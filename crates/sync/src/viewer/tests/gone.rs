@@ -107,7 +107,8 @@ fn an_idle_peer_keeps_the_24_hours_it_counted_itself() {
         ..peer_in(Period::Hours24, Some(200.0))
     };
     let mut viewer = viewer_with(&own, &[("pc", &peer)], clock.at(0));
-    assert_eq!(viewer.peer_left("pc", clock.at(1)), None);
+    let left = viewer.peer_left("pc", clock.at(1)).unwrap();
+    assert_eq!(left.collapsed, pill(10.0));
     let day = viewer.own_changed(own, clock.at(2));
     assert_eq!(day.collapsed, pill(10.0));
     let today = viewer.own_changed(own_in(Period::Today), clock.at(3));

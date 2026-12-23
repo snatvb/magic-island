@@ -1,7 +1,60 @@
 import { Theme, SectionHeader } from "@kit/common.slint";
 import { ScrollArea } from "@kit/scroll_area.slint";
 import { ChoiceSlot } from "settings_choice.slint";
-import { MachinesCard } from "labs_machines.slint";
+import { MachinesCard, RowLabel, Separator } from "labs_machines.slint";
+import { SettingsState } from "settings_state.slint";
+
+component CountRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 12px;
+    RowLabel {
+        title: root.title;
+        note: root.note;
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+component CountCard inherits Rectangle {
+    background: Theme.card;
+    border-radius: 10px;
+    clip: true;
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        CountRow {
+            title: "Island";
+            note: "Money, running agents and speed";
+            ChoiceSlot {
+                width: 240px;
+                key: "machines_in_island";
+            }
+        }
+        Separator { }
+        CountRow {
+            title: "Sessions in the panel";
+            ChoiceSlot {
+                width: 240px;
+                key: "machines_in_rows";
+            }
+        }
+        Separator { }
+        CountRow {
+            title: "Totals in the panel";
+            note: "Today, 7 days, 30 days and both charts";
+            ChoiceSlot {
+                width: 240px;
+                key: "machines_in_totals";
+            }
+        }
+    }
+}
 
 export component LabsPage inherits Rectangle {
     scroll := ScrollArea {
@@ -36,6 +89,17 @@ export component LabsPage inherits Rectangle {
             }
             Rectangle { height: 6px; }
             MachinesCard { }
+            if SettingsState.machines.length > 0 : VerticalLayout {
+                Rectangle { height: 20px; }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    SectionHeader {
+                        text: "WHAT TO COUNT";
+                    }
+                }
+                Rectangle { height: 6px; }
+                CountCard { }
+            }
             Rectangle { height: 20px; }
             HorizontalLayout {
                 padding-left: 16px;

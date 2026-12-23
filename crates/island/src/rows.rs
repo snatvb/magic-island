@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 
@@ -204,6 +204,7 @@ pub(super) fn thread_candidate(
                 .filter_map(|member| member.last_activity())
                 .max(),
             limit_share: spend.share,
+            machine: None,
             children,
         },
         running: running_since.is_some(),
@@ -270,6 +271,7 @@ fn subagent_row(
         running_since: Some(subagent.running_since),
         last_activity: subagent.last_activity,
         limit_share: LimitShare::default(),
+        machine: None,
         children: Vec::new(),
     }
 }
@@ -295,6 +297,7 @@ fn sub_session_row(
         running_since: Some(sub_session.running_since),
         last_activity: sub_session.last_activity,
         limit_share: LimitShare::default(),
+        machine: None,
         children: Vec::new(),
     }
 }
@@ -313,6 +316,7 @@ fn member_row(member: &Session, context: RowContext<'_>) -> SessionRow {
         running_since: member.running_since(context.now),
         last_activity: member.last_activity(),
         limit_share: LimitShare::default(),
+        machine: None,
         children: Vec::new(),
     }
 }
@@ -334,6 +338,7 @@ pub(super) fn cold_candidate(session: &LedgerSession, spend: RowSpend) -> Candid
             running_since: None,
             last_activity: session.last_activity,
             limit_share: spend.share,
+            machine: None,
             children: Vec::new(),
         },
         running: false,
@@ -353,8 +358,34 @@ pub(super) fn ordered_rows(candidates: Vec<Candidate>) -> Vec<SessionRow> {
 
 pub fn listed(mut rows: Vec<SessionRow>) -> Vec<SessionRow> {
     rows.sort_by(|a, b| row_order(RowKey::of(a), RowKey::of(b)));
-    rows.truncate(MAX_ROWS);
+    if rows.len() <= MAX_ROWS {
+        return rows;
+    }
+    let guaranteed = guaranteed_rows(&rows);
+    let mut free = MAX_ROWS - guaranteed.iter().filter(|kept| **kept).count();
+    let mut guaranteed = guaranteed.into_iter();
+    rows.retain(|_| {
+        if guaranteed.next() == Some(true) {
+            return true;
+        }
+        let fits = free > 0;
+        free = free.saturating_sub(1);
+        fits
+    });
     rows
+}
+
+fn guaranteed_rows(rows: &[SessionRow]) -> Vec<bool> {
+    let machines: BTreeSet<Option<&str>> = rows.iter().map(|row| row.machine.as_deref()).collect();
+    let share = MAX_ROWS / machines.len().max(1);
+    let mut seen: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+    rows.iter()
+        .map(|row| {
+            let place = seen.entry(row.machine.as_deref()).or_default();
+            *place += 1;
+            *place <= share
+        })
+        .collect()
 }
 
 pub(super) fn row_order(a: RowKey<'_>, b: RowKey<'_>) -> Ordering {

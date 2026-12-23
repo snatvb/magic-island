@@ -20,6 +20,8 @@ pub struct SyncOff;
 impl MachinesControl for SyncOff {
     fn apply(&self, _sync: &SyncSettings) {}
 
+    fn recount(&self) {}
+
     fn status(&self) -> Option<HubStatus> {
         None
     }

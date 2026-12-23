@@ -61,6 +61,7 @@ fn base(rows: Vec<SessionRow>) -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows,
+        machines: Vec::new(),
         limit_groups: Vec::new(),
         rings: LimitRings::default(),
         today_usd: 0.0,

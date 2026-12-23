@@ -79,6 +79,7 @@ impl MachineState {
             combined: self.combined_speed,
             period: self.period,
             rows: known_rows(self.rows),
+            machines: Vec::new(),
             limit_groups: Vec::new(),
             rings: LimitRings::default(),
             today_usd: self.today_usd,
@@ -205,6 +206,7 @@ impl RowState {
                 week: self.week_limit_share,
                 five_hour: self.five_hour_limit_share,
             },
+            machine: None,
             children: known_rows(self.children),
         })
     }

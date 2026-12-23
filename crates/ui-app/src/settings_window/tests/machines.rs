@@ -21,10 +21,17 @@ const PAGE_Y: (f32, f32) = (110.0, 560.0);
 const TWO_MACHINES: &str =
     "zebra = 1\n[sync]\nname = \"pc\"\nport = 5000\nconnect = [\"mac\", \"nas\"]\n";
 
+const COUNT_KEYS: [&str; 3] = [
+    "machines_in_island",
+    "machines_in_rows",
+    "machines_in_totals",
+];
+
 #[derive(Default)]
 struct FakeSync {
     status: RefCell<Option<HubStatus>>,
     applied: RefCell<Vec<SyncSettings>>,
+    recounts: Cell<usize>,
 }
 
 impl MachinesControl for FakeSync {
@@ -34,6 +41,10 @@ impl MachinesControl for FakeSync {
 
     fn status(&self) -> Option<HubStatus> {
         self.status.borrow().clone()
+    }
+
+    fn recount(&self) {
+        self.recounts.set(self.recounts.get() + 1);
     }
 }
 
@@ -383,6 +394,37 @@ fn the_switches_are_there_only_with_a_machine() {
     assert!(flips.iter().all(|flip| changes_with(&rig, *flip)));
     let alone = Rig::new("machines-alone", "zebra = 1\n");
     assert!(!flips.iter().any(|flip| changes_with(&alone, *flip)));
+}
+
+#[test]
+fn the_choices_of_what_to_count_are_there_only_with_a_machine() {
+    for (name, text, shown) in [
+        ("machines-count", TWO_MACHINES, true),
+        ("machines-count-none", "zebra = 1\n", false),
+    ] {
+        let rig = Rig::new(name, text);
+        for key in COUNT_KEYS {
+            let before = render_last_window_to_buffer(SIZE.0, SIZE.1);
+            rig.state().invoke_choice_changed(key.into(), 0);
+            rig.state().set_status("".into());
+            advance_time(SECOND);
+            let after = render_last_window_to_buffer(SIZE.0, SIZE.1);
+            assert_eq!(before != after, shown, "{name} {key}");
+        }
+    }
+}
+
+#[test]
+fn a_choice_of_what_to_count_counts_again_after_it_is_known() {
+    for (index, key) in COUNT_KEYS.into_iter().enumerate() {
+        let rig = Rig::new(&format!("machines-recount-{index}"), TWO_MACHINES);
+        rig.state().invoke_choice_changed(key.into(), 0);
+        assert_eq!(rig.sync.recounts.get(), 1, "{key}");
+        assert_eq!(rig.panel.speed.choices().index_of(key), 0, "{key}");
+        rig.state().invoke_choice_changed("time_mark".into(), 0);
+        assert_eq!(rig.sync.recounts.get(), 1, "time_mark");
+        assert!(rig.sync.applied.borrow().is_empty());
+    }
 }
 
 #[test]

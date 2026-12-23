@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 use magic_island_domain::limits::LimitKind;
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
-use magic_island_island::{Collapsed, IslandSnapshot, LimitGroup, LimitRing, SessionRow};
+use magic_island_island::{
+    Collapsed, IslandSnapshot, LimitGroup, LimitRing, SeenMachine, SessionRow,
+};
 
 use super::MachineState;
 use crate::fixtures::{NOW_MILLIS, at, full_snapshot, idle_snapshot, share_of};
@@ -142,6 +144,28 @@ fn json_words_are_the_agreed_ones() {
             "reported_models": ["reported"],
         })
     );
+}
+
+#[test]
+fn the_machines_a_snapshot_was_added_up_from_do_not_travel() {
+    let mut row = SessionRow::new(Provider::Claude, "row");
+    row.children = vec![SessionRow::new(Provider::Claude, "child")];
+    let own = IslandSnapshot {
+        rows: vec![row],
+        ..idle_snapshot()
+    };
+    let mut added_up = own.clone();
+    added_up.rows[0].machine = Some("mac".to_string());
+    added_up.rows[0].children[0].machine = Some("mac".to_string());
+    added_up.machines = vec![SeenMachine {
+        name: "mac".to_string(),
+        running: 1,
+        today_usd: 1.0,
+        gone_at: None,
+    }];
+    let state = MachineState::of(&added_up);
+    assert_eq!(state, MachineState::of(&own));
+    assert_eq!(state.into_snapshot(), own);
 }
 
 #[test]

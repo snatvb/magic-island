@@ -60,6 +60,7 @@ pub struct SessionRow {
     pub running_since: Option<DateTime<Utc>>,
     pub last_activity: Option<DateTime<Utc>>,
     pub limit_share: LimitShare,
+    pub machine: Option<String>,
     pub children: Vec<SessionRow>,
 }
 
@@ -76,6 +77,7 @@ impl SessionRow {
             running_since: None,
             last_activity: None,
             limit_share: LimitShare::default(),
+            machine: None,
             children: Vec::new(),
         }
     }
@@ -90,12 +92,21 @@ pub struct Share {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct SeenMachine {
+    pub name: String,
+    pub running: usize,
+    pub today_usd: f64,
+    pub gone_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct IslandSnapshot {
     pub collapsed: Collapsed,
     pub live_tokens_per_second: Option<f64>,
     pub combined: Option<f64>,
     pub period: Period,
     pub rows: Vec<SessionRow>,
+    pub machines: Vec<SeenMachine>,
     pub limit_groups: Vec<LimitGroup>,
     pub rings: LimitRings,
     pub today_usd: f64,
@@ -310,6 +321,7 @@ pub fn build_snapshot<'a, Tz: TimeZone>(
         live_tokens_per_second,
         combined,
         rows,
+        machines: Vec::new(),
         limit_groups: limits.groups(now),
         rings: limits.rings(now),
         period,

@@ -14,6 +14,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(1);
 pub trait MachinesControl {
     fn apply(&self, sync: &SyncSettings);
     fn status(&self) -> Option<HubStatus>;
+    fn recount(&self);
 }
 
 pub struct MachinesCard {
@@ -95,6 +96,10 @@ impl SettingsPanel {
         state(window).on_incoming_toggled(move |on| {
             for_incoming.change_sync(|sync| sync.set_incoming(on));
         });
+    }
+
+    pub(super) fn recount_machines(&self) {
+        self.machines.control.recount();
     }
 
     pub fn watch_machines(&self, page_shown: bool) {

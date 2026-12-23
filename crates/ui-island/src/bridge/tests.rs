@@ -5,6 +5,7 @@ mod font;
 mod footer_totals;
 mod hidden_limits;
 mod limit_bars;
+mod machines;
 mod mark_edge;
 mod odometer;
 mod ring_geometry;
@@ -58,6 +59,7 @@ fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
+        machines: Vec::new(),
         limit_groups: Vec::new(),
         rings,
         today_usd: 0.0,

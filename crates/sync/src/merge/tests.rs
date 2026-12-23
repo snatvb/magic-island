@@ -5,12 +5,17 @@ use magic_island_island::{
     Collapsed, IslandSnapshot, LimitGroup, LimitRing, LimitRings, SessionRow, Share,
 };
 
-use super::merged;
-use crate::fixtures::{NOW_MILLIS, at, full_snapshot, idle_snapshot, share, share_of, words};
+use crate::fixtures::{
+    NOW_MILLIS, at, full_snapshot, idle_snapshot, merged, share, share_of, words,
+};
 
 fn merged_with(own: &IslandSnapshot, peers: &[IslandSnapshot]) -> IslandSnapshot {
     let names = ["laptop", "desktop", "server"];
     merged(own, names.into_iter().zip(peers))
+}
+
+fn beside_an_idle_laptop() -> IslandSnapshot {
+    merged_with(&idle_snapshot(), &[idle_snapshot()])
 }
 
 fn collapsed(collapsed: Collapsed) -> IslandSnapshot {
@@ -66,6 +71,8 @@ fn limited_snapshot(provider: Provider, used_percent: f64) -> IslandSnapshot {
         ..full_snapshot()
     }
 }
+
+mod machines;
 
 #[test]
 fn without_peers_the_own_snapshot_is_unchanged() {
@@ -151,7 +158,7 @@ fn every_share_list_adds_up_by_label_and_is_ordered_by_dollars() {
             share("both", 2.0, 20),
             share("empty", 0.0, 0),
         ];
-        let mut expected = idle_snapshot();
+        let mut expected = beside_an_idle_laptop();
         *list(&mut expected) = vec![
             share("both", 6.0, 60),
             share("peer", 3.0, 30),
@@ -173,7 +180,7 @@ fn shares_add_up_per_agent_and_equal_dollars_are_ordered_by_label_then_agent() {
         share_of(Provider::Claude, "opus", 3.0, 30),
         share_of(Provider::OpenCode, "gpt", 4.0, 1),
     ];
-    let mut expected = idle_snapshot();
+    let mut expected = beside_an_idle_laptop();
     expected.today_models = vec![
         share_of(Provider::OpenCode, "gpt", 4.0, 1),
         share_of(Provider::Claude, "opus", 4.0, 40),
@@ -279,14 +286,15 @@ fn the_same_row_id_on_every_machine_stays_distinct() {
 }
 
 #[test]
-fn a_peer_row_is_changed_only_in_its_ids_on_every_level() {
-    let tree = |root: &str, child: &str, grandchild: &str| {
+fn a_peer_row_is_changed_only_in_its_ids_and_machine_on_every_level() {
+    let tree = |machine: Option<&str>, root: &str, child: &str, grandchild: &str| {
         let named = |id: &str, name: &str, children| SessionRow {
             id: id.to_string(),
             name: name.to_string(),
             model: "Opus".to_string(),
             tokens: 7,
             tokens_per_second: Some(3.5),
+            machine: machine.map(str::to_string),
             children,
             ..running_row(id, 2.5)
         };
@@ -294,8 +302,13 @@ fn a_peer_row_is_changed_only_in_its_ids_on_every_level() {
         let middle = named(child, "Middle", vec![youngest]);
         with_rows(vec![named(root, "Oldest", vec![middle])])
     };
-    let peer = tree("root", "root/child", "deep");
-    let expected = tree("laptop/root", "laptop/root/child", "laptop/deep");
+    let peer = tree(None, "root", "root/child", "deep");
+    let expected = tree(
+        Some("laptop"),
+        "laptop/root",
+        "laptop/root/child",
+        "laptop/deep",
+    );
     assert_eq!(merged_with(&idle_snapshot(), &[peer]).rows, expected.rows);
 }
 
@@ -311,7 +324,10 @@ fn model_names_of_all_machines_are_united() {
     let peer = named(&["u2", "u3"], &["s2"], &["r2"]);
     assert_eq!(
         merged_with(&own, &[peer]),
-        named(&["u1", "u2", "u3"], &["s1", "s2"], &["r1", "r2"])
+        IslandSnapshot {
+            machines: beside_an_idle_laptop().machines,
+            ..named(&["u1", "u2", "u3"], &["s1", "s2"], &["r1", "r2"])
+        }
     );
 }
 

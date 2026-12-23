@@ -12,6 +12,7 @@ fn snapshot(collapsed: Collapsed, rings: LimitRings) -> IslandSnapshot {
         live_tokens_per_second: None,
         combined: None,
         rows: Vec::new(),
+        machines: Vec::new(),
         limit_groups: Vec::new(),
         rings,
         today_usd: 0.0,

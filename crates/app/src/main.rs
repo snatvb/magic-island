@@ -153,6 +153,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let sync_bridge = SyncBridge::new(
         latest.clone(),
+        speed_switches.clone(),
         magic_island_engine::sources::clock_from_options(&options),
         show,
     );

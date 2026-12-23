@@ -12,16 +12,17 @@ use chrono::{DateTime, Local, TimeZone, Utc};
 use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, SessionRow};
-use magic_island_protocol::{DataEvent, ViewSettings};
+use magic_island_protocol::{DataEvent, SpeedWindowSwitches, ViewSettings};
 use magic_island_settings::SyncSettings;
 use magic_island_sync::{
-    Hello, HubSettings, HubTimings, LinkTimings, MachineState, Message, Network, PROTOCOL_VERSION,
-    PeerEvents, merged,
+    Counted, Hello, HubSettings, HubTimings, LinkTimings, Machine, MachineState, Message, Network,
+    PROTOCOL_VERSION, PeerEvents, merged,
 };
 
 use super::{HubEvents, Latest, Screen, Show, SyncBridge, hub_settings};
 
 mod apply;
+mod counting;
 
 const ROUNDS: u32 = 500;
 const SLOW_SHOW_YIELDS: usize = 5_000;
@@ -46,6 +47,7 @@ struct Desk {
     data_events: Receiver<DataEvent>,
     millis: Arc<AtomicU64>,
     local_time: Arc<Mutex<DateTime<Utc>>>,
+    switches: SpeedWindowSwitches,
 }
 
 impl Desk {
@@ -73,11 +75,13 @@ impl Desk {
         });
         let millis = Arc::<AtomicU64>::default();
         let local_time = Arc::new(Mutex::new(local(22, 12, 0)));
+        let switches = SpeedWindowSwitches::default();
         let (start, passed, now) = (Instant::now(), millis.clone(), local_time.clone());
         let screen = Screen {
             viewer: None,
             latest,
             panel_open: false,
+            switches: switches.clone(),
             clock: Box::new(move || *now.lock().unwrap()),
             stopwatch: Box::new(move || {
                 start + Duration::from_millis(passed.load(Ordering::Relaxed))
@@ -95,6 +99,7 @@ impl Desk {
             data_events,
             millis,
             local_time,
+            switches,
         }
     }
 
@@ -198,6 +203,7 @@ fn running(count: usize, today_usd: f64) -> IslandSnapshot {
         combined: None,
         period: Period::Today,
         rows: vec![row],
+        machines: Vec::new(),
         limit_groups: Vec::new(),
         rings: LimitRings::default(),
         today_usd,
@@ -216,7 +222,16 @@ fn running(count: usize, today_usd: f64) -> IslandSnapshot {
 }
 
 fn both(own: &IslandSnapshot, peer: &IslandSnapshot) -> IslandSnapshot {
-    merged(own, [("mac", peer)])
+    let machine = |name, snapshot| Machine {
+        name,
+        snapshot,
+        gone_at: None,
+    };
+    merged(
+        machine("pc", own),
+        [machine("mac", peer)],
+        Counted::default(),
+    )
 }
 
 #[test]

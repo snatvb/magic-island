@@ -19,7 +19,7 @@ mod viewer;
 pub use hub::{Hub, HubSettings, HubTimings, Network, PeerEvents};
 pub use link::{Link, LinkEnd, LinkTimings, Received};
 pub use magic_island_protocol::{HubStatus, LinkStatus, ListenerStatus, MachineStatus};
-pub use merge::merged;
+pub use merge::{Counted, Machine, merged};
 pub use message::{Hello, MAX_LINE_BYTES, Message, MessageError, PROTOCOL_VERSION};
 pub use network::Tailnet;
 pub use outbox::Outbox;

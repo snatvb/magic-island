@@ -2,12 +2,12 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 
 use magic_island_domain::period::Period;
 use magic_island_island::{Collapsed, IslandSnapshot, SessionRow};
 
-use crate::merged;
+use crate::merge::{Counted, Machine, merged, running_count};
 use crate::registry::key_of;
 
 #[cfg(test)]
@@ -19,11 +19,14 @@ const OPEN_PANEL_REDRAW_INTERVAL: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moment {
     pub instant: Instant,
+    pub utc: DateTime<Utc>,
     pub today: NaiveDate,
 }
 
 #[derive(Default)]
 pub struct Viewer {
+    own_name: String,
+    counted: Counted,
     own: Option<IslandSnapshot>,
     peers: BTreeMap<String, Peer>,
     waiting: Waiting,
@@ -35,16 +38,20 @@ struct Peer {
     name: String,
     snapshot: IslandSnapshot,
     counted_on: NaiveDate,
-    connected: bool,
+    gone_at: Option<DateTime<Utc>>,
 }
 
 impl Peer {
+    fn connected(&self) -> bool {
+        self.gone_at.is_none()
+    }
+
     fn outdated(&self, today: NaiveDate) -> bool {
-        !self.connected && self.counted_on != today
+        !self.connected() && self.counted_on != today
     }
 
     fn seen_in(&self, own_period: Period) -> Cow<'_, IslandSnapshot> {
-        if self.connected {
+        if self.connected() {
             Cow::Borrowed(&self.snapshot)
         } else {
             Cow::Owned(gone(self.snapshot.clone(), own_period))
@@ -61,6 +68,14 @@ enum Waiting {
 }
 
 impl Viewer {
+    pub fn new(own_name: &str, counted: Counted) -> Viewer {
+        Viewer {
+            own_name: own_name.to_string(),
+            counted,
+            ..Viewer::default()
+        }
+    }
+
     pub fn into_own(self) -> Option<IslandSnapshot> {
         self.own
     }
@@ -84,7 +99,7 @@ impl Viewer {
         let last = self
             .peers
             .get(&key)
-            .filter(|known| known.connected)
+            .filter(|known| known.connected())
             .map(|known| &known.snapshot);
         let unchanged = last == Some(&snapshot);
         let urgent = last.is_none_or(|last| {
@@ -96,7 +111,7 @@ impl Viewer {
                 name: peer.to_string(),
                 snapshot,
                 counted_on: now.today,
-                connected: true,
+                gone_at: None,
             },
         );
         if urgent {
@@ -112,13 +127,20 @@ impl Viewer {
     pub fn peer_left(&mut self, peer: &str, now: Moment) -> Option<IslandSnapshot> {
         self.forget_peers_of_other_days(now.today);
         let before = self.everything();
-        self.peers.get_mut(&key_of(peer))?.connected = false;
+        let known = self.peers.get_mut(&key_of(peer))?;
+        known.gone_at = known.gone_at.or(Some(now.utc));
         self.peers.retain(|_, known| !known.outdated(now.today));
         if self.everything() == before {
             None
         } else {
             self.show(now.instant)
         }
+    }
+
+    pub fn count(&mut self, counted: Counted, now: Moment) -> Option<IslandSnapshot> {
+        self.forget_peers_of_other_days(now.today);
+        self.counted = counted;
+        self.show(now.instant)
     }
 
     pub fn panel_opened(&mut self, open: bool, now: Moment) -> Option<IslandSnapshot> {
@@ -167,15 +189,22 @@ impl Viewer {
     }
 
     fn with_peers(&self, own: &IslandSnapshot) -> IslandSnapshot {
-        let seen: Vec<(&str, Cow<'_, IslandSnapshot>)> = self
+        let seen: Vec<(&Peer, Cow<'_, IslandSnapshot>)> = self
             .peers
             .values()
-            .map(|peer| (peer.name.as_str(), peer.seen_in(own.period)))
+            .map(|peer| (peer, peer.seen_in(own.period)))
             .collect();
-        merged(
-            own,
-            seen.iter().map(|(name, snapshot)| (*name, &**snapshot)),
-        )
+        let own = Machine {
+            name: &self.own_name,
+            snapshot: own,
+            gone_at: None,
+        };
+        let peers = seen.iter().map(|(peer, snapshot)| Machine {
+            name: &peer.name,
+            snapshot,
+            gone_at: peer.gone_at,
+        });
+        merged(own, peers, self.counted)
     }
 
     fn forget_peers_of_other_days(&mut self, today: NaiveDate) {
@@ -187,13 +216,6 @@ impl Viewer {
         if self.everything() != before {
             self.waiting = Waiting::ForNextTick;
         }
-    }
-}
-
-fn running_count(snapshot: &IslandSnapshot) -> usize {
-    match snapshot.collapsed {
-        Collapsed::Running { count, .. } => count,
-        Collapsed::Idle { .. } => 0,
     }
 }
 
