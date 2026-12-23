@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::ViewSettings;
+use magic_island_settings::MachineIcon;
 
 use crate::registry::Registry;
 use crate::station::{Station, spawn};
@@ -16,12 +17,14 @@ const WAKER_THREAD: &str = "sync-wake";
 #[derive(Debug, PartialEq)]
 pub struct HubSettings {
     pub name: String,
+    pub icon: MachineIcon,
     pub port: u16,
     pub connect: Vec<String>,
     pub accept: Vec<String>,
 }
 
 pub trait PeerEvents: Send + Sync + 'static {
+    fn joined(&self, peer: &str, icon: MachineIcon);
     fn view(&self, peer: &str, view: ViewSettings);
     fn state(&self, peer: &str, snapshot: IslandSnapshot);
     fn left(&self, peer: &str);

@@ -3,8 +3,10 @@ use magic_island_domain::session::Provider;
 use magic_island_pricing::CacheReads;
 use magic_island_shared::screen::IslandSize;
 
+mod machines;
 mod updates;
 
+pub use machines::*;
 pub use updates::*;
 
 pub trait Choice: Copy + PartialEq + 'static {
@@ -336,25 +338,6 @@ impl Choice for IslandSpeedMode {
         match self {
             IslandSpeedMode::Throughput => "throughput",
             IslandSpeedMode::Combined => "combined",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CountedMachines {
-    Own,
-    #[default]
-    All,
-}
-
-impl Choice for CountedMachines {
-    const ALL: &'static [Self] = &[CountedMachines::Own, CountedMachines::All];
-    const LABELS: &'static [&'static str] = &["This machine", "All"];
-
-    fn word(self) -> &'static str {
-        match self {
-            CountedMachines::Own => "this_machine",
-            CountedMachines::All => "all",
         }
     }
 }

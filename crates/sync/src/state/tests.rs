@@ -158,6 +158,7 @@ fn the_machines_a_snapshot_was_added_up_from_do_not_travel() {
     added_up.rows[0].machine = Some("mac".to_string());
     added_up.rows[0].children[0].machine = Some("mac".to_string());
     added_up.machines = vec![SeenMachine {
+        icon: Default::default(),
         name: "mac".to_string(),
         running: 1,
         today_usd: 1.0,

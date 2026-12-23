@@ -2,20 +2,23 @@ use super::*;
 use crate::island_link_tests::panel_with_machines;
 use crate::{MachineTone, SyncView};
 use magic_island_protocol::{HubStatus, LinkStatus, ListenerStatus, MachineStatus};
-use magic_island_settings::SyncSettings;
+use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_ui_kit::test_platform::{
     advance_time, render_last_window, render_last_window_to_buffer,
 };
 use slint::platform::Key;
 use std::time::Instant;
 
+mod icons;
+
 const SIZE: (u32, u32) = (720, 900);
 const SECOND: Duration = Duration::from_secs(1);
 const FIELD_X: f32 = 500.0;
 const SWITCH_X: f32 = 640.0;
 const LINK_X: f32 = 658.0;
-const BELOW_TWO_ROWS_Y: f32 = 340.0;
+const BELOW_TWO_ROWS_Y: f32 = 340.0 + ICON_ROW_PX;
 const ONE_ROW_PX: f32 = 42.0;
+const ICON_ROW_PX: f32 = 62.0;
 const PAGE_Y: (f32, f32) = (110.0, 560.0);
 
 const TWO_MACHINES: &str =
@@ -174,6 +177,7 @@ fn mac_connected_nas_failed() -> Option<HubStatus> {
                 "mac",
                 LinkStatus::Connected {
                     name: "MacBook".to_string(),
+                    icon: MachineIcon::Laptop,
                     last_change: None,
                 },
             ),
@@ -346,6 +350,7 @@ fn a_new_state_appears_within_a_second_and_an_old_one_is_not_drawn_again() {
     if let Some(status) = rig.sync.status.borrow_mut().as_mut() {
         status.machines[1].link = LinkStatus::Connected {
             name: "nas".to_string(),
+            icon: MachineIcon::Server,
             last_change: Some(Instant::now()),
         };
     }
@@ -464,7 +469,7 @@ fn a_refused_name_stays_for_a_fix_after_enter_and_gives_way_to_the_old_one_after
 
     rig.press('/'.into());
     rig.press(Key::Return.into());
-    rig.click(FIELD_X, y + 60.0);
+    rig.click(FIELD_X, y + 60.0 + ICON_ROW_PX);
     assert_eq!(rig.stored().name.as_deref(), Some("pc2"));
     rig.click(FIELD_X, y);
     rig.press(Key::End.into());

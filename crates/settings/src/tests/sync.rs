@@ -33,6 +33,7 @@ fn the_sync_section_reads_and_writes_back_the_same_fields() {
         SyncSettings {
             enabled: true,
             name: Some("mac".to_string()),
+            icon: None,
             port: Some(47615),
             connect: names(&["home-pc"]),
             accept: names(&["work-pc"]),

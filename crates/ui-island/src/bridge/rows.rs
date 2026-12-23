@@ -1,10 +1,10 @@
 use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_island::{IslandSnapshot, SeenMachine, SessionRow};
 use magic_island_pricing::money::format_usd;
-use magic_island_settings::ShareWindow;
+use magic_island_settings::{Choice, MachineIcon, MachinesLook, ShareWindow};
 use slint::{ModelRc, SharedString};
 
-use crate::RowView;
+use crate::{MachineMark, RowView};
 
 use super::expanded::{speed_amount, token_amount};
 
@@ -18,6 +18,7 @@ const WHOLE_LIMIT_SHARE_FROM: f64 = 10.0;
 pub struct RowOptions<'a> {
     pub show_speed: bool,
     pub share_window: ShareWindow,
+    pub look: MachinesLook,
     pub hovered_row: Option<&'a str>,
 }
 
@@ -57,6 +58,9 @@ pub(super) fn panel_rows(
     let Some((own, others)) = snapshot.machines.split_first() else {
         return session_views(&snapshot.rows, now, options);
     };
+    if options.look == MachinesLook::Icons {
+        return rows_with_icons(snapshot, now, options);
+    }
     let rows_on = |machine: Option<&str>| {
         let rows = snapshot.rows.iter();
         session_views(
@@ -72,6 +76,54 @@ pub(super) fn panel_rows(
         views.extend(rows_on(Some(&other.name)));
     }
     views
+}
+
+fn rows_with_icons(
+    snapshot: &IslandSnapshot,
+    now: DateTime<Utc>,
+    options: RowOptions<'_>,
+) -> Vec<RowView> {
+    let marked = |row| {
+        let machine_icon: SharedString = icon_of(row, &snapshot.machines).word().into();
+        session_views([row], now, options)
+            .into_iter()
+            .map(move |view| RowView {
+                machine_icon: machine_icon.clone(),
+                ..view
+            })
+    };
+    snapshot.rows.iter().flat_map(marked).collect()
+}
+
+fn icon_of(row: &SessionRow, machines: &[SeenMachine]) -> MachineIcon {
+    let machine = match &row.machine {
+        None => machines.first(),
+        Some(name) => machines.iter().skip(1).find(|seen| seen.name == *name),
+    };
+    machine.map_or_else(MachineIcon::default, |seen| seen.icon)
+}
+
+pub(super) fn machine_marks(
+    snapshot: &IslandSnapshot,
+    now: DateTime<Utc>,
+    look: MachinesLook,
+) -> Vec<MachineMark> {
+    if look == MachinesLook::Groups {
+        return Vec::new();
+    }
+    let marks = snapshot.machines.iter().map(|machine| MachineMark {
+        icon: machine.icon.word().into(),
+        name: machine.name.as_str().into(),
+        amount: machine
+            .gone_at
+            .map_or_else(
+                || format_usd(machine.today_usd),
+                |gone_at| offline_note(now - gone_at),
+            )
+            .into(),
+        gone: machine.gone_at.is_some(),
+    });
+    marks.collect()
 }
 
 fn session_views<'a>(
@@ -96,6 +148,7 @@ fn machine_header(machine: &SeenMachine, note: &str) -> RowView {
         cost: format_usd(machine.today_usd).into(),
         running: machine.gone_at.is_none(),
         header: true,
+        machine_icon: machine.icon.word().into(),
         ..RowView::default()
     }
 }
@@ -161,6 +214,7 @@ pub fn row_view(
         sub,
         header: false,
         note: SharedString::default(),
+        machine_icon: SharedString::default(),
         cost_glyphs: ModelRc::default(),
         speed_glyphs: ModelRc::default(),
         share_glyphs: ModelRc::default(),

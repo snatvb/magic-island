@@ -6,9 +6,12 @@ use magic_island_ui_kit::agent_colour::{self, Rgb};
 use slint::{ModelRc, VecModel};
 use std::rc::Rc;
 
-use crate::{LegendEntry, RowView, ShareSlice};
+use crate::{LegendEntry, MachineMark, RowView, ShareSlice};
 
-use super::{PanelLimits, RowOptions, empty_rows_text, panel_rows, shown_panel_limits, usd_text};
+use super::{
+    PanelLimits, RowOptions, empty_rows_text, machine_marks, panel_rows, shown_panel_limits,
+    usd_text,
+};
 
 mod ring;
 pub(super) use ring::slices_from_sweeps;
@@ -18,6 +21,7 @@ use ring::{INNER, Measure, legend_rows, measure_of, ring};
 pub struct ExpandedView {
     pub rows: Vec<RowView>,
     pub empty_text: String,
+    pub machines: Vec<MachineMark>,
     pub limits: PanelLimits,
     pub today: String,
     pub week: String,
@@ -198,6 +202,7 @@ pub(super) fn expanded_view_hiding(
     ExpandedView {
         rows: panel_rows(snapshot, now, row_options),
         empty_text: empty_rows_text(snapshot.period).to_string(),
+        machines: machine_marks(snapshot, now, row_options.look),
         limits: shown_panel_limits(snapshot, now, hidden),
         today: format_usd(snapshot.today_usd),
         week: format_usd(snapshot.week_usd),

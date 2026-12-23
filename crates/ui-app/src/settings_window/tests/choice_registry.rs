@@ -99,7 +99,7 @@ fn turning_the_speed_on_undims_the_three_speed_rows() {
     }
 }
 
-const PINNED_REFRESH: [(&str, Refresh); 18] = [
+const PINNED_REFRESH: [(&str, Refresh); 19] = [
     ("period", Refresh::Rebuild),
     ("share_rings", Refresh::Redraw),
     ("share_period", Refresh::Redraw),
@@ -118,6 +118,7 @@ const PINNED_REFRESH: [(&str, Refresh); 18] = [
     ("machines_in_island", Refresh::Recount),
     ("machines_in_rows", Refresh::Recount),
     ("machines_in_totals", Refresh::Recount),
+    ("machines_look", Refresh::Redraw),
 ];
 
 fn pinned_refresh(key: &str) -> Option<Refresh> {

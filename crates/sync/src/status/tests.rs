@@ -25,6 +25,7 @@ fn every_listed_machine_waits_once_in_settings_order_before_the_start() {
     ] {
         let hub = Hub::new(HubSettings {
             name: "pc".to_string(),
+            icon: Default::default(),
             port: 1,
             connect: names(&connect),
             accept: names(&accept),

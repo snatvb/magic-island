@@ -6,6 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 
 use magic_island_domain::period::Period;
 use magic_island_island::{Collapsed, IslandSnapshot, SessionRow};
+use magic_island_settings::MachineIcon;
 
 use crate::merge::{Counted, Machine, merged, running_count};
 use crate::registry::key_of;
@@ -26,9 +27,11 @@ pub struct Moment {
 #[derive(Default)]
 pub struct Viewer {
     own_name: String,
+    own_icon: MachineIcon,
     counted: Counted,
     own: Option<IslandSnapshot>,
     peers: BTreeMap<String, Peer>,
+    icons: BTreeMap<String, MachineIcon>,
     waiting: Waiting,
     last_shown: Option<Instant>,
     panel_open: bool,
@@ -68,9 +71,10 @@ enum Waiting {
 }
 
 impl Viewer {
-    pub fn new(own_name: &str, counted: Counted) -> Viewer {
+    pub fn new(own_name: &str, own_icon: MachineIcon, counted: Counted) -> Viewer {
         Viewer {
             own_name: own_name.to_string(),
+            own_icon,
             counted,
             ..Viewer::default()
         }
@@ -86,6 +90,22 @@ impl Viewer {
         self.own = Some(snapshot);
         self.mark_shown(now.instant);
         shown
+    }
+
+    pub fn peer_joined(
+        &mut self,
+        peer: &str,
+        icon: MachineIcon,
+        now: Moment,
+    ) -> Option<IslandSnapshot> {
+        self.forget_peers_of_other_days(now.today);
+        let before = self.everything();
+        self.icons.insert(key_of(peer), icon);
+        if self.everything() == before {
+            None
+        } else {
+            self.show(now.instant)
+        }
     }
 
     pub fn peer_changed(
@@ -189,18 +209,20 @@ impl Viewer {
     }
 
     fn with_peers(&self, own: &IslandSnapshot) -> IslandSnapshot {
-        let seen: Vec<(&Peer, Cow<'_, IslandSnapshot>)> = self
+        let seen: Vec<(&String, &Peer, Cow<'_, IslandSnapshot>)> = self
             .peers
-            .values()
-            .map(|peer| (peer, peer.seen_in(own.period)))
+            .iter()
+            .map(|(key, peer)| (key, peer, peer.seen_in(own.period)))
             .collect();
         let own = Machine {
             name: &self.own_name,
+            icon: self.own_icon,
             snapshot: own,
             gone_at: None,
         };
-        let peers = seen.iter().map(|(peer, snapshot)| Machine {
+        let peers = seen.iter().map(|(key, peer, snapshot)| Machine {
             name: &peer.name,
+            icon: self.icons.get(*key).copied().unwrap_or_default(),
             snapshot,
             gone_at: peer.gone_at,
         });

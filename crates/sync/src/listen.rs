@@ -104,7 +104,8 @@ fn serve(station: &Station, incoming: &Incoming, stream: TcpStream, from: IpAddr
     match station.greet(stream) {
         Ok(link) => {
             registry.greeted(&host, link.peer());
-            if let Some(member) = registry.join(link.peer(), from, OpenedBy::Them) {
+            if let Some(member) = registry.join(link.peer(), link.peer_icon(), from, OpenedBy::Them)
+            {
                 station.talk(link, &member);
             }
         }

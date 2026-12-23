@@ -5,7 +5,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::is_machine_name;
+use magic_island_settings::{Choice, MachineIcon, is_machine_name};
 
 use crate::MachineState;
 use crate::view::ViewState;
@@ -28,6 +28,7 @@ pub enum Message {
 pub struct Hello {
     pub version: u32,
     pub name: String,
+    pub icon: MachineIcon,
 }
 
 #[derive(Debug)]
@@ -110,6 +111,8 @@ struct HelloState {
     version: u32,
     #[serde(deserialize_with = "machine_name")]
     name: String,
+    #[serde(default)]
+    icon: serde_json::Value,
 }
 
 impl HelloState {
@@ -117,6 +120,7 @@ impl HelloState {
         HelloState {
             version: hello.version,
             name: hello.name.clone(),
+            icon: hello.icon.word().into(),
         }
     }
 
@@ -124,8 +128,15 @@ impl HelloState {
         Hello {
             version: self.version,
             name: self.name,
+            icon: known_icon(&self.icon),
         }
     }
+}
+
+fn known_icon(word: &serde_json::Value) -> MachineIcon {
+    word.as_str()
+        .and_then(MachineIcon::of_word)
+        .unwrap_or_default()
 }
 
 fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {

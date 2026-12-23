@@ -7,7 +7,7 @@ use magic_island_domain::session::{LabelSpend, Provider, Session, Spend, TallyWi
 use magic_island_ledger::{Ledger, Memory};
 use magic_island_pricing::CacheReads;
 use magic_island_pricing::PriceTable;
-use magic_island_settings::SpeedWindows;
+use magic_island_settings::{MachineIcon, SpeedWindows};
 
 pub mod buckets;
 pub mod compare;
@@ -94,6 +94,7 @@ pub struct Share {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SeenMachine {
     pub name: String,
+    pub icon: MachineIcon,
     pub running: usize,
     pub today_usd: f64,
     pub gone_at: Option<DateTime<Utc>>,

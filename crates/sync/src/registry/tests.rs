@@ -20,7 +20,7 @@ fn a_name_shared_by_two_addresses_is_found_once() {
     .into_iter()
     .enumerate()
     {
-        let member = registry.join(name, address(last), OpenedBy::Them);
+        let member = registry.join(name, Default::default(), address(last), OpenedBy::Them);
         let found_shared = member.map(|member| member.name_found_shared());
         assert_eq!(found_shared, Some(found), "step {step}");
     }

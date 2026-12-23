@@ -6,6 +6,8 @@ use magic_island_domain::period::Period;
 use magic_island_domain::session::Provider;
 use magic_island_island::{Collapsed, IslandSnapshot, LimitRings, LimitShare, SessionRow, Share};
 
+use magic_island_settings::MachineIcon;
+
 use crate::merge::{self, Counted, Machine};
 
 pub(crate) const NOW_MILLIS: i64 = 1_790_000_000_123;
@@ -17,6 +19,7 @@ pub(crate) fn at(millis: i64) -> DateTime<Utc> {
 pub(crate) fn machine<'a>(name: &'a str, snapshot: &'a IslandSnapshot) -> Machine<'a> {
     Machine {
         name,
+        icon: MachineIcon::default(),
         snapshot,
         gone_at: None,
     }

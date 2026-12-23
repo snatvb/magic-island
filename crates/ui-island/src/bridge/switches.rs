@@ -5,8 +5,8 @@ use chrono::{DateTime, Utc};
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::{
-    HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING, OUTER_RING,
-    SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
+    HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING,
+    MACHINES_LOOK, OUTER_RING, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW, SpeedWindow, TIME_MARK,
 };
 
 use super::{
@@ -130,6 +130,7 @@ impl DisplaySwitches {
         let rows = RowOptions {
             show_speed: self.speed.shown(),
             share_window: choices.get(&SHARE_WINDOW),
+            look: choices.get(&MACHINES_LOOK),
             hovered_row: hovered_row.as_deref(),
         };
         let hidden = self.hidden_limits.borrow();

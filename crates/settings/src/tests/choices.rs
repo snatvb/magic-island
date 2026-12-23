@@ -276,7 +276,7 @@ fn every_registered_choice_writes_each_word_under_its_key() {
 
 #[test]
 fn every_choice_option_is_written_as_its_on_disk_word() {
-    let rows: [(&dyn AnyChoice, &str, u8, &str); 26] = [
+    let rows: [(&dyn AnyChoice, &str, u8, &str); 28] = [
         (&PERIOD, "period", 0, "today"),
         (&PERIOD, "period", 1, "24h"),
         (&PERIOD, "period", 2, "7d"),
@@ -303,6 +303,8 @@ fn every_choice_option_is_written_as_its_on_disk_word() {
         (&MACHINES_IN_ROWS, "machines_in_rows", 1, "all"),
         (&MACHINES_IN_TOTALS, "machines_in_totals", 0, "this_machine"),
         (&MACHINES_IN_TOTALS, "machines_in_totals", 1, "all"),
+        (&MACHINES_LOOK, "machines_look", 0, "groups"),
+        (&MACHINES_LOOK, "machines_look", 1, "icons"),
     ];
     for (choice, key, index, word) in rows {
         let text = with_choice_index("", choice, index).expect("the option is in range");

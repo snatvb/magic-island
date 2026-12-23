@@ -42,6 +42,7 @@ fn empty_panel() -> ExpandedView {
     ExpandedView {
         rows: Vec::new(),
         empty_text: String::new(),
+        machines: Vec::new(),
         limits: PanelLimits::default(),
         today: "$0.00".to_string(),
         week: "$0.00".to_string(),

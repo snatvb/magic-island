@@ -1,5 +1,7 @@
 use std::time::Instant;
 
+use magic_island_settings::MachineIcon;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HubStatus {
     pub machines: Vec<MachineStatus>,
@@ -17,6 +19,7 @@ pub enum LinkStatus {
     Waiting,
     Connected {
         name: String,
+        icon: MachineIcon,
         last_change: Option<Instant>,
     },
     Failed {

@@ -85,7 +85,7 @@ fn connection() -> (TcpStream, TcpStream) {
 type Greeting = Receiver<Result<Link, LinkEnd>>;
 
 fn greeting(stream: TcpStream, name: &'static str, timings: LinkTimings) -> Greeting {
-    in_background(move || Link::greet(stream, name, timings))
+    in_background(move || Link::greet(stream, name, Default::default(), timings))
 }
 
 fn assert_end(end: &LinkEnd, expected: &str) {

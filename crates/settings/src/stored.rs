@@ -177,6 +177,14 @@ pub const MACHINES_IN_TOTALS: Stored<CountedMachines> = Stored {
     refresh: Refresh::Recount,
 };
 
+pub const MACHINES_LOOK: Stored<MachinesLook> = Stored {
+    key: "machines_look",
+    retired: &[],
+    not_saved: "the look of the machines was not saved",
+    field: |settings| &mut settings.machines_look,
+    refresh: Refresh::Redraw,
+};
+
 pub trait AnyChoice: Sync {
     fn key(&self) -> &'static str;
     fn not_saved(&self) -> &'static str;
@@ -245,6 +253,7 @@ pub const CHOICES: &[&dyn AnyChoice] = &[
     &MACHINES_IN_ISLAND,
     &MACHINES_IN_ROWS,
     &MACHINES_IN_TOTALS,
+    &MACHINES_LOOK,
 ];
 
 pub fn choice_slot(key: &str) -> Option<usize> {

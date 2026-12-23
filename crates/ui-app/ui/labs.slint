@@ -46,6 +46,14 @@ component CountCard inherits Rectangle {
         }
         Separator { }
         CountRow {
+            title: "Tell machines apart by";
+            ChoiceSlot {
+                width: 240px;
+                key: "machines_look";
+            }
+        }
+        Separator { }
+        CountRow {
             title: "Totals in the panel";
             note: "Today, 7 days, 30 days and both charts";
             ChoiceSlot {
