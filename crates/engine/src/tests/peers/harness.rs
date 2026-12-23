@@ -20,7 +20,7 @@ pub(super) const CODEX_START: &str = r#"{"type":"session_meta","timestamp":"2026
 "#;
 pub(super) const CODEX_ANSWER: &str = r#"{"type":"token_usage_record","timestamp":"2026-12-04T10:00:03.000Z","payload":{"response_id":"resp_p","usage":{"input_tokens":2250000,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":0}}}"#;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Heard {
     Own,
     OwnView(ViewSettings),

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use chrono::TimeZone;
+use chrono::{NaiveDate, TimeZone};
 
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::{DataEvent, ViewSettings};
@@ -27,18 +27,29 @@ impl<Tz: TimeZone> DataSource<Tz> {
     fn own_view(&self) -> ViewSettings {
         ViewSettings::of(&self.speed, self.prices.price_settings())
     }
+
+    fn today(&self) -> NaiveDate {
+        (self.clock)().with_timezone(&self.tz).date_naive()
+    }
+}
+
+#[derive(PartialEq)]
+struct Sent {
+    day: NaiveDate,
+    snapshot: IslandSnapshot,
 }
 
 struct Watcher {
     settings: ViewSettings,
     view: PeerView,
-    sent: Option<IslandSnapshot>,
+    sent: Option<Sent>,
     built: Instant,
 }
 
 impl Watcher {
     fn until_speed_tick(&self, now: Instant) -> Option<Duration> {
-        let interval = shown_speed_interval(&self.view.switches, self.sent.as_ref()?)?;
+        let sent = self.sent.as_ref()?;
+        let interval = shown_speed_interval(&self.view.switches, &sent.snapshot)?;
         Some(interval.saturating_sub(now.saturating_duration_since(self.built)))
     }
 }
@@ -149,15 +160,19 @@ impl Peers {
         let Some(output) = self.output.as_mut() else {
             return;
         };
+        let day = source.today();
         for (peer, watcher) in &mut self.watchers {
             if !due(watcher) {
                 continue;
             }
-            let snapshot = source.shared_part(count(watcher));
+            let state = Sent {
+                day,
+                snapshot: source.shared_part(count(watcher)),
+            };
             watcher.built = now;
-            if watcher.sent.as_ref() != Some(&snapshot) {
-                output.state(peer, &snapshot);
-                watcher.sent = Some(snapshot);
+            if watcher.sent.as_ref() != Some(&state) {
+                output.state(peer, &state.snapshot);
+                watcher.sent = Some(state);
             }
         }
     }
