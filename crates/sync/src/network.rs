@@ -21,7 +21,7 @@ impl Network for Tailnet {
             .collect()
     }
 
-    fn accepts(&self, from: IpAddr, accept: &[String]) -> bool {
-        accepted_host(from, accept, host_addresses).is_some()
+    fn accepted_host(&self, from: IpAddr, accept: &[String]) -> Option<String> {
+        accepted_host(from, accept, host_addresses).map(str::to_string)
     }
 }

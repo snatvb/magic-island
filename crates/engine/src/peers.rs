@@ -56,6 +56,7 @@ impl Watcher {
 
 pub(super) struct Peers {
     output: Option<Box<dyn PeerOutput>>,
+    wanted: bool,
     own_view: Option<ViewSettings>,
     requests: BTreeMap<String, Option<Box<ViewSettings>>>,
     watchers: BTreeMap<String, Watcher>,
@@ -65,6 +66,7 @@ impl Peers {
     pub(super) fn new(output: Option<Box<dyn PeerOutput>>) -> Peers {
         Peers {
             output,
+            wanted: false,
             own_view: None,
             requests: BTreeMap::new(),
             watchers: BTreeMap::new(),
@@ -75,13 +77,24 @@ impl Peers {
         if self.output.is_none() {
             return;
         }
-        if let DataEvent::PeerView { peer, view } = event {
-            self.requests.insert(peer.clone(), view.clone());
+        match event {
+            DataEvent::PeersWanted(wanted) => self.start_over(*wanted),
+            DataEvent::PeerView { peer, view } if self.wanted => {
+                self.requests.insert(peer.clone(), view.clone());
+            }
+            _ => {}
         }
     }
 
+    fn start_over(&mut self, wanted: bool) {
+        self.wanted = wanted;
+        self.own_view = None;
+        self.requests.clear();
+        self.watchers.clear();
+    }
+
     pub(super) fn announce_own_view<Tz: TimeZone>(&mut self, source: &DataSource<Tz>) {
-        let Some(output) = self.output.as_mut() else {
+        let Some(output) = self.output.as_mut().filter(|_| self.wanted) else {
             return;
         };
         let view = source.own_view();

@@ -127,7 +127,7 @@ impl Served {
 
     pub(super) fn started(root: TempRoot, own: &ViewSettings) -> Served {
         let served = Served::start(root, own, Sync::On);
-        served.hear();
+        served.batch([DataEvent::PeersWanted(true)]);
         served
     }
 

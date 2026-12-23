@@ -151,24 +151,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pending_for_data.store(false, Ordering::Release);
         }
     });
-    let sync_bridge = SyncBridge::from_settings(
-        &loaded.settings.sync,
+    let sync_bridge = SyncBridge::new(
+        latest.clone(),
         magic_island_engine::sources::clock_from_options(&options),
-        Arc::clone(&show),
+        show,
     );
-    let source = match &sync_bridge {
-        Some(bridge) => source.with_peer_output(bridge.peer_output()),
-        None => source,
-    };
+    let source = source.with_peer_output(sync_bridge.peer_output());
     let bridge_for_data = sync_bridge.clone();
     let data_events = magic_island_engine::spawn_data_thread(
         source,
         magic_island_engine::Outputs {
             on_maintenance: |_source: &mut DataSource<Local>| {},
-            on_snapshot: move |snapshot: IslandSnapshot| match &bridge_for_data {
-                Some(bridge) => bridge.own_changed(snapshot),
-                None => show(snapshot),
-            },
+            on_snapshot: move |snapshot: IslandSnapshot| bridge_for_data.own_changed(snapshot),
             on_usage: move |report| {
                 let usage_for_data = usage_for_data.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -183,9 +177,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         },
     )?;
-    if let Some(bridge) = &sync_bridge {
-        bridge.start(data_events.clone());
-    }
+    sync_bridge.connect_engine(data_events.clone());
+    sync_bridge.apply(&loaded.settings.sync);
 
     let island_link = IslandLink {
         island: island.as_weak(),
@@ -257,9 +250,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_odometers = odometers.clone();
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
-        if let Some(bridge) = &sync_bridge {
-            bridge.tick(tick_driver.side() == Side::Expanded);
-        }
+        sync_bridge.tick(tick_driver.side() == Side::Expanded);
         let Ok(guard) = tick_latest.lock() else {
             return;
         };

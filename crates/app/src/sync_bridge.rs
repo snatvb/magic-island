@@ -1,5 +1,5 @@
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use chrono::Local;
@@ -8,22 +8,29 @@ use magic_island_engine::PeerOutput;
 use magic_island_island::IslandSnapshot;
 use magic_island_protocol::{Clock, DataEvent, ViewSettings};
 use magic_island_settings::SyncSettings;
-use magic_island_sync::{Hub, HubSettings, Moment, PeerEvents, Viewer, is_machine_name};
+use magic_island_sync::{
+    Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, Viewer, is_machine_name,
+};
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) type Show = Arc<dyn Fn(IslandSnapshot) + Send + Sync>;
+pub(crate) type Latest = Arc<Mutex<Option<IslandSnapshot>>>;
 
 type Stopwatch = Box<dyn Fn() -> Instant + Send>;
 
 pub(crate) struct SyncBridge {
-    hub: Hub,
+    hub: Mutex<Option<Hub>>,
     screen: Mutex<Screen>,
+    data_events: OnceLock<Sender<DataEvent>>,
+    network: Arc<dyn Network>,
+    timings: HubTimings,
 }
 
 struct Screen {
-    viewer: Viewer,
+    viewer: Option<Viewer>,
+    latest: Latest,
     panel_open: bool,
     clock: Clock,
     stopwatch: Stopwatch,
@@ -37,108 +44,184 @@ impl Screen {
             today: (self.clock)().with_timezone(&Local).date_naive(),
         }
     }
+
+    fn show_only_own(&mut self) {
+        if let Some(own) = self.viewer.take().and_then(Viewer::into_own) {
+            (self.show)(own);
+        }
+    }
+
+    fn expect_machines(&mut self) {
+        let own = lock(&self.latest).clone();
+        let now = self.moment();
+        let mut viewer = Viewer::default();
+        viewer.panel_opened(self.panel_open, now);
+        if let Some(own) = own {
+            viewer.own_changed(own, now);
+        }
+        self.viewer = Some(viewer);
+    }
+
+    fn own_changed(&mut self, snapshot: IslandSnapshot) {
+        if self.viewer.is_none() {
+            (self.show)(snapshot);
+            return;
+        }
+        self.redraw(|viewer, now| Some(viewer.own_changed(snapshot, now)));
+    }
+
+    fn panel_opened(&mut self, open: bool) {
+        if self.panel_open != open {
+            self.panel_open = open;
+            self.redraw(|viewer, now| viewer.panel_opened(open, now));
+        }
+    }
+
+    fn redraw(&mut self, change: impl FnOnce(&mut Viewer, Moment) -> Option<IslandSnapshot>) {
+        if self.viewer.is_none() {
+            return;
+        }
+        let now = self.moment();
+        let viewer = self.viewer.as_mut();
+        if let Some(snapshot) = viewer.and_then(|viewer| change(viewer, now)) {
+            (self.show)(snapshot);
+        }
+    }
 }
 
 impl SyncBridge {
-    pub(crate) fn from_settings(
-        sync: &SyncSettings,
-        clock: Clock,
-        show: Show,
-    ) -> Option<Arc<SyncBridge>> {
-        SyncBridge::with_stopwatch(sync, clock, Box::new(Instant::now), show)
-    }
-
-    fn with_stopwatch(
-        sync: &SyncSettings,
-        clock: Clock,
-        stopwatch: Stopwatch,
-        show: Show,
-    ) -> Option<Arc<SyncBridge>> {
-        if sync.is_empty() {
-            return None;
-        }
-        let Some(name) = sync.name.as_ref().filter(|name| is_machine_name(name)) else {
-            log_line!("sync: off, set a name in [sync]");
-            return None;
-        };
-        let hub = Hub::new(hub_settings(name, sync));
-        let screen = Mutex::new(Screen {
-            viewer: Viewer::default(),
+    pub(crate) fn new(latest: Latest, clock: Clock, show: Show) -> Arc<SyncBridge> {
+        let screen = Screen {
+            viewer: None,
+            latest,
             panel_open: false,
             clock,
-            stopwatch,
+            stopwatch: Box::new(Instant::now),
             show,
-        });
-        Some(Arc::new(SyncBridge { hub, screen }))
+        };
+        SyncBridge::on_network(screen, Arc::new(Tailnet), HubTimings::default())
     }
 
-    pub(crate) fn peer_output(&self) -> Box<dyn PeerOutput> {
-        Box::new(HubOutput(self.hub.clone()))
+    fn on_network(
+        screen: Screen,
+        network: Arc<dyn Network>,
+        timings: HubTimings,
+    ) -> Arc<SyncBridge> {
+        Arc::new(SyncBridge {
+            hub: Mutex::default(),
+            screen: Mutex::new(screen),
+            data_events: OnceLock::new(),
+            network,
+            timings,
+        })
     }
 
-    pub(crate) fn start(self: &Arc<Self>, data_events: Sender<DataEvent>) {
-        self.hub.start(Arc::new(HubEvents {
-            bridge: Arc::clone(self),
-            data_events,
-        }));
+    pub(crate) fn peer_output(self: &Arc<Self>) -> Box<dyn PeerOutput> {
+        Box::new(HubOutput(Arc::clone(self)))
+    }
+
+    pub(crate) fn connect_engine(&self, data_events: Sender<DataEvent>) {
+        let _ = self.data_events.set(data_events);
+    }
+
+    pub(crate) fn apply(self: &Arc<Self>, sync: &SyncSettings) {
+        let wanted = hub_settings(sync);
+        let mut hub = lock(&self.hub);
+        if hub.as_ref().map(Hub::settings) == wanted.as_ref() {
+            return;
+        }
+        if let Some(old) = hub.take() {
+            old.stop();
+        }
+        lock(&self.screen).show_only_own();
+        let Some(settings) = wanted else {
+            self.tell_engine(DataEvent::PeersWanted(false));
+            return;
+        };
+        lock(&self.screen).expect_machines();
+        let new = hub.insert(Hub::new(settings));
+        self.tell_engine(DataEvent::PeersWanted(true));
+        new.start_on(
+            Arc::new(HubEvents(Arc::clone(self))),
+            Arc::clone(&self.network),
+            self.timings,
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn status(&self) -> Option<magic_island_sync::HubStatus> {
+        self.hub().map(|hub| hub.status())
+    }
+
+    fn hub(&self) -> Option<Hub> {
+        lock(&self.hub).clone()
     }
 
     pub(crate) fn own_changed(&self, snapshot: IslandSnapshot) {
-        self.redraw(|screen, now| Some(screen.viewer.own_changed(snapshot, now)));
+        lock(&self.screen).own_changed(snapshot);
     }
 
     pub(crate) fn tick(&self, panel_open: bool) {
-        self.redraw(|screen, now| {
-            if screen.panel_open == panel_open {
-                return None;
-            }
-            screen.panel_open = panel_open;
-            screen.viewer.panel_opened(panel_open, now)
-        });
-        self.redraw(|screen, now| screen.viewer.tick(now));
+        let mut screen = lock(&self.screen);
+        screen.panel_opened(panel_open);
+        screen.redraw(Viewer::tick);
     }
 
-    fn redraw(&self, change: impl FnOnce(&mut Screen, Moment) -> Option<IslandSnapshot>) {
-        let mut screen = self.screen.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = screen.moment();
-        if let Some(snapshot) = change(&mut screen, now) {
-            (screen.show)(snapshot);
+    fn tell_engine(&self, event: DataEvent) {
+        if let Some(data_events) = self.data_events.get() {
+            let _ = data_events.send(event);
         }
     }
 }
 
-fn hub_settings(name: &str, sync: &SyncSettings) -> HubSettings {
-    HubSettings {
-        name: name.to_string(),
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn hub_settings(sync: &SyncSettings) -> Option<HubSettings> {
+    if sync.is_empty() {
+        return None;
+    }
+    let Some(name) = sync.name.as_ref().filter(|name| is_machine_name(name)) else {
+        log_line!("sync: off, set a name in [sync]");
+        return None;
+    };
+    Some(HubSettings {
+        name: name.clone(),
         port: sync.port(),
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
-    }
+    })
 }
 
-struct HubOutput(Hub);
+struct HubOutput(Arc<SyncBridge>);
 
 impl PeerOutput for HubOutput {
     fn own_view(&mut self, view: ViewSettings) {
-        self.0.own_view(view);
+        if let Some(hub) = self.0.hub() {
+            hub.own_view(view);
+        }
     }
 
     fn state(&mut self, peer: &str, snapshot: &IslandSnapshot) {
-        self.0.state(peer, snapshot);
+        if let Some(hub) = self.0.hub() {
+            hub.state(peer, snapshot);
+        }
     }
 }
 
-struct HubEvents {
-    bridge: Arc<SyncBridge>,
-    data_events: Sender<DataEvent>,
-}
+struct HubEvents(Arc<SyncBridge>);
 
 impl HubEvents {
     fn send_view(&self, peer: &str, view: Option<ViewSettings>) {
-        let _ = self.data_events.send(DataEvent::PeerView {
+        self.0.tell_engine(DataEvent::PeerView {
             peer: peer.to_string(),
             view: view.map(Box::new),
         });
+    }
+
+    fn redraw(&self, change: impl FnOnce(&mut Viewer, Moment) -> Option<IslandSnapshot>) {
+        lock(&self.0.screen).redraw(change);
     }
 }
 
@@ -148,13 +231,11 @@ impl PeerEvents for HubEvents {
     }
 
     fn state(&self, peer: &str, snapshot: IslandSnapshot) {
-        self.bridge
-            .redraw(|screen, now| screen.viewer.peer_changed(peer, snapshot, now));
+        self.redraw(|viewer, now| viewer.peer_changed(peer, snapshot, now));
     }
 
     fn left(&self, peer: &str) {
         self.send_view(peer, None);
-        self.bridge
-            .redraw(|screen, now| screen.viewer.peer_left(peer, now));
+        self.redraw(|viewer, now| viewer.peer_left(peer, now));
     }
 }

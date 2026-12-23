@@ -1,0 +1,62 @@
+use std::io;
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::thread;
+
+use magic_island_log::log_line;
+
+use crate::hub::{HubSettings, HubTimings, Network, PeerEvents};
+use crate::registry::{Member, Registry};
+use crate::{Link, LinkEnd, Received};
+
+pub(crate) struct Station {
+    pub settings: Arc<HubSettings>,
+    pub registry: Arc<Registry>,
+    pub network: Arc<dyn Network>,
+    pub timings: HubTimings,
+    pub events: Arc<dyn PeerEvents>,
+}
+
+impl Station {
+    pub fn greet(&self, stream: TcpStream) -> Result<Link, LinkEnd> {
+        let Some(_greeting) = self.registry.greeting(stream.try_clone()?) else {
+            return Err(LinkEnd::Stopped);
+        };
+        Link::greet(stream, &self.settings.name, self.timings.link)
+    }
+
+    pub fn talk(&self, link: Link, member: &Member) {
+        let name = member.name();
+        if member.name_found_shared() {
+            log_line!("sync: two machines are called {name}");
+        }
+        log_line!("sync: connected to {name}");
+        let end = link.talk(member.outbox(), |received| {
+            self.registry.while_current(member, || match received {
+                Received::View(view) => self.events.view(name, *view),
+                Received::State(state) => {
+                    self.registry.state_arrived(member);
+                    self.events.state(name, state.into_snapshot());
+                }
+            });
+        });
+        self.registry.leave(member, || {
+            log_line!("sync: disconnected from {name}: {end}");
+            self.events.left(name);
+        });
+    }
+}
+
+pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
+    let started = thread::Builder::new().name(name.to_string()).spawn(work);
+    if let Err(error) = started {
+        log_line!("sync: thread {name} is not started: {}", reason(&error));
+    }
+}
+
+pub(crate) fn reason(error: &io::Error) -> String {
+    match error.raw_os_error() {
+        Some(code) => format!("{}, code {code}", error.kind()),
+        None => error.kind().to_string(),
+    }
+}

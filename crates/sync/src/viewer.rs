@@ -61,6 +61,10 @@ enum Waiting {
 }
 
 impl Viewer {
+    pub fn into_own(self) -> Option<IslandSnapshot> {
+        self.own
+    }
+
     pub fn own_changed(&mut self, snapshot: IslandSnapshot, now: Moment) -> IslandSnapshot {
         self.forget_peers_of_other_days(now.today);
         let shown = self.with_peers(&snapshot);

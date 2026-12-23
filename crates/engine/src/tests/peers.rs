@@ -8,21 +8,23 @@ mod harness;
 mod same_view;
 mod shared_names;
 mod speed;
+mod wanted;
 
 use harness::*;
 
 #[test]
-fn the_own_view_is_told_once_after_the_first_own_snapshot() {
+fn the_own_view_is_told_once_when_peers_are_wanted() {
     let own = ViewSettings {
         speed_shown: true,
         ..on_period(Period::Days7)
     };
     let served = Served::start(finished_logs("peers-start"), &own, Sync::On);
 
-    let heard = served.hear();
+    assert_eq!(trace(&served.hear()), ["own"]);
+    let heard = served.batch([DataEvent::PeersWanted(true)]);
 
-    assert_eq!(trace(&heard), ["own", "own view"]);
-    assert!(matches!(&heard[1], Heard::OwnView(view) if *view == own));
+    assert_eq!(trace(&heard), ["own view"]);
+    assert!(matches!(&heard[0], Heard::OwnView(view) if *view == own));
     served.stop();
 }
 
