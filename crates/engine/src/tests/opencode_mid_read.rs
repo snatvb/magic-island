@@ -1,41 +1,67 @@
 use super::*;
-use std::thread;
+use rusqlite::ffi;
+use std::cell::RefCell;
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 
-const LATE_READ_SESSIONS: i64 = 20;
-const LATE_READ_ANSWERS_PER_SESSION: i64 = 50;
-const LATE_COMMIT_ATTEMPTS: i64 = 2;
-const LATE_COMMIT_DELAY: Duration = Duration::from_millis(4);
+const ANSWERS_TABLE: &[u8] = b"from session_message";
 
-fn many_finished_opencode_sessions(writer: &rusqlite::Connection) {
-    writer.execute_batch("begin").expect("the batch starts");
-    for session in 0..LATE_READ_SESSIONS {
-        let id = format!("s{session}");
-        magic_island_agent_opencode::fixtures::insert_session(
-            writer,
-            &id,
-            ms("2026-11-25T10:00:00Z"),
-            Some(ms("2026-11-25T10:01:00Z")),
-            ms("2026-11-25T10:01:00Z"),
-        );
-        for answer in 0..LATE_READ_ANSWERS_PER_SESSION {
-            magic_island_agent_opencode::fixtures::insert_answer(
-                writer,
-                &format!("m{session}_{answer:04}"),
-                &id,
-                "assistant",
-                ms("2026-11-25T10:00:00Z"),
-                ms("2026-11-25T10:00:30Z"),
-                &magic_island_agent_opencode::fixtures::answer_data(
-                    ms("2026-11-25T10:00:00Z"),
-                    Some(ms("2026-11-25T10:00:30Z")),
-                    "claude-opus-5-5",
-                    1,
-                    0,
-                ),
-            );
-        }
+type Interruption = Box<dyn FnOnce()>;
+
+thread_local! {
+    static AT_NEXT_ANSWER_READ: RefCell<Option<Interruption>> = const { RefCell::new(None) };
+}
+
+struct TracedConnections;
+
+impl TracedConnections {
+    fn start() -> TracedConnections {
+        let registered = unsafe { ffi::sqlite3_auto_extension(Some(trace_rows)) };
+        assert_eq!(registered, ffi::SQLITE_OK);
+        TracedConnections
     }
-    writer.execute_batch("commit").expect("the batch commits");
+
+    fn during_the_next_answer_read(&self, interruption: impl FnOnce() + 'static) {
+        AT_NEXT_ANSWER_READ.set(Some(Box::new(interruption)));
+    }
+}
+
+impl Drop for TracedConnections {
+    fn drop(&mut self) {
+        unsafe { ffi::sqlite3_cancel_auto_extension(Some(trace_rows)) };
+    }
+}
+
+unsafe extern "C" fn trace_rows(
+    connection: *mut ffi::sqlite3,
+    _error: *mut *mut c_char,
+    _api: *const ffi::sqlite3_api_routines,
+) -> c_int {
+    let rows = ffi::SQLITE_TRACE_ROW as c_uint;
+    unsafe { ffi::sqlite3_trace_v2(connection, rows, Some(row_is_read), std::ptr::null_mut()) }
+}
+
+unsafe extern "C" fn row_is_read(
+    _event: c_uint,
+    _context: *mut c_void,
+    statement: *mut c_void,
+    _detail: *mut c_void,
+) -> c_int {
+    if unsafe { reads_answers(statement.cast()) }
+        && let Some(interruption) = AT_NEXT_ANSWER_READ.take()
+    {
+        interruption();
+    }
+    ffi::SQLITE_OK
+}
+
+unsafe fn reads_answers(statement: *mut ffi::sqlite3_stmt) -> bool {
+    let sql = unsafe { ffi::sqlite3_sql(statement) };
+    if sql.is_null() {
+        return false;
+    }
+    let sql = unsafe { CStr::from_ptr(sql) }.to_bytes();
+    sql.windows(ANSWERS_TABLE.len())
+        .any(|part| part == ANSWERS_TABLE)
 }
 
 #[test]
@@ -43,39 +69,38 @@ fn a_commit_landing_during_an_opencode_read_is_picked_up_by_the_next_poll() {
     let root = TempRoot::new("opencode-poll-mid-read");
     let db = opencode_db_in(&root);
     let writer = magic_island_agent_opencode::fixtures::create_fixture_db(&db, false);
-    many_finished_opencode_sessions(&writer);
-    let mut landed_inside_a_read = 0;
-    let mut missed = Vec::new();
-    for attempt in 0..LATE_COMMIT_ATTEMPTS {
-        let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
-        let late_db = db.clone();
-        let (go, gate) = mpsc::channel::<()>();
-        let late = thread::spawn(move || {
-            let late_writer = rusqlite::Connection::open(&late_db).expect("the late writer opens");
-            gate.recv().expect("the read starts");
-            thread::sleep(LATE_COMMIT_DELAY);
-            numbered_answer(&late_writer, "s0", LATE_READ_ANSWERS_PER_SESSION + attempt);
-            Instant::now()
+    magic_island_agent_opencode::fixtures::insert_session(
+        &writer,
+        "s0",
+        ms("2026-11-25T10:00:00Z"),
+        Some(ms("2026-11-25T10:01:00Z")),
+        ms("2026-11-25T10:01:00Z"),
+    );
+    numbered_answer(&writer, "s0", 0);
+    let mut source = opencode_source(&root, &db, "2026-11-25T10:05:00Z");
+    let connections = TracedConnections::start();
+    let commit_during_the_next_read = |number: i64| {
+        let late_writer = rusqlite::Connection::open(&db).expect("the late writer opens");
+        connections.during_the_next_answer_read(move || {
+            numbered_answer(&late_writer, "s0", number);
         });
-        go.send(()).unwrap();
-        source.cold_scan().expect("the scan succeeds");
-        let read_end = Instant::now();
-        let committed = late.join().expect("the late writer ends");
-        if committed < read_end {
-            landed_inside_a_read += 1;
-        }
-        poll_agents(&mut source, poll_timings(50), &RealTime);
+    };
+    let assert_answers_seen = |source: &DataSource<Utc>, answers: u32| {
         let week = source.snapshot().week_usd;
-        if week < 4.0 * (attempt + 1) as f64 - 0.01 {
-            missed.push((attempt, week));
-        }
-    }
-    assert!(
-        landed_inside_a_read > 0,
-        "no commit landed inside a read, the test proves nothing"
-    );
-    assert!(
-        missed.is_empty(),
-        "a commit made during a read was not picked up by the next poll: {missed:?}"
-    );
+        assert!(
+            within(week, 4.0 * f64::from(answers)),
+            "{week}, not {answers} answers"
+        );
+    };
+
+    commit_during_the_next_read(1);
+    source.cold_scan().expect("the scan succeeds");
+    assert_answers_seen(&source, 1);
+
+    commit_during_the_next_read(2);
+    poll_agents(&mut source, poll_timings(50), &RealTime);
+    assert_answers_seen(&source, 2);
+
+    poll_agents(&mut source, poll_timings(50), &RealTime);
+    assert_answers_seen(&source, 3);
 }
