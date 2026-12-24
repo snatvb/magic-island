@@ -132,8 +132,49 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  linux:
+    needs: version
+    runs-on: ubuntu-22.04
+    env:
+      VER: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust 1.96.0
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --no-self-update
+          rustup default 1.96.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Test what the server is made of
+        run: |
+          cargo test \
+            -p magic-island-server -p magic-island-headless -p magic-island-linux -p magic-island-unix \
+            -p magic-island-engine -p magic-island-limit-fetch -p magic-island-store -p magic-island-sync \
+            -p magic-island-agent-antigravity -p magic-island-agent-claude -p magic-island-agent-codex \
+            -p magic-island-agent-grok -p magic-island-agent-opencode
+      - name: Build
+        run: cargo build --release -p magic-island-server
+      - name: Package the server
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          file="dist/magic-island-server-$VER-linux-x64"
+          cp target/release/magic-island-server "$file"
+          answer="$("$file" --version)"
+          if [ "$answer" != "magic-island-server $VER" ]; then
+            echo "::error::the server answers '$answer', expected version $VER" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
   publish:
-    needs: [version, mac, win]
+    needs: [version, mac, win, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -152,7 +193,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y minisign
-      - name: Sign the app and the exe
+      - name: Sign the app, the exe and the server
         env:
           MINISIGN_KEY: ${{ secrets.MINISIGN_KEY }}
           EVENT_NAME: ${{ github.event_name }}
@@ -171,7 +212,7 @@ jobs:
           trap 'rm -f "$key_file"' EXIT
           chmod 600 "$key_file"
           printf '%s\n' "$MINISIGN_KEY" > "$key_file"
-          for file in dist/*-mac.zip dist/*-win.exe dist/*-win-setup.exe; do
+          for file in dist/*-mac.zip dist/*-win.exe dist/*-win-setup.exe dist/*-linux-x64; do
             minisign -S -s "$key_file" -m "$file"
             minisign -Vm "$file" -p packaging/minisign.pub
           done
