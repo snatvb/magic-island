@@ -181,7 +181,7 @@ component SessionRow inherits Rectangle {
                 glyphs: root.session.speed-glyphs;
                 font-family: root.font-family;
                 font-size: 12px;
-                ink: Theme.secondary;
+                ink: root.session.speed-held ? Theme.secondary.with-alpha(0.4) : Theme.secondary;
             }
         }
     }

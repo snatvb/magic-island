@@ -8,7 +8,7 @@ use magic_island_ui_kit::agent_colour::{self, Rgb};
 
 use crate::{LegendEntry, MachineMark, RowView, ShareSlice};
 
-use super::fold::working_agents;
+use super::fold::{working_agents, working_rows};
 use super::{
     LimitOptions, PanelLimits, RowOptions, empty_rows_text, machine_marks, panel_rows,
     shown_panel_limits, usd_text,
@@ -211,8 +211,7 @@ pub(super) fn expanded_view_hiding(
     let agent_ring = ring(agents, measure, setting);
     ExpandedView {
         rows: panel_rows(snapshot, now, row_options),
-        speed_column: row_options.show_speed
-            && shown_rows().any(|row| row.tokens_per_second.is_some()),
+        speed_column: row_options.show_speed && working_rows(&snapshot.rows).next().is_some(),
         share_column: shown_rows().any(|row| row_options.shows_share_of(row)),
         empty_text: empty_rows_text(snapshot.period).to_string(),
         machines: machine_marks(snapshot, now, row_options.look),

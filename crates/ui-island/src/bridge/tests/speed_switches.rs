@@ -1,5 +1,7 @@
 use super::*;
-use magic_island_settings::{ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, SpeedWindow};
+use magic_island_settings::{
+    ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, ROW_SPEED_WINDOW, SpeedWindow,
+};
 
 pub(super) fn live_snapshot_with_row(speed: f64) -> IslandSnapshot {
     let mut snapshot = snapshot(
@@ -193,29 +195,139 @@ fn an_island_window_change_drops_the_number_measured_over_the_old_one() {
     );
 }
 
+fn silent(snapshot: &IslandSnapshot) -> IslandSnapshot {
+    let mut silent = snapshot.clone();
+    silent.live_tokens_per_second = None;
+    silent.combined = None;
+    for row in &mut silent.rows {
+        row.tokens_per_second = None;
+        for agent in &mut row.children {
+            agent.tokens_per_second = None;
+        }
+    }
+    silent
+}
+
+fn working_at(name: &str, speed: f64) -> SessionRow {
+    SessionRow {
+        tokens_per_second: Some(speed),
+        ..running_row(name)
+    }
+}
+
+fn row_speeds(switches: &DisplaySwitches, snapshot: &IslandSnapshot) -> Vec<(String, bool)> {
+    let view = switches.expanded(snapshot, utc("2026-11-25T06:20:00Z"));
+    view.rows
+        .iter()
+        .map(|row| (row.speed.to_string(), row.speed_held))
+        .collect()
+}
+
+fn fresh(speed: &str) -> (String, bool) {
+    (speed.to_string(), false)
+}
+
+fn held(speed: &str) -> (String, bool) {
+    (speed.to_string(), true)
+}
+
 #[test]
-fn a_running_row_without_a_fresh_answer_shows_no_speed_while_the_island_holds_its_own() {
+fn a_working_row_without_a_fresh_answer_holds_its_last_speed_until_the_next_one() {
     let switches = speed_switches();
-    let now = utc("2026-11-25T06:20:00Z");
-    let mut child = running_row("child");
-    child.tokens_per_second = Some(50.0);
-    let mut measured = live_snapshot_with_two_numbers(240.0, 98.4);
-    switches.flip_fold(&measured.rows[0].id);
-    measured.rows[0].children = vec![child];
-    let (_, shown) = switches.views(&measured, now);
-    assert_eq!(shown.rows[0].speed, "98 t/s");
-    assert_eq!(shown.rows[1].speed, "50 t/s");
-    let mut gap = measured.clone();
-    gap.live_tokens_per_second = None;
-    gap.rows[0].tokens_per_second = None;
-    gap.rows[0].children[0].tokens_per_second = None;
-    let (collapsed, faded) = switches.views(&gap, now);
+    let measured = snapshot_with_rows(vec![working_at("one", 120.0), working_at("two", 50.0)]);
     assert_eq!(
-        [faded.rows[0].speed.as_str(), faded.rows[1].speed.as_str()],
-        ["", ""],
-        "a row kept a speed the island sum no longer counts"
+        row_speeds(&switches, &measured),
+        [fresh("120 t/s"), fresh("50 t/s")]
     );
-    assert_eq!(collapsed.speed, "240 t/s");
+    let mut gap = silent(&measured);
+    gap.rows.reverse();
+    assert_eq!(
+        row_speeds(&switches, &gap),
+        [held("50 t/s"), held("120 t/s")]
+    );
+    gap.rows[1].tokens_per_second = Some(80.0);
+    assert_eq!(
+        row_speeds(&switches, &gap),
+        [held("50 t/s"), fresh("80 t/s")]
+    );
+}
+
+#[test]
+fn an_agent_that_went_silent_under_a_closed_row_shows_its_held_speed_once_the_row_opens() {
+    let switches = speed_switches();
+    let mut thread = working_at("thread", 120.0);
+    thread.children = vec![working_at("agent", 50.0)];
+    let measured = snapshot_with_rows(vec![thread]);
+    assert_eq!(row_speeds(&switches, &measured), [fresh("120 t/s")]);
+    switches.flip_fold("thread");
+    assert_eq!(
+        row_speeds(&switches, &silent(&measured)),
+        [held("120 t/s"), held("50 t/s")]
+    );
+}
+
+#[test]
+fn a_row_that_stops_working_drops_its_held_speed() {
+    let switches = speed_switches();
+    let measured = snapshot_with_rows(vec![working_at("fast", 120.0)]);
+    let gap = silent(&measured);
+    let mut stopped = gap.clone();
+    stopped.rows[0].running_since = None;
+    let shown = [&measured, &gap, &stopped, &gap].map(|now| row_speeds(&switches, now).remove(0));
+    assert_eq!(
+        shown,
+        [fresh("120 t/s"), held("120 t/s"), fresh(""), fresh("")]
+    );
+}
+
+#[test]
+fn a_new_row_window_or_an_off_switch_drops_the_held_row_speeds() {
+    let measured = snapshot_with_rows(vec![working_at("fast", 120.0)]);
+    let gap = silent(&measured);
+    let new_window = |switches: &DisplaySwitches| {
+        let choices = switches.speed.choices();
+        choices.set(&ROW_SPEED_WINDOW, SpeedWindow::S30);
+    };
+    let off_and_on = |switches: &DisplaySwitches| {
+        switches.speed.set_shown(false);
+        assert_eq!(row_speeds(switches, &measured), [fresh("")]);
+        switches.speed.set_shown(true);
+    };
+    let changes: [&dyn Fn(&DisplaySwitches); 2] = [&new_window, &off_and_on];
+    for change in changes {
+        let switches = speed_switches();
+        row_speeds(&switches, &measured);
+        assert_eq!(row_speeds(&switches, &gap), [held("120 t/s")]);
+        change(&switches);
+        assert_eq!(row_speeds(&switches, &gap), [fresh("")]);
+    }
+}
+
+fn brightest_speed_pixel(island: &IslandWindow, view: &ExpandedView) -> u8 {
+    show_expanded(island, view);
+    let buffer = magic_island_ui_kit::test_platform::render_last_window_to_buffer(640, 200);
+    let right = (island.get_island_x() + island.get_island_width() - 14.0) as usize;
+    (57..77)
+        .flat_map(|y| &buffer[y * 640 + right - 48..y * 640 + right])
+        .map(|pixel| pixel.r)
+        .max()
+        .expect("the speed column has pixels")
+}
+
+#[test]
+fn a_held_speed_is_drawn_dimmer_than_a_fresh_one() {
+    magic_island_ui_kit::test_platform::install();
+    let island = IslandWindow::new().expect("island on the software platform");
+    island.set_expansion(1.0);
+    let switches = speed_switches();
+    let measured = snapshot_with_rows(vec![working_at("fast", 120.0)]);
+    let now = utc("2026-11-25T06:20:00Z");
+    let bright = brightest_speed_pixel(&island, &switches.expanded(&measured, now));
+    let dim = brightest_speed_pixel(&island, &switches.expanded(&silent(&measured), now));
+    assert!(
+        (0x30..0x48).contains(&dim) && bright > 0x80,
+        "held {dim:#x}, fresh {bright:#x}"
+    );
 }
 
 #[test]

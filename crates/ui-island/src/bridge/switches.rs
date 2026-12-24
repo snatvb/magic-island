@@ -7,10 +7,11 @@ use magic_island_island::IslandSnapshot;
 use magic_island_protocol::SpeedWindowSwitches;
 use magic_island_settings::{
     HiddenLimits, ISLAND_SPEED_MODE, ISLAND_SPEED_WINDOW, IslandSpeedMode, LIMIT_RING,
-    MACHINES_IN_LIMITS, MACHINES_LOOK, OUTER_RING, SHARE_PERIOD, SHARE_RINGS, SHARE_WINDOW,
-    SpeedWindow, TIME_MARK,
+    MACHINES_IN_LIMITS, MACHINES_LOOK, OUTER_RING, ROW_SPEED_WINDOW, SHARE_PERIOD, SHARE_RINGS,
+    SHARE_WINDOW, SpeedWindow, TIME_MARK,
 };
 
+use super::row_speeds::RowSpeeds;
 use super::{
     CollapsedView, ExpandedView, Folds, LimitOptions, RowOptions, collapsed_view,
     expanded_view_hiding, flipped_rings,
@@ -60,6 +61,7 @@ pub struct DisplaySwitches {
     flipped_folds: Rc<RefCell<BTreeSet<String>>>,
     pub hidden_limits: Rc<RefCell<HiddenLimits>>,
     pub(super) hold: Rc<RefCell<SpeedHold>>,
+    row_speeds: Rc<RefCell<RowSpeeds>>,
 }
 
 impl DisplaySwitches {
@@ -71,6 +73,7 @@ impl DisplaySwitches {
             flipped_folds: Rc::default(),
             hidden_limits: Rc::new(RefCell::new(HiddenLimits::default())),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
+            row_speeds: Rc::default(),
         }
     }
 
@@ -152,7 +155,17 @@ impl DisplaySwitches {
             hidden: &hidden,
             machines: choices.get(&MACHINES_IN_LIMITS),
         };
-        expanded_view_hiding(snapshot, now, shown, rings, period, rows, limits)
+        let mut view = expanded_view_hiding(snapshot, now, shown, rings, period, rows, limits);
+        let mut row_speeds = self.row_speeds.borrow_mut();
+        row_speeds.remember(snapshot, self.shown_row_window());
+        row_speeds.fill_silent(&mut view.rows);
+        view
+    }
+
+    fn shown_row_window(&self) -> Option<SpeedWindow> {
+        self.speed
+            .shown()
+            .then(|| self.speed.choices().get(&ROW_SPEED_WINDOW))
     }
 
     pub fn views(
