@@ -151,7 +151,7 @@ export component UsagePage inherits Rectangle {
                 padding-left: root.margin;
                 alignment: start;
                 spacing: 16px;
-                if UsageState.unanswered == "" || UsageState.limit-groups.length > 0 : LimitStrip { }
+                if UsageState.unanswered == "" || UsageState.limit-lines.length > 0 : LimitStrip { }
                 if UsageState.unanswered != "" : Text {
                     text: UsageState.unanswered;
                     color: Theme.secondary;

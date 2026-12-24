@@ -1,5 +1,5 @@
 use super::{tip::ChartTip, *};
-use limit_strip::limit_groups;
+use limit_strip::{limit_groups, strip_groups};
 
 mod breakdown;
 mod chart;

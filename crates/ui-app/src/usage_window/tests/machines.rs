@@ -163,9 +163,8 @@ impl Desk {
     }
 
     fn limit_groups(&self) -> Vec<(String, String, usize)> {
-        let groups = self.state().get_limit_groups();
-        groups
-            .iter()
+        strip_groups(&self.window)
+            .into_iter()
             .map(|group| {
                 let limits = group.limits.row_count();
                 (group.provider.into(), group.machine.into(), limits)
@@ -464,4 +463,30 @@ fn the_limits_are_of_the_chosen_machine_repeated_accounts_included() {
         push_limits_of_all(&desk.handle, &snapshot, clock());
         assert_eq!(desk.limit_groups(), expected);
     }
+}
+
+#[test]
+fn one_agent_of_several_machines_stands_together_each_with_the_icon_of_its_machine() {
+    let desk = Desk::with_own(vec![on("mac")]);
+    let own_codex = LimitGroup::new(Provider::Codex, limit_groups()[0].bars.clone());
+    let snapshot = IslandSnapshot {
+        limit_groups: [limit_groups(), vec![own_codex]].concat(),
+        own_machine: Some("work-pc".to_string()),
+        other_limits: vec![OtherLimits {
+            icon: MachineIcon::Cloud,
+            ..told("mac", Provider::Claude, false)
+        }],
+        ..plain_snapshot()
+    };
+    push_limits_of_all(&desk.handle, &snapshot, clock());
+    let shown: Vec<[SharedString; 3]> = strip_groups(&desk.window)
+        .into_iter()
+        .map(|group| [group.provider, group.machine, group.machine_icon])
+        .collect();
+    let expected = [
+        ["claude", "work-pc", "briefcase"],
+        ["claude", "mac", "cloud"],
+        ["codex", "", ""],
+    ];
+    assert_eq!(shown, expected.map(|group| group.map(SharedString::from)));
 }

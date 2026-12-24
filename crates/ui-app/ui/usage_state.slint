@@ -50,7 +50,7 @@ export struct ChartBand {
 export struct UsageLimit {
     name: string,
     resets: string,
-    left-line: string,
+    left: string,
     remaining: float,
     time-left: float,
     kind: int,
@@ -61,9 +61,15 @@ export struct UsageLimitGroup {
     provider: string,
     name: string,
     machine: string,
+    machine-icon: string,
+    span: int,
     limits: [UsageLimit],
     problem: string,
     has-problem: bool,
+}
+
+export struct UsageLimitLine {
+    groups: [UsageLimitGroup],
 }
 
 export global UsageState {
@@ -115,8 +121,8 @@ export global UsageState {
     in property <[UsageType]> row-tip-types;
     in property <string> amount-header: "Cost";
     in property <string> last-header: "Tokens";
-    in property <[UsageLimitGroup]> limit-groups;
-    in property <int> limit-columns: 3;
+    in property <[UsageLimitLine]> limit-lines;
+    in property <int> limit-columns;
     in-out property <length> status-line-height;
     callback period-chosen(int);
     callback tab-chosen(int);

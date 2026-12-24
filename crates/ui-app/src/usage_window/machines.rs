@@ -139,6 +139,10 @@ impl Machines {
         !self.others.is_empty()
     }
 
+    pub(super) fn own_icon(&self) -> MachineIcon {
+        self.own.icon
+    }
+
     fn ask_anew(&mut self) {
         self.answers_are_late = false;
         self.looks_since_question = 0;

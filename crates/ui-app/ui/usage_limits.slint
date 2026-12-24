@@ -1,21 +1,22 @@
 import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon, LimitsEmpty } from "@kit/common.slint";
-import { UsageState, UsageLimit } from "usage_state.slint";
+import { UsageState, UsageLimit, UsageLimitGroup } from "usage_state.slint";
 
 component LimitStripItem inherits Rectangle {
     in property <UsageLimit> limit;
     property <color> ink: LimitInk.tone-color(root.limit.tone)
         .mix(Theme.ground, LimitInk.shade(root.limit.kind));
     property <float> filled: clamp(root.limit.remaining / 100, 0, 1);
-    height: strip-rows.preferred-height;
-    strip-rows := VerticalLayout {
+    VerticalLayout {
         width: 100%;
         alignment: start;
-        spacing: 3px;
+        spacing: 4px;
         HorizontalLayout {
+            height: 14px;
             Text {
                 text: root.limit.name + " · ";
                 color: Theme.secondary;
                 font-size: 11px;
+                overflow: elide;
             }
             VerticalLayout {
                 alignment: center;
@@ -30,7 +31,15 @@ component LimitStripItem inherits Rectangle {
                 color: Theme.secondary;
                 font-size: 11px;
                 horizontal-stretch: 1;
-                overflow: elide;
+            }
+            HorizontalLayout {
+                padding-left: 6px;
+                Text {
+                    text: root.limit.left;
+                    color: Theme.label;
+                    font-size: 11px;
+                    font-weight: 600;
+                }
             }
         }
         Rectangle {
@@ -58,12 +67,6 @@ component LimitStripItem inherits Rectangle {
                     background: Theme.label;
                 }
             }
-        }
-        Text {
-            text: root.limit.left-line;
-            color: Theme.secondary;
-            font-size: 11px;
-            overflow: elide;
         }
     }
 }
@@ -97,38 +100,59 @@ component ProblemNote inherits Rectangle {
     }
 }
 
-component LimitRow inherits HorizontalLayout {
+component LimitCells inherits Rectangle {
     in property <[UsageLimit]> limits;
     in property <int> columns;
-    height: 44px;
-    spacing: 12px;
-    for item in root.limits : LimitStripItem {
+    in property <length> column-width;
+    in property <length> column-gap;
+    property <length> cell-height: 24px;
+    property <length> row-pitch: root.cell-height + 10px;
+    height: Math.floor((root.limits.length - 1) / root.columns) * root.row-pitch + root.cell-height;
+    for item[index] in root.limits : LimitStripItem {
+        x: Math.mod(index, root.columns) * (root.column-width + root.column-gap);
+        y: Math.floor(index / root.columns) * root.row-pitch;
+        width: root.column-width;
+        height: root.cell-height;
         limit: item;
-        horizontal-stretch: 1;
-        min-width: 0px;
-        preferred-width: 0px;
-    }
-    for slot in max(root.columns - root.limits.length, 0) : Rectangle {
-        horizontal-stretch: 1;
     }
 }
 
-export component LimitStrip inherits VerticalLayout {
-    spacing: 10px;
-    for group in UsageState.limit-groups : VerticalLayout {
-        spacing: 6px;
-        AgentLabel {
-            provider: group.provider;
-            name: group.name;
-            machine: group.machine;
-        }
-        if group.limits.length > 0 : LimitRow {
-            limits: group.limits;
-            columns: UsageState.limit-columns;
-        }
-        if group.has-problem : ProblemNote { text: group.problem; }
+component AgentLimits inherits VerticalLayout {
+    in property <UsageLimitGroup> group;
+    in property <length> column-width;
+    in property <length> column-gap;
+    width: root.group.span * (root.column-width + root.column-gap) - root.column-gap;
+    alignment: start;
+    spacing: 6px;
+    AgentLabel {
+        provider: root.group.provider;
+        name: root.group.name;
+        machine: root.group.machine;
+        machine-icon: root.group.machine-icon;
     }
-    if UsageState.limit-groups.length == 0 : Text {
+    if root.group.limits.length > 0 : LimitCells {
+        limits: root.group.limits;
+        columns: root.group.span;
+        column-width: root.column-width;
+        column-gap: root.column-gap;
+    }
+    if root.group.has-problem : ProblemNote { text: root.group.problem; }
+}
+
+export component LimitStrip inherits VerticalLayout {
+    property <length> column-gap: 12px;
+    property <length> column-width: (root.width + root.column-gap) / UsageState.limit-columns - root.column-gap;
+    spacing: 14px;
+    for line in UsageState.limit-lines : HorizontalLayout {
+        alignment: start;
+        spacing: root.column-gap;
+        for group in line.groups : AgentLimits {
+            group: group;
+            column-width: root.column-width;
+            column-gap: root.column-gap;
+        }
+    }
+    if UsageState.limit-lines.length == 0 : Text {
         height: 44px;
         text: LimitsEmpty.text;
         color: Theme.secondary;

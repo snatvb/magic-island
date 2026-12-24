@@ -116,6 +116,7 @@ export component AgentLabel inherits HorizontalLayout {
     in property <string> provider;
     in property <string> name;
     in property <string> machine;
+    in property <string> machine-icon;
     height: 14px;
     spacing: 5px;
     VerticalLayout {
@@ -127,12 +128,32 @@ export component AgentLabel inherits HorizontalLayout {
         }
     }
     Text {
-        text: AgentLook.shown-name(root.provider, root.name) + (root.machine == "" ? "" : " · " + root.machine);
+        text: AgentLook.shown-name(root.provider, root.name);
         color: Theme.secondary;
         font-size: 11px;
         font-weight: 600;
         vertical-alignment: center;
-        overflow: elide;
+    }
+    if root.machine != "" : HorizontalLayout {
+        padding-left: 5px;
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            MachineIcon {
+                icon: root.machine-icon;
+                ink: Theme.label;
+                width: 13px;
+                height: 13px;
+            }
+        }
+        Text {
+            text: root.machine;
+            color: Theme.label;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     Rectangle { horizontal-stretch: 1; }
 }
