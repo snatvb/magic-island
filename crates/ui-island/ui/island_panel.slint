@@ -41,15 +41,23 @@ export component IslandPanel inherits VerticalLayout {
     in property <[OdometerGlyph]> month-glyphs;
     callback refresh();
     callback open-details();
-    callback shares-drag-pressed();
-    callback shares-drag-moved();
-    callback shares-drag-released();
+    callback drag-pressed();
+    callback drag-moved();
+    callback drag-released();
     callback shares-hover(bool);
     callback row-hover(string, bool);
     callback row-fold(string);
     property <length> rows-below: rows-scroll.content-height + rows-scroll.content-y - rows-scroll.height;
+    property <int> row-count: root.rows.length;
     property <int> pointed-row: -1;
+    property <string> pointed-id;
     property <bool> points-at-fold: root.pointed-row >= 0 && root.pointed-row < root.rows.length && root.rows[root.pointed-row].foldable;
+    changed row-count => {
+        if root.pointed-row >= root.row-count {
+            root.pointed-row = -1;
+            root.row-hover(root.pointed-id, false);
+        }
+    }
     out property <length> footer-width: footer.preferred-width;
     out property <length> refresh-link-x: refresh-row.absolute-position.x;
     out property <length> refresh-link-y: refresh-row.absolute-position.y;
@@ -84,19 +92,24 @@ export component IslandPanel inherits VerticalLayout {
                     share-width: root.share-width;
                     lead-width: root.machines.length > 0 ? RowColumns.machine-icon-size : RowColumns.dot-size;
                     drag-pressed => {
-                        root.shares-drag-pressed();
+                        root.drag-pressed();
                     }
                     drag-moved => {
-                        root.shares-drag-moved();
+                        root.drag-moved();
                     }
                     drag-released => {
-                        root.shares-drag-released();
+                        root.drag-released();
                     }
                     hovered(hovered) => {
                         if hovered {
+                            if root.pointed-id != "" && root.pointed-id != row.id {
+                                root.row-hover(root.pointed-id, false);
+                            }
                             root.pointed-row = index;
+                            root.pointed-id = row.header ? "" : row.id;
                         } else if root.pointed-row == index {
                             root.pointed-row = -1;
+                            root.pointed-id = "";
                         }
                         if !row.header {
                             root.row-hover(row.id, hovered);
@@ -144,13 +157,13 @@ export component IslandPanel inherits VerticalLayout {
         lines: root.limit-lines;
         columns: root.limit-columns;
         drag-pressed => {
-            root.shares-drag-pressed();
+            root.drag-pressed();
         }
         drag-moved => {
-            root.shares-drag-moved();
+            root.drag-moved();
         }
         drag-released => {
-            root.shares-drag-released();
+            root.drag-released();
         }
     }
     if !root.limits-reported : Text {
@@ -182,13 +195,13 @@ export component IslandPanel inherits VerticalLayout {
             width: 100%;
             height: 100%;
             drag-pressed => {
-                root.shares-drag-pressed();
+                root.drag-pressed();
             }
             drag-moved => {
-                root.shares-drag-moved();
+                root.drag-moved();
             }
             drag-released => {
-                root.shares-drag-released();
+                root.drag-released();
             }
             hovered(hovered) => {
                 root.shares-hover(hovered);

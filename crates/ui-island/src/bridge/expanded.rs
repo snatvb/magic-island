@@ -8,6 +8,7 @@ use magic_island_ui_kit::agent_colour::{self, Rgb};
 
 use crate::{LegendEntry, MachineMark, RowView, ShareSlice};
 
+use super::fold::working_agents;
 use super::{
     LimitOptions, PanelLimits, RowOptions, empty_rows_text, machine_marks, panel_rows,
     shown_panel_limits, usd_text,
@@ -20,6 +21,8 @@ use ring::{INNER, Measure, legend_rows, measure_of, ring};
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExpandedView {
     pub rows: Vec<RowView>,
+    pub speed_column: bool,
+    pub share_column: bool,
     pub empty_text: String,
     pub machines: Vec<MachineMark>,
     pub limits: PanelLimits,
@@ -200,10 +203,17 @@ pub(super) fn expanded_view_hiding(
     };
     let measure = measure_of(shown);
     let setting = measure_of(colour_order);
+    let shown_rows = || {
+        let rows = snapshot.rows.iter();
+        rows.flat_map(|row| std::iter::once(row).chain(working_agents(row)))
+    };
     let model_ring = ring(models, measure, setting);
     let agent_ring = ring(agents, measure, setting);
     ExpandedView {
         rows: panel_rows(snapshot, now, row_options),
+        speed_column: row_options.show_speed
+            && shown_rows().any(|row| row.tokens_per_second.is_some()),
+        share_column: shown_rows().any(|row| row_options.shows_share_of(row)),
         empty_text: empty_rows_text(snapshot.period).to_string(),
         machines: machine_marks(snapshot, now, row_options.look),
         limits: shown_panel_limits(snapshot, now, limits),

@@ -353,6 +353,13 @@ export component PanelRow inherits Rectangle {
     callback hovered(bool);
     callback fold-clicked();
     property <length> space-above: root.session.header && !root.first ? 6px : 0px;
+    property <string> shown-id: root.session.id;
+    property <string> pressed-id;
+    changed shown-id => {
+        if touch.has-hover {
+            root.hovered(true);
+        }
+    }
     height: layout.preferred-height;
     if root.session.foldable && touch.has-hover : Rectangle {
         x: -RowColumns.hover-overhang;
@@ -387,6 +394,7 @@ export component PanelRow inherits Rectangle {
         width: 100%;
         height: 100%;
         drag-pressed => {
+            root.pressed-id = root.session.id;
             root.drag-pressed();
         }
         drag-moved => {
@@ -399,7 +407,7 @@ export component PanelRow inherits Rectangle {
             root.hovered(hovered);
         }
         clicked => {
-            if root.session.foldable {
+            if root.session.foldable && root.session.id == root.pressed-id {
                 root.fold-clicked();
             }
         }

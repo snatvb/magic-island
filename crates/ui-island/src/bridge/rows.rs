@@ -29,6 +29,10 @@ impl RowOptions<'_> {
         self.hovered_row == Some(row.id.as_str())
     }
 
+    pub(super) fn shows_share_of(&self, row: &SessionRow) -> bool {
+        !limit_share_text(row.limit_share.of(self.share_window_of(row))).is_empty()
+    }
+
     fn share_window_of(&self, row: &SessionRow) -> ShareWindow {
         if self.hovered(row) {
             self.share_window.other()

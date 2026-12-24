@@ -28,6 +28,14 @@ impl<'a> Folds<'a> {
     }
 }
 
+fn works(row: &SessionRow) -> bool {
+    row.running_since.is_some()
+}
+
+pub(super) fn working_agents(row: &SessionRow) -> &[SessionRow] {
+    if works(row) { &row.children } else { &[] }
+}
+
 pub(super) struct PanelRows<'a> {
     pub(super) snapshot: &'a IslandSnapshot,
     pub(super) now: DateTime<Utc>,
@@ -67,7 +75,6 @@ impl PanelRows<'_> {
     }
 
     fn folded(&self, group: &str, rows: &[&SessionRow]) -> Vec<RowView> {
-        let works = |row: &SessionRow| row.running_since.is_some();
         if !self.snapshot.rows.iter().any(works) {
             return self.sessions(rows);
         }
@@ -94,20 +101,21 @@ impl PanelRows<'_> {
     fn session(&self, row: &SessionRow) -> Vec<RowView> {
         let machine_icon = self.machine_icon(row);
         let open = self.options.folds.is_flipped(&row.id);
-        let has_agents = !row.children.is_empty();
+        let agents = working_agents(row);
+        let has_agents = !agents.is_empty();
         let mut views = vec![RowView {
             machine_icon: machine_icon.clone(),
             foldable: has_agents,
             open: has_agents && open,
             agents: if has_agents {
-                format!("+{}", row.children.len()).into()
+                format!("+{}", agents.len()).into()
             } else {
                 SharedString::default()
             },
             ..row_view(row, false, self.now, self.options)
         }];
         if open {
-            views.extend(row.children.iter().map(|agent| RowView {
+            views.extend(agents.iter().map(|agent| RowView {
                 machine_icon: machine_icon.clone(),
                 ..row_view(agent, true, self.now, self.options)
             }));
