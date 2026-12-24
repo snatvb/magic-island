@@ -108,7 +108,7 @@ export component AgentIcon inherits Image {
 export component MachineIcon inherits Image {
     in property <string> icon;
     in property <color> ink;
-    source: root.icon == "laptop" ? @image-url("assets/machines/laptop.svg") : root.icon == "server" ? @image-url("assets/machines/server.svg") : root.icon == "terminal" ? @image-url("assets/machines/terminal.svg") : root.icon == "home" ? @image-url("assets/machines/home.svg") : root.icon == "briefcase" ? @image-url("assets/machines/briefcase.svg") : root.icon == "gamepad" ? @image-url("assets/machines/gamepad.svg") : root.icon == "cloud" ? @image-url("assets/machines/cloud.svg") : @image-url("assets/machines/desktop.svg");
+    source: root.icon == "laptop" ? @image-url("assets/machines/laptop.svg") : root.icon == "server" ? @image-url("assets/machines/server.svg") : root.icon == "terminal" ? @image-url("assets/machines/terminal.svg") : root.icon == "home" ? @image-url("assets/machines/home.svg") : root.icon == "briefcase" ? @image-url("assets/machines/briefcase.svg") : root.icon == "gamepad" ? @image-url("assets/machines/gamepad.svg") : root.icon == "cloud" ? @image-url("assets/machines/cloud.svg") : root.icon == "tower" ? @image-url("assets/machines/tower.svg") : root.icon == "cube" ? @image-url("assets/machines/cube.svg") : root.icon == "robot" ? @image-url("assets/machines/robot.svg") : root.icon == "office" ? @image-url("assets/machines/office.svg") : root.icon == "flask" ? @image-url("assets/machines/flask.svg") : root.icon == "plane" ? @image-url("assets/machines/plane.svg") : root.icon == "bolt" ? @image-url("assets/machines/bolt.svg") : root.icon == "star" ? @image-url("assets/machines/star.svg") : @image-url("assets/machines/desktop.svg");
     colorize: root.ink;
 }
 
