@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 magic-island-engine.workspace = true
+magic-island-headless.workspace = true
 magic-island-island.workspace = true
 magic-island-limit-fetch.workspace = true
 magic-island-log.workspace = true
