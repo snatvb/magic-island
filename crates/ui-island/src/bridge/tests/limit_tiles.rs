@@ -281,20 +281,31 @@ fn the_icon_of_another_machine_is_drawn_before_its_agent() {
 }
 
 #[test]
-fn the_icon_of_an_agent_is_level_with_the_label_beside_it() {
+fn the_icon_of_an_agent_is_centred_on_the_label_and_the_bar_together() {
+    const SCALE: usize = 2;
     let claude = own(Provider::Claude, &[LimitKind::FiveHour]);
-    let pixels = pixels_of(&island_with(vec![claude], Vec::new()));
-    let line_top = FIRST_LINE_CENTRE_Y as usize - 11;
-    let is_inked = |x: usize, y: usize| {
-        let pixel = pixels[y * PANEL.0 as usize + x];
-        pixel.r.max(pixel.g).max(pixel.b) > 60
-    };
+    let island = island_with(vec![claude], Vec::new());
+    let scale_factor = SCALE as f32;
+    let window = island.window();
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+    let size = (PANEL.0 * SCALE as u32, PANEL.1 * SCALE as u32);
+    let pixels = magic_island_ui_kit::test_platform::render_last_window_to_buffer(size.0, size.1);
+    let line =
+        (FIRST_LINE_CENTRE_Y as usize - 12) * SCALE..(FIRST_LINE_CENTRE_Y as usize + 12) * SCALE;
     let middle_of_ink = |columns: std::ops::Range<usize>| {
-        let inked = |y: &usize| columns.clone().any(|x| is_inked(x, *y));
-        let first = (line_top..line_top + 17).find(inked).expect("ink");
-        let last = (line_top..line_top + 17).rfind(inked).expect("ink");
-        (first + last) as f32 / 2.0
+        let is_inked = |y: &usize| {
+            (columns.start * SCALE..columns.end * SCALE).any(|x| {
+                let pixel = pixels[y * size.0 as usize + x];
+                pixel.r.max(pixel.g).max(pixel.b) > 60
+            })
+        };
+        let first = line.clone().find(is_inked).expect("ink");
+        let last = line.clone().rfind(is_inked).expect("ink");
+        (first + last) as f32 / 2.0 / scale_factor
     };
-    let (icon, label) = (middle_of_ink(14..26), middle_of_ink(32..44));
-    assert!((icon - label).abs() <= 1.0, "icon {icon}, label {label}");
+    let (icon, right_part) = (middle_of_ink(14..26), middle_of_ink(32..100));
+    assert!(
+        (icon - right_part).abs() <= 0.5,
+        "icon {icon}, right part {right_part}"
+    );
 }

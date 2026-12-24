@@ -80,16 +80,27 @@ component LimitProblem inherits Rectangle {
 }
 
 component LimitTile inherits HorizontalLayout {
+    in property <string> provider;
+    in property <string> machine-icon;
     in property <BarView> bar;
-    in property <length> label-height;
     in property <bool> resets-shown;
+    property <length> label-height: 14px;
+    property <length> air-above-digits: (root.label-height + label.font-metrics.ascent + label.font-metrics.descent) / 2 - label.font-metrics.cap-height;
+    spacing: 6px;
+    if root.provider != "" : VerticalLayout {
+        padding-top: root.air-above-digits;
+        GroupIcons {
+            provider: root.provider;
+            machine-icon: root.machine-icon;
+        }
+    }
     VerticalLayout {
         horizontal-stretch: 1;
         spacing: 3px;
         HorizontalLayout {
             height: root.label-height;
             spacing: 4px;
-            Text {
+            label := Text {
                 horizontal-stretch: 1;
                 text: root.bar.label;
                 color: Theme.secondary;
@@ -120,7 +131,6 @@ export component LimitTiles inherits Rectangle {
     callback drag-moved();
     callback drag-released();
     property <length> line-height: 22px;
-    property <length> label-height: 14px;
     property <length> line-spacing: 8px;
     property <length> column-spacing: 14px;
     property <length> column-width: (root.width - root.column-spacing * (root.columns - 1)) / root.columns;
@@ -132,19 +142,16 @@ export component LimitTiles inherits Rectangle {
         height: root.line-height;
         HorizontalLayout {
             spacing: 6px;
-            if tile.provider != "" : VerticalLayout {
-                alignment: start;
-                GroupIcons {
-                    height: tile.problem == "" ? root.label-height : root.line-height;
-                    provider: tile.provider;
-                    machine-icon: tile.machine-icon;
-                }
-            }
             if tile.problem == "" : LimitTile {
                 horizontal-stretch: 1;
-                label-height: root.label-height;
+                provider: tile.provider;
+                machine-icon: tile.machine-icon;
                 bar: tile.bar;
                 resets-shown: touch.has-hover;
+            }
+            if tile.problem != "" : GroupIcons {
+                provider: tile.provider;
+                machine-icon: tile.machine-icon;
             }
             if tile.problem != "" : LimitProblem {
                 horizontal-stretch: 1;
