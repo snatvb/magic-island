@@ -279,3 +279,22 @@ fn the_icon_of_another_machine_is_drawn_before_its_agent() {
     assert!(drawn_with(MachineIcon::Laptop) == drawn_with(MachineIcon::Laptop));
     assert!(drawn_with(MachineIcon::Laptop) != drawn_with(MachineIcon::Server));
 }
+
+#[test]
+fn the_icon_of_an_agent_is_level_with_the_label_beside_it() {
+    let claude = own(Provider::Claude, &[LimitKind::FiveHour]);
+    let pixels = pixels_of(&island_with(vec![claude], Vec::new()));
+    let line_top = FIRST_LINE_CENTRE_Y as usize - 11;
+    let is_inked = |x: usize, y: usize| {
+        let pixel = pixels[y * PANEL.0 as usize + x];
+        pixel.r.max(pixel.g).max(pixel.b) > 60
+    };
+    let middle_of_ink = |columns: std::ops::Range<usize>| {
+        let inked = |y: &usize| columns.clone().any(|x| is_inked(x, *y));
+        let first = (line_top..line_top + 17).find(inked).expect("ink");
+        let last = (line_top..line_top + 17).rfind(inked).expect("ink");
+        (first + last) as f32 / 2.0
+    };
+    let (icon, label) = (middle_of_ink(14..26), middle_of_ink(32..44));
+    assert!((icon - label).abs() <= 1.0, "icon {icon}, label {label}");
+}
