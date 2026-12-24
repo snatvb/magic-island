@@ -18,6 +18,7 @@ use magic_island_ui_kit::platform::{
 };
 
 pub const SNAP_MARGIN: f64 = 8.0;
+const ROWS_SHARE_OF_SCREEN: f64 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Placed {
@@ -79,6 +80,7 @@ pub fn place_at(
     island.set_h_align(horizontal_align(spot.horizontal));
     island.set_v_align(vertical_align(spot.vertical));
     apply_top_edge(island, previous.handle, scale, None);
+    island.set_rows_room(rows_room(work_area, scale));
     place_frame(previous.handle, scale, previous.frame, spot, work_area);
     placed.set(Some(Placed {
         handle: previous.handle,
@@ -172,6 +174,7 @@ fn place_resolved(
     resolved: Resolved,
 ) {
     apply_top_edge(island, handle, scale, resolved.top_edge);
+    island.set_rows_room(rows_room(resolved.work_area, scale));
     place_frame(handle, scale, frame, resolved.spot, resolved.work_area);
 }
 
@@ -188,6 +191,10 @@ fn apply_top_edge(
         .and_then(|edge| edge.camera)
         .map_or(0.0, |camera| notch_gap(camera, scale));
     island.set_notch_gap(gap);
+}
+
+fn rows_room(work_area: ScreenRect, scale: f64) -> f32 {
+    (f64::from(work_area.bottom - work_area.top) / scale * ROWS_SHARE_OF_SCREEN) as f32
 }
 
 fn notch_gap(camera: ScreenRect, scale: f64) -> f32 {
@@ -219,6 +226,19 @@ fn place_frame(
 mod tests {
     use super::*;
     use crate::test_platform::island_in_bundled_font;
+
+    #[test]
+    fn rows_take_at_most_half_of_the_work_area_in_island_px() {
+        let below_menu_bar = ScreenRect {
+            left: 0,
+            top: 64,
+            right: 3024,
+            bottom: 1964,
+        };
+        for (scale, room) in [(1.0, 950.0), (2.0, 475.0), (2.5, 380.0)] {
+            assert_eq!(rows_room(below_menu_bar, scale), room, "scale {scale}");
+        }
+    }
 
     #[test]
     fn the_notch_gap_is_the_camera_width_in_island_px() {
