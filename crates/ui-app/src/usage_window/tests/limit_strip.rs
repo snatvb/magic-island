@@ -24,10 +24,10 @@ pub(super) fn limit_groups() -> Vec<LimitGroup> {
 }
 
 pub(super) fn strip_groups(window: &AppWindow) -> Vec<UsageLimitGroup> {
-    let lines = state(window).get_limit_lines();
-    let groups = lines.iter().map(|line| line.groups);
-    groups
-        .flat_map(|groups| groups.iter().collect::<Vec<_>>())
+    let lines: Vec<_> = state(window).get_limit_lines().iter().collect();
+    let stacks = lines.iter().flat_map(|line| line.stacks.iter());
+    stacks
+        .flat_map(|stack| stack.groups.iter().collect::<Vec<_>>())
         .collect()
 }
 
@@ -297,8 +297,8 @@ fn an_agent_with_a_problem_keeps_its_line_for_itself() {
     stale.problem = Some("codex gave no usage answer in time".to_string());
     let (window, _) = window_with_limits(&[stale, month_of(Provider::Grok)]);
     let lines = state(&window).get_limit_lines();
-    let groups_in_lines: Vec<usize> = lines.iter().map(|line| line.groups.row_count()).collect();
-    assert_eq!(groups_in_lines, [1, 1]);
+    let stacks_in_lines: Vec<usize> = lines.iter().map(|line| line.stacks.row_count()).collect();
+    assert_eq!(stacks_in_lines, [1, 1]);
 }
 
 fn four_limits_with_long_names() -> LimitGroup {
@@ -315,9 +315,17 @@ fn four_limits_with_long_names() -> LimitGroup {
 }
 
 #[test]
-fn four_limits_of_one_agent_stand_two_by_two_beside_a_smaller_agent() {
-    let groups = [four_limits_with_long_names(), month_of(Provider::Codex)];
-    assert_in_columns_of_the_first_row(&strip_bar_rows(&groups), &[3, 2]);
+fn four_limits_of_one_agent_stand_two_by_two_level_with_the_smaller_agents() {
+    let square = four_limits_with_long_names;
+    let codex = || month_of(Provider::Codex);
+    let grok = || month_of(Provider::Grok);
+    for (groups, lengths) in [
+        (vec![square(), codex()], [3, 2]),
+        (vec![square(), codex(), grok()], [3, 3]),
+        (vec![codex(), square(), grok()], [3, 3]),
+    ] {
+        assert_in_columns_of_the_first_row(&strip_bar_rows(&groups), &lengths);
+    }
 }
 
 #[test]
