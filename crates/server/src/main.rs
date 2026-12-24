@@ -21,6 +21,7 @@ use system::ThisMachine;
 use update::update;
 
 const VERSION_LINE: &str = concat!("magic-island-server ", env!("CARGO_PKG_VERSION"));
+const HAS_PROBLEMS: i32 = 1;
 const WRONG_ARGUMENTS: i32 = 2;
 
 fn main() {
@@ -45,17 +46,18 @@ fn main() {
 }
 
 fn finish(outcome: Result<Report, String>) {
-    let has_problems = match outcome {
-        Ok(report) => {
-            println!("{}", report.lines.join("\n"));
-            report.has_problems
-        }
-        Err(problem) => {
-            eprintln!("{problem}");
-            true
-        }
-    };
-    exit(i32::from(has_problems));
+    match &outcome {
+        Ok(report) => println!("{}", report.lines.join("\n")),
+        Err(problem) => eprintln!("{problem}"),
+    }
+    exit(exit_code(&outcome));
+}
+
+fn exit_code(outcome: &Result<Report, String>) -> i32 {
+    match outcome {
+        Ok(report) if !report.has_problems => 0,
+        _ => HAS_PROBLEMS,
+    }
 }
 
 fn start_log(options: &Options) {

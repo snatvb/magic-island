@@ -13,8 +13,8 @@ use magic_island_update::{
 
 use crate::check::{Report, read_settings};
 use crate::system::{
-    PROGRAM, Places, SERVICE, ServiceState, System, make_executable, neighbour, previous,
-    refuse_sudo, service_state, state_after_start, systemctl,
+    PROGRAM, Places, SERVICE, ServiceState, System, has_unproven_update, make_executable, previous,
+    refuse_sudo, runs_replaced_program, service_state, staged, state_after_start, systemctl,
 };
 
 #[cfg(test)]
@@ -53,7 +53,10 @@ fn update_from(
         .running_file()
         .and_then(|file| file.canonicalize())
         .map_err(|error| format!("cannot find the file of this program: {error}"))?;
-    let _only_update = claim_update(&program)?;
+    let files = ProgramFiles::of(program);
+    files.refuse_the_previous_program()?;
+    let _only_update = claim_update(&files.program)?;
+    finish_last_update(system, &places, &files)?;
 
     let (channel, warning) = channel(prerelease, &places.settings);
     let mut lines = Vec::from_iter(warning);
@@ -64,13 +67,20 @@ fn update_from(
         if channel == UpdateChannel::Stable {
             lines.push(STABLE_ONLY.to_string());
         }
+        let renewed = renew_older_service(system, &places, &files.program);
+        let has_problems = matches!(renewed, Some(Err(_)));
+        lines.extend(renewed.map(|renewed| match renewed {
+            Ok(()) => format!("the service still ran an older version; now it runs {current}"),
+            Err(problem) => format!(
+                "the service still ran an older version; {current} does not work here: {problem}; {SEE_WHY}"
+            ),
+        }));
         return Ok(Report {
             lines,
-            has_problems: false,
+            has_problems,
         });
     };
 
-    let files = ProgramFiles::of(program);
     let offered = release.version;
     source
         .signed_package(&release)
@@ -79,18 +89,76 @@ fn update_from(
         .map_err(|problem| format!("{problem}\nNothing was changed."))?;
 
     let service = service_of(system, &places, &files.program);
-    if service == ServiceState::Running
-        && let Err(problem) = restart(system, &places.unit)
-    {
-        return Err(roll_back(system, &places, &files, offered, &problem));
+    if service == Some(ServiceState::Running) {
+        try_version(system, &places.unit, offered).map_err(|problem| {
+            let previous = current.to_string();
+            roll_back(system, &places, &files, offered, &previous, &problem)
+        })?;
     }
-    let _ = fs::remove_file(&files.previous);
+    let is_proven = matches!(service, None | Some(ServiceState::Running));
     lines.push(format!("updated from {current} to {offered}"));
-    lines.push(service_line(&service, &files.program));
+    lines.push(service_line(service.as_ref(), &files.program));
+    if is_proven {
+        let _ = fs::remove_file(&files.previous);
+    } else {
+        lines.push(format!(
+            "{current} stays in {} until {offered} has worked as a service",
+            files.previous.display()
+        ));
+    }
     Ok(Report {
         lines,
-        has_problems: matches!(service, ServiceState::Unknown(_)),
+        has_problems: matches!(service, Some(ServiceState::Unknown(_))),
     })
+}
+
+fn finish_last_update(
+    system: &dyn System,
+    places: &Places,
+    files: &ProgramFiles,
+) -> Result<(), String> {
+    if has_unproven_update(&files.program) {
+        let current = current_version();
+        let run_again = match service_of(system, places, &files.program) {
+            None => None,
+            Some(ServiceState::Running | ServiceState::Failed) => {
+                try_version(system, &places.unit, current).map_err(|problem| {
+                    let previous = "the previous version";
+                    roll_back(system, places, files, current, previous, &problem)
+                })?;
+                system.say(&format!("{current} works, the update to it is finished"));
+                None
+            }
+            Some(ServiceState::Stopped) => Some(format!(
+                "the service is stopped\nstart it and run this again: systemctl --user start {PROGRAM}"
+            )),
+            Some(ServiceState::NotInstalled) => Some(format!(
+                "there is no service here\ninstall it and run this again: {} install",
+                files.program.display()
+            )),
+            Some(ServiceState::Unknown(reason)) => Some(format!(
+                "systemd does not answer: {reason}\nlog in as the user of the service and run this again"
+            )),
+        };
+        if let Some(run_again) = run_again {
+            return Err(format!(
+                "{current} has not worked as a service yet, and {run_again}\nor go back to the version before: {} install",
+                files.previous.display()
+            ));
+        }
+    }
+    let _ = fs::remove_file(&files.previous);
+    Ok(())
+}
+
+fn renew_older_service(
+    system: &dyn System,
+    places: &Places,
+    program: &Path,
+) -> Option<Result<(), String>> {
+    let is_older = service_of(system, places, program) == Some(ServiceState::Running)
+        && runs_replaced_program(system);
+    is_older.then(|| try_version(system, &places.unit, current_version()))
 }
 
 fn claim_update(program: &Path) -> Result<InstanceGuard, String> {
@@ -164,10 +232,20 @@ struct ProgramFiles {
 impl ProgramFiles {
     fn of(program: PathBuf) -> ProgramFiles {
         ProgramFiles {
-            staged: neighbour(&program),
+            staged: staged(&program),
             previous: previous(&program),
             program,
         }
+    }
+
+    fn refuse_the_previous_program(&self) -> Result<(), String> {
+        if self.program != self.previous {
+            return Ok(());
+        }
+        let program = self.program.display();
+        Err(format!(
+            "{program} is the version before an unfinished update; to go back to it: {program} install"
+        ))
     }
 
     fn stage(&self, system: &dyn System, package: &[u8], offered: Version) -> Result<(), String> {
@@ -188,8 +266,8 @@ impl ProgramFiles {
                     .map_err(|error| cannot_write(&self.program, &error))
             })
             .inspect_err(|_| {
-                let _ = fs::remove_file(&self.staged);
                 let _ = fs::remove_file(&self.previous);
+                let _ = fs::remove_file(&self.staged);
             })
     }
 }
@@ -230,13 +308,15 @@ fn require_version(system: &dyn System, file: &Path, offered: Version) -> Result
     Ok(())
 }
 
-fn service_of(system: &dyn System, places: &Places, program: &Path) -> ServiceState {
+fn service_of(system: &dyn System, places: &Places, program: &Path) -> Option<ServiceState> {
     let installed = places.program.canonicalize();
-    if installed.is_ok_and(|installed| installed == program) {
-        service_state(system, &places.unit)
-    } else {
-        ServiceState::NotInstalled
-    }
+    let is_installed = installed.is_ok_and(|installed| installed == program);
+    is_installed.then(|| service_state(system, &places.unit))
+}
+
+fn try_version(system: &dyn System, unit: &Path, version: Version) -> Result<(), String> {
+    system.say(&format!("trying {version}, this takes up to 15 seconds"));
+    restart(system, unit)
 }
 
 fn restart(system: &dyn System, unit: &Path) -> Result<(), String> {
@@ -257,35 +337,35 @@ fn roll_back(
     system: &dyn System,
     places: &Places,
     files: &ProgramFiles,
-    offered: Version,
+    tried: Version,
+    previous: &str,
     problem: &str,
 ) -> String {
-    let current = current_version();
-    let failure = format!("{offered} does not work here: {problem}");
+    let failure = format!("{tried} does not work here: {problem}");
     if let Err(error) = fs::rename(&files.previous, &files.program) {
         return format!(
-            "{failure}\n{current} could not be put back: {error}\nput it back yourself: mv {} {}, then systemctl --user restart {PROGRAM}",
+            "{failure}\n{previous} could not be put back: {error}\nput it back yourself: mv {} {}, then systemctl --user restart {PROGRAM}",
             files.previous.display(),
             files.program.display()
         );
     }
     match restart(system, &places.unit) {
-        Ok(()) => format!("{failure}\n{current} is back and running; {SEE_WHY}"),
-        Err(problem) => format!("{failure}\n{current} is back, but {problem}; {SEE_WHY}"),
+        Ok(()) => format!("{failure}\n{previous} is back and running; {SEE_WHY}"),
+        Err(problem) => format!("{failure}\n{previous} is back, but {problem}; {SEE_WHY}"),
     }
 }
 
-fn service_line(service: &ServiceState, program: &Path) -> String {
+fn service_line(service: Option<&ServiceState>, program: &Path) -> String {
     match service {
-        ServiceState::Running => "service: running".to_string(),
-        ServiceState::Stopped | ServiceState::Failed => {
+        Some(ServiceState::Running) => "service: running".to_string(),
+        Some(ServiceState::Stopped | ServiceState::Failed) => {
             format!("service: not running; start it: systemctl --user start {PROGRAM}")
         }
-        ServiceState::NotInstalled => format!(
+        None | Some(ServiceState::NotInstalled) => format!(
             "this file does not run as a service; to install it: {} install",
             program.display()
         ),
-        ServiceState::Unknown(reason) => format!(
+        Some(ServiceState::Unknown(reason)) => format!(
             "service: systemd does not answer: {reason}; restart it yourself: systemctl --user restart {PROGRAM}"
         ),
     }

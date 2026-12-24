@@ -6,8 +6,8 @@ use magic_island_store::{save_sync, write_atomically};
 
 use crate::check::{Report, read_settings, report};
 use crate::system::{
-    Places, SERVICE, System, make_executable, neighbour, previous, refuse_sudo, require_systemd,
-    state_after_start, systemctl,
+    Places, SERVICE, ServiceState, System, install_copy, make_executable, previous, refuse_sudo,
+    require_systemd, staged, state_after_start, systemctl,
 };
 use crate::unit::unit_text;
 
@@ -81,6 +81,9 @@ pub fn install(system: &dyn System, request: &InstallRequest) -> Result<Report, 
     let mut lines = progress.done;
     lines.extend(linger_hint(system));
     let service = state_after_start(system, &places.unit);
+    if service == ServiceState::Running {
+        let _ = fs::remove_file(previous(&places.program));
+    }
     let checked = report(system, &places, service);
     lines.push(String::new());
     lines.extend(checked.lines);
@@ -101,7 +104,8 @@ pub fn uninstall(system: &dyn System) -> Result<Report, String> {
         &places.unit,
         &places.start_link,
         &places.program,
-        &neighbour(&places.program),
+        &install_copy(&places.program),
+        &staged(&places.program),
         &previous(&places.program),
     ] {
         remove(file).map_err(|error| format!("cannot remove {}: {error}", file.display()))?;
@@ -142,7 +146,7 @@ fn with_request(
         return Err(NO_NAME.to_string());
     }
     let accept = with_accepted(&stored.accept, &request.accept)?;
-    if accept.is_empty() {
+    if accept.is_empty() && stored.connect.is_empty() {
         return Err(NO_MACHINES.to_string());
     }
     let is_this =
@@ -188,7 +192,7 @@ fn copy_program(system: &dyn System, target: &Path) -> io::Result<()> {
     if let Some(folder) = target.parent() {
         fs::create_dir_all(folder)?;
     }
-    let copy = neighbour(target);
+    let copy = install_copy(target);
     fs::copy(&running, &copy)
         .and_then(|_| make_executable(&copy))
         .and_then(|()| fs::rename(&copy, target))
