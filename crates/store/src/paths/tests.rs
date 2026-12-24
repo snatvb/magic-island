@@ -369,3 +369,74 @@ fn macos_data_paths_live_under_home_and_library() {
         assert_eq!(found, expected.map(path));
     }
 }
+
+#[test]
+fn the_xdg_folders_come_from_their_variables_or_from_home() {
+    use std::path::absolute;
+    let place = |parts: &[&str]| {
+        let root = absolute(std::path::MAIN_SEPARATOR_STR).unwrap();
+        root.join(parts.iter().collect::<PathBuf>())
+    };
+    let (home, set) = (place(&["home", "u"]), place(&["set"]));
+    let (home_var, set_var) = (home.to_str().unwrap(), set.to_str().unwrap());
+    type Resolver = fn(&dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf>;
+    let resolvers: [(&str, Resolver, PathBuf, &[&str]); 3] = [
+        (
+            "XDG_CONFIG_HOME",
+            |env| xdg::settings_base(&env),
+            home.join(".config"),
+            &[],
+        ),
+        (
+            "XDG_DATA_HOME",
+            |env| xdg::ledger_base(&env),
+            home.join(".local").join("share"),
+            &[],
+        ),
+        (
+            "XDG_STATE_HOME",
+            |env| xdg::log_file(&env),
+            home.join(".local").join("state"),
+            &["magic-island", "magic-island.log"],
+        ),
+    ];
+    for (variable, resolve, under_home, file) in resolvers {
+        let inside = |base: &Path| Some(base.join(file.iter().collect::<PathBuf>()));
+        let cases = [
+            (
+                vec![(variable, set_var), (HOME_VAR, home_var)],
+                inside(&set),
+            ),
+            (vec![(variable, set_var)], inside(&set)),
+            (vec![(HOME_VAR, home_var)], inside(&under_home)),
+            (
+                vec![(variable, ""), (HOME_VAR, home_var)],
+                inside(&under_home),
+            ),
+            (
+                vec![(variable, "set"), (HOME_VAR, home_var)],
+                inside(&under_home),
+            ),
+            (vec![(HOME_VAR, "")], None),
+            (vec![(HOME_VAR, "home")], None),
+            (vec![], None),
+        ];
+        for (variables, expected) in cases {
+            let found = resolve(&env(&variables));
+            assert_eq!(found, expected, "{variables:?}");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_data_paths_follow_xdg() {
+    let home = [("HOME", "/home/u")];
+    let settings = "/home/u/.config/magic-island/settings.toml";
+    assert_eq!(settings_path(None, env(&home)), Some(path(settings)));
+    let ledger = "/home/u/.local/share/magic-island/days.json";
+    let found = ledger_path(None, None, None, env(&home));
+    assert_eq!(found, Some(path(ledger)));
+    let log = "/home/u/.local/state/magic-island/magic-island.log";
+    assert_eq!(log_file(env(&home)), Some(path(log)));
+}

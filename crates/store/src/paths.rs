@@ -226,5 +226,46 @@ pub(super) mod data_dirs {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(super) use xdg as data_dirs;
+
+pub mod xdg {
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    use super::{DATA_FOLDER, LOG_FILE, non_empty};
+    use magic_island_platform::HOME_VAR;
+
+    pub const HAS_LEGACY_FOLDER: bool = false;
+
+    pub fn settings_base(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+        base(env, "XDG_CONFIG_HOME", &[".config"])
+    }
+
+    pub fn ledger_base(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+        base(env, "XDG_DATA_HOME", &[".local", "share"])
+    }
+
+    pub fn log_file(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+        let base = base(env, "XDG_STATE_HOME", &[".local", "state"])?;
+        Some(base.join(DATA_FOLDER).join(LOG_FILE))
+    }
+
+    fn base(
+        env: &impl Fn(&str) -> Option<OsString>,
+        variable: &str,
+        under_home: &[&str],
+    ) -> Option<PathBuf> {
+        absolute(env, variable).or_else(|| {
+            let home = absolute(env, HOME_VAR)?;
+            Some(home.join(under_home.iter().collect::<PathBuf>()))
+        })
+    }
+
+    fn absolute(env: &impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
+        non_empty(env, name).filter(|path| path.is_absolute())
+    }
+}
+
 #[cfg(test)]
 mod tests;
