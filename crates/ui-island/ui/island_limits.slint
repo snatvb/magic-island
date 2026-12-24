@@ -1,0 +1,161 @@
+import { Theme, AgentIcon, LimitInk, MachineIcon, OverrunBand, WarningIcon } from "@kit/common.slint";
+import { BarView, LimitTileView } from "island_types.slint";
+import { DragHoverArea } from "island_row.slint";
+
+component LimitTrack inherits Rectangle {
+    in property <BarView> bar;
+    property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
+    border-radius: root.height / 2;
+    background: Theme.fill;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * root.filled;
+        background: LimitInk.tone-color(root.bar.tone).mix(Theme.ground, LimitInk.shade(root.bar.kind));
+    }
+    OverrunBand {
+        filled: root.filled;
+        due: root.bar.time-left / 100;
+    }
+    Rectangle {
+        property <length> core: max(2phx, Math.round(2px / 1phx) * 1phx);
+        property <length> target: clamp(parent.width * root.bar.time-left / 100 - self.width / 2, 0px, parent.width - self.width);
+        x: Math.round((parent.absolute-position.x + self.target) / 1phx) * 1phx - parent.absolute-position.x;
+        width: self.core + 2phx;
+        background: Theme.ground;
+        Rectangle {
+            x: 1phx;
+            width: parent.core;
+            background: Theme.label;
+        }
+    }
+}
+
+component GroupIcons inherits HorizontalLayout {
+    in property <string> provider;
+    in property <string> machine-icon;
+    spacing: 6px;
+    if root.machine-icon != "" : VerticalLayout {
+        alignment: center;
+        MachineIcon {
+            width: 12px;
+            height: 12px;
+            icon: root.machine-icon;
+            ink: Theme.secondary;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        AgentIcon {
+            provider: root.provider;
+            width: 12px;
+            height: 12px;
+        }
+    }
+}
+
+component LimitProblem inherits Rectangle {
+    in property <string> text;
+    border-radius: 8px;
+    background: Theme.warning-ground;
+    border-width: 1px;
+    border-color: Theme.warning-edge;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            WarningIcon { ink: Theme.warning; }
+        }
+        Text {
+            text: root.text;
+            color: Theme.warning;
+            font-size: 11px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component LimitTile inherits HorizontalLayout {
+    in property <BarView> bar;
+    in property <bool> resets-shown;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 3px;
+        HorizontalLayout {
+            height: 14px;
+            spacing: 4px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.bar.label;
+                color: Theme.secondary;
+                font-size: 12px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.resets-shown ? root.bar.resets : root.bar.left;
+                color: Theme.label;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        LimitTrack {
+            height: 5px;
+            bar: root.bar;
+        }
+    }
+}
+
+export component LimitTiles inherits Rectangle {
+    in property <[LimitTileView]> tiles;
+    in property <int> lines;
+    in property <int> columns: 1;
+    callback drag-pressed();
+    callback drag-moved();
+    callback drag-released();
+    property <length> line-height: 22px;
+    property <length> line-spacing: 8px;
+    property <length> column-spacing: 14px;
+    property <length> column-width: (root.width - root.column-spacing * (root.columns - 1)) / root.columns;
+    height: root.lines * (root.line-height + root.line-spacing) - root.line-spacing;
+    for tile in root.tiles : Rectangle {
+        x: tile.column * (root.column-width + root.column-spacing);
+        y: tile.line * (root.line-height + root.line-spacing);
+        width: tile.problem == "" ? root.column-width : root.width;
+        height: root.line-height;
+        HorizontalLayout {
+            spacing: 6px;
+            if tile.provider != "" : GroupIcons {
+                provider: tile.provider;
+                machine-icon: tile.machine-icon;
+            }
+            if tile.problem == "" : LimitTile {
+                horizontal-stretch: 1;
+                bar: tile.bar;
+                resets-shown: touch.has-hover;
+            }
+            if tile.problem != "" : LimitProblem {
+                horizontal-stretch: 1;
+                text: tile.problem;
+            }
+        }
+        touch := DragHoverArea {
+            width: 100%;
+            height: 100%;
+            drag-pressed => {
+                root.drag-pressed();
+            }
+            drag-moved => {
+                root.drag-moved();
+            }
+            drag-released => {
+                root.drag-released();
+            }
+        }
+    }
+}

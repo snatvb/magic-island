@@ -5,7 +5,11 @@ use magic_island_island::LimitBar;
 use crate::ring::shown_left;
 
 pub fn left_label(bar: &LimitBar) -> String {
-    format!("{}% left", shown_left(100.0 - bar.remaining_percent))
+    format!("{} left", left_percent(bar))
+}
+
+pub fn left_percent(bar: &LimitBar) -> String {
+    format!("{}%", shown_left(100.0 - bar.remaining_percent))
 }
 
 pub fn reset_label(bar: &LimitBar, now: DateTime<Utc>) -> String {

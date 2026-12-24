@@ -5,8 +5,6 @@ use magic_island_pricing::money::format_usd;
 use magic_island_settings::{CountedMachines, HiddenLimits};
 use magic_island_settings::{SharePeriod, ShareRings};
 use magic_island_ui_kit::agent_colour::{self, Rgb};
-use slint::{ModelRc, VecModel};
-use std::rc::Rc;
 
 use crate::{LegendEntry, MachineMark, RowView, ShareSlice};
 
@@ -245,13 +243,4 @@ pub(super) fn slint_legend(
         previous_percent: previous_percent.into(),
         colour: agent_colour::colour(entry.colour),
     }
-}
-
-pub(super) fn model_of<T, U: Clone + 'static>(
-    items: &[T],
-    convert: impl Fn(&T) -> U,
-) -> ModelRc<U> {
-    ModelRc::from(Rc::new(VecModel::from(
-        items.iter().map(convert).collect::<Vec<U>>(),
-    )))
 }

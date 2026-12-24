@@ -1,139 +1,9 @@
-import { Theme, AgentLabel, LimitInk, OverrunBand, RefreshIcon, WarningIcon, LimitsEmpty } from "@kit/common.slint";
+import { Theme, RefreshIcon, LimitsEmpty } from "@kit/common.slint";
 import { Odometer, OdometerGlyph } from "odometer.slint";
-import { BarView, LegendEntry, LimitGroupView, MachineMark, RowView, ShareSlice } from "island_types.slint";
+import { LegendEntry, LimitTileView, MachineMark, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
+import { LimitTiles } from "island_limits.slint";
 import { DragHoverArea, MachinesLine, PanelRow, RowColumns } from "island_row.slint";
-
-component ShadowedText inherits Rectangle {
-    in property <string> text;
-    in property <color> ink;
-    property <color> outline: Theme.ground.with-alpha(0.7);
-    horizontal-stretch: 0;
-    min-width: face.min-width;
-    preferred-width: face.preferred-width;
-    for offset in [{x: 1, y: 0}, {x: -1, y: 0}, {x: 0, y: 1}, {x: 0, y: -1}, {x: 1, y: 1}, {x: -1, y: 1}, {x: 1, y: -1}, {x: -1, y: -1}] : Text {
-        x: offset.x * 1phx;
-        y: offset.y * 1phx;
-        width: root.width;
-        height: root.height;
-        text: root.text;
-        color: root.outline;
-        font-size: 12px;
-        font-weight: 600;
-        vertical-alignment: center;
-    }
-    Text {
-        y: 1phx;
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        color: root.outline;
-        font-size: 12px;
-        font-weight: 600;
-        vertical-alignment: center;
-    }
-    face := Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        color: root.ink;
-        font-size: 12px;
-        font-weight: 600;
-        vertical-alignment: center;
-    }
-}
-
-component BarText inherits HorizontalLayout {
-    in property <BarView> bar;
-    in property <color> ink;
-    padding-left: 8px;
-    padding-right: 8px;
-    ShadowedText {
-        text: root.bar.label;
-        ink: root.ink;
-    }
-    Rectangle { horizontal-stretch: 1; }
-    ShadowedText {
-        text: root.bar.left;
-        ink: root.ink;
-    }
-}
-
-component LimitProblem inherits Rectangle {
-    in property <string> text;
-    height: 24px;
-    border-radius: 8px;
-    background: Theme.warning-ground;
-    border-width: 1px;
-    border-color: Theme.warning-edge;
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 6px;
-        VerticalLayout {
-            alignment: center;
-            WarningIcon { ink: Theme.warning; }
-        }
-        Text {
-            text: root.text;
-            color: Theme.warning;
-            font-size: 11px;
-            horizontal-stretch: 1;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-}
-
-component LimitBar inherits Rectangle {
-    in property <BarView> bar;
-    height: 16px;
-    property <color> fill-color: LimitInk.tone-color(root.bar.tone)
-        .mix(Theme.ground, LimitInk.shade(root.bar.kind));
-    property <float> filled: clamp(root.bar.remaining / 100, 0, 1);
-    HorizontalLayout {
-        spacing: 8px;
-        Rectangle {
-            horizontal-stretch: 1;
-            border-radius: 8px;
-            background: Theme.fill;
-            clip: true;
-            Rectangle {
-                x: 0;
-                width: parent.width * root.filled;
-                background: root.fill-color;
-            }
-            OverrunBand {
-                filled: root.filled;
-                due: root.bar.time-left / 100;
-            }
-            Rectangle {
-                property <length> core: max(2phx, Math.round(2px / 1phx) * 1phx);
-                property <length> target: clamp(parent.width * root.bar.time-left / 100 - self.width / 2, 0px, parent.width - self.width);
-                x: Math.round((parent.absolute-position.x + self.target) / 1phx) * 1phx - parent.absolute-position.x;
-                width: self.core + 2phx;
-                background: Theme.ground;
-                Rectangle {
-                    x: 1phx;
-                    width: parent.core;
-                    background: Theme.label;
-                }
-            }
-            BarText {
-                bar: root.bar;
-                ink: Theme.label;
-            }
-        }
-        Text {
-            width: 48px;
-            text: root.bar.resets;
-            color: Theme.secondary;
-            font-size: 12px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-        }
-    }
-}
 
 export component IslandPanel inherits VerticalLayout {
     in property <[RowView]> rows;
@@ -145,7 +15,9 @@ export component IslandPanel inherits VerticalLayout {
     property <length> share-width: share-digit-probe.digit-width * RowColumns.widest-share-digits + share-percent-probe.preferred-width;
     out property <length> rows-extra-width: root.rows-share-column ? root.share-width + RowColumns.spacing : 0px;
     in property <string> font-family;
-    in property <[LimitGroupView]> limit-groups;
+    in property <[LimitTileView]> limit-tiles;
+    in property <int> limit-lines;
+    in property <int> limit-columns: 1;
     in property <bool> limits-reported;
     in property <bool> shares-visible;
     in property <int> share-legend-rows;
@@ -253,15 +125,19 @@ export component IslandPanel inherits VerticalLayout {
             font-size: RowColumns.font-size;
         }
     }
-    for group in root.limit-groups : VerticalLayout {
-        spacing: 6px;
-        AgentLabel {
-            provider: group.provider;
-            name: group.name;
-            machine: group.machine;
+    if root.limit-lines > 0 : LimitTiles {
+        tiles: root.limit-tiles;
+        lines: root.limit-lines;
+        columns: root.limit-columns;
+        drag-pressed => {
+            root.shares-drag-pressed();
         }
-        for bar in group.bars : LimitBar { bar: bar; }
-        if group.has-problem : LimitProblem { text: group.problem; }
+        drag-moved => {
+            root.shares-drag-moved();
+        }
+        drag-released => {
+            root.shares-drag-released();
+        }
     }
     if !root.limits-reported : Text {
         text: LimitsEmpty.text;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{LegendEntry, LimitGroupView, ShareSlice};
+use crate::{LegendEntry, ShareSlice};
 use magic_island_island::LimitGroup;
 use std::cell::Cell;
 use std::time::Instant;
@@ -74,20 +74,6 @@ fn expected_legend(view: &[LegendView]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn shown_group_names(model: &ModelRc<LimitGroupView>) -> Vec<String> {
-    rows(model)
-        .iter()
-        .map(|group| group.name.to_string())
-        .collect()
-}
-
-fn expected_group_names(groups: &[PanelGroup]) -> Vec<String> {
-    groups
-        .iter()
-        .map(|group| group.provider.name().to_string())
-        .collect()
-}
-
 fn legend_with_len(mut view: ExpandedView, len: usize) -> ExpandedView {
     while view.model_legend.len() < len {
         let next = view.model_legend.len();
@@ -133,15 +119,15 @@ fn an_equal_expanded_view_keeps_the_limit_group_slice_and_legend_models() {
         "the fixture needs one agent slice"
     );
     odometers.show_expanded(&island, &view);
-    let groups = island.get_limit_groups();
+    let tiles = island.get_limit_tiles();
     let model_slices = island.get_model_slices();
     let agent_slices = island.get_agent_slices();
     let model_legend = island.get_model_legend();
     let agent_legend = island.get_agent_legend();
     odometers.show_expanded(&island, &view);
     assert!(
-        groups == island.get_limit_groups(),
-        "an equal view must keep the limit groups model"
+        tiles == island.get_limit_tiles(),
+        "an equal view must keep the limit tiles model"
     );
     assert!(
         model_slices == island.get_model_slices(),
@@ -186,27 +172,9 @@ fn a_changed_slice_legend_entry_or_limit_group_updates_only_its_row() {
         legend[1].1, "$9.0",
         "the changed legend entry shows its new amount"
     );
-    let groups = rows(&island.get_limit_groups());
-    assert_eq!(
-        groups[0]
-            .bars
-            .row_data(0)
-            .expect("the claude bar")
-            .left
-            .to_string(),
-        view.limits.groups[0].bars[0].left.to_string(),
-        "the unchanged limit group keeps its bar"
-    );
-    assert_eq!(
-        groups[1]
-            .bars
-            .row_data(0)
-            .expect("the codex bar")
-            .left
-            .to_string(),
-        "9%",
-        "the changed limit group shows its new bar"
-    );
+    let tiles = rows(&island.get_limit_tiles());
+    let shown: Vec<&str> = tiles.iter().map(|tile| tile.bar.left.as_str()).collect();
+    assert_eq!(shown, ["60%", "9%"]);
 }
 
 #[test]
@@ -227,8 +195,8 @@ fn legend_and_limit_group_lengths_follow_the_view_both_ways() {
         let view = with_groups(base.clone(), group_count);
         odometers.show_expanded(&island, &view);
         assert_eq!(
-            shown_group_names(&island.get_limit_groups()),
-            expected_group_names(&view.limits.groups),
+            rows(&island.get_limit_tiles()),
+            limit_tiles(&view.limits.groups),
             "{group_count} limit groups must show exactly those groups"
         );
     }

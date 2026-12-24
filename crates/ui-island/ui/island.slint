@@ -6,9 +6,9 @@ export { Theme, LimitInk, AgentLook } from "@kit/common.slint";
 export { OdometerGlyph, OdometerProbe } from "odometer.slint";
 export { RingPalette } from "@kit/ring.slint";
 export { AppFont } from "@kit/font.slint";
-export { RowView, MachineMark, BarView, LimitGroupView, ShareSlice, LegendEntry } from "island_types.slint";
+export { RowView, MachineMark, BarView, LimitTileView, ShareSlice, LegendEntry } from "island_types.slint";
 
-import { RowView, MachineMark, LimitGroupView, ShareSlice, LegendEntry } from "island_types.slint";
+import { RowView, MachineMark, LimitTileView, ShareSlice, LegendEntry } from "island_types.slint";
 import { IslandPanel } from "island_panel.slint";
 import { SharesRow } from "island_shares.slint";
 import { CollapsedRow } from "island_collapsed.slint";
@@ -46,7 +46,9 @@ export component IslandWindow inherits Window {
     in property <[MachineMark]> machines;
     in property <bool> rows-speed-column;
     in property <bool> rows-share-column;
-    in property <[LimitGroupView]> limit-groups;
+    in property <[LimitTileView]> limit-tiles;
+    in property <int> limit-lines;
+    in property <int> limit-columns: 1;
     in property <bool> limits-reported;
     in property <[OdometerGlyph]> today-glyphs;
     in property <[OdometerGlyph]> week-glyphs;
@@ -286,7 +288,9 @@ export component IslandWindow inherits Window {
                 rows-speed-column: root.rows-speed-column;
                 rows-share-column: root.rows-share-column;
                 font-family: root.default-font-family;
-                limit-groups: root.limit-groups;
+                limit-tiles: root.limit-tiles;
+                limit-lines: root.limit-lines;
+                limit-columns: root.limit-columns;
                 limits-reported: root.limits-reported;
                 shares-visible: root.shares-visible;
                 share-legend-rows: root.share-legend-rows;

@@ -9,7 +9,7 @@ use magic_island_pricing::money::format_usd;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::odometer::OdometerModel;
-use crate::{IslandWindow, LegendEntry, LimitGroupView, MachineMark, RowView, ShareSlice};
+use crate::{IslandWindow, LegendEntry, LimitTileView, MachineMark, RowView, ShareSlice};
 use magic_island_ui_kit::ring::*;
 
 mod collapsed;
@@ -17,6 +17,7 @@ mod expanded;
 mod fold;
 mod hover;
 mod limit_groups;
+mod limit_tiles;
 mod rows;
 mod share_flip;
 mod shown_model;
@@ -26,6 +27,7 @@ pub use expanded::*;
 pub use fold::Folds;
 pub use hover::*;
 pub use limit_groups::*;
+pub use limit_tiles::*;
 pub use rows::*;
 pub use switches::*;
 
@@ -106,7 +108,7 @@ pub struct IslandOdometers {
     flip: Rc<RefCell<FlipState>>,
     providers: ShownModel<String, SharedString>,
     machines: ShownModel<MachineMark, MachineMark>,
-    limit_groups: ShownModel<PanelGroup, LimitGroupView>,
+    limit_tiles: ShownModel<LimitTileView, LimitTileView>,
     model_slices: SliceRows,
     agent_slices: SliceRows,
     model_legend: ShownModel<LegendEntry, LegendEntry>,
@@ -162,7 +164,10 @@ impl IslandOdometers {
         island.set_rows_share_column(view.rows.iter().any(|row| !row.limit_share.is_empty()));
         island.set_rows_empty_text(view.empty_text.as_str().into());
         self.machines.sync(&view.machines, Clone::clone);
-        self.limit_groups.sync(&view.limits.groups, slint_group);
+        let tiles = limit_tiles(&view.limits.groups);
+        island.set_limit_lines(tile_lines(&tiles));
+        island.set_limit_columns(tile_columns(&tiles));
+        self.limit_tiles.sync(&tiles, Clone::clone);
         island.set_limits_reported(view.limits.reported);
         self.today.update(&view.today);
         self.week.update(&view.week);
@@ -253,7 +258,7 @@ impl IslandOdometers {
         island.set_rows(ModelRc::from(self.rows.clone()));
         island.set_providers(self.providers.model());
         island.set_machines(self.machines.model());
-        island.set_limit_groups(self.limit_groups.model());
+        island.set_limit_tiles(self.limit_tiles.model());
         island.set_model_slices(self.model_slices.model());
         island.set_agent_slices(self.agent_slices.model());
         island.set_model_legend(self.model_legend.model());

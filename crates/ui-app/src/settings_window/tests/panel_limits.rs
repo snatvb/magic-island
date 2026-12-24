@@ -107,16 +107,15 @@ fn chips(rig: &Rig) -> Vec<(String, Vec<(String, bool)>)> {
 }
 
 fn panel_bars(island: &IslandWindow) -> Vec<(String, Vec<String>)> {
-    island
-        .get_limit_groups()
-        .iter()
-        .map(|group| {
-            (
-                group.name.to_string(),
-                group.bars.iter().map(|bar| bar.label.to_string()).collect(),
-            )
-        })
-        .collect()
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for tile in island.get_limit_tiles().iter() {
+        if !tile.provider.is_empty() {
+            groups.push((tile.provider.to_string(), Vec::new()));
+        }
+        let (_, bars) = groups.last_mut().expect("the first tile names its agent");
+        bars.push(tile.bar.label.to_string());
+    }
+    groups
 }
 
 fn stored(path: &Path) -> HiddenLimits {
@@ -163,8 +162,8 @@ fn a_chip_click_hides_its_bar_in_the_open_panel_and_saves_only_its_table() {
     assert_eq!(
         panel_bars(&rig.island),
         [
-            ("Claude".to_string(), owned(&["5h", "7d"])),
-            ("Codex".to_string(), owned(&["5h", "7d"])),
+            ("claude".to_string(), owned(&["5h", "7d"])),
+            ("codex".to_string(), owned(&["5h", "7d"])),
         ]
     );
     assert_eq!(chips(&rig)[0].1[2], ("Fable 7d".to_string(), false));
@@ -206,7 +205,7 @@ fn turning_off_the_last_chip_takes_the_agent_out_of_the_panel_with_its_limits_st
     state(&rig.window).invoke_limit_window_toggled("codex:7d".into());
     assert_eq!(
         panel_bars(&rig.island),
-        [("Claude".to_string(), owned(&["5h", "7d", "Fable 7d"]))]
+        [("claude".to_string(), owned(&["5h", "7d", "Fable 7d"]))]
     );
     assert_eq!(
         chips(&rig)[1],
@@ -238,7 +237,7 @@ fn a_broken_file_says_the_panel_limits_were_not_saved_but_the_panel_follows() {
     assert_eq!(std::fs::read_to_string(&rig.path).unwrap(), half_typed);
     assert_eq!(
         panel_bars(&rig.island)[0],
-        ("Claude".to_string(), owned(&["7d", "Fable 7d"]))
+        ("claude".to_string(), owned(&["7d", "Fable 7d"]))
     );
 }
 
@@ -266,7 +265,7 @@ fn an_agent_hidden_by_an_older_version_comes_back_with_one_chip() {
     state(&rig.window).invoke_limit_window_toggled("codex:7d".into());
     assert_eq!(
         panel_bars(&rig.island)[1],
-        ("Codex".to_string(), owned(&["7d"]))
+        ("codex".to_string(), owned(&["7d"]))
     );
 }
 
@@ -405,7 +404,7 @@ fn a_click_on_a_chip_hides_that_window() {
     click(&rig.window, x, y);
     assert_eq!(
         panel_bars(&rig.island),
-        [("Claude".to_string(), owned(&["7d"]))]
+        [("claude".to_string(), owned(&["7d"]))]
     );
 }
 

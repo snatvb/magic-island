@@ -129,7 +129,7 @@ fn a_bar_names_its_window_and_when_it_resets() {
         bars,
         vec![BarView {
             label: "5h".into(),
-            left: "38% left".into(),
+            left: "38%".into(),
             kind: 0,
             tone: 4,
             remaining: 38.0,
@@ -151,7 +151,7 @@ fn a_seven_day_bar_names_its_window_and_when_it_resets() {
         bars,
         vec![BarView {
             label: "7d".into(),
-            left: "77% left".into(),
+            left: "77%".into(),
             kind: 1,
             tone: 3,
             remaining: 77.0,
@@ -183,14 +183,14 @@ fn bar_with(remaining: f64, time_left: f64) -> BarView {
 
 #[test]
 fn a_bar_names_what_is_left_in_whole_percent() {
-    assert_eq!(bar_with_remaining(62.6).left, "63% left");
-    assert_eq!(bar_with_remaining(0.0).left, "0% left");
+    assert_eq!(bar_with_remaining(62.6).left, "63%");
+    assert_eq!(bar_with_remaining(0.0).left, "0%");
 }
 
 #[test]
 fn an_overrun_bar_still_says_zero_percent_left() {
-    assert_eq!(bar_with_remaining(-0.4).left, "0% left");
-    assert_eq!(bar_with_remaining(-30.0).left, "0% left");
+    assert_eq!(bar_with_remaining(-0.4).left, "0%");
+    assert_eq!(bar_with_remaining(-30.0).left, "0%");
 }
 
 #[test]
@@ -203,10 +203,10 @@ fn a_bar_turns_red_from_ten_percent_left() {
 #[test]
 fn the_bar_label_and_its_colour_agree_on_the_rounded_value() {
     let almost = bar_with(10.4, 5.0);
-    assert_eq!(almost.left, "10% left");
+    assert_eq!(almost.left, "10%");
     assert_eq!(almost.tone, 2);
     let past = bar_with(10.6, 5.0);
-    assert_eq!(past.left, "11% left");
+    assert_eq!(past.left, "11%");
     assert_eq!(past.tone, 1);
 }
 
