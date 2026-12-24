@@ -46,26 +46,23 @@ fn drawn(snapshot: &IslandSnapshot) -> Vec<slint::Rgb8Pixel> {
 }
 
 #[test]
-fn the_strip_shows_the_groups_of_all_machines_and_counts_their_columns() {
+fn the_strip_shows_the_groups_of_all_machines() {
     use LimitKind::{FiveHour, FiveHourModel, Month, SevenDay};
     let four = [FiveHour, SevenDay, Month, FiveHourModel("opus".to_string())];
-    for (others, expected, columns) in [
-        (Vec::new(), vec![("claude", "", 3)], 3),
+    for (others, expected) in [
+        (Vec::new(), vec![("claude", "", 3)]),
         (
             vec![mac(Provider::Codex, &[FiveHour])],
             vec![("claude", "", 3), ("codex", "mac", 1)],
-            3,
         ),
         (
             vec![mac(Provider::Claude, &four)],
             vec![("claude", "work-pc", 3), ("claude", "mac", 4)],
-            4,
         ),
     ] {
         let window = window_with(&beside(others));
-        let groups = state(&window).get_limit_groups();
-        let shown: Vec<_> = groups
-            .iter()
+        let shown: Vec<_> = strip_groups(&window)
+            .into_iter()
             .map(|group| {
                 let limits = group.limits.row_count();
                 (group.provider, group.machine, limits)
@@ -76,26 +73,29 @@ fn the_strip_shows_the_groups_of_all_machines_and_counts_their_columns() {
             .map(|(provider, machine, limits)| (provider.into(), machine.into(), limits))
             .collect();
         assert_eq!(shown, expected);
-        assert_eq!(state(&window).get_limit_columns(), columns);
     }
 }
 
 #[test]
 fn a_bar_of_another_machine_is_counted_like_an_own_one() {
     let window = window_with(&beside(vec![mac(Provider::Codex, &[LimitKind::FiveHour])]));
-    let group = state(&window).get_limit_groups().row_data(1).unwrap();
-    let limit = group.limits.row_data(0).unwrap();
+    let limit = strip_groups(&window)[1].limits.row_data(0).unwrap();
     assert_eq!(limit.name, "5 h");
-    assert_eq!(limit.left_line, "75 % left · +25 % in 1h 0m");
+    assert_eq!(limit.resets, "1h 0m");
+    assert_eq!(limit.left, "75 %");
     assert_eq!(limit.time_left, 20.0);
 }
 
 #[test]
-fn the_strip_draws_the_name_of_the_machine() {
+fn the_strip_draws_the_name_and_the_icon_of_the_machine() {
     let named = beside(vec![mac(Provider::Claude, &[LimitKind::FiveHour])]);
     let renamed = IslandSnapshot {
         own_machine: Some("play-pc".to_string()),
         ..named.clone()
     };
-    assert!(drawn(&named) != drawn(&renamed));
+    let mut with_other_icon = named.clone();
+    with_other_icon.other_limits[0].icon = MachineIcon::Cloud;
+    let before = drawn(&named);
+    assert!(before != drawn(&renamed));
+    assert!(before != drawn(&with_other_icon));
 }

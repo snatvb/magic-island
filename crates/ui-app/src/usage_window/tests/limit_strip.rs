@@ -1,6 +1,6 @@
 use super::pixel_parity::{ReusedScreen, assert_same_pixels, full_render_scrolled};
 use super::*;
-use crate::UsageLimit;
+use crate::{UsageLimit, UsageLimitGroup};
 use magic_island_settings::{
     DEFAULT_LIMIT_COLORS, LimitColors, LimitPalette, RingStyle, limit_palette,
 };
@@ -23,9 +23,16 @@ pub(super) fn limit_groups() -> Vec<LimitGroup> {
     }]
 }
 
+pub(super) fn strip_groups(window: &AppWindow) -> Vec<UsageLimitGroup> {
+    let lines = state(window).get_limit_lines();
+    let groups = lines.iter().map(|line| line.groups);
+    groups
+        .flat_map(|groups| groups.iter().collect::<Vec<_>>())
+        .collect()
+}
+
 fn strip_limits(window: &AppWindow, index: usize) -> ModelRc<UsageLimit> {
-    let groups = state(window).get_limit_groups();
-    groups.row_data(index).expect("a limit group").limits
+    strip_groups(window)[index].limits.clone()
 }
 
 fn window_with_limits(groups: &[LimitGroup]) -> (AppWindow, UsageHandle) {
@@ -44,7 +51,7 @@ fn the_strip_shows_one_compact_item_per_limit_bar() {
     let five = limits.row_data(0).expect("the 5 h item");
     assert_eq!(five.name, "5 h");
     assert_eq!(five.resets, "26m");
-    assert_eq!(five.left_line, "89 % left · +11 % in 26m");
+    assert_eq!(five.left, "89 %");
     assert_eq!(five.remaining, 89.0);
     assert_eq!(five.time_left, 25.0);
     assert_eq!(five.tone, 3);
@@ -52,7 +59,7 @@ fn the_strip_shows_one_compact_item_per_limit_bar() {
     let model = limits.row_data(2).expect("the model week item");
     assert_eq!(model.name, "Week · Fable");
     assert_eq!(model.resets, "1d 23h");
-    assert_eq!(model.left_line, "42 % left · +58 % in 1d 23h");
+    assert_eq!(model.left, "42 %");
 }
 
 #[test]
@@ -62,14 +69,15 @@ fn a_new_snapshot_updates_the_limits_of_the_open_window() {
     drained[0].bars[0] = bar(LimitKind::FiveHour, 7.5, 20.0, "2026-12-04T14:05:00Z");
     push_limits(&handle, &drained, clock());
     let five = strip_limits(&window, 0).row_data(0).expect("the 5 h item");
-    assert_eq!(five.left_line, "8 % left · +92 % in 1h 5m");
+    assert_eq!(five.resets, "1h 5m");
+    assert_eq!(five.left, "8 %");
     assert_eq!(five.tone, 2, "8 % left must read as danger");
 }
 
 #[test]
 fn the_strip_names_the_limits_as_not_known_yet() {
     let (window, _) = window_with_limits(&[]);
-    assert_eq!(state(&window).get_limit_groups().row_count(), 0);
+    assert_eq!(state(&window).get_limit_lines().row_count(), 0);
     state(&window).set_loading(false);
     let buffer = magic_island_ui_kit::test_platform::render_last_window_to_buffer(
         (712 + SIDEBAR) as u32,
@@ -135,10 +143,7 @@ fn a_failed_read_shows_its_reason_under_the_agent() {
     let mut failing = LimitGroup::new(Provider::Codex, Vec::new());
     failing.problem = Some("codex gave no usage answer in time".to_string());
     let (window, _) = window_with_limits(&[failing]);
-    let group = state(&window)
-        .get_limit_groups()
-        .row_data(0)
-        .expect("a limit group");
+    let group = strip_groups(&window).remove(0);
     assert_eq!(group.limits.row_count(), 0);
     assert!(group.has_problem);
     assert_eq!(group.problem, "codex gave no usage answer in time");
@@ -153,9 +158,8 @@ fn the_strip_heads_each_agent_with_its_name() {
         vec![bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z")],
     ));
     push_limits(&handle, &both, clock());
-    let groups = state(&window).get_limit_groups();
-    let names: Vec<(SharedString, SharedString)> = groups
-        .iter()
+    let names: Vec<(SharedString, SharedString)> = strip_groups(&window)
+        .into_iter()
         .map(|group| (group.provider, group.name))
         .collect();
     assert_eq!(
@@ -222,72 +226,118 @@ fn bar_runs(buffer: &[slint::Rgb8Pixel], width: usize, y: usize) -> Vec<(usize, 
     runs
 }
 
-fn claude_and_codex_month(claude_bars: Vec<LimitBar>) -> Vec<LimitGroup> {
-    vec![
-        LimitGroup::new(Provider::Claude, claude_bars),
-        LimitGroup::new(
-            Provider::Codex,
-            vec![bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z")],
-        ),
-    ]
+fn month_of(provider: Provider) -> LimitGroup {
+    let month = bar(LimitKind::Month, 70.0, 60.0, "2026-12-20T00:00:00Z");
+    LimitGroup::new(provider, vec![month])
 }
 
-fn strip_bar_widths(groups: &[LimitGroup]) -> Vec<Vec<usize>> {
+fn strip_bar_rows(groups: &[LimitGroup]) -> Vec<Vec<(usize, usize)>> {
+    let width = 712 + SIDEBAR;
+    let rows = bar_rows(&strip_drawn(groups, width), width);
+    rows.into_iter().map(|(_, bars)| bars).collect()
+}
+
+fn strip_drawn(groups: &[LimitGroup], width: usize) -> Vec<slint::Rgb8Pixel> {
     let (window, _) = window_with_limits(groups);
     state(&window).set_loading(false);
-    let width = 712 + SIDEBAR;
-    let buffer =
-        magic_island_ui_kit::test_platform::render_last_window_to_buffer(width as u32, 700);
-    let mut rows: Vec<Vec<(usize, usize)>> = Vec::new();
+    magic_island_ui_kit::test_platform::render_last_window_to_buffer(width as u32, 700)
+}
+
+fn bar_rows(buffer: &[slint::Rgb8Pixel], width: usize) -> Vec<(usize, Vec<(usize, usize)>)> {
+    let mut rows: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
     let mut previous_had_bars = false;
     for y in 100..400 {
-        let runs = bar_runs(&buffer, width, y);
-        let has_bars = !runs.is_empty();
-        let below = bar_runs(&buffer, width, y + 2);
+        let has_bars = !bar_runs(buffer, width, y).is_empty();
+        let below = bar_runs(buffer, width, y + 2);
         if has_bars && !previous_had_bars && !below.is_empty() {
-            rows.push(below);
+            rows.push((y, below));
         }
         previous_had_bars = has_bars;
     }
-    rows.iter()
-        .map(|row| row.iter().map(|run| run.1 - run.0).collect())
-        .collect()
+    rows
 }
 
-fn assert_one_width(rows: &[Vec<usize>]) {
-    let widths = rows.concat();
-    let narrowest = widths.iter().min().expect("bars");
-    let widest = widths.iter().max().expect("bars");
-    assert!(widest - narrowest <= 1, "bars differ in width: {rows:?}");
-}
-
-#[test]
-fn every_limit_bar_takes_a_third_of_the_strip() {
-    let rows = strip_bar_widths(&claude_and_codex_month(limit_groups().remove(0).bars));
-    assert_eq!(
-        rows.iter().map(Vec::len).collect::<Vec<_>>(),
-        [3, 1],
-        "bar rows found: {rows:?}"
-    );
-    assert_one_width(&rows);
+fn assert_in_columns_of_the_first_row(rows: &[Vec<(usize, usize)>], lengths: &[usize]) {
+    let found: Vec<usize> = rows.iter().map(Vec::len).collect();
+    assert_eq!(found, lengths, "bar rows found: {rows:?}");
+    for row in rows {
+        for (bar, column) in row.iter().zip(&rows[0]) {
+            let is_in_column = bar.0.abs_diff(column.0) <= 1 && bar.1.abs_diff(column.1) <= 1;
+            assert!(is_in_column, "bars are out of the columns: {rows:?}");
+        }
+    }
 }
 
 #[test]
-fn a_row_of_four_bars_narrows_every_row_to_quarters() {
-    let mut claude = limit_groups().remove(0).bars;
-    claude.push(bar(
-        LimitKind::SevenDayModel("opus".to_string()),
-        55.0,
-        40.0,
-        "2026-12-06T12:30:00Z",
-    ));
-    let rows = strip_bar_widths(&claude_and_codex_month(claude));
-    assert_eq!(
-        rows.iter().map(Vec::len).collect::<Vec<_>>(),
-        [4, 1],
-        "bar rows found: {rows:?}"
-    );
-    assert_one_width(&rows);
+fn agents_with_few_limits_share_a_line_in_the_same_three_columns() {
+    let claude = limit_groups().remove(0);
+    let mut two_weeks = claude.clone();
+    two_weeks.provider = Provider::Grok;
+    two_weeks.bars.truncate(2);
+    for (others, lengths) in [
+        (vec![month_of(Provider::Codex)], vec![3, 1]),
+        (
+            vec![
+                month_of(Provider::Codex),
+                month_of(Provider::Antigravity),
+                month_of(Provider::Grok),
+            ],
+            vec![3, 3],
+        ),
+        (vec![two_weeks, month_of(Provider::Codex)], vec![3, 3]),
+    ] {
+        let groups = [vec![claude.clone()], others].concat();
+        assert_in_columns_of_the_first_row(&strip_bar_rows(&groups), &lengths);
+    }
+}
+
+#[test]
+fn an_agent_with_a_problem_keeps_its_line_for_itself() {
+    let mut stale = month_of(Provider::Codex);
+    stale.problem = Some("codex gave no usage answer in time".to_string());
+    let (window, _) = window_with_limits(&[stale, month_of(Provider::Grok)]);
+    let lines = state(&window).get_limit_lines();
+    let groups_in_lines: Vec<usize> = lines.iter().map(|line| line.groups.row_count()).collect();
+    assert_eq!(groups_in_lines, [1, 1]);
+}
+
+fn four_limits_with_long_names() -> LimitGroup {
+    let resets = "2026-12-06T12:30:00Z";
+    let models = || "claude and GPT".to_string();
+    let kinds = [
+        LimitKind::FiveHour,
+        LimitKind::SevenDay,
+        LimitKind::FiveHourModel(models()),
+        LimitKind::SevenDayModel(models()),
+    ];
+    let bars = kinds.map(|kind| bar(kind, 75.0, 40.0, resets));
+    LimitGroup::new(Provider::Antigravity, bars.into())
+}
+
+#[test]
+fn four_limits_of_one_agent_stand_two_by_two_beside_a_smaller_agent() {
+    let groups = [four_limits_with_long_names(), month_of(Provider::Codex)];
+    assert_in_columns_of_the_first_row(&strip_bar_rows(&groups), &[3, 2]);
+}
+
+#[test]
+fn a_long_limit_name_never_pushes_the_percent_out_of_its_column() {
+    let groups = [four_limits_with_long_names(), month_of(Provider::Codex)];
+    let width = 560 + SIDEBAR;
+    let buffer = strip_drawn(&groups, width);
+    let rows = bar_rows(&buffer, width);
+    assert_eq!(rows.len(), 2);
+    for (top, bars) in rows {
+        for (_, right) in bars {
+            let is_spilled = (top - 16..top - 4)
+                .flat_map(|y| (right + 2..right + 11).map(move |x| (y, x)))
+                .any(|(y, x)| brightness(&buffer[y * width + x]) > 30);
+            assert!(
+                !is_spilled,
+                "a text goes past {right} above the bar at {top}"
+            );
+        }
+    }
 }
 
 fn strip_rows(buffer: &[slint::Rgb8Pixel], width: usize) -> Vec<(usize, usize, usize)> {

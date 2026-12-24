@@ -18,6 +18,7 @@ mod format;
 use format::{axis_amount, percent, share_value};
 pub(crate) use format::{token_count, usd};
 
+mod limit_grid;
 mod limit_name;
 mod limits;
 pub use limits::*;
@@ -73,7 +74,7 @@ enum Redraw {
 
 impl UsageShared {
     fn show_limits(&self, window: &AppWindow) {
-        show_limits(window, &self.limits, &self.machines.chosen());
+        show_limits(window, &self.limits, &self.machines);
     }
 
     fn show(&mut self, window: &AppWindow, redraw: Redraw) {

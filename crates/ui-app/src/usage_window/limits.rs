@@ -1,13 +1,14 @@
 use chrono::{DateTime, Utc};
 use magic_island_domain::session::Provider;
-use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup};
-use magic_island_settings::is_same_machine;
+use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup, OtherLimits};
+use magic_island_settings::{Choice, MachineIcon, is_same_machine};
 use slint::SharedString;
 
+use super::limit_grid::packed;
 use super::limit_name::limit_name;
-use super::machines::ChosenMachine;
+use super::machines::{ChosenMachine, Machine, Machines};
 use super::{UsageHandle, model, state};
-use crate::{AppWindow, UsageLimit, UsageLimitGroup};
+use crate::{AppWindow, UsageLimit, UsageLimitGroup, UsageLimitLine};
 use magic_island_ui_kit::limit_text::{bar_kind, reset_label};
 use magic_island_ui_kit::ring::{limit_tone, shown_left, tone_index};
 
@@ -19,15 +20,61 @@ pub struct LimitStrip {
 }
 
 #[derive(Clone)]
+enum StripMachine {
+    Own { name: String },
+    Other(Machine),
+}
+
+impl StripMachine {
+    fn of_name(name: String, others: &[OtherLimits]) -> StripMachine {
+        match others.iter().find(|other| other.machine == name) {
+            Some(other) => StripMachine::Other(Machine {
+                name,
+                icon: other.icon,
+            }),
+            None => StripMachine::Own { name },
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            StripMachine::Own { name } => name,
+            StripMachine::Other(machine) => &machine.name,
+        }
+    }
+
+    fn icon(&self, own: MachineIcon) -> MachineIcon {
+        match self {
+            StripMachine::Own { .. } => own,
+            StripMachine::Other(machine) => machine.icon,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct StripGroup {
     provider: Provider,
-    machine: Option<String>,
+    machine: Option<StripMachine>,
     limits: Vec<UsageLimit>,
     problem: Option<String>,
 }
 
+const LIMIT_COLUMNS: usize = 3;
+const SQUARE_SIDE: usize = 2;
+const SQUARE_LIMITS: usize = SQUARE_SIDE * SQUARE_SIDE;
+
+impl StripGroup {
+    fn span(&self) -> usize {
+        match (&self.problem, self.limits.len()) {
+            (Some(_), _) => LIMIT_COLUMNS,
+            (None, SQUARE_LIMITS) => SQUARE_SIDE,
+            (None, limits) => limits.min(LIMIT_COLUMNS),
+        }
+    }
+}
+
 pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Utc>) {
-    let own = strip_groups(groups.iter().map(MachineGroup::own), now);
+    let own = strip_groups(groups.iter().map(MachineGroup::own), &[], now);
     let strip = LimitStrip {
         all: own.clone(),
         own,
@@ -38,24 +85,35 @@ pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Ut
 
 pub fn push_limits_of_all(handle: &UsageHandle, snapshot: &IslandSnapshot, now: DateTime<Utc>) {
     let groups = snapshot.tell_machines_apart(snapshot.limit_groups_of_all(now));
-    let others = snapshot.other_limits.iter().map(|other| MachineGroup {
+    let own = snapshot.limit_groups.iter().map(MachineGroup::own);
+    let told = &snapshot.other_limits;
+    let others = told.iter().map(|other| MachineGroup {
         machine: Some(other.machine.clone()),
         group: other.limits.group(now),
     });
     let strip = LimitStrip {
-        all: strip_groups(groups, now),
-        own: strip_groups(snapshot.limit_groups.iter().map(MachineGroup::own), now),
-        others: strip_groups(others, now),
+        all: agents_together(strip_groups(groups, told, now)),
+        own: strip_groups(own, told, now),
+        others: strip_groups(others, told, now),
     };
     push_strip(handle, strip);
 }
 
 fn strip_groups(
     groups: impl IntoIterator<Item = MachineGroup>,
+    others: &[OtherLimits],
     now: DateTime<Utc>,
 ) -> Vec<StripGroup> {
-    let groups = groups.into_iter().map(|group| strip_group(group, now));
-    groups.collect()
+    let groups = groups.into_iter();
+    groups
+        .map(|group| strip_group(group, others, now))
+        .collect()
+}
+
+fn agents_together(mut groups: Vec<StripGroup>) -> Vec<StripGroup> {
+    let met: Vec<Provider> = groups.iter().map(|group| group.provider).collect();
+    groups.sort_by_key(|group| met.iter().position(|provider| *provider == group.provider));
+    groups
 }
 
 fn push_strip(handle: &UsageHandle, strip: LimitStrip) {
@@ -66,12 +124,15 @@ fn push_strip(handle: &UsageHandle, strip: LimitStrip) {
     }
 }
 
-const FEWEST_LIMIT_COLUMNS: usize = 3;
-
-pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip, chosen: &ChosenMachine) {
-    let groups = strip.groups_of(chosen);
-    state(window).set_limit_columns(columns(&groups));
-    state(window).set_limit_groups(model(groups.iter().map(slint_group).collect()));
+pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip, machines: &Machines) {
+    let groups = strip.groups_of(&machines.chosen());
+    let shown_group = |group: &StripGroup| slint_group(group, machines.own_icon());
+    let lines = packed(groups, LIMIT_COLUMNS, StripGroup::span);
+    let shown_line = |line: Vec<StripGroup>| UsageLimitLine {
+        groups: model(line.iter().map(shown_group).collect()),
+    };
+    state(window).set_limit_columns(count(LIMIT_COLUMNS));
+    state(window).set_limit_lines(model(lines.into_iter().map(shown_line).collect()));
 }
 
 impl LimitStrip {
@@ -81,7 +142,7 @@ impl LimitStrip {
             ChosenMachine::Own => return self.own.clone(),
             ChosenMachine::Other(name) => name,
         };
-        let is_chosen = |machine: &String| is_same_machine(machine, name);
+        let is_chosen = |machine: &StripMachine| is_same_machine(machine.name(), name);
         let of_it = self.others.iter();
         of_it
             .filter(|group| group.machine.as_ref().is_some_and(is_chosen))
@@ -93,30 +154,34 @@ impl LimitStrip {
     }
 }
 
-fn columns(groups: &[StripGroup]) -> i32 {
-    let widest = groups
-        .iter()
-        .map(|group| group.limits.len())
-        .max()
-        .unwrap_or_default();
-    i32::try_from(widest.max(FEWEST_LIMIT_COLUMNS)).unwrap_or(i32::MAX)
+fn count(cells: usize) -> i32 {
+    i32::try_from(cells).unwrap_or(i32::MAX)
 }
 
-fn slint_group(group: &StripGroup) -> UsageLimitGroup {
+fn slint_group(group: &StripGroup, own_icon: MachineIcon) -> UsageLimitGroup {
+    let machine = group.machine.as_ref();
+    let machine_name = machine.map(StripMachine::name);
+    let machine_icon = machine.map(|machine| machine.icon(own_icon).word());
     UsageLimitGroup {
         provider: group.provider.key().into(),
         name: group.provider.name().into(),
-        machine: group.machine.clone().unwrap_or_default().into(),
+        machine: machine_name.unwrap_or_default().into(),
+        machine_icon: machine_icon.unwrap_or_default().into(),
+        span: count(group.span()),
         limits: model(group.limits.clone()),
         problem: group.problem.clone().unwrap_or_default().into(),
         has_problem: group.problem.is_some(),
     }
 }
 
-fn strip_group(MachineGroup { machine, group }: MachineGroup, now: DateTime<Utc>) -> StripGroup {
+fn strip_group(
+    MachineGroup { machine, group }: MachineGroup,
+    others: &[OtherLimits],
+    now: DateTime<Utc>,
+) -> StripGroup {
     StripGroup {
         provider: group.provider,
-        machine,
+        machine: machine.map(|name| StripMachine::of_name(name, others)),
         limits: group.bars.iter().map(|bar| limit_row(bar, now)).collect(),
         problem: group.problem,
     }
@@ -126,14 +191,10 @@ fn limit_row(bar: &LimitBar, now: DateTime<Utc>) -> UsageLimit {
     let name = limit_name(&bar.kind);
     let resets = reset_label(bar, now);
     let left = shown_left(100.0 - bar.remaining_percent);
-    let left_line = match bar.resets_at {
-        Some(_) => format!("{left} % left · +{} % in {resets}", 100.0 - left),
-        None => format!("{left} % left"),
-    };
     UsageLimit {
         name: SharedString::from(name.as_str()),
         resets: SharedString::from(resets.as_str()),
-        left_line: SharedString::from(left_line.as_str()),
+        left: slint::format!("{left} %"),
         remaining: bar.remaining_percent as f32,
         time_left: bar.time_left_percent as f32,
         kind: bar_kind(&bar.kind),
@@ -152,30 +213,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_window_that_has_not_started_shows_no_refill() {
+    fn a_window_that_has_not_started_is_idle() {
         let now = DateTime::parse_from_rfc3339("2026-12-07T18:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let rows = [
-            (
-                Some(now + TimeDelta::hours(2)),
-                60.0,
-                "2h 0m",
-                "60 % left · +40 % in 2h 0m",
-            ),
-            (None, 100.0, "idle", "100 % left"),
-        ];
-        for (resets_at, remaining_percent, resets, left_line) in rows {
+        for (resets_at, resets) in [(Some(now + TimeDelta::hours(2)), "2h 0m"), (None, "idle")] {
             let bar = LimitBar {
                 kind: LimitKind::FiveHour,
-                remaining_percent,
+                remaining_percent: 60.0,
                 time_left_percent: 100.0,
                 verdict: PaceVerdict::OnTrack,
                 resets_at,
             };
-            let row = limit_row(&bar, now);
-            assert_eq!(row.resets.as_str(), resets);
-            assert_eq!(row.left_line.as_str(), left_line);
+            assert_eq!(limit_row(&bar, now).resets, resets);
         }
     }
 }
