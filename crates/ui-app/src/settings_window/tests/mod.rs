@@ -26,6 +26,7 @@ use slint::platform::{PointerEventButton, WindowEvent};
 use slint::private_unstable_api::re_exports::{BuiltInMouseCursor, MouseCursorInner};
 use std::cell::Cell;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const SIDEBAR_WIDTH: u32 = 160;
 use std::sync::mpsc;
@@ -129,9 +130,11 @@ struct Scratch {
 
 impl Scratch {
     fn new(name: &str) -> Scratch {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "magic-island-k4-panel-{name}-{}",
-            std::process::id()
+            "magic-island-k4-panel-{name}-{}-{}",
+            std::process::id(),
+            MADE.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
