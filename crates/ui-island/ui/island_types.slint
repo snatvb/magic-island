@@ -40,13 +40,13 @@ export struct BarView {
     resets: string,
 }
 
-export struct LimitGroupView {
+export struct LimitTileView {
     provider: string,
-    name: string,
-    machine: string,
-    bars: [BarView],
+    machine-icon: string,
+    line: int,
+    column: int,
+    bar: BarView,
     problem: string,
-    has-problem: bool,
 }
 
 export struct ShareSlice {

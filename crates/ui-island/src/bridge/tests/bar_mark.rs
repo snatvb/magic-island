@@ -95,58 +95,14 @@ fn bar_marker_runs(island: &IslandWindow, scale: f32, time_left: f64) -> MarkerR
 }
 
 #[test]
-fn the_bar_marker_runs_the_full_height_of_the_bar_even_under_the_text() {
-    for (time_left, place) in [
-        (92.0, "under the '96% left' text"),
-        (50.0, "away from the text"),
-        (9.0, "under the '5h' label"),
-    ] {
+fn the_bar_marker_runs_the_full_height_of_the_bar() {
+    for time_left in [92.0, 50.0, 9.0] {
         assert_eq!(
             bar_marker_rows_showing_fill(time_left),
             0,
-            "the marker {place} must cover the fill from top to bottom"
+            "the marker at {time_left} % must cover the fill from top to bottom"
         );
     }
-}
-
-#[test]
-fn the_bar_label_has_a_dark_outline_against_the_fill() {
-    magic_island_ui_kit::test_platform::install();
-    let island = IslandWindow::new().expect("island on the software platform");
-    island.set_expansion(1.0);
-    let view = expanded(
-        Vec::new(),
-        vec![limit_bar(
-            LimitKind::FiveHour,
-            96.0,
-            50.0,
-            "2026-11-25T09:05:00Z",
-        )],
-    );
-    show_expanded(&island, &view);
-    let buffer = magic_island_ui_kit::test_platform::render_last_window_to_buffer(640, 200);
-    let fill =
-        |pixel: &slint::Rgb8Pixel| pixel.r < 90 && pixel.g > 150 && pixel.g < 230 && pixel.b < 120;
-    let white = |pixel: &slint::Rgb8Pixel| pixel.r.min(pixel.g).min(pixel.b) > 230;
-    let rows: Vec<usize> = (0..200)
-        .filter(|y| (0..640).filter(|x| fill(&buffer[y * 640 + x])).count() > 100)
-        .collect();
-    let row = &buffer[((rows[0] + rows[rows.len() - 1]) / 2) * 640..][..640];
-    let bar_left = (0..640)
-        .find(|&x| fill(&row[x]))
-        .expect("the fill in the middle row");
-    let glyph_left = (bar_left..640)
-        .find(|&x| white(&row[x]))
-        .expect("the 'C' of the label");
-    let darkest_left_of_glyph = row[glyph_left - 2..glyph_left]
-        .iter()
-        .map(|pixel| pixel.r.max(pixel.g).max(pixel.b))
-        .min()
-        .expect("two pixels left of the glyph");
-    assert!(
-        darkest_left_of_glyph < 110,
-        "the label edge meets the fill without a dark outline: the darkest pixel beside it peaks at {darkest_left_of_glyph}"
-    );
 }
 
 #[test]

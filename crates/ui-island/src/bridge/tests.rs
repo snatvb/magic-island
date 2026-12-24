@@ -6,6 +6,7 @@ mod font;
 mod footer_totals;
 mod hidden_limits;
 mod limit_bars;
+mod limit_tiles;
 mod machine_icons;
 mod machine_limits;
 mod machines;

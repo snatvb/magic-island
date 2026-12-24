@@ -1,12 +1,13 @@
 use chrono::{DateTime, Utc};
 use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup};
-use magic_island_settings::{CountedMachines, HiddenLimits};
+use magic_island_settings::{Choice, CountedMachines, HiddenLimits, MachineIcon};
+use slint::SharedString;
 
-use crate::{BarView, LimitGroupView};
-use magic_island_ui_kit::limit_text::{bar_kind, left_label, limit_label, reset_label};
+use crate::BarView;
+use magic_island_ui_kit::limit_text::{bar_kind, left_percent, limit_label, reset_label};
 
-use super::{limit_tone, model_of, tone_index};
+use super::{limit_tone, tone_index};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PanelLimits {
@@ -15,11 +16,28 @@ pub struct PanelLimits {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct PanelMachine {
+    pub name: String,
+    pub icon: MachineIcon,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct PanelGroup {
     pub provider: Provider,
-    pub machine: Option<String>,
+    pub machine: Option<PanelMachine>,
     pub bars: Vec<BarView>,
     pub problem: Option<String>,
+}
+
+impl PanelGroup {
+    pub fn machine_name(&self) -> Option<&str> {
+        self.machine.as_ref().map(|machine| machine.name.as_str())
+    }
+
+    pub fn machine_icon(&self) -> SharedString {
+        let icon = self.machine.as_ref().map(|machine| machine.icon.word());
+        icon.unwrap_or_default().into()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -64,12 +82,10 @@ pub fn shown_panel_limits(
     let visible = groups
         .into_iter()
         .filter_map(|group| options.visible(group));
-    let named = snapshot.tell_machines_apart(visible.collect());
     PanelLimits {
         reported,
-        groups: named
-            .into_iter()
-            .map(|group| panel_group(group, now))
+        groups: visible
+            .map(|group| panel_group(group, snapshot, now))
             .collect(),
     }
 }
@@ -78,10 +94,17 @@ fn is_reported(group: &LimitGroup) -> bool {
     group.plan_bars().next().is_some() || group.problem.is_some()
 }
 
-fn panel_group(MachineGroup { machine, group }: MachineGroup, now: DateTime<Utc>) -> PanelGroup {
+fn panel_group(
+    MachineGroup { machine, group }: MachineGroup,
+    snapshot: &IslandSnapshot,
+    now: DateTime<Utc>,
+) -> PanelGroup {
     PanelGroup {
         provider: group.provider,
-        machine,
+        machine: machine.map(|name| PanelMachine {
+            icon: icon_of_machine(&name, snapshot),
+            name,
+        }),
         bars: group
             .bars
             .iter()
@@ -91,10 +114,17 @@ fn panel_group(MachineGroup { machine, group }: MachineGroup, now: DateTime<Utc>
     }
 }
 
+fn icon_of_machine(name: &str, snapshot: &IslandSnapshot) -> MachineIcon {
+    let mut others = snapshot.other_limits.iter();
+    others
+        .find(|other| other.machine == name)
+        .map_or_else(MachineIcon::default, |other| other.icon)
+}
+
 fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
     BarView {
         label: label.into(),
-        left: left_label(bar).into(),
+        left: left_percent(bar).into(),
         kind: bar_kind(&bar.kind),
         tone: tone_index(limit_tone(
             100.0 - bar.remaining_percent,
@@ -103,16 +133,5 @@ fn bar_view(label: String, bar: &LimitBar, now: DateTime<Utc>) -> BarView {
         remaining: bar.remaining_percent as f32,
         time_left: bar.time_left_percent as f32,
         resets: reset_label(bar, now).as_str().into(),
-    }
-}
-
-pub(super) fn slint_group(group: &PanelGroup) -> LimitGroupView {
-    LimitGroupView {
-        provider: group.provider.key().into(),
-        name: group.provider.name().into(),
-        machine: group.machine.clone().unwrap_or_default().into(),
-        bars: model_of(&group.bars, Clone::clone),
-        problem: group.problem.clone().unwrap_or_default().into(),
-        has_problem: group.problem.is_some(),
     }
 }
