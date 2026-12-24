@@ -1,7 +1,7 @@
 # Magic Island — a Dynamic Island for your AI coding agents
 
-**See what Claude Code, OpenCode and T3 Code are doing, how fast, how much they cost and how much of your Claude
-limits is left — in a small island at the top of the screen. macOS and Windows.**
+**See what Claude Code, Codex, OpenCode, Grok Build and Antigravity are doing, how fast, how much they cost and how much
+of your limits is left — in a small island at the top of the screen, for all your computers. macOS and Windows.**
 
 [![macOS, Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-000000?style=for-the-badge&logo=apple&logoColor=white)](#install) [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xIDMuNWw5LTEuMnY5SDF6TTExIDIuMkwyMyAuNXYxMC44SDExek0xIDEyLjdoOXY5TDEgMjAuNXpNMTEgMTIuN2gxMnYxMC44bC0xMi0xLjd6Ii8+PC9zdmc+)](#install)
 
@@ -18,17 +18,19 @@ apps.
 
 | | |
 |---|---|
-| ![Island while agents run](docs/images/02-running.png) | **Live.** How many agents are working (`×3`), their speed in tokens per second, cost and the Claude 5-hour and weekly limit rings. |
+| ![Island while agents run](docs/images/02-running.png) | **Live.** How many agents are working (`×3`), their speed in tokens per second, cost and the limit rings of the agent you choose. |
 | ![Expanded panel](docs/images/03-panel.png) | **Hover for details.** Every working session with its cost; a click opens its agents and the sessions that are done. Limits of every agent, with the reset time under the cursor, shares by model and agent, totals for today, 7 days and 30 days. |
-| ![Usage window](docs/images/04-usage.png) | **Usage history.** 24 hours, 7 days or 30 days: daily cost chart, Claude vs OpenCode, tokens, cache savings, cost by type and by model. |
+| ![Panel with two machines](docs/images/05-machines.png) | **All your machines.** Agents, limits and totals of your other computers next to the local ones. See [Several machines](#several-machines). |
+| ![Usage window](docs/images/04-usage.png) | **Usage history.** 24 hours, 7 days or 30 days: daily cost chart by agent, tokens, cache savings, cost by type and by model. **Compare** shows what the same tokens would cost at other models' prices. |
 
-- **Agents:** Claude Code (with subagents), OpenCode, Codex, Antigravity, Grok Build, T3 Code.
-- **Money:** built-in model prices, or your own per model (long-context tier too). Choose the period the island sums:
-  today, last 24 hours, 7 days or 30 days.
-- **Limits:** Claude 5-hour and weekly limits as rings and bars, coloured by risk: green on pace, yellow when little
-  is left, orange when you spend faster than time passes, red under 10 %. Codex, Antigravity and Grok Build (formerly
-  Cursor, experimental, needs the `grok` CLI 2.x signed in) limits show up too. **Appearance** can show Grok Build as
-  Cursor.
+- **Agents:** Claude Code (with subagents), Codex, OpenCode, Grok Build (formerly Cursor), Antigravity, T3 Code.
+  **Appearance** can switch the sessions or the limits of any agent off, and show Grok Build as Cursor.
+- **Money:** built-in prices for Claude, OpenAI, Gemini and Grok models, or your own per model (long-context tier too).
+  A model group gives several models one name and one price. Choose the period the island sums: today, last 24 hours,
+  7 days or 30 days.
+- **Limits:** the limits of Claude, Codex, Antigravity and Grok Build (experimental, needs the `grok` CLI 2.x signed in)
+  as rings and bars, coloured by risk: green on pace, yellow when little is left, orange when you spend faster than time
+  passes, red under 10 %. When limits cannot be read, a line under the agent says why.
 - **Looks:** island size, any system font, limit colours, the colour of overrun stripes.
 - **Move it:** hold **Ctrl** (on a Mac **Ctrl** or **⌘**) and drag the island. It snaps to the corners and edges
   of any monitor. On a Mac, **Settings › Island position** can put it in the menu bar instead.
@@ -51,6 +53,8 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 
 Magic Island can show the agents of your other machines next to the local ones: their sessions, limits and usage. It is off
 by default and needs [Tailscale](https://tailscale.com) on both machines.
+
+![Machines on the Labs page, with the list of icons open](docs/images/06-labs.png)
 
 1. Open **Labs › Machines** on each of them, name the machine and add the other one by its Tailscale name
    (`tailscale status` lists them).

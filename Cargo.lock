@@ -2598,6 +2598,7 @@ dependencies = [
  "magic-island-pricing",
  "magic-island-protocol",
  "magic-island-settings",
+ "magic-island-sync",
  "magic-island-ui-app",
  "magic-island-ui-island",
  "magic-island-ui-kit",

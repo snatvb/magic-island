@@ -14,6 +14,7 @@ magic-island-motion.workspace = true
 magic-island-pricing.workspace = true
 magic-island-protocol.workspace = true
 magic-island-settings.workspace = true
+magic-island-sync.workspace = true
 magic-island-ui-app.workspace = true
 magic-island-ui-kit.workspace = true
 magic-island-ui-island.workspace = true

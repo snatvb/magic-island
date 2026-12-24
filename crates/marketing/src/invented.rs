@@ -8,7 +8,7 @@ use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::{Lane, Provider, Session};
 use magic_island_island::usage::{UsageReport, usage_report};
 use magic_island_island::{IslandSnapshot, SnapshotInput, SnapshotLimits, build_snapshot};
-use magic_island_ledger::Memory;
+use magic_island_ledger::{Ledger, Memory};
 use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 use magic_island_settings::{PERIOD, RING_CACHE_READS, Settings, SpeedWindow};
 
@@ -16,11 +16,14 @@ use magic_island_protocol::SpeedWindowSwitches;
 
 mod history;
 
-use history::{history_since, ledger, recent_sessions};
+use history::{history_since, ledger, macbook_ledger, macbook_recent_sessions, recent_sessions};
 
 const DAY: &str = "2026-12-05";
 const OPUS: &str = "claude-opus-5-5";
 const SONNET: &str = "claude-sonnet-5-5";
+const SOL: &str = "gpt-6.2-sol";
+const HYDROGEN: &str = "gemini-4-hydrogen";
+const GROK: &str = "grok-4.7";
 const LIVE_STEP_SECONDS: i64 = 1;
 const LIVE_OUTPUT_TOKENS: u64 = 95;
 const LIVE_INPUT_TOKENS: u64 = 1_000;
@@ -154,6 +157,36 @@ pub const STILL_AGENTS: [LiveAgent; 3] = [
     },
 ];
 
+const WORK_PC_AGENTS: [LiveAgent; 2] = [
+    LiveAgent {
+        project: "ml-pipeline",
+        provider: Provider::Claude,
+        model: OPUS,
+        started: "14:31:40",
+    },
+    LiveAgent {
+        project: "billing-api",
+        provider: Provider::Codex,
+        model: SOL,
+        started: "14:36:10",
+    },
+];
+
+const MACBOOK_AGENTS: [LiveAgent; 2] = [
+    LiveAgent {
+        project: "mobile-app",
+        provider: Provider::Antigravity,
+        model: HYDROGEN,
+        started: "14:34:25",
+    },
+    LiveAgent {
+        project: "docs-site",
+        provider: Provider::Grok,
+        model: GROK,
+        started: "14:38:20",
+    },
+];
+
 pub fn at(clock: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(&format!("{DAY}T{clock}Z"))
         .expect("valid clock")
@@ -259,6 +292,17 @@ fn live_records(agent: &LiveAgent, now: DateTime<Utc>) -> Vec<ClaudeRecord> {
     records
 }
 
+fn live_sessions(now: DateTime<Utc>, live: &[LiveAgent]) -> impl Iterator<Item = Session> {
+    live.iter().enumerate().map(move |(index, agent)| {
+        session_with(
+            agent.provider,
+            format!("live-{index}"),
+            agent.project,
+            live_records(agent, now),
+        )
+    })
+}
+
 pub fn sessions(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> Vec<Session> {
     let mut sessions = recent_sessions(prices);
     for (index, past) in HISTORY.iter().enumerate() {
@@ -269,32 +313,52 @@ pub fn sessions(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> 
             past_records(past, now),
         ));
     }
-    for (index, agent) in live.iter().enumerate() {
-        sessions.push(session_with(
-            agent.provider,
-            format!("live-{index}"),
-            agent.project,
-            live_records(agent, now),
-        ));
-    }
+    sessions.extend(live_sessions(now, live));
     sessions
 }
 
-pub fn limits(now: DateTime<Utc>) -> Vec<LimitWindow> {
+pub type Limits = BTreeMap<Provider, Vec<LimitWindow>>;
+
+fn five_hours(used_percent: f64, now: DateTime<Utc>) -> LimitWindow {
+    LimitWindow {
+        kind: LimitKind::FiveHour,
+        used_percent,
+        window_minutes: 300,
+        resets_at: Some(now + chrono::TimeDelta::minutes(130)),
+    }
+}
+
+fn week(used_percent: f64, now: DateTime<Utc>) -> LimitWindow {
+    LimitWindow {
+        kind: LimitKind::SevenDay,
+        used_percent,
+        window_minutes: 10_080,
+        resets_at: Some(now + chrono::TimeDelta::minutes(3 * 24 * 60 + 240)),
+    }
+}
+
+fn claude_limits(now: DateTime<Utc>) -> Vec<LimitWindow> {
     vec![
-        LimitWindow {
-            kind: LimitKind::FiveHour,
-            used_percent: FIVE_HOUR_USED_PERCENT,
-            window_minutes: 300,
-            resets_at: Some(now + chrono::TimeDelta::minutes(130)),
-        },
-        LimitWindow {
-            kind: LimitKind::SevenDay,
-            used_percent: WEEK_USED_PERCENT,
-            window_minutes: 10_080,
-            resets_at: Some(now + chrono::TimeDelta::minutes(3 * 24 * 60 + 240)),
-        },
+        five_hours(FIVE_HOUR_USED_PERCENT, now),
+        week(WEEK_USED_PERCENT, now),
     ]
+}
+
+pub fn work_pc_limits(now: DateTime<Utc>) -> Limits {
+    BTreeMap::from([
+        (Provider::Claude, claude_limits(now)),
+        (Provider::Codex, vec![week(22.0, now)]),
+    ])
+}
+
+pub fn macbook_limits(now: DateTime<Utc>) -> Limits {
+    BTreeMap::from([
+        (Provider::Grok, vec![week(41.0, now)]),
+        (
+            Provider::Antigravity,
+            vec![five_hours(12.0, now), week(48.0, now)],
+        ),
+    ])
 }
 
 pub fn settings() -> Settings {
@@ -306,18 +370,55 @@ pub fn settings() -> Settings {
 }
 
 pub fn snapshot(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> IslandSnapshot {
+    let limits = Limits::from([(Provider::Claude, claude_limits(now))]);
+    snapshot_with(
+        now,
+        &sessions(now, live, prices),
+        &limits,
+        &ledger(prices),
+        prices,
+    )
+}
+
+pub fn work_pc(now: DateTime<Utc>, prices: &PriceTable) -> IslandSnapshot {
+    let sessions = sessions(now, &WORK_PC_AGENTS, prices);
+    snapshot_with(
+        now,
+        &sessions,
+        &work_pc_limits(now),
+        &ledger(prices),
+        prices,
+    )
+}
+
+pub fn macbook(now: DateTime<Utc>, prices: &PriceTable) -> IslandSnapshot {
+    let mut sessions = macbook_recent_sessions(prices);
+    sessions.extend(live_sessions(now, &MACBOOK_AGENTS));
+    snapshot_with(
+        now,
+        &sessions,
+        &macbook_limits(now),
+        &macbook_ledger(prices),
+        prices,
+    )
+}
+
+fn snapshot_with(
+    now: DateTime<Utc>,
+    sessions: &[Session],
+    limits: &Limits,
+    ledger: &Ledger,
+    prices: &PriceTable,
+) -> IslandSnapshot {
     let settings = settings();
     let speed = SpeedWindowSwitches::from_settings(&settings);
-    let sessions = sessions(now, live, prices);
-    let ledger = ledger(prices);
-    let limits = BTreeMap::from([(Provider::Claude, limits(now))]);
     build_snapshot(
         sessions.iter(),
         SnapshotInput {
             links: &[],
             prices,
             limits: SnapshotLimits {
-                by_provider: &limits,
+                by_provider: limits,
                 rings_from: Some(Provider::Claude),
                 ..SnapshotLimits::default()
             },
@@ -325,7 +426,7 @@ pub fn snapshot(now: DateTime<Utc>, live: &[LiveAgent], prices: &PriceTable) -> 
             tz: &Utc,
             windows: speed.windows(),
             period: speed.choices().get(&PERIOD),
-            ledger: Some(&ledger),
+            ledger: Some(ledger),
             memory: Memory {
                 since: history_since(),
                 whole: false,

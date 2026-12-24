@@ -16,7 +16,7 @@ use super::stage::Stage;
 use super::usage_page::UsagePage;
 use super::window_frame::cast_shadow;
 
-const SCALE: f32 = 10.0 / 3.0;
+pub const SCALE: f32 = 10.0 / 3.0;
 const USAGE_SCALE: f32 = 2.5;
 const USAGE_TOP_LOGICAL: f32 = 104.0;
 const SETTLE_AFTER: Duration = Duration::from_secs(5);
@@ -75,7 +75,7 @@ fn render_usage(
     Ok(())
 }
 
-fn settle(
+pub fn settle(
     stage: &Stage,
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
@@ -92,7 +92,7 @@ fn composed(island: &Canvas) -> Canvas {
     background
 }
 
-fn write_scene(dir: &Path, name: &str, island: &Canvas) -> Result<(), Box<dyn Error>> {
+pub fn write_scene(dir: &Path, name: &str, island: &Canvas) -> Result<(), Box<dyn Error>> {
     write_rgb(&dir.join(format!("{name}.png")), &composed(island))?;
     write_rgba(
         &dir.join("alpha").join(format!("{name}.png")),

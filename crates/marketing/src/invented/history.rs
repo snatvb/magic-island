@@ -5,7 +5,7 @@ use magic_island_domain::session::{Provider, Session};
 use magic_island_ledger::{Ledger, LedgerDay, LedgerRow};
 use magic_island_pricing::{PriceTable, Speed, TokenUsage};
 
-use super::{BURST_REPLY_SECONDS, OPUS, SONNET, assistant, session_with};
+use super::{BURST_REPLY_SECONDS, GROK, HYDROGEN, OPUS, SONNET, assistant, session_with};
 
 const MILLION: u64 = 1_000_000;
 const CATEGORY_SHARES: [f64; 4] = [0.35, 0.30, 0.25, 0.10];
@@ -18,10 +18,16 @@ const HISTORY_DAILY_USD: [f64; 29] = [
     74.60, 61.25, 29.90, 23.35, 70.80, 85.10, 57.40, 79.65, 46.20, 27.75, 20.90, 63.45, 90.00,
     68.25, 75.10, 83.55,
 ];
-const HISTORY_SPLIT: [(Provider, &str, f64); 3] = [
+type Split = [(Provider, &'static str, f64)];
+
+const HISTORY_SPLIT: &Split = &[
     (Provider::Claude, OPUS, 0.55),
     (Provider::Claude, SONNET, 0.30),
     (Provider::OpenCode, SONNET, 0.15),
+];
+const MACBOOK_SPLIT: &Split = &[
+    (Provider::Grok, GROK, 0.14),
+    (Provider::Antigravity, HYDROGEN, 0.08),
 ];
 
 fn history_first_day() -> NaiveDate {
@@ -87,10 +93,10 @@ fn history_row(prices: &PriceTable, provider: Provider, model: &str, spend: f64)
     }
 }
 
-fn history_day(prices: &PriceTable, date: NaiveDate, usd: f64) -> LedgerDay {
+fn history_day(prices: &PriceTable, split: &Split, date: NaiveDate, usd: f64) -> LedgerDay {
     let (start, end) = day_bounds(date, &Utc);
     LedgerDay {
-        rows: HISTORY_SPLIT
+        rows: split
             .iter()
             .map(|(provider, model, share)| history_row(prices, *provider, model, usd * share))
             .collect(),
@@ -99,15 +105,31 @@ fn history_day(prices: &PriceTable, date: NaiveDate, usd: f64) -> LedgerDay {
 }
 
 pub fn ledger(prices: &PriceTable) -> Ledger {
+    ledger_of(HISTORY_SPLIT, prices)
+}
+
+pub fn macbook_ledger(prices: &PriceTable) -> Ledger {
+    ledger_of(MACBOOK_SPLIT, prices)
+}
+
+fn ledger_of(split: &Split, prices: &PriceTable) -> Ledger {
     let mut ledger = Ledger::new(prices.tiers(), Vec::new());
     for (offset, usd) in HISTORY_DAILY_USD.iter().enumerate() {
         let date = history_first_day() + chrono::Days::new(offset as u64);
-        ledger.insert(date, history_day(prices, date, *usd));
+        ledger.insert(date, history_day(prices, split, date, *usd));
     }
     ledger
 }
 
 pub fn recent_sessions(prices: &PriceTable) -> Vec<Session> {
+    recent_sessions_of(HISTORY_SPLIT, prices)
+}
+
+pub fn macbook_recent_sessions(prices: &PriceTable) -> Vec<Session> {
+    recent_sessions_of(MACBOOK_SPLIT, prices)
+}
+
+fn recent_sessions_of(split: &Split, prices: &PriceTable) -> Vec<Session> {
     let mut sessions = Vec::new();
     for (offset, usd) in HISTORY_DAILY_USD
         .iter()
@@ -116,7 +138,7 @@ pub fn recent_sessions(prices: &PriceTable) -> Vec<Session> {
     {
         let date = history_first_day() + chrono::Days::new(offset as u64);
         let noon = day_bounds(date, &Utc).0 + chrono::TimeDelta::hours(12);
-        for (index, (provider, model, share)) in HISTORY_SPLIT.iter().enumerate() {
+        for (index, (provider, model, share)) in split.iter().enumerate() {
             let usage = priced_usage(prices, model, usd * share);
             let id = format!("recent-{offset}-{index}");
             let records = [

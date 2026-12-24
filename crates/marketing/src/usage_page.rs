@@ -54,16 +54,20 @@ impl UsagePage {
     }
 
     pub fn render(&self) -> Canvas {
-        let width = (WINDOW_LOGICAL_WIDTH * self.scale).round() as u32;
-        let height = (WINDOW_LOGICAL_HEIGHT * self.scale).round() as u32;
-        let mut pixels = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
-        offscreen::redraw_into(&self.surface, &mut pixels, width, height);
-        let mut canvas = Canvas {
-            width,
-            height,
-            pixels,
-        };
-        round_corners(&mut canvas, self.scale);
-        canvas
+        window_picture(&self.surface, WINDOW_LOGICAL_HEIGHT, self.scale)
     }
+}
+
+pub fn window_picture(surface: &MinimalSoftwareWindow, logical_height: f32, scale: f32) -> Canvas {
+    let width = (WINDOW_LOGICAL_WIDTH * scale).round() as u32;
+    let height = (logical_height * scale).round() as u32;
+    let mut pixels = vec![PremultipliedRgbaColor::default(); (width * height) as usize];
+    offscreen::redraw_into(surface, &mut pixels, width, height);
+    let mut canvas = Canvas {
+        width,
+        height,
+        pixels,
+    };
+    round_corners(&mut canvas, scale);
+    canvas
 }
