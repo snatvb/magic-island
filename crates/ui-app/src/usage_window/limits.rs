@@ -4,11 +4,11 @@ use magic_island_island::{IslandSnapshot, LimitBar, LimitGroup, MachineGroup, Ot
 use magic_island_settings::{Choice, MachineIcon, is_same_machine};
 use slint::SharedString;
 
-use super::limit_grid::packed;
+use super::limit_grid::{Line, Size, packed};
 use super::limit_name::limit_name;
 use super::machines::{ChosenMachine, Machine, Machines};
 use super::{UsageHandle, model, state};
-use crate::{AppWindow, UsageLimit, UsageLimitGroup, UsageLimitLine};
+use crate::{AppWindow, UsageLimit, UsageLimitGroup, UsageLimitLine, UsageLimitStack};
 use magic_island_ui_kit::limit_text::{bar_kind, reset_label};
 use magic_island_ui_kit::ring::{limit_tone, shown_left, tone_index};
 
@@ -71,6 +71,14 @@ impl StripGroup {
             (None, limits) => limits.min(LIMIT_COLUMNS),
         }
     }
+
+    fn size(&self) -> Size {
+        let columns = self.span();
+        Size {
+            columns,
+            rows: self.limits.len().div_ceil(columns.max(1)).max(1),
+        }
+    }
 }
 
 pub fn push_limits(handle: &UsageHandle, groups: &[LimitGroup], now: DateTime<Utc>) {
@@ -126,13 +134,23 @@ fn push_strip(handle: &UsageHandle, strip: LimitStrip) {
 
 pub(super) fn show_limits(window: &AppWindow, strip: &LimitStrip, machines: &Machines) {
     let groups = strip.groups_of(&machines.chosen());
-    let shown_group = |group: &StripGroup| slint_group(group, machines.own_icon());
-    let lines = packed(groups, LIMIT_COLUMNS, StripGroup::span);
-    let shown_line = |line: Vec<StripGroup>| UsageLimitLine {
-        groups: model(line.iter().map(shown_group).collect()),
-    };
+    let lines = packed(&groups, LIMIT_COLUMNS, StripGroup::size);
+    let shown_line = |line: &Line<StripGroup>| slint_line(line, machines.own_icon());
     state(window).set_limit_columns(count(LIMIT_COLUMNS));
-    state(window).set_limit_lines(model(lines.into_iter().map(shown_line).collect()));
+    state(window).set_limit_lines(model(lines.iter().map(shown_line).collect()));
+}
+
+fn slint_line(line: &Line<StripGroup>, own_icon: MachineIcon) -> UsageLimitLine {
+    let shown_stack = |stack: &Vec<&StripGroup>| {
+        let groups = stack.iter().map(|group| slint_group(group, own_icon));
+        UsageLimitStack {
+            groups: model(groups.collect()),
+        }
+    };
+    UsageLimitLine {
+        stacks: model(line.iter().map(shown_stack).collect()),
+        has_agents_below: line.iter().any(|stack| stack.len() > 1),
+    }
 }
 
 impl LimitStrip {

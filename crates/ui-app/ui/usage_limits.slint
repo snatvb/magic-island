@@ -100,19 +100,27 @@ component ProblemNote inherits Rectangle {
     }
 }
 
+global LimitGrid {
+    out property <length> column-gap: 12px;
+    out property <length> agent-gap: 14px;
+    out property <length> label-height: 14px;
+    out property <length> label-gap: 6px;
+    out property <length> cell-height: 24px;
+    out property <length> cell-pitch: root.cell-height + 10px;
+    out property <length> agent-pitch: root.label-height + root.label-gap + root.cell-height + root.agent-gap;
+}
+
 component LimitCells inherits Rectangle {
     in property <[UsageLimit]> limits;
     in property <int> columns;
     in property <length> column-width;
-    in property <length> column-gap;
-    property <length> cell-height: 24px;
-    property <length> row-pitch: root.cell-height + 10px;
-    height: Math.floor((root.limits.length - 1) / root.columns) * root.row-pitch + root.cell-height;
+    in property <length> row-pitch;
+    height: Math.floor((root.limits.length - 1) / root.columns) * root.row-pitch + LimitGrid.cell-height;
     for item[index] in root.limits : LimitStripItem {
-        x: Math.mod(index, root.columns) * (root.column-width + root.column-gap);
+        x: Math.mod(index, root.columns) * (root.column-width + LimitGrid.column-gap);
         y: Math.floor(index / root.columns) * root.row-pitch;
         width: root.column-width;
-        height: root.cell-height;
+        height: LimitGrid.cell-height;
         limit: item;
     }
 }
@@ -120,11 +128,12 @@ component LimitCells inherits Rectangle {
 component AgentLimits inherits VerticalLayout {
     in property <UsageLimitGroup> group;
     in property <length> column-width;
-    in property <length> column-gap;
-    width: root.group.span * (root.column-width + root.column-gap) - root.column-gap;
+    in property <length> row-pitch;
+    width: root.group.span * (root.column-width + LimitGrid.column-gap) - LimitGrid.column-gap;
     alignment: start;
-    spacing: 6px;
+    spacing: LimitGrid.label-gap;
     AgentLabel {
+        height: LimitGrid.label-height;
         provider: root.group.provider;
         name: root.group.name;
         machine: root.group.machine;
@@ -134,22 +143,25 @@ component AgentLimits inherits VerticalLayout {
         limits: root.group.limits;
         columns: root.group.span;
         column-width: root.column-width;
-        column-gap: root.column-gap;
+        row-pitch: root.row-pitch;
     }
     if root.group.has-problem : ProblemNote { text: root.group.problem; }
 }
 
 export component LimitStrip inherits VerticalLayout {
-    property <length> column-gap: 12px;
-    property <length> column-width: (root.width + root.column-gap) / UsageState.limit-columns - root.column-gap;
-    spacing: 14px;
+    property <length> column-width: (root.width + LimitGrid.column-gap) / UsageState.limit-columns - LimitGrid.column-gap;
+    spacing: LimitGrid.agent-gap;
     for line in UsageState.limit-lines : HorizontalLayout {
         alignment: start;
-        spacing: root.column-gap;
-        for group in line.groups : AgentLimits {
-            group: group;
-            column-width: root.column-width;
-            column-gap: root.column-gap;
+        spacing: LimitGrid.column-gap;
+        for stack in line.stacks : VerticalLayout {
+            alignment: start;
+            spacing: LimitGrid.agent-gap;
+            for group in stack.groups : AgentLimits {
+                group: group;
+                column-width: root.column-width;
+                row-pitch: line.has-agents-below ? LimitGrid.agent-pitch : LimitGrid.cell-pitch;
+            }
         }
     }
     if UsageState.limit-lines.length == 0 : Text {

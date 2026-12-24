@@ -68,8 +68,13 @@ export struct UsageLimitGroup {
     has-problem: bool,
 }
 
-export struct UsageLimitLine {
+export struct UsageLimitStack {
     groups: [UsageLimitGroup],
+}
+
+export struct UsageLimitLine {
+    stacks: [UsageLimitStack],
+    has-agents-below: bool,
 }
 
 export global UsageState {
