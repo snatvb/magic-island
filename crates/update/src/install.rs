@@ -6,6 +6,7 @@ use super::{Asset, Release, Version};
 pub enum PackageKind {
     MacBundle,
     WindowsExe,
+    LinuxServer,
 }
 
 impl PackageKind {
@@ -13,6 +14,7 @@ impl PackageKind {
         match self {
             PackageKind::MacBundle => format!("Magic-Island-{version}-mac.zip"),
             PackageKind::WindowsExe => format!("magic-island-{version}-win.exe"),
+            PackageKind::LinuxServer => format!("magic-island-server-{version}-linux-x64"),
         }
     }
 }

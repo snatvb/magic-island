@@ -18,6 +18,8 @@ fn every_command_is_understood() {
         ("--help", Request::Help),
         ("-h", Request::Help),
         ("check", Request::Check),
+        ("update", Request::Update { prerelease: false }),
+        ("update --prerelease", Request::Update { prerelease: true }),
         ("uninstall", Request::Uninstall),
         ("install", install(None, &[])),
         (
@@ -40,6 +42,8 @@ fn a_wrong_command_line_says_what_is_wrong() {
             "install --accept --name mini",
             "--accept needs a name after it",
         ),
+        ("update --force", "update does not know: --force"),
+        ("update 0.13.0", "update does not know: 0.13.0"),
         ("check now", "check takes nothing after it, but got: now"),
         (
             "uninstall --all",

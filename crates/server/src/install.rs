@@ -6,8 +6,8 @@ use magic_island_store::{save_sync, write_atomically};
 
 use crate::check::{Report, read_settings, report};
 use crate::system::{
-    Places, SERVICE, System, make_executable, neighbour, require_systemd, state_after_start,
-    systemctl,
+    Places, SERVICE, System, make_executable, neighbour, previous, refuse_sudo, require_systemd,
+    state_after_start, systemctl,
 };
 use crate::unit::unit_text;
 
@@ -102,6 +102,7 @@ pub fn uninstall(system: &dyn System) -> Result<Report, String> {
         &places.start_link,
         &places.program,
         &neighbour(&places.program),
+        &previous(&places.program),
     ] {
         remove(file).map_err(|error| format!("cannot remove {}: {error}", file.display()))?;
     }
@@ -123,15 +124,6 @@ pub fn uninstall(system: &dyn System) -> Result<Report, String> {
         lines,
         has_problems: false,
     })
-}
-
-fn refuse_sudo(system: &dyn System, command: &str) -> Result<(), String> {
-    match system.variable("SUDO_USER") {
-        Some(user) if !user.is_empty() => Err(format!(
-            "run it without sudo: magic-island-server {command}"
-        )),
-        _ => Ok(()),
-    }
 }
 
 fn with_request(

@@ -12,11 +12,13 @@ mod system;
 #[cfg(test)]
 mod tests;
 mod unit;
+mod update;
 
 use check::{Report, check};
 use command::{HELP, Request, request};
 use install::{install, uninstall};
 use system::ThisMachine;
+use update::update;
 
 const VERSION_LINE: &str = concat!("magic-island-server ", env!("CARGO_PKG_VERSION"));
 const WRONG_ARGUMENTS: i32 = 2;
@@ -28,6 +30,7 @@ fn main() {
         Ok(Request::Help) => println!("{HELP}"),
         Ok(Request::Install(request)) => finish(install(&ThisMachine, &request)),
         Ok(Request::Check) => finish(check(&ThisMachine)),
+        Ok(Request::Update { prerelease }) => finish(update(&ThisMachine, prerelease)),
         Ok(Request::Uninstall) => finish(uninstall(&ThisMachine)),
         Ok(Request::Run(options)) => {
             start_log(&options);
