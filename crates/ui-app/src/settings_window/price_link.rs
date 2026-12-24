@@ -1,3 +1,4 @@
+use super::price_groups::build_group_row;
 use super::*;
 
 pub(super) fn break_link_into_copy(row: &mut PriceRow) {
@@ -238,25 +239,30 @@ impl SettingsPanel {
     pub(super) fn relabel(&self) {
         let sources = self.row_sources();
         let context = self.row_context(&sources);
-        let built_from = self.built_from.borrow().clone();
+        let settings = PriceSettings {
+            prices: self.built_from.borrow().clone(),
+            groups: self.settings.borrow().model_groups.clone(),
+        };
         let mut rows = self.rows.borrow_mut();
-        for row in rows.iter_mut() {
-            let entry = built_from.get(&row.model);
-            let source = row.source.clone();
-            let was_linked = matches!(source, Source::Linked { .. });
-            let fields = row.fields.clone();
-            let tier_fields = row.tier_fields.clone();
-            let long_context = row.long_context;
-            let tier_threshold = row.tier_threshold.clone();
-            let added = row.added;
-            *row = build_row(&row.model, entry, &context);
-            row.source = source;
-            row.added = added;
-            if !was_linked {
-                row.fields = fields;
-                row.tier_fields = tier_fields;
-                row.long_context = long_context;
-                row.tier_threshold = tier_threshold;
+        for (row, error) in rows.iter_mut().zip(self.errors.borrow().iter()) {
+            let entry = settings.prices.get(&row.model);
+            let is_group = matches!(row.source, Source::Grouped);
+            let fresh = if is_group {
+                build_group_row(&row.model, &settings, &context)
+            } else {
+                build_row(&row.model, entry, &context)
+            };
+            let is_linked_group = is_group && matches!(entry, Some(PriceOverride::Linked { .. }));
+            let shows_linked_price = matches!(row.source, Source::Linked { .. })
+                || (is_linked_group && error.is_empty());
+            let typed = std::mem::replace(row, fresh);
+            row.source = typed.source;
+            row.added = typed.added;
+            if !shows_linked_price {
+                row.fields = typed.fields;
+                row.tier_fields = typed.tier_fields;
+                row.long_context = typed.long_context;
+                row.tier_threshold = typed.tier_threshold;
             }
         }
         refresh_based_options(&mut rows, &sources.resolving);
