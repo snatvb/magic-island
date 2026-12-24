@@ -2577,6 +2577,7 @@ dependencies = [
  "block2 0.6.2",
  "libc",
  "magic-island-shared",
+ "magic-island-unix",
  "magic-island-update",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -2750,6 +2751,13 @@ dependencies = [
  "magic-island-update",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "magic-island-unix"
+version = "0.13.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
