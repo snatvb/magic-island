@@ -77,9 +77,15 @@ fn new_machines_are_added_to_accept_and_nothing_is_removed() {
 
 #[test]
 fn the_first_install_needs_a_machine_that_may_connect() {
-    for before in [stored("", &[], &[]), stored("", &["mac"], &[])] {
-        assert_eq!(merged(&before, &asked(None, &[])), Err(NO_MACHINES.into()));
-    }
+    let before = stored("", &[], &[]);
+    assert_eq!(merged(&before, &asked(None, &[])), Err(NO_MACHINES.into()));
+}
+
+#[test]
+fn a_server_that_only_connects_can_be_installed_again() {
+    let after = merged(&stored("", &["mac"], &[]), &asked(None, &[])).unwrap();
+    assert_eq!(after.connect, ["mac"]);
+    assert!(after.accept.is_empty());
 }
 
 #[test]

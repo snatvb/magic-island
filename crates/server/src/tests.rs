@@ -14,6 +14,23 @@ fn version_names_the_program_and_its_version() {
 }
 
 #[test]
+fn a_command_ends_with_code_1_only_when_something_is_wrong() {
+    let report = |has_problems| {
+        Ok(Report {
+            lines: vec!["a line".to_string()],
+            has_problems,
+        })
+    };
+    for (outcome, code) in [
+        (report(false), 0),
+        (report(true), 1),
+        (Err("a problem".to_string()), 1),
+    ] {
+        assert_eq!(exit_code(&outcome), code, "{outcome:?}");
+    }
+}
+
+#[test]
 fn flags_of_the_app_reach_the_run() {
     let options = Options {
         no_limits: true,

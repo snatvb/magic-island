@@ -5,6 +5,8 @@ use magic_island_platform::HOME_VAR;
 use super::*;
 use crate::system::fake::Fake;
 
+mod findings;
+
 const SERVED: &str = "[sync]\nname = \"mini\"\naccept = [\"macbook-pro\"]\n";
 
 fn installed(settings: &str) -> Fake {
@@ -57,7 +59,14 @@ fn a_working_server_is_described_line_by_line() {
     assert!(!report.has_problems);
     assert_eq!(
         *system.calls.borrow(),
-        ["systemctl --user is-active magic-island-server.service"],
+        [
+            "systemctl --user is-active magic-island-server.service",
+            "systemctl --user show --property=MainPID --value magic-island-server.service",
+            "readlink /proc/42/exe",
+            "systemctl --user show --property=MainPID --value magic-island-server.service",
+            "cat /proc/42/environ",
+            "journalctl --user-unit magic-island-server --grep sync: (listening|cannot listen) on port --lines 1 --output cat",
+        ],
         "no agent program is started"
     );
 }
@@ -82,7 +91,7 @@ fn settings_without_a_name_or_a_reachable_machine_are_problems() {
             "name: not set; run magic-island-server install --name NAME",
         ),
         (
-            "[sync]\nname = \"mini\"\nconnect = [\"macbook-pro\"]\n",
+            "[sync]\nname = \"mini\"\n",
             "no machine may connect; run magic-island-server install --accept MACHINE",
         ),
         (
@@ -184,7 +193,7 @@ fn a_machine_without_agents_says_so_and_is_fine() {
 #[test]
 fn an_agent_whose_program_is_unknown_has_no_limits() {
     let system = installed(SERVED);
-    fs::create_dir_all(system.root.join(".gemini")).unwrap();
+    fs::create_dir_all(system.root.join(".gemini/antigravity/conversations")).unwrap();
     let line = "Antigravity: logs found, limits: antigravity not found";
     assert!(checked(&system).lines.contains(&line.into()));
 }

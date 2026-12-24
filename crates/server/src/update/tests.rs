@@ -9,6 +9,7 @@ use super::*;
 use crate::system::fake::Fake;
 use crate::system::{LimitProgram, Reply};
 
+mod interrupted;
 mod refusals;
 mod service;
 
@@ -82,6 +83,10 @@ impl Machine {
         assert!(!files.previous.is_file(), "{case}: {:?}", files.previous);
     }
 
+    fn assert_the_lock_is_held(&self) {
+        assert!(claim_update(&self.files().program).is_err());
+    }
+
     fn assert_a_whole_program_is_in_place(&self) {
         assert!([OLD_PROGRAM, NEW_PROGRAM].contains(&self.program().as_str()));
     }
@@ -92,11 +97,13 @@ impl System for Machine {
         self.assert_a_whole_program_is_in_place();
         let reply = self.fake.run(program, arguments)?;
         if program == "timeout" {
+            self.assert_the_lock_is_held();
             assert_eq!(self.program(), OLD_PROGRAM);
             assert_eq!(fs::read_to_string(arguments[2])?, NEW_PROGRAM);
             return Ok(self.version_reply.clone());
         }
         if arguments.contains(&"restart") {
+            self.assert_the_lock_is_held();
             let previous = self.files().previous;
             if self.program() == NEW_PROGRAM {
                 assert_eq!(fs::read_to_string(previous)?, OLD_PROGRAM);
@@ -111,6 +118,10 @@ impl System for Machine {
     fn pause(&self, duration: Duration) {
         self.assert_a_whole_program_is_in_place();
         self.fake.pause(duration);
+    }
+
+    fn say(&self, line: &str) {
+        self.fake.say(line);
     }
 
     fn variable(&self, name: &str) -> Option<OsString> {
@@ -183,7 +194,9 @@ impl GitHub {
             for header in headers {
                 assert!(REQUEST_HEADERS.contains(header), "{header:?}");
             }
-            machine.assert_only_the_old_program(url);
+            assert!(!machine.files().previous.is_file(), "{url}");
+            let staged = fs::read_to_string(machine.files().staged);
+            assert_ne!(staged.ok().as_deref(), Some(NEW_PROGRAM), "{url}");
             self.asked.borrow_mut().push(url.to_string());
             let (status, body) = match url {
                 LATEST_RELEASE_URL => self.release.clone()?,
@@ -233,7 +246,8 @@ fn a_version_that_is_not_newer_is_the_latest_and_changes_nothing() {
             assert_eq!(report.lines, lines, "{case}");
             assert!(!report.has_problems, "{case}");
             machine.assert_only_the_old_program(case);
-            assert!(machine.fake.calls.borrow().is_empty(), "{case}");
+            assert!(machine.calls("restart").is_empty(), "{case}");
+            assert!(machine.fake.said.borrow().is_empty(), "{case}");
         }
     }
 }

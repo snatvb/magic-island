@@ -1,12 +1,16 @@
 use super::*;
 
-const RESTART: &str = "systemctl --user restart magic-island-server.service";
+pub const RESTART: &str = "systemctl --user restart magic-island-server.service";
 
 fn updated() -> String {
     format!("updated from {PACKAGE_VERSION} to {}", next())
 }
 
-fn after_the_restart(states: &[(&'static str, usize)]) -> Machine {
+fn trying(version: Version) -> String {
+    format!("trying {version}, this takes up to 15 seconds")
+}
+
+pub fn after_the_restart(states: &[(&'static str, usize)]) -> Machine {
     let mut words = vec!["active"];
     for (word, times) in states {
         words.extend(std::iter::repeat_n(*word, *times));
@@ -30,30 +34,46 @@ fn a_running_service_is_restarted_with_the_new_program() {
         assert_eq!(machine.program(), NEW_PROGRAM, "{case}");
         machine.assert_no_leftovers(case);
         assert_eq!(machine.calls("restart"), [RESTART], "{case}");
+        assert_eq!(*machine.fake.said.borrow(), [trying(next())], "{case}");
         let waited = Duration::from_millis(waited);
         assert_eq!(machine.fake.waited.get(), waited, "{case}");
     }
 }
 
 #[test]
-fn a_service_that_did_not_run_is_not_started_but_the_way_to_start_it_is_shown() {
+fn without_a_running_service_the_previous_program_stays_and_the_next_step_is_shown() {
     let start = "service: not running; start it: systemctl --user start magic-island-server";
-    for (word, line, has_problems) in [
-        ("inactive", start, false),
-        ("failed", start, false),
+    let without_a_unit = Machine::installed(&["active"]);
+    fs::remove_file(without_a_unit.fake.places().unit).unwrap();
+    let install = format!(
+        "this file does not run as a service; to install it: {} install",
+        without_a_unit.files().program.display()
+    );
+    for (case, machine, line, has_problems) in [
+        ("stopped", Machine::installed(&["inactive"]), start, false),
+        ("failed", Machine::installed(&["failed"]), start, false),
         (
-            "surprise",
+            "no answer",
+            Machine::installed(&["surprise"]),
             "service: systemd does not answer: ; restart it yourself: systemctl --user restart magic-island-server",
             true,
         ),
+        ("no unit", without_a_unit, &install, false),
     ] {
-        let machine = Machine::installed(&[word]);
         let report = GitHub::offering(next()).update(&machine, false).unwrap();
-        assert_eq!(report.lines, [&updated(), line], "{word}");
-        assert_eq!(report.has_problems, has_problems, "{word}");
-        assert_eq!(machine.program(), NEW_PROGRAM, "{word}");
-        machine.assert_no_leftovers(word);
-        assert!(machine.calls("restart").is_empty(), "{word}");
+        let files = machine.files();
+        let stays = format!(
+            "{PACKAGE_VERSION} stays in {} until {} has worked as a service",
+            files.previous.display(),
+            next()
+        );
+        assert_eq!(report.lines, [&updated(), line, &stays], "{case}");
+        assert_eq!(report.has_problems, has_problems, "{case}");
+        assert_eq!(machine.program(), NEW_PROGRAM, "{case}");
+        let previous = fs::read_to_string(files.previous).unwrap();
+        assert_eq!(previous, OLD_PROGRAM, "{case}");
+        assert!(!files.staged.exists(), "{case}");
+        assert!(machine.calls("restart").is_empty(), "{case}");
     }
 }
 

@@ -1,17 +1,33 @@
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use magic_island_domain::agent::find_program;
 use magic_island_domain::session::Provider;
+use magic_island_platform::HOME_VAR;
 use magic_island_settings::{Settings, SyncSettings};
 use magic_island_store::{codex_home, gemini_home, grok_home, logs_root, opencode_db};
 
 use crate::VERSION_LINE;
-use crate::system::{LimitProgram, PROGRAM, Places, ServiceState, System, service_state};
+use crate::system::{
+    LimitProgram, PROGRAM, Places, ServiceState, System, has_unproven_update, path_of_service,
+    runs_replaced_program, service_state,
+};
 
 #[cfg(test)]
 mod tests;
 
 const JOURNAL: [&str; 6] = ["--user-unit", PROGRAM, "--lines", "20", "--output", "cat"];
+const LISTENING: [&str; 8] = [
+    "--user-unit",
+    PROGRAM,
+    "--grep",
+    "sync: (listening|cannot listen) on port",
+    "--lines",
+    "1",
+    "--output",
+    "cat",
+];
+const NOT_LISTENING: &str = "cannot listen on port ";
 const REFUSAL: &str = "cannot start: ";
 
 #[derive(Debug, Default)]
@@ -39,7 +55,9 @@ pub fn check(system: &dyn System) -> Result<Report, String> {
 
 pub fn report(system: &dyn System, places: &Places, service: ServiceState) -> Report {
     let mut report = Report::default();
-    report.good(VERSION_LINE.to_string());
+    let is_running = service == ServiceState::Running;
+    let is_older = is_running && runs_replaced_program(system);
+    report.good(version_line(system, is_older));
     let settings = read_settings(&places.settings);
     match &settings {
         Ok(settings) => add_name(&mut report, &settings.sync),
@@ -50,11 +68,45 @@ pub fn report(system: &dyn System, places: &Places, service: ServiceState) -> Re
         None => report.problem("Tailscale is not running; start it: sudo tailscale up".to_string()),
     }
     if let Ok(settings) = &settings {
-        add_machines(&mut report, system, &settings.sync.accept);
+        add_machines(&mut report, system, &settings.sync.machines());
     }
-    add_agents(&mut report, system, &settings.unwrap_or_default());
-    add_service(&mut report, system, service);
+    let settings = settings.unwrap_or_default();
+    let service_path = is_running.then(|| path_of_service(system)).flatten();
+    add_agents(&mut report, system, service_path.as_deref(), &settings);
+    let how_to_finish = match service {
+        ServiceState::Failed => Some("finish it: magic-island-server update"),
+        ServiceState::Stopped => {
+            Some("start the service, then finish it: magic-island-server update")
+        }
+        _ => None,
+    };
+    if is_older {
+        report.problem(format!(
+            "service: running an older version; restart it: systemctl --user restart {PROGRAM}"
+        ));
+    } else {
+        add_service(&mut report, system, service);
+    }
+    let must_listen = is_running && !settings.sync.accept.is_empty();
+    if let Some(problem) = must_listen.then(|| port_problem(system)).flatten() {
+        report.problem(problem);
+    }
+    if let Some(how) = how_to_finish
+        && has_unproven_update(&places.program)
+    {
+        report.problem(format!("the last update is not finished; {how}"));
+    }
     report
+}
+
+fn version_line(system: &dyn System, is_older: bool) -> String {
+    match system.running_file() {
+        Ok(file) if is_older => format!(
+            "{VERSION_LINE} is the version of {}, not of the running service",
+            file.display()
+        ),
+        _ => VERSION_LINE.to_string(),
+    }
 }
 
 pub fn read_settings(path: &Path) -> Result<Settings, String> {
@@ -78,15 +130,15 @@ fn add_name(report: &mut Report, sync: &SyncSettings) {
     }
 }
 
-fn add_machines(report: &mut Report, system: &dyn System, accept: &[String]) {
-    if accept.is_empty() {
+fn add_machines(report: &mut Report, system: &dyn System, machines: &[String]) {
+    if machines.is_empty() {
         report.problem(
             "no machine may connect; run magic-island-server install --accept MACHINE".to_string(),
         );
         return;
     }
     let mut any_found = false;
-    for machine in accept {
+    for machine in machines {
         match system.address_of(machine) {
             Some(address) => {
                 any_found = true;
@@ -100,7 +152,12 @@ fn add_machines(report: &mut Report, system: &dyn System, accept: &[String]) {
     report.has_problems |= !any_found;
 }
 
-fn add_agents(report: &mut Report, system: &dyn System, settings: &Settings) {
+fn add_agents(
+    report: &mut Report,
+    system: &dyn System,
+    service_path: Option<&str>,
+    settings: &Settings,
+) {
     let programs = system.limit_programs(settings);
     let with_logs: Vec<Provider> = Provider::ALL
         .into_iter()
@@ -110,35 +167,68 @@ fn add_agents(report: &mut Report, system: &dyn System, settings: &Settings) {
         report.good("agents: no logs found yet".to_string());
     }
     for provider in with_logs {
-        let limits = limits_text(provider, &programs);
+        let limits = limits_text(system, provider, &programs, service_path);
         report.good(format!("{}: logs found{limits}", provider.name()));
     }
 }
 
 fn has_logs(system: &dyn System, provider: Provider) -> bool {
     let env = |name: &str| system.variable(name);
+    let below = |home: Option<PathBuf>, folder: &str| home.map(|home| home.join(folder));
     let logs = match provider {
-        Provider::Claude => logs_root(None, env),
-        Provider::OpenCode => opencode_db(None, None, env),
-        Provider::Codex => codex_home(None, None, env),
-        Provider::Antigravity => gemini_home(None, None, env),
-        Provider::Grok => grok_home(None, None, env),
+        Provider::Claude => vec![logs_root(None, env)],
+        Provider::OpenCode => vec![opencode_db(None, None, env)],
+        Provider::Codex => vec![below(codex_home(None, None, env), "sessions")],
+        Provider::Antigravity => ["antigravity", "antigravity-cli"]
+            .map(|product| below(gemini_home(None, None, env), product))
+            .map(|product| below(product, "conversations"))
+            .to_vec(),
+        Provider::Grok => vec![below(grok_home(None, None, env), "agent-host/sessions")],
     };
-    logs.is_some_and(|path| path.exists())
+    logs.into_iter().flatten().any(|logs| logs.exists())
 }
 
-fn limits_text(provider: Provider, programs: &[LimitProgram]) -> String {
+fn limits_text(
+    system: &dyn System,
+    provider: Provider,
+    programs: &[LimitProgram],
+    service_path: Option<&str>,
+) -> String {
     if !provider.has_limits() {
         return String::new();
     }
-    let program = programs.iter().find(|known| known.provider == provider);
-    match program {
-        Some(LimitProgram {
-            name, found: true, ..
-        }) => format!(", limits: {name} found"),
-        Some(LimitProgram { name, .. }) => format!(", limits: {name} not found"),
-        None => format!(", limits: {} not found", provider.key()),
+    let Some(known) = programs.iter().find(|known| known.provider == provider) else {
+        return format!(", limits: {} not found", provider.key());
+    };
+    let name = &known.name;
+    let for_service = service_path.is_some_and(|path| service_finds(system, known, path));
+    match &known.program {
+        Some(program)
+            if service_path.is_some() && !for_service && is_in_terminal_path(system, program) =>
+        {
+            format!(
+                ", limits: {name} found here, but not by the service; run magic-island-server install again"
+            )
+        }
+        Some(_) => format!(", limits: {name} found"),
+        None if for_service => format!(", limits: {name} found"),
+        None => format!(", limits: {name} not found"),
     }
+}
+
+fn service_finds(system: &dyn System, known: &LimitProgram, service_path: &str) -> bool {
+    let program = known.program.as_deref().and_then(Path::file_stem);
+    let name = program.map_or(known.name.clone().into(), |name| name.to_string_lossy());
+    let home = system.variable(HOME_VAR);
+    find_program(&name, Some(service_path.into()), home, |path| {
+        path.is_file()
+    })
+    .is_some()
+}
+
+fn is_in_terminal_path(system: &dyn System, program: &Path) -> bool {
+    let path = system.variable("PATH").unwrap_or_default();
+    std::env::split_paths(&path).any(|folder| program.parent() == Some(&folder))
 }
 
 fn add_service(report: &mut Report, system: &dyn System, service: ServiceState) {
@@ -158,6 +248,12 @@ fn add_service(report: &mut Report, system: &dyn System, service: ServiceState) 
             report.problem(format!("service: systemd does not answer: {reason}"));
         }
     }
+}
+
+fn port_problem(system: &dyn System) -> Option<String> {
+    let journal = system.run("journalctl", &LISTENING).ok()?;
+    let (_, reason) = journal.output.trim().split_once(NOT_LISTENING)?;
+    Some(format!("{NOT_LISTENING}{reason}"))
 }
 
 fn last_refusal(system: &dyn System) -> Option<String> {

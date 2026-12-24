@@ -55,6 +55,30 @@ fn a_started_service_is_running_once_it_stays_active_for_three_seconds() {
 }
 
 #[test]
+fn a_service_runs_a_replaced_program_when_the_link_of_its_process_says_deleted() {
+    let deleted = "/bin/magic-island-server (deleted)";
+    for (main_pid, program_link, absent, replaced) in [
+        ("42", deleted, vec![], true),
+        ("42", "/bin/magic-island-server", vec![], false),
+        ("0", deleted, vec![], false),
+        ("", deleted, vec![], false),
+        ("42", deleted, vec!["readlink"], false),
+        ("42", deleted, vec!["systemctl"], false),
+    ] {
+        let mut system = with_unit();
+        system.main_pid = main_pid;
+        system.program_link = program_link;
+        system.absent = absent;
+        assert_eq!(
+            runs_replaced_program(&system),
+            replaced,
+            "{main_pid} {program_link} {:?}",
+            system.absent
+        );
+    }
+}
+
+#[test]
 fn places_follow_the_home_folder_and_the_config_folder() {
     let mut system = Fake::new();
     let root = system.root.clone();

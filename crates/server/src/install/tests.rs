@@ -39,7 +39,7 @@ fn install_puts_everything_in_place_starts_the_service_and_checks_it() {
     let report = install(&system, &accept_mac()).unwrap();
     let places = system.places();
     assert_eq!(fs::read_to_string(&places.program).unwrap(), "the program");
-    assert!(!neighbour(&places.program).exists());
+    assert!(!install_copy(&places.program).exists());
     assert_eq!(
         fs::read_to_string(&places.unit).unwrap(),
         unit_text(&system, &places.program)
@@ -142,14 +142,31 @@ fn a_copy_that_fails_leaves_the_installed_program_as_it_was() {
     let system = Fake::new();
     let program = system.places().program;
     system.write(&program, "an older program");
-    fs::create_dir_all(neighbour(&program)).unwrap();
+    fs::create_dir_all(install_copy(&program)).unwrap();
     install(&system, &accept_mac()).unwrap_err();
     assert_eq!(fs::read_to_string(&program).unwrap(), "an older program");
 }
 
+#[test]
+fn the_version_before_an_update_goes_only_when_the_installed_one_runs() {
+    let states: [(&[&str], bool); 3] = [
+        (&["active"], false),
+        (&["active", "active", "failed"], true),
+        (&["inactive"], true),
+    ];
+    for (states, stays) in states {
+        let system = Fake::new();
+        let before_the_update = previous(&system.places().program);
+        system.write(&before_the_update, "the version before");
+        system.answer_states(states);
+        install(&system, &accept_mac()).unwrap();
+        assert_eq!(before_the_update.exists(), stays, "{states:?}");
+    }
+}
+
 fn assert_only_the_copy_is_skipped(system: &Fake) {
     let places = system.places();
-    fs::create_dir_all(neighbour(&places.program)).unwrap();
+    fs::create_dir_all(install_copy(&places.program)).unwrap();
     install(system, &accept_mac()).unwrap();
     assert_eq!(
         fs::read_to_string(&places.program).unwrap(),
@@ -184,7 +201,7 @@ fn a_failed_step_says_what_failed_and_what_is_done_and_stops() {
     type Breaking = fn(&mut Fake, &Places);
     let steps: [(Breaking, &str, &str, usize); 6] = [
         (
-            |_, places| fs::create_dir_all(neighbour(&places.program)).unwrap(),
+            |_, places| fs::create_dir_all(install_copy(&places.program)).unwrap(),
             "cannot write PROGRAM: ",
             "Nothing was changed.",
             0,

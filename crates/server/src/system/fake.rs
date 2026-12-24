@@ -28,6 +28,10 @@ pub struct Fake {
     pub failing: BTreeMap<&'static str, &'static str>,
     pub lingers: bool,
     pub journal: &'static str,
+    pub main_pid: &'static str,
+    pub program_link: &'static str,
+    pub environment: String,
+    pub said: RefCell<Vec<String>>,
     pub states: RefCell<VecDeque<&'static str>>,
     pub calls: RefCell<Vec<String>>,
     pub waited: Cell<Duration>,
@@ -62,6 +66,10 @@ impl Fake {
             failing: BTreeMap::new(),
             lingers: false,
             journal: "",
+            main_pid: "42",
+            program_link: "/home/ann/.local/bin/magic-island-server",
+            environment: String::new(),
+            said: RefCell::default(),
             states: RefCell::new(VecDeque::from(["active"])),
             calls: RefCell::default(),
             waited: Cell::default(),
@@ -90,7 +98,7 @@ impl Fake {
         self.programs.push(LimitProgram {
             provider,
             name: name.to_string(),
-            found,
+            program: found.then(|| PathBuf::from("/runtime").join(name)),
         });
     }
 
@@ -127,6 +135,12 @@ impl System for Fake {
             self.next_state()
         } else if call.contains("show-user") && self.lingers {
             "Linger=yes"
+        } else if call.contains("MainPID") {
+            self.main_pid
+        } else if program == "readlink" {
+            self.program_link
+        } else if program == "cat" {
+            &self.environment
         } else if program == "journalctl" {
             self.journal
         } else {
@@ -141,6 +155,10 @@ impl System for Fake {
 
     fn pause(&self, duration: Duration) {
         self.waited.set(self.waited.get() + duration);
+    }
+
+    fn say(&self, line: &str) {
+        self.said.borrow_mut().push(line.to_string());
     }
 
     fn variable(&self, name: &str) -> Option<OsString> {

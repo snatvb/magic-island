@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -37,12 +38,13 @@ pub struct Reply {
 pub struct LimitProgram {
     pub provider: Provider,
     pub name: String,
-    pub found: bool,
+    pub program: Option<PathBuf>,
 }
 
 pub trait System {
     fn run(&self, program: &str, arguments: &[&str]) -> io::Result<Reply>;
     fn pause(&self, duration: Duration);
+    fn say(&self, line: &str);
     fn variable(&self, name: &str) -> Option<OsString>;
     fn running_file(&self) -> io::Result<PathBuf>;
     fn host_name(&self) -> Option<String>;
@@ -68,6 +70,10 @@ impl System for ThisMachine {
 
     fn pause(&self, duration: Duration) {
         thread::sleep(duration);
+    }
+
+    fn say(&self, line: &str) {
+        let _ = writeln!(io::stdout(), "{line}");
     }
 
     fn variable(&self, name: &str) -> Option<OsString> {
@@ -97,7 +103,7 @@ impl System for ThisMachine {
             .map(|source| LimitProgram {
                 provider: source.provider,
                 name: source.probe.name().to_string(),
-                found: source.probe.command().is_some(),
+                program: source.probe.command().map(|command| command.program),
             })
             .collect()
     }
@@ -197,12 +203,40 @@ pub fn state_after_start(system: &dyn System, unit: &Path) -> ServiceState {
     ServiceState::Running
 }
 
-pub fn neighbour(file: &Path) -> PathBuf {
-    file.with_extension("new")
+pub fn runs_replaced_program(system: &dyn System) -> bool {
+    let link = of_main_process(system, "readlink", "exe");
+    link.is_some_and(|link| link.trim_end().ends_with(" (deleted)"))
 }
 
-pub fn previous(file: &Path) -> PathBuf {
-    file.with_extension("old")
+pub fn path_of_service(system: &dyn System) -> Option<String> {
+    let environment = of_main_process(system, "cat", "environ")?;
+    let mut variables = environment.split('\0');
+    variables.find_map(|variable| Some(variable.strip_prefix("PATH=")?.to_string()))
+}
+
+fn of_main_process(system: &dyn System, reader: &str, what: &str) -> Option<String> {
+    let main_process = ["show", "--property=MainPID", "--value", SERVICE];
+    let shown = user_systemctl(system, &main_process).ok()?;
+    let pid = shown.output.trim().parse::<u32>().ok();
+    let pid = pid.filter(|pid| *pid != 0)?;
+    let read = system.run(reader, &[&format!("/proc/{pid}/{what}")]);
+    read.ok().map(|read| read.output)
+}
+
+pub fn has_unproven_update(program: &Path) -> bool {
+    previous(program).is_file() && !staged(program).exists()
+}
+
+pub fn staged(program: &Path) -> PathBuf {
+    program.with_extension("new")
+}
+
+pub fn previous(program: &Path) -> PathBuf {
+    program.with_extension("before-update")
+}
+
+pub fn install_copy(program: &Path) -> PathBuf {
+    program.with_extension("copy")
 }
 
 #[cfg(unix)]
