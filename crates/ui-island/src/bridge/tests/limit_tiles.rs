@@ -162,6 +162,20 @@ fn pixels_of(island: &IslandWindow) -> Vec<slint::Rgb8Pixel> {
 }
 
 #[test]
+fn a_problem_is_as_wide_as_the_panel_whatever_stands_above_it() {
+    use LimitKind::{FiveHour, Month, SevenDay};
+    let three = own(Provider::Claude, &[FiveHour, SevenDay, Month]);
+    let island = island_with(vec![three, failing(Provider::Codex, &[])], Vec::new());
+    let pixels = pixels_of(&island);
+    let ground = |pixel: &&slint::Rgb8Pixel| (pixel.r, pixel.g, pixel.b) == (0x2a, 0x20, 0x0b);
+    let widest = pixels
+        .chunks(PANEL.0 as usize)
+        .map(|row| row.iter().filter(ground).count())
+        .max();
+    assert!(widest > Some(PANEL.0 as usize * 3 / 4), "{widest:?}");
+}
+
+#[test]
 fn each_line_of_tiles_makes_the_island_higher_by_the_same_step() {
     use LimitKind::{FiveHour, Month, SevenDay};
     let first = || own(Provider::Claude, &[FiveHour, SevenDay]);
@@ -237,16 +251,22 @@ fn a_press_on_a_tile_still_drags_the_island() {
         Vec::new(),
     );
     let calls = Rc::new(RefCell::new(Vec::new()));
-    let (pressed, released) = (Rc::clone(&calls), Rc::clone(&calls));
+    let (pressed, moved, released) = (Rc::clone(&calls), Rc::clone(&calls), Rc::clone(&calls));
     island.on_drag_pressed(move || pressed.borrow_mut().push("pressed"));
+    island.on_drag_moved(move || moved.borrow_mut().push("moved"));
     island.on_drag_released(move || released.borrow_mut().push("released"));
     let position = slint::LogicalPosition::new(PANEL.0 as f32 / 2.0, FIRST_LINE_CENTRE_Y);
     let button = slint::platform::PointerEventButton::Left;
     let window = island.window();
     window.dispatch_event(WindowEvent::PointerMoved { position });
     window.dispatch_event(WindowEvent::PointerPressed { position, button });
-    window.dispatch_event(WindowEvent::PointerReleased { position, button });
-    assert_eq!(*calls.borrow(), ["pressed", "released"]);
+    let further = slint::LogicalPosition::new(position.x + 5.0, position.y);
+    window.dispatch_event(WindowEvent::PointerMoved { position: further });
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: further,
+        button,
+    });
+    assert_eq!(*calls.borrow(), ["pressed", "moved", "released"]);
 }
 
 #[test]

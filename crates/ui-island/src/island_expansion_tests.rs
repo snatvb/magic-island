@@ -41,6 +41,8 @@ fn pill(amount: &str) -> CollapsedView {
 fn empty_panel() -> ExpandedView {
     ExpandedView {
         rows: Vec::new(),
+        speed_column: false,
+        share_column: false,
         empty_text: String::new(),
         machines: Vec::new(),
         limits: PanelLimits::default(),

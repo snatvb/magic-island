@@ -80,7 +80,8 @@ export component IslandWindow inherits Window {
         panel.machines-width + panel-padding * 2);
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: root.collapsed-height + root.separator-height + root.panel-height;
-    out property <length> panel-height: panel.preferred-height;
+    out property <length> panel-height: max(panel.preferred-height, root.held-panel-height);
+    property <length> held-panel-height: 0px;
     in property <float> running-presence;
     in property <float> speed-presence;
     in property <bool> top-edge;
@@ -177,6 +178,9 @@ export component IslandWindow inherits Window {
         root.running-changed();
     }
     changed expansion => {
+        if root.expansion <= 0.01 {
+            root.held-panel-height = 0px;
+        }
         if root.expansion > root.panel-reveal {
             root.panel-open = true;
         } else if root.panel-open {
@@ -318,13 +322,13 @@ export component IslandWindow inherits Window {
                 open-details => {
                     root.open-details();
                 }
-                shares-drag-pressed => {
+                drag-pressed => {
                     root.drag-pressed();
                 }
-                shares-drag-moved => {
+                drag-moved => {
                     root.drag-moved();
                 }
-                shares-drag-released => {
+                drag-released => {
                     root.drag-released();
                 }
                 shares-hover(hovered) => {
@@ -334,6 +338,9 @@ export component IslandWindow inherits Window {
                     root.row-hover(id, hovered);
                 }
                 row-fold(id) => {
+                    if !root.details-below {
+                        root.held-panel-height = root.panel-height;
+                    }
                     root.row-fold(id);
                 }
             }

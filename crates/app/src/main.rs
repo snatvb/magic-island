@@ -371,18 +371,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     island.on_open_details(move || {
         open_for_details();
     });
-    let flip = Rc::new(bridge::HoverFlip {
+    bridge::HoverFlip {
         island: island.as_weak(),
         latest: latest.clone(),
         switches: switches.clone(),
         odometers: odometers.clone(),
         clock: magic_island_engine::sources::clock_from_options(&options),
-    });
-    let row_flip = Rc::clone(&flip);
-    let row_fold = Rc::clone(&flip);
-    island.on_shares_hover(move |hovered| flip.hovered(hovered));
-    island.on_row_hover(move |id, hovered| row_flip.row_hovered(&id, hovered));
-    island.on_row_fold(move |id| row_fold.row_folded(&id));
+    }
+    .wire(&island);
     if let Some(island_tray) = &island_tray {
         tray::wire_tray(
             island_tray,

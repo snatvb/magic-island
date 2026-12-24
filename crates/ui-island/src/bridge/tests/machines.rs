@@ -58,6 +58,7 @@ fn note_of(machine: SeenMachine) -> String {
 #[test]
 fn each_machine_heads_its_own_rows_and_their_subagents() {
     let mut busy = row_on(Some("mac"), "mac/busy");
+    busy.running_since = Some(utc(NOW));
     busy.children = vec![row_on(Some("mac"), "mac/busy/agent")];
     let switches = DisplaySwitches::new(SpeedWindowSwitches::default());
     switches.flip_fold("mac/busy");
@@ -79,8 +80,7 @@ fn each_machine_heads_its_own_rows_and_their_subagents() {
         shown,
         [
             ("pc", true),
-            ("own first", false),
-            ("own second", false),
+            ("2 recent", false),
             ("mac", true),
             ("mac/busy", false),
             ("mac/busy/agent", false),
@@ -88,7 +88,7 @@ fn each_machine_heads_its_own_rows_and_their_subagents() {
             ("nas", true),
         ]
     );
-    let sums = [&views[0].cost, &views[3].cost, &views[7].cost];
+    let sums = [&views[0].cost, &views[2].cost, &views[6].cost];
     assert_eq!(sums, ["$1.00", "$2.50", "$0.00"]);
 }
 

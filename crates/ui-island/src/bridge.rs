@@ -160,8 +160,8 @@ impl IslandOdometers {
     pub fn show_expanded(&self, island: &IslandWindow, view: &ExpandedView) {
         self.bind(island);
         self.sync_rows(view);
-        island.set_rows_speed_column(view.rows.iter().any(|row| !row.speed.is_empty()));
-        island.set_rows_share_column(view.rows.iter().any(|row| !row.limit_share.is_empty()));
+        island.set_rows_speed_column(view.speed_column);
+        island.set_rows_share_column(view.share_column);
         island.set_rows_empty_text(view.empty_text.as_str().into());
         self.machines.sync(&view.machines, Clone::clone);
         let tiles = limit_tiles(&view.limits.groups);
