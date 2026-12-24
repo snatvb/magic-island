@@ -19,7 +19,7 @@ apps.
 | | |
 |---|---|
 | ![Island while agents run](docs/images/02-running.png) | **Live.** How many agents are working (`×3`), their speed in tokens per second, cost and the Claude 5-hour and weekly limit rings. |
-| ![Expanded panel](docs/images/03-panel.png) | **Hover for details.** Every session with its cost, limit bars with reset times, shares by model and agent, totals for today, 7 days and 30 days. |
+| ![Expanded panel](docs/images/03-panel.png) | **Hover for details.** Every working session with its cost; a click opens its agents and the sessions that are done. Limits of every agent, with the reset time under the cursor, shares by model and agent, totals for today, 7 days and 30 days. |
 | ![Usage window](docs/images/04-usage.png) | **Usage history.** 24 hours, 7 days or 30 days: daily cost chart, Claude vs OpenCode, tokens, cache savings, cost by type and by model. |
 
 - **Agents:** Claude Code (with subagents), OpenCode, Codex, Antigravity, Grok Build, T3 Code.
