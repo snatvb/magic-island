@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::net::{Ipv6Addr, TcpListener};
+use std::net::Ipv6Addr;
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant};
 
@@ -9,7 +9,7 @@ use magic_island_sync::{LinkStatus, ListenerStatus, PROTOCOL_VERSION};
 use super::support::*;
 
 const NO_ADDRESS: &str = "no tailnet address with this name";
-const ADDRESS_NO_OTHER_TEST_LOGS: (Ipv6Addr, u16) = (Ipv6Addr::LOCALHOST, 0);
+const HOST_NO_OTHER_TEST_LOGS: Ipv6Addr = Ipv6Addr::LOCALHOST;
 const VISIBLE_PAUSE: Duration = Duration::from_millis(500);
 
 fn connected(name: &str) -> LinkStatus {
@@ -126,7 +126,7 @@ fn a_machine_that_does_not_fit_fails_on_both_sides_until_it_links() {
         ),
     ] {
         let (host, address) = peer_host();
-        let port = TcpListener::bind(ADDRESS_NO_OTHER_TEST_LOGS).unwrap();
+        let port = listener_on(HOST_NO_OTHER_TEST_LOGS);
         let mut setup = Setup::new("mac")
             .dials("host", address)
             .listens_on(port.local_addr().unwrap());
@@ -170,7 +170,7 @@ fn the_listener_fails_while_the_port_is_taken_and_listens_soon_after() {
 #[test]
 fn of_two_machines_with_one_name_only_the_linked_one_is_connected_and_dialled() {
     let (home, home_address) = peer_host();
-    let work = TcpListener::bind(ADDRESS_NO_OTHER_TEST_LOGS).unwrap();
+    let work = listener_on(HOST_NO_OTHER_TEST_LOGS);
     work.set_nonblocking(true).unwrap();
     let island = Setup::new("mac")
         .dials("home", home_address)
