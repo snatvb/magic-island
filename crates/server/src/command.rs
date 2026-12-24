@@ -13,6 +13,9 @@ magic-island-server install [--name NAME] [--accept MACHINE]...
     NAME is shown on the island, MACHINE is the Tailscale name of a machine that may connect
 magic-island-server check
     shows what works and what does not
+magic-island-server update [--prerelease]
+    installs the newest version and restarts the server;
+    --prerelease also looks at versions that are not stable yet
 magic-island-server uninstall
     removes the server, keeps its settings and history
 magic-island-server [flags of Magic Island]
@@ -25,6 +28,7 @@ pub enum Request {
     Help,
     Install(InstallRequest),
     Check,
+    Update { prerelease: bool },
     Uninstall,
     Run(Box<Options>),
 }
@@ -38,6 +42,7 @@ pub fn request(arguments: Vec<String>) -> Result<Request, String> {
         "--help" | "-h" => alone(first, rest, Request::Help),
         "install" => install_request(rest).map(Request::Install),
         "check" => alone(first, rest, Request::Check),
+        "update" => update_request(rest),
         "uninstall" => alone(first, rest, Request::Uninstall),
         flag if flag.starts_with('-') => {
             parse(arguments).map(|options| Request::Run(Box::new(options)))
@@ -53,6 +58,17 @@ fn alone(command: &str, rest: &[String], request: Request) -> Result<Request, St
             "{command} takes nothing after it, but got: {extra}"
         )),
     }
+}
+
+fn update_request(arguments: &[String]) -> Result<Request, String> {
+    let mut prerelease = false;
+    for argument in arguments {
+        match argument.as_str() {
+            "--prerelease" => prerelease = true,
+            unknown => return Err(format!("update does not know: {unknown}")),
+        }
+    }
+    Ok(Request::Update { prerelease })
 }
 
 fn install_request(arguments: &[String]) -> Result<InstallRequest, String> {

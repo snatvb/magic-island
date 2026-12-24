@@ -6,12 +6,15 @@ fn uninstall_removes_the_service_and_keeps_settings_and_history() {
     install(&system, &accept_mac()).unwrap();
     let places = system.places();
     system.write(&places.history, "{}");
-    system.write(&neighbour(&places.program), "half a copy");
+    let copies = [neighbour(&places.program), previous(&places.program)];
+    for copy in &copies {
+        system.write(copy, "left by an interrupted update");
+    }
     system.lingers = true;
     system.calls.borrow_mut().clear();
 
     let report = uninstall(&system).unwrap();
-    for gone in [&places.unit, &places.program, &neighbour(&places.program)] {
+    for gone in [&places.unit, &places.program, &copies[0], &copies[1]] {
         assert!(!gone.exists(), "{}", gone.display());
     }
     assert_eq!(

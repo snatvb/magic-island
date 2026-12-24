@@ -13,3 +13,4 @@ magic-island-platform.workspace = true
 magic-island-settings.workspace = true
 magic-island-store.workspace = true
 magic-island-sync.workspace = true
+magic-island-update.workspace = true

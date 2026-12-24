@@ -61,6 +61,22 @@ fn a_package_without_its_minisig_has_no_signature() {
 }
 
 #[test]
+fn the_linux_server_is_picked_with_its_signature() {
+    let server = "magic-island-server-0.2.0-linux-x64";
+    let release = release_with(&[
+        "magic-island-0.2.0-win.exe",
+        server,
+        "magic-island-server-0.2.0-linux-x64.minisig",
+    ]);
+    let package = pick_package(&release, PackageKind::LinuxServer).expect("the server is there");
+    assert_eq!(package.asset.name, server);
+    assert_eq!(
+        package.signature.map(|asset| asset.name.as_str()),
+        Some("magic-island-server-0.2.0-linux-x64.minisig")
+    );
+}
+
+#[test]
 fn the_bundle_root_is_the_app_above_the_executable() {
     let cases = [
         (

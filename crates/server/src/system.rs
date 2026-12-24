@@ -140,6 +140,15 @@ pub enum ServiceState {
     Unknown(String),
 }
 
+pub fn refuse_sudo(system: &dyn System, command: &str) -> Result<(), String> {
+    match system.variable("SUDO_USER") {
+        Some(user) if !user.is_empty() => Err(format!(
+            "run it without sudo: magic-island-server {command}"
+        )),
+        _ => Ok(()),
+    }
+}
+
 pub fn require_systemd(system: &dyn System) -> Result<(), String> {
     match system.run("systemctl", &["--version"]) {
         Ok(_) => Ok(()),
@@ -190,6 +199,10 @@ pub fn state_after_start(system: &dyn System, unit: &Path) -> ServiceState {
 
 pub fn neighbour(file: &Path) -> PathBuf {
     file.with_extension("new")
+}
+
+pub fn previous(file: &Path) -> PathBuf {
+    file.with_extension("old")
 }
 
 #[cfg(unix)]
