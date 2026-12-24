@@ -3,39 +3,40 @@ use super::*;
 const UNNAMED: &str = "[sync]\nport = 5000\nconnect = [\"mac\", \"nas\"]\n";
 const NAME_Y: f32 = 218.0;
 const FIRST_SEGMENT_X: f32 = 470.0;
+const ICON_BUTTON: (f32, f32) = (222.0, NAME_Y);
+const CLOUD_IN_THE_LIST: (f32, f32) = (428.0, 258.0);
 const EMPTY_PLACES: [(f32, f32); 3] = [(300.0, 60.0), (200.0, 98.0), (172.0, 860.0)];
-const WHOLE_PAGE_PX: u32 = 1_460;
-const CONTROLS: [(f32, f32, &str); 14] = [
+const WHOLE_PAGE_PX: u32 = 1_420;
+const CONTROLS: [(f32, f32, &str); 13] = [
     (SWITCH_X, 142.0, "enabled = false"),
-    (FIRST_SEGMENT_X, 292.0, "icon = "),
-    (LINK_X, 345.0, "connect = [\"nas\"]"),
-    (LINK_X, 443.0, "connect = [\"mac\", \"nas\"]"),
-    (SWITCH_X, 502.0, "accept = [\"mac\", \"nas\"]"),
-    (SWITCH_X, 580.0, "share_settings = true"),
-    (SWITCH_X, 658.0, "share_prices = true"),
+    (LINK_X, 288.0, "connect = [\"nas\"]"),
+    (LINK_X, 403.0, "connect = [\"mac\", \"nas\"]"),
+    (SWITCH_X, 462.0, "accept = [\"mac\", \"nas\"]"),
+    (SWITCH_X, 540.0, "share_settings = true"),
+    (SWITCH_X, 618.0, "share_prices = true"),
     (
         FIRST_SEGMENT_X,
-        778.0,
+        738.0,
         "machines_in_island = \"this_machine\"",
     ),
     (
         FIRST_SEGMENT_X,
-        838.0,
+        798.0,
         "machines_in_rows = \"this_machine\"",
     ),
-    (SWITCH_X, 883.0, "machines_look = \"icons\""),
+    (SWITCH_X, 843.0, "machines_look = \"icons\""),
     (
         FIRST_SEGMENT_X,
-        943.0,
+        903.0,
         "machines_in_totals = \"this_machine\"",
     ),
     (
         FIRST_SEGMENT_X,
-        1003.0,
+        963.0,
         "machines_in_limits = \"this_machine\"",
     ),
-    (FIRST_SEGMENT_X, 1100.0, "share_window = \"five_hour\""),
-    (FIRST_SEGMENT_X, 1_225.0, "update_channel = \"stable\""),
+    (FIRST_SEGMENT_X, 1_060.0, "share_window = \"five_hour\""),
+    (FIRST_SEGMENT_X, 1_185.0, "update_channel = \"stable\""),
 ];
 
 fn typing_a_name(name: &str) -> Rig {
@@ -70,6 +71,15 @@ fn a_click_on_a_control_does_its_work_and_takes_the_typed_name() {
         }
     }
     assert!(keep_the_focus.is_empty(), "{keep_the_focus:?}");
+}
+
+#[test]
+fn the_list_of_icons_takes_the_typed_name_and_stays_open() {
+    let rig = typing_a_name("focus-icons");
+    rig.click(ICON_BUTTON.0, ICON_BUTTON.1);
+    assert_eq!(rig.stored().name.as_deref(), Some("pc"));
+    rig.click(CLOUD_IN_THE_LIST.0, CLOUD_IN_THE_LIST.1);
+    assert_eq!(rig.stored().icon, Some(MachineIcon::Cloud));
 }
 
 #[test]

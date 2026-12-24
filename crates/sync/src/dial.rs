@@ -50,7 +50,7 @@ fn stay_linked(station: &Station, host: &str) -> Result<Duration, Failure> {
     let (link, address) = dial(station, host)?;
     let linked = Instant::now();
     let former_name = registry.greeted(host, link.peer(), address);
-    let member = registry.join(link.peer(), link.peer_icon(), address, OpenedBy::Us);
+    let member = registry.join(link.peer_hello(), address, OpenedBy::Us);
     drop(turn);
     match member {
         Some(member) => station.talk(link, &member, former_name),

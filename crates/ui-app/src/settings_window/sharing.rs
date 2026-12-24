@@ -66,6 +66,7 @@ impl SettingsPanel {
     }
 
     pub fn keep_shared(&self) {
+        self.take_wanted_icon();
         let (control, sharing) = (&self.machines.control, &self.machines.sharing);
         let parts = SharedParts::of(&self.settings.borrow().sync);
         let switched = sharing.parts.get() != parts;

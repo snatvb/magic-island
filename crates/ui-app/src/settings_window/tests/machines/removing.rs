@@ -5,7 +5,7 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(150);
 const JUST_BEFORE_THE_LINKS_WORK: Duration = Duration::from_millis(340);
 const REST_OF_THE_PAUSE: Duration = Duration::from_millis(20);
 const LONG_WORD: &str = "averyveryverylongsinglewordhostnameofmyworkstation01";
-const MACHINE_ROW_LINES: std::ops::Range<usize> = 310..368;
+const MACHINE_ROW_LINES: std::ops::Range<usize> = 248..306;
 const LINK_COLUMNS: std::ops::Range<usize> = 614..676;
 
 #[test]
@@ -43,6 +43,7 @@ fn link_pixels(name: &str, host: &str, greeting: &str) -> Vec<slint::Rgb8Pixel> 
     let link = LinkStatus::Connected {
         name: greeting.to_string(),
         icon: MachineIcon::Server,
+        takes_icon: true,
         last_change: None,
     };
     let status = HubStatus {

@@ -58,6 +58,7 @@ pub enum Event {
     Shared(String, SharedNews),
     Limits(String, Vec<MachineLimits>),
     State(String, f64),
+    IconWanted(String, MachineIcon),
     UsageWanted(String, UsagePeriod),
     Usage(String, UsageParts),
     Left(String),
@@ -116,6 +117,10 @@ impl PeerEvents for Events {
 
     fn state(&self, peer: &str, snapshot: IslandSnapshot) {
         self.add(Event::State(peer.to_string(), snapshot.today_usd));
+    }
+
+    fn icon_wanted(&self, peer: &str, icon: MachineIcon) {
+        self.add(Event::IconWanted(peer.to_string(), icon));
     }
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {
@@ -396,8 +401,12 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub fn greet(mut stream: TcpStream, name: &str) -> Peer {
-        let hello = format!("{{\"hello\":{{\"version\":3,\"name\":\"{name}\"}}}}\n");
+    pub fn greet(stream: TcpStream, name: &str) -> Peer {
+        Peer::greet_with(stream, &format!(r#""name":"{name}""#))
+    }
+
+    pub fn greet_with(mut stream: TcpStream, fields: &str) -> Peer {
+        let hello = format!("{{\"hello\":{{\"version\":3,{fields}}}}}\n");
         stream.write_all(hello.as_bytes()).unwrap();
         let mut peer = Peer {
             reader: BufReader::new(stream.try_clone().unwrap()),

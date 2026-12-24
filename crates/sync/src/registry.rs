@@ -8,7 +8,7 @@ use magic_island_settings::{MachineIcon, SharedNews};
 
 use crate::listen::OpenPort;
 use crate::status::{Greeted, Host, Hosts};
-use crate::{HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
+use crate::{Hello, HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
 
 #[cfg(test)]
 mod tests;
@@ -87,6 +87,7 @@ impl Links {
 struct LiveLink {
     name: String,
     icon: MachineIcon,
+    takes_icon: bool,
     opened_by: OpenedBy,
     address: IpAddr,
     outbox: Arc<Outbox>,
@@ -99,6 +100,7 @@ impl LiveLink {
         LinkStatus::Connected {
             name: self.name.clone(),
             icon: self.icon,
+            takes_icon: self.takes_icon,
             last_change: self.last_change,
         }
     }
@@ -313,6 +315,20 @@ impl Registry {
         links.own_shared = Some(news);
     }
 
+    pub fn want_icon(&self, host: &str, icon: MachineIcon) {
+        let mut links = self.links();
+        let greeted = links.hosts.greeting_of(host);
+        let link = greeted.and_then(|greeted| links.link_from(greeted));
+        let key = link.map(|link| key_of(&link.name));
+        let Some(link) = key.and_then(|key| links.live.get_mut(&key)) else {
+            return;
+        };
+        if link.takes_icon {
+            link.icon = icon;
+            link.outbox.want_icon(icon);
+        }
+    }
+
     pub fn outbox(&self, peer: &str) -> Option<Arc<Outbox>> {
         let links = self.links();
         let link = links.live.get(&key_of(peer))?;
@@ -325,14 +341,8 @@ impl Registry {
         outboxes.collect()
     }
 
-    pub fn join(
-        &self,
-        peer: &str,
-        icon: MachineIcon,
-        address: IpAddr,
-        opened_by: OpenedBy,
-    ) -> Option<Member> {
-        let key = key_of(peer);
+    pub fn join(&self, peer: &Hello, address: IpAddr, opened_by: OpenedBy) -> Option<Member> {
+        let key = key_of(&peer.name);
         let mut links = self.wait_while(&self.callback_ended, |links| {
             links.live.get(&key).is_some_and(|link| link.in_callback)
         });
@@ -346,7 +356,7 @@ impl Registry {
                 old.outbox.close();
                 old.name.clone()
             }
-            None => peer.to_string(),
+            None => peer.name.clone(),
         };
         let other_machine = links
             .live
@@ -364,7 +374,8 @@ impl Registry {
             key.clone(),
             LiveLink {
                 name: name.clone(),
-                icon,
+                icon: peer.icon,
+                takes_icon: peer.takes_icon,
                 opened_by,
                 address,
                 outbox: Arc::clone(&outbox),

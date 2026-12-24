@@ -89,6 +89,7 @@ impl Rig {
                 LinkStatus::Connected {
                     name: "mac".to_string(),
                     icon: MachineIcon::Laptop,
+                    takes_icon: true,
                     last_change: None,
                 },
             )],

@@ -29,6 +29,7 @@ pub trait PeerEvents: Send + Sync + 'static {
     fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>);
     fn view(&self, peer: &str, view: ViewSettings);
     fn shared(&self, peer: &str, news: SharedNews);
+    fn icon_wanted(&self, peer: &str, icon: MachineIcon);
     fn usage_wanted(&self, peer: &str, period: UsagePeriod);
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>);
     fn state(&self, peer: &str, snapshot: IslandSnapshot);
@@ -126,6 +127,10 @@ impl Hub {
 
     pub fn own_shared(&self, news: SharedNews) {
         self.registry.own_shared(news);
+    }
+
+    pub fn want_icon(&self, host: &str, icon: MachineIcon) {
+        self.registry.want_icon(host, icon);
     }
 
     pub fn limits(&self, peer: &str, limits: &[MachineLimits]) {

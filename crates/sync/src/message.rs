@@ -26,6 +26,7 @@ pub enum Message {
     Hello(Hello),
     View(Box<ViewSettings>),
     Shared(Box<SharedNews>),
+    IconWanted(Option<MachineIcon>),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -38,6 +39,7 @@ pub struct Hello {
     pub version: u32,
     pub name: String,
     pub icon: MachineIcon,
+    pub takes_icon: bool,
 }
 
 #[derive(Debug)]
@@ -68,6 +70,7 @@ impl Message {
             Message::Hello(hello) => json_of(&Body::Hello(HelloState::of(hello))),
             Message::View(view) => json_of(&Body::View(ViewState::of(view))),
             Message::Shared(news) => json_of(&Body::Shared(news.clone())),
+            Message::IconWanted(icon) => json_of(&Body::IconWanted(IconWish::of(*icon))),
             Message::UsageWanted(period) => {
                 json_of(&Body::UsageWanted(UsageWish { period: *period }))
             }
@@ -93,6 +96,7 @@ impl Message {
             Body::Hello(hello) => Message::Hello(hello.into_hello()),
             Body::View(view) => Message::View(Box::new(view.into_view())),
             Body::Shared(news) => Message::Shared(news),
+            Body::IconWanted(wish) => Message::IconWanted(icon_of(&wish.icon)),
             Body::UsageWanted(wish) => Message::UsageWanted(wish.period),
             Body::Limits(states) => Message::Limits(known_limits(states)),
             Body::State(state) => Message::State(state),
@@ -123,6 +127,7 @@ enum Body<State> {
     Hello(HelloState),
     View(ViewState),
     Shared(Box<SharedNews>),
+    IconWanted(IconWish),
     UsageWanted(UsageWish),
     Limits(Vec<LimitsState>),
     State(State),
@@ -136,6 +141,21 @@ struct HelloState {
     name: String,
     #[serde(default)]
     icon: serde_json::Value,
+    #[serde(default)]
+    takes_icon: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct IconWish {
+    icon: serde_json::Value,
+}
+
+impl IconWish {
+    fn of(icon: Option<MachineIcon>) -> IconWish {
+        IconWish {
+            icon: icon.map(Choice::word).into(),
+        }
+    }
 }
 
 impl HelloState {
@@ -144,6 +164,7 @@ impl HelloState {
             version: hello.version,
             name: hello.name.clone(),
             icon: hello.icon.word().into(),
+            takes_icon: hello.takes_icon,
         }
     }
 
@@ -151,15 +172,14 @@ impl HelloState {
         Hello {
             version: self.version,
             name: self.name,
-            icon: known_icon(&self.icon),
+            icon: icon_of(&self.icon).unwrap_or_default(),
+            takes_icon: self.takes_icon,
         }
     }
 }
 
-fn known_icon(word: &serde_json::Value) -> MachineIcon {
-    word.as_str()
-        .and_then(MachineIcon::of_word)
-        .unwrap_or_default()
+fn icon_of(word: &serde_json::Value) -> Option<MachineIcon> {
+    word.as_str().and_then(MachineIcon::of_word)
 }
 
 fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {

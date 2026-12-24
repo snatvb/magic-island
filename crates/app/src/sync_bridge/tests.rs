@@ -177,6 +177,7 @@ fn hello(name: &str) -> Message {
         version: PROTOCOL_VERSION,
         name: name.to_string(),
         icon: usual_icon(),
+        takes_icon: true,
     })
 }
 

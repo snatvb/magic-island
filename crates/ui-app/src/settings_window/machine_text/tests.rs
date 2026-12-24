@@ -4,9 +4,14 @@ use magic_island_settings::MachineIcon;
 const HOST: &str = "macbook-pro";
 
 fn connected(name: &str, last_change: Option<Instant>) -> LinkStatus {
+    connected_taking(name, last_change, true)
+}
+
+fn connected_taking(name: &str, last_change: Option<Instant>, takes_icon: bool) -> LinkStatus {
     LinkStatus::Connected {
         name: name.to_string(),
         icon: MachineIcon::Gamepad,
+        takes_icon,
         last_change,
     }
 }
@@ -58,7 +63,10 @@ fn a_machine_says_how_its_link_is_doing() {
         assert_eq!(view.host, HOST);
         let shown_icon = if tone == Good { "gamepad" } else { "" };
         assert_eq!(view.icon, shown_icon, "{link:?}");
+        assert_eq!(view.takes_icon, tone == Good, "{link:?}");
     }
+    let older = connected_taking("mac", None, false);
+    assert!(!machine_view(HOST, true, Some(&older), Instant::now()).takes_icon);
 }
 
 #[test]

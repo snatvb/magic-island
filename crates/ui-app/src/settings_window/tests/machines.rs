@@ -21,9 +21,8 @@ const SECOND: Duration = Duration::from_secs(1);
 const FIELD_X: f32 = 500.0;
 const SWITCH_X: f32 = 640.0;
 const LINK_X: f32 = 658.0;
-const BELOW_TWO_ROWS_Y: f32 = 340.0 + ICON_ROW_PX;
-const ONE_ROW_PX: f32 = 42.0;
-const ICON_ROW_PX: f32 = 62.0;
+const BELOW_TWO_ROWS_Y: f32 = 340.0;
+const ONE_ROW_PX: f32 = 53.0;
 const PAGE_Y: (f32, f32) = (110.0, 560.0);
 
 const TWO_MACHINES: &str =
@@ -40,6 +39,8 @@ struct FakeSync {
     status: RefCell<Option<HubStatus>>,
     applied: RefCell<Vec<SyncSettings>>,
     recounts: Cell<usize>,
+    wished: RefCell<Vec<(String, MachineIcon)>>,
+    wanted_icon: Cell<Option<MachineIcon>>,
     share: sharing::FakeShare,
 }
 
@@ -54,6 +55,14 @@ impl MachinesControl for FakeSync {
 
     fn recount(&self) {
         self.recounts.set(self.recounts.get() + 1);
+    }
+
+    fn want_icon(&self, host: &str, icon: MachineIcon) {
+        self.wished.borrow_mut().push((host.to_string(), icon));
+    }
+
+    fn take_wanted_icon(&self) -> Option<MachineIcon> {
+        self.wanted_icon.take()
     }
 }
 
@@ -186,6 +195,7 @@ fn mac_connected_nas_failed() -> Option<HubStatus> {
                 LinkStatus::Connected {
                     name: "MacBook".to_string(),
                     icon: MachineIcon::Laptop,
+                    takes_icon: true,
                     last_change: None,
                 },
             ),
@@ -359,6 +369,7 @@ fn a_new_state_appears_within_a_second_and_an_old_one_is_not_drawn_again() {
         status.machines[1].link = LinkStatus::Connected {
             name: "nas".to_string(),
             icon: MachineIcon::Server,
+            takes_icon: true,
             last_change: Some(Instant::now()),
         };
     }
@@ -477,7 +488,7 @@ fn a_refused_name_stays_for_a_fix_after_enter_and_gives_way_to_the_old_one_after
 
     rig.press('/'.into());
     rig.press(Key::Return.into());
-    rig.click(FIELD_X, y + 60.0 + ICON_ROW_PX);
+    rig.click(FIELD_X, y + 60.0);
     assert_eq!(rig.stored().name.as_deref(), Some("pc2"));
     rig.click(FIELD_X, y);
     rig.press(Key::End.into());

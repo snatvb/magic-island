@@ -1,9 +1,11 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use magic_island_protocol::{HubStatus, LinkStatus, MachineCopy};
 use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name, is_same_machine};
-use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::groups::SettingsFile;
 use super::machine_text::{incoming_note, machine_view, name_warning, refusal_text};
@@ -19,12 +21,15 @@ pub trait MachinesControl: ShareControl {
     fn apply(&self, sync: &SyncSettings);
     fn status(&self) -> Option<HubStatus>;
     fn recount(&self);
+    fn want_icon(&self, host: &str, icon: MachineIcon);
+    fn take_wanted_icon(&self) -> Option<MachineIcon>;
 }
 
 pub struct MachinesCard {
     pub(super) control: Rc<dyn MachinesControl>,
     pub(super) sharing: Sharing,
     views: Rc<VecModel<MachineView>>,
+    last_icons: RefCell<BTreeMap<SharedString, SharedString>>,
     refresh: Timer,
 }
 
@@ -34,15 +39,28 @@ impl MachinesCard {
             control,
             sharing: Sharing::default(),
             views: Rc::default(),
+            last_icons: RefCell::default(),
             refresh: Timer::default(),
         }
+    }
+
+    fn with_last_icon(&self, mut machine: MachineView) -> MachineView {
+        let mut last_icons = self.last_icons.borrow_mut();
+        if machine.icon.is_empty() {
+            machine.icon = last_icons.get(&machine.host).cloned().unwrap_or_default();
+        } else {
+            last_icons.insert(machine.host.clone(), machine.icon.clone());
+        }
+        machine
     }
 
     fn show(&self, machines: Vec<MachineView>) {
         while self.views.row_count() > machines.len() {
             self.views.remove(self.views.row_count() - 1);
         }
-        for (index, machine) in machines.into_iter().enumerate() {
+        let machines = machines.into_iter();
+        let machines = machines.map(|machine| self.with_last_icon(machine));
+        for (index, machine) in machines.enumerate() {
             match self.views.row_data(index) {
                 None => self.views.push(machine),
                 Some(shown) if shown != machine => self.views.set_row_data(index, machine),
@@ -115,6 +133,13 @@ impl SettingsPanel {
                 for_icon.change_sync(|sync| sync.icon = Some(icon));
             }
         });
+        let for_other_icon = Rc::clone(self);
+        state(window).on_other_machine_icon_chosen(move |host, word| {
+            if let Some(icon) = MachineIcon::of_word(&word) {
+                for_other_icon.machines.control.want_icon(&host, icon);
+                for_other_icon.refresh_machines();
+            }
+        });
         let for_add = Rc::clone(self);
         state(window).on_add_machine(move |text| for_add.add_machine(&text));
         let for_remove = Rc::clone(self);
@@ -125,6 +150,12 @@ impl SettingsPanel {
         state(window).on_incoming_toggled(move |on| {
             for_incoming.change_sync(|sync| sync.set_incoming(on));
         });
+    }
+
+    pub(super) fn take_wanted_icon(&self) {
+        if let Some(icon) = self.machines.control.take_wanted_icon() {
+            self.change_sync(|sync| sync.icon = Some(icon));
+        }
     }
 
     pub(super) fn recount_machines(&self) {

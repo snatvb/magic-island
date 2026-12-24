@@ -49,6 +49,7 @@ pub struct Link {
 pub enum Received {
     View(Box<ViewSettings>),
     Shared(Box<SharedNews>),
+    IconWanted(MachineIcon),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -122,6 +123,7 @@ impl Link {
             version: PROTOCOL_VERSION,
             name: own_name.to_string(),
             icon: own_icon,
+            takes_icon: true,
         });
         let own_line = own_hello.to_line().map_err(LinkEnd::Message)?;
         write_until(deadline, &stream, &own_line)?;
@@ -147,6 +149,10 @@ impl Link {
 
     pub fn peer(&self) -> &str {
         &self.peer.name
+    }
+
+    pub(crate) fn peer_hello(&self) -> &Hello {
+        &self.peer
     }
 
     pub fn peer_icon(&self) -> MachineIcon {
@@ -184,11 +190,12 @@ fn receive_all(
         match read_message(&mut reader, || Instant::now() + silence) {
             Ok(Message::View(view)) => received(Received::View(view)),
             Ok(Message::Shared(news)) => received(Received::Shared(news)),
+            Ok(Message::IconWanted(Some(icon))) => received(Received::IconWanted(icon)),
             Ok(Message::UsageWanted(period)) => received(Received::UsageWanted(period)),
             Ok(Message::Limits(limits)) => received(Received::Limits(limits)),
             Ok(Message::State(state)) => received(Received::State(state)),
             Ok(Message::Usage(usage)) => received(Received::Usage(usage)),
-            Ok(Message::Ping) => {}
+            Ok(Message::IconWanted(None) | Message::Ping) => {}
             Ok(Message::Hello(_)) => return LinkEnd::Unexpected,
             Err(end) => return end,
         }

@@ -41,6 +41,7 @@ impl Station {
                 match received {
                     Received::View(view) => self.events.view(name, *view),
                     Received::Shared(news) => self.events.shared(name, *news),
+                    Received::IconWanted(icon) => self.events.icon_wanted(name, icon),
                     Received::UsageWanted(period) => self.events.usage_wanted(name, period),
                     Received::Limits(limits) => self.events.limits(name, limits),
                     Received::State(state) => {

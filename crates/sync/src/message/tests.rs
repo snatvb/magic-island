@@ -16,6 +16,7 @@ fn hello(name: &str) -> Message {
         version: PROTOCOL_VERSION,
         name: name.to_string(),
         icon: MachineIcon::default(),
+        takes_icon: false,
     })
 }
 
@@ -155,6 +156,7 @@ fn the_icon_travels_in_a_hello_that_a_build_without_icons_still_reads() {
             version: 1,
             name: "mac".to_string(),
             icon,
+            takes_icon: true,
         };
         let line = Message::Hello(hello.clone()).to_line().unwrap();
         let word = format!(r#""icon":"{}""#, icon.word());
@@ -182,11 +184,32 @@ fn a_hello_without_a_known_icon_comes_from_a_desktop() {
             version: PROTOCOL_VERSION,
             name: "mac".to_string(),
             icon: MachineIcon::Desktop,
+            takes_icon: false,
         };
         assert_eq!(
             Message::from_line(line).unwrap(),
             Message::Hello(expected),
             "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_wished_icon_that_this_build_does_not_know_is_read_as_none() {
+    for icon in MachineIcon::ALL.iter().copied() {
+        let wish = Message::IconWanted(Some(icon));
+        let line = wish.to_line().unwrap();
+        assert_eq!(
+            line,
+            format!("{{\"icon_wanted\":{{\"icon\":\"{}\"}}}}\n", icon.word())
+        );
+        assert_eq!(Message::from_line(&line).unwrap(), wish);
+    }
+    for word in [r#""toaster""#, "5", "null"] {
+        let line = format!(r#"{{"icon_wanted":{{"icon":{word}}}}}"#);
+        assert_eq!(
+            Message::from_line(&line).unwrap(),
+            Message::IconWanted(None)
         );
     }
 }
@@ -198,6 +221,7 @@ fn a_hello_of_another_version_is_readable() {
         version: 99,
         name: "mac".to_string(),
         icon: MachineIcon::default(),
+        takes_icon: false,
     };
     assert_eq!(Message::from_line(line).unwrap(), Message::Hello(expected));
 }

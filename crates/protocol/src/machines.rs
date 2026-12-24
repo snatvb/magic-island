@@ -21,6 +21,7 @@ pub enum LinkStatus {
     Connected {
         name: String,
         icon: MachineIcon,
+        takes_icon: bool,
         last_change: Option<Instant>,
     },
     Failed {
