@@ -471,14 +471,14 @@ fn a_state_too_long_to_send_is_skipped() {
     let (link, mut peer) = link_with_peer(LinkTimings { ping, ..CALM });
     let talk = Talk::start(link);
     let too_long = big_state(1, MAX_LINE_BYTES);
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_millis(400) {
+    let reading = thread::spawn(move || (peer.read(), peer));
+    while !reading.is_finished() {
         talk.outbox.state(*too_long.clone());
         thread::sleep(Duration::from_millis(10));
     }
+    let (first, mut peer) = reading.join().unwrap();
     talk.outbox.state(*state(2));
-
-    assert_eq!(peer.read(), Some(Message::Ping));
+    assert_eq!(first, Some(Message::Ping));
     let next = std::iter::from_fn(|| peer.read()).find(|message| *message != Message::Ping);
     assert_eq!(next, Some(Message::State(state(2))));
     talk.assert_lives();
