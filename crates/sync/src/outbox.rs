@@ -128,7 +128,13 @@ impl Outbox {
             })
             .unwrap_or_else(PoisonError::into_inner);
         contents.connection.as_ref()?;
-        Some(contents.take_next().unwrap_or(Message::Ping))
+        let is_ping_due = Instant::now() >= ping_at;
+        let queued = if is_ping_due {
+            None
+        } else {
+            contents.take_next()
+        };
+        Some(queued.unwrap_or(Message::Ping))
     }
 
     fn put(&self, change: impl FnOnce(&mut Contents)) {

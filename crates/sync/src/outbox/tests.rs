@@ -1,3 +1,7 @@
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_protocol::ViewSettings;
@@ -83,4 +87,19 @@ fn a_usage_wish_or_report_alone_is_something_to_send() {
     for outbox in [wish, report] {
         assert!(!outbox.contents().is_empty());
     }
+}
+
+#[test]
+fn a_ping_that_is_due_goes_before_what_waits_to_be_sent() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let connection = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let outbox = Outbox::default();
+    assert!(outbox.connect(Arc::new(connection)));
+    let state = MachineState::of(&idle_snapshot());
+    outbox.state(state.clone());
+
+    let due = Instant::now();
+    assert_eq!(outbox.next(due), Some(Message::Ping));
+    let later = due + Duration::from_secs(60);
+    assert_eq!(outbox.next(later), Some(Message::State(Box::new(state))));
 }
