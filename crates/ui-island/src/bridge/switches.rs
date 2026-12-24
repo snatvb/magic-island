@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use chrono::{DateTime, Utc};
@@ -11,8 +12,8 @@ use magic_island_settings::{
 };
 
 use super::{
-    CollapsedView, ExpandedView, LimitOptions, RowOptions, collapsed_view, expanded_view_hiding,
-    flipped_rings,
+    CollapsedView, ExpandedView, Folds, LimitOptions, RowOptions, collapsed_view,
+    expanded_view_hiding, flipped_rings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +57,7 @@ pub struct DisplaySwitches {
     pub speed: SpeedWindowSwitches,
     pub shares_flipped: Rc<Cell<bool>>,
     pub hovered_row: Rc<RefCell<Option<String>>>,
+    flipped_folds: Rc<RefCell<BTreeSet<String>>>,
     pub hidden_limits: Rc<RefCell<HiddenLimits>>,
     pub(super) hold: Rc<RefCell<SpeedHold>>,
 }
@@ -66,6 +68,7 @@ impl DisplaySwitches {
             speed,
             shares_flipped: Rc::new(Cell::new(false)),
             hovered_row: Rc::new(RefCell::new(None)),
+            flipped_folds: Rc::default(),
             hidden_limits: Rc::new(RefCell::new(HiddenLimits::default())),
             hold: Rc::new(RefCell::new(SpeedHold::default())),
         }
@@ -119,6 +122,13 @@ impl DisplaySwitches {
         true
     }
 
+    pub fn flip_fold(&self, id: &str) {
+        let mut flipped = self.flipped_folds.borrow_mut();
+        if !flipped.remove(id) {
+            flipped.insert(id.to_string());
+        }
+    }
+
     pub fn expanded(&self, snapshot: &IslandSnapshot, now: DateTime<Utc>) -> ExpandedView {
         let choices = self.speed.choices();
         let rings = choices.get(&SHARE_RINGS);
@@ -129,11 +139,13 @@ impl DisplaySwitches {
             rings
         };
         let hovered_row = self.hovered_row.borrow();
+        let flipped_folds = self.flipped_folds.borrow();
         let rows = RowOptions {
             show_speed: self.speed.shown(),
             share_window: choices.get(&SHARE_WINDOW),
             look: choices.get(&MACHINES_LOOK),
             hovered_row: hovered_row.as_deref(),
+            folds: Folds::flipped(&flipped_folds),
         };
         let hidden = self.hidden_limits.borrow();
         let limits = LimitOptions {

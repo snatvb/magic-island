@@ -200,6 +200,7 @@ fn a_running_row_without_a_fresh_answer_shows_no_speed_while_the_island_holds_it
     let mut child = running_row("child");
     child.tokens_per_second = Some(50.0);
     let mut measured = live_snapshot_with_two_numbers(240.0, 98.4);
+    switches.flip_fold(&measured.rows[0].id);
     measured.rows[0].children = vec![child];
     let (_, shown) = switches.views(&measured, now);
     assert_eq!(shown.rows[0].speed, "98 t/s");

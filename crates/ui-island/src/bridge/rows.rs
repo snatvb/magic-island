@@ -2,11 +2,12 @@ use chrono::{DateTime, TimeDelta, Utc};
 use magic_island_island::{IslandSnapshot, SeenMachine, SessionRow};
 use magic_island_pricing::money::format_usd;
 use magic_island_settings::{Choice, MachineIcon, MachinesLook, ShareWindow};
-use slint::{ModelRc, SharedString};
+use slint::SharedString;
 
 use crate::{MachineMark, RowView};
 
 use super::expanded::{speed_amount, token_amount};
+use super::fold::{Folds, PanelRows};
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,7 @@ pub struct RowOptions<'a> {
     pub share_window: ShareWindow,
     pub look: MachinesLook,
     pub hovered_row: Option<&'a str>,
+    pub folds: Folds<'a>,
 }
 
 impl RowOptions<'_> {
@@ -48,54 +50,20 @@ pub fn format_turn(elapsed: TimeDelta) -> String {
     }
 }
 
-const MAX_SUB_ROWS: usize = 3;
-
 pub(super) fn panel_rows(
     snapshot: &IslandSnapshot,
     now: DateTime<Utc>,
     options: RowOptions<'_>,
 ) -> Vec<RowView> {
-    let Some((own, others)) = snapshot.machines.split_first() else {
-        return session_views(&snapshot.rows, now, options);
-    };
-    if options.look == MachinesLook::Icons {
-        return rows_with_icons(snapshot, now, options);
+    PanelRows {
+        snapshot,
+        now,
+        options,
     }
-    let rows_on = |machine: Option<&str>| {
-        let rows = snapshot.rows.iter();
-        session_views(
-            rows.filter(move |row| row.machine.as_deref() == machine),
-            now,
-            options,
-        )
-    };
-    let mut views = vec![machine_header(own, &own_note(own))];
-    views.extend(rows_on(None));
-    for other in others {
-        views.push(machine_header(other, &other_note(other, now)));
-        views.extend(rows_on(Some(&other.name)));
-    }
-    views
+    .views()
 }
 
-fn rows_with_icons(
-    snapshot: &IslandSnapshot,
-    now: DateTime<Utc>,
-    options: RowOptions<'_>,
-) -> Vec<RowView> {
-    let marked = |row| {
-        let machine_icon: SharedString = icon_of(row, &snapshot.machines).word().into();
-        session_views([row], now, options)
-            .into_iter()
-            .map(move |view| RowView {
-                machine_icon: machine_icon.clone(),
-                ..view
-            })
-    };
-    snapshot.rows.iter().flat_map(marked).collect()
-}
-
-fn icon_of(row: &SessionRow, machines: &[SeenMachine]) -> MachineIcon {
+pub(super) fn icon_of(row: &SessionRow, machines: &[SeenMachine]) -> MachineIcon {
     let machine = match &row.machine {
         None => machines.first(),
         Some(name) => machines.iter().skip(1).find(|seen| seen.name == *name),
@@ -126,21 +94,7 @@ pub(super) fn machine_marks(
     marks.collect()
 }
 
-fn session_views<'a>(
-    rows: impl IntoIterator<Item = &'a SessionRow>,
-    now: DateTime<Utc>,
-    options: RowOptions<'_>,
-) -> Vec<RowView> {
-    rows.into_iter()
-        .flat_map(|row| {
-            let children = row.children.iter().take(MAX_SUB_ROWS);
-            std::iter::once(row_view(row, false, now, options))
-                .chain(children.map(move |child| row_view(child, true, now, options)))
-        })
-        .collect()
-}
-
-fn machine_header(machine: &SeenMachine, note: &str) -> RowView {
+pub(super) fn machine_header(machine: &SeenMachine, note: &str) -> RowView {
     RowView {
         id: format!("/{}", machine.name).into(),
         name: machine.name.as_str().into(),
@@ -153,11 +107,11 @@ fn machine_header(machine: &SeenMachine, note: &str) -> RowView {
     }
 }
 
-fn own_note(machine: &SeenMachine) -> String {
+pub(super) fn own_note(machine: &SeenMachine) -> String {
     format!("this machine · {}", work_note(machine))
 }
 
-fn other_note(machine: &SeenMachine, now: DateTime<Utc>) -> String {
+pub(super) fn other_note(machine: &SeenMachine, now: DateTime<Utc>) -> String {
     machine
         .gone_at
         .map_or_else(|| work_note(machine), |gone_at| offline_note(now - gone_at))
@@ -212,12 +166,7 @@ pub fn row_view(
         running: sub || row.running_since.is_some(),
         provider: row.provider.key().into(),
         sub,
-        header: false,
-        note: SharedString::default(),
-        machine_icon: SharedString::default(),
-        cost_glyphs: ModelRc::default(),
-        speed_glyphs: ModelRc::default(),
-        share_glyphs: ModelRc::default(),
+        ..RowView::default()
     }
 }
 

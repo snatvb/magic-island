@@ -29,6 +29,17 @@ pub fn drag_in_progress() -> bool {
     PRESS.with(|press| press.get().is_some())
 }
 
+#[cfg(test)]
+pub fn set_drag_in_progress(dragging: bool) {
+    let spot = Spot {
+        x: 0,
+        y: 0,
+        horizontal: magic_island_shared::screen::HorizontalAnchor::Center,
+        vertical: magic_island_shared::screen::VerticalAnchor::Top,
+    };
+    PRESS.with(|press| press.set(dragging.then_some(((0, 0), (0, 0), spot))));
+}
+
 pub fn drag_accepted(ctrl: bool) -> bool {
     ctrl
 }

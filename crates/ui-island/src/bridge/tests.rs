@@ -1,6 +1,7 @@
 mod bar_mark;
 mod compact_text;
 mod empty_text;
+mod folds;
 mod font;
 mod footer_totals;
 mod hidden_limits;

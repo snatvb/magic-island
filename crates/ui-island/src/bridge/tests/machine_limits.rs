@@ -7,7 +7,7 @@ use magic_island_island::{LimitGroup, MachineLimits, OtherLimits};
 use magic_island_settings::{CountedMachines, HiddenLimits, MACHINES_IN_LIMITS, MachineIcon};
 
 const NOW: &str = "2026-12-23T12:00:00Z";
-const PANEL: (u32, u32) = (380, 160);
+const PANEL: (u32, u32) = (420, 160);
 const COLLAPSED_ROWS: u32 = 36;
 
 type Shown<'a> = (Provider, Option<&'a str>, Vec<&'a str>);
