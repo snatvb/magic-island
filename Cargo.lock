@@ -2413,6 +2413,7 @@ dependencies = [
  "chrono",
  "magic-island-domain",
  "magic-island-engine",
+ "magic-island-headless",
  "magic-island-island",
  "magic-island-ledger",
  "magic-island-limit-fetch",

@@ -43,6 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(dir) = &options.render_marketing {
         return magic_island_marketing::render(dir);
     }
+    if options.headless {
+        std::process::exit(magic_island_headless::run(&options));
+    }
     select_backend()?;
     let _instance = match platform::instance::claim_instance(&magic_island_store::instance_name(
         magic_island_store::settings_file(&options).as_deref(),
