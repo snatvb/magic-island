@@ -38,6 +38,7 @@ mod choice_registry;
 mod font;
 mod group_cleanup;
 mod group_join;
+mod group_prices;
 mod groups;
 mod hand_edits;
 mod island_redraw;
