@@ -5,6 +5,7 @@ use magic_island_island::IslandSnapshot;
 use slint::Weak;
 
 use crate::IslandWindow;
+use crate::drag::drag_in_progress;
 use magic_island_protocol::Clock;
 
 use super::{DisplaySwitches, ExpandedView, IslandOdometers};
@@ -31,6 +32,16 @@ impl HoverFlip {
         if !self.switches.note_row_hover(id, hovered) {
             return;
         }
+        if let Some((island, view)) = self.latest_view() {
+            self.odometers.show_expanded(&island, &view);
+        }
+    }
+
+    pub fn row_folded(&self, id: &str) {
+        if drag_in_progress() {
+            return;
+        }
+        self.switches.flip_fold(id);
         if let Some((island, view)) = self.latest_view() {
             self.odometers.show_expanded(&island, &view);
         }

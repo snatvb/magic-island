@@ -15,7 +15,7 @@ const ICON_PX: usize = 12;
 const SIDE_BEARING_PX: usize = 2;
 const ICON_AND_SHORT_NAME_PX: usize = 40;
 const ICON_IS_WIDER_THAN_A_DOT_BY: usize = 6;
-const USUAL_WIDTH_PX: f32 = 380.0;
+const USUAL_WIDTH_PX: f32 = 420.0;
 
 fn with_icon(icon: MachineIcon, machine: SeenMachine) -> SeenMachine {
     SeenMachine { icon, ..machine }
@@ -48,6 +48,8 @@ fn three_machines() -> IslandSnapshot {
 fn switches_with(look: MachinesLook) -> DisplaySwitches {
     let switches = DisplaySwitches::new(SpeedWindowSwitches::default());
     switches.speed.choices().set(&MACHINES_LOOK, look);
+    switches.flip_fold("mac/busy");
+    switches.flip_fold("//recent/");
     switches
 }
 
@@ -93,6 +95,7 @@ fn with_icons_the_rows_keep_their_order_and_carry_the_icon_of_their_machine() {
     let expected = [
         ("mac/busy", "laptop"),
         ("mac/busy/agent", "laptop"),
+        ("3 recent", ""),
         ("own", "briefcase"),
         ("nas/old", "server"),
         ("mac/old", "laptop"),
@@ -150,7 +153,7 @@ fn a_hovered_row_shows_tokens_with_icons_too() {
     let switches = switches_with(MachinesLook::Icons);
     assert!(switches.note_row_hover("own", true));
     let view = switches.expanded(&snapshot, utc(NOW));
-    assert_eq!(view.rows[2].cost, "1.2M");
+    assert_eq!(view.rows[3].cost, "1.2M");
 }
 
 #[test]

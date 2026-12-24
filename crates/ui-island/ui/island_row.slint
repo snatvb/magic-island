@@ -9,6 +9,43 @@ export global RowColumns {
     out property <int> widest-share-digits: 3;
     out property <length> dot-size: 6px;
     out property <length> machine-icon-size: 12px;
+    out property <length> hover-overhang: 6px;
+}
+
+component FoldMark inherits Path {
+    in property <bool> open;
+    width: 7px;
+    height: 8px;
+    viewbox-width: 7;
+    viewbox-height: 8;
+    fill: transparent;
+    stroke: Theme.secondary;
+    stroke-width: 1.4px;
+    commands: root.open ? "M 0.5 2.5 L 3.5 5.5 L 6.5 2.5" : "M 2 1 L 5 4 L 2 7";
+}
+
+component AgentsChip inherits Rectangle {
+    in property <string> agents;
+    in property <bool> open;
+    width: content.preferred-width;
+    height: 16px;
+    border-radius: 8px;
+    background: Theme.fill;
+    content := HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 5px;
+        spacing: 3px;
+        Text {
+            text: root.agents;
+            color: Theme.label;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            FoldMark { open: root.open; }
+        }
+    }
 }
 
 export component DragHoverArea inherits TouchArea {
@@ -86,13 +123,24 @@ component SessionRow inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        Text {
-            width: 72px;
-            text: root.session.model;
-            color: Theme.secondary;
-            font-size: 12px;
-            overflow: elide;
-            vertical-alignment: center;
+        HorizontalLayout {
+            width: 84px;
+            spacing: 4px;
+            Text {
+                text: root.session.model;
+                color: Theme.secondary;
+                font-size: 12px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.session.agents != "" : VerticalLayout {
+                alignment: center;
+                AgentsChip {
+                    agents: root.session.agents;
+                    open: root.session.open;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
         Text {
             width: 44px;
@@ -139,6 +187,49 @@ component SessionRow inherits Rectangle {
     }
 }
 
+component RecentRow inherits Rectangle {
+    in property <RowView> recent;
+    in property <length> lead-width;
+    in property <bool> speed-column;
+    in property <string> font-family;
+    height: 22px;
+    HorizontalLayout {
+        spacing: RowColumns.spacing;
+        Rectangle {
+            width: root.lead-width;
+            Rectangle {
+                width: RowColumns.dot-size;
+                height: RowColumns.dot-size;
+                border-radius: 3px;
+                background: Theme.tertiary;
+            }
+        }
+        Text {
+            text: root.recent.name;
+            color: Theme.secondary;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            FoldMark { open: root.recent.open; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Odometer {
+                glyphs: root.recent.cost-glyphs;
+                font-family: root.font-family;
+                font-size: 13px;
+                ink: Theme.secondary;
+            }
+        }
+        if root.speed-column : Rectangle {
+            width: RowColumns.speed-width;
+        }
+    }
+}
+
 component MachineHeader inherits Rectangle {
     in property <RowView> machine;
     in property <bool> speed-column;
@@ -162,6 +253,10 @@ component MachineHeader inherits Rectangle {
             font-weight: 600;
             overflow: elide;
             vertical-alignment: center;
+        }
+        if root.machine.foldable : VerticalLayout {
+            alignment: center;
+            FoldMark { open: root.machine.open; }
         }
         Text {
             text: root.machine.note;
@@ -251,19 +346,36 @@ export component PanelRow inherits Rectangle {
     in property <bool> share-column;
     in property <string> font-family;
     in property <length> share-width;
+    in property <length> lead-width;
     callback drag-pressed();
     callback drag-moved();
     callback drag-released();
     callback hovered(bool);
+    callback fold-clicked();
+    property <length> space-above: root.session.header && !root.first ? 6px : 0px;
     height: layout.preferred-height;
+    if root.session.foldable && touch.has-hover : Rectangle {
+        x: -RowColumns.hover-overhang;
+        y: root.space-above;
+        width: root.width + RowColumns.hover-overhang * 2;
+        height: root.height - root.space-above;
+        border-radius: 4px;
+        background: Theme.card;
+    }
     layout := VerticalLayout {
-        padding-top: root.session.header && !root.first ? 6px : 0px;
+        padding-top: root.space-above;
         if root.session.header : MachineHeader {
             machine: root.session;
             speed-column: root.speed-column;
             font-family: root.font-family;
         }
-        if !root.session.header : SessionRow {
+        if root.session.recent : RecentRow {
+            recent: root.session;
+            lead-width: root.lead-width;
+            speed-column: root.speed-column;
+            font-family: root.font-family;
+        }
+        if !root.session.header && !root.session.recent : SessionRow {
             session: root.session;
             speed-column: root.speed-column;
             share-column: root.share-column;
@@ -271,7 +383,7 @@ export component PanelRow inherits Rectangle {
             share-width: root.share-width;
         }
     }
-    DragHoverArea {
+    touch := DragHoverArea {
         width: 100%;
         height: 100%;
         drag-pressed => {
@@ -284,8 +396,11 @@ export component PanelRow inherits Rectangle {
             root.drag-released();
         }
         hovered(hovered) => {
-            if !root.session.header {
-                root.hovered(hovered);
+            root.hovered(hovered);
+        }
+        clicked => {
+            if root.session.foldable {
+                root.fold-clicked();
             }
         }
     }

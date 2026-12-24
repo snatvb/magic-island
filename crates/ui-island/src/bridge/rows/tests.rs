@@ -32,6 +32,7 @@ fn options(hovered: Option<&str>) -> RowOptions<'_> {
         share_window: ShareWindow::Week,
         look: MachinesLook::Groups,
         hovered_row: hovered,
+        folds: Folds::default(),
     }
 }
 

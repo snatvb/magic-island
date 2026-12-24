@@ -172,6 +172,9 @@ export component IslandPanel inherits VerticalLayout {
     callback shares-drag-released();
     callback shares-hover(bool);
     callback row-hover(string, bool);
+    callback row-fold(string);
+    property <int> pointed-row: -1;
+    property <bool> points-at-fold: root.pointed-row >= 0 && root.pointed-row < root.rows.length && root.rows[root.pointed-row].foldable;
     out property <length> footer-width: footer.preferred-width;
     out property <length> refresh-link-x: refresh-row.absolute-position.x;
     out property <length> refresh-link-y: refresh-row.absolute-position.y;
@@ -182,7 +185,7 @@ export component IslandPanel inherits VerticalLayout {
     out property <length> details-link-width: details-link.width;
     out property <length> details-link-height: details-link.height;
     out property <MouseCursor> refresh-cursor: refresh-touch.mouse-cursor;
-    out property <bool> wants-pointer: refresh-touch.has-hover || details-touch.has-hover;
+    out property <bool> wants-pointer: refresh-touch.has-hover || details-touch.has-hover || root.points-at-fold;
     property <length> block-gap: 12px;
     out property <length> shares-row-gap: root.block-gap;
     spacing: root.block-gap;
@@ -201,6 +204,7 @@ export component IslandPanel inherits VerticalLayout {
                 share-column: root.rows-share-column;
                 font-family: root.font-family;
                 share-width: root.share-width;
+                lead-width: root.machines.length > 0 ? RowColumns.machine-icon-size : RowColumns.dot-size;
                 drag-pressed => {
                     root.shares-drag-pressed();
                 }
@@ -211,7 +215,17 @@ export component IslandPanel inherits VerticalLayout {
                     root.shares-drag-released();
                 }
                 hovered(hovered) => {
-                    root.row-hover(row.id, hovered);
+                    if hovered {
+                        root.pointed-row = index;
+                    } else if root.pointed-row == index {
+                        root.pointed-row = -1;
+                    }
+                    if !row.header {
+                        root.row-hover(row.id, hovered);
+                    }
+                }
+                fold-clicked => {
+                    root.row-fold(row.id);
                 }
             }
             if root.rows.length == 0 : Text {

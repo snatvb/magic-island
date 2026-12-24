@@ -19,6 +19,15 @@ fn child_row(
     }
 }
 
+fn opened(thread: SessionRow) -> Vec<RowView> {
+    let switches = DisplaySwitches::new(SpeedWindowSwitches::default());
+    switches.flip_fold(&thread.id);
+    let now = utc("2026-11-25T06:20:00Z");
+    switches
+        .expanded(&snapshot_with_rows(vec![thread]), now)
+        .rows
+}
+
 #[test]
 fn provider_key_names_claude() {
     assert_eq!(Provider::Claude.key(), "claude");
@@ -117,7 +126,7 @@ fn a_row_view_carries_the_provider_key_of_its_session() {
 }
 
 #[test]
-fn a_row_with_running_children_emits_sub_rows_after_it() {
+fn an_opened_row_with_running_children_emits_sub_rows_after_it() {
     let mut thread = session_row(
         "thread",
         "opus",
@@ -140,7 +149,7 @@ fn a_row_with_running_children_emits_sub_rows_after_it() {
         ),
     ];
     assert_eq!(
-        expanded(vec![thread], Vec::new()).rows,
+        opened(thread),
         vec![
             RowView {
                 id: "thread".into(),
@@ -152,6 +161,9 @@ fn a_row_with_running_children_emits_sub_rows_after_it() {
                 running: true,
                 provider: "claude".into(),
                 sub: false,
+                agents: "+2".into(),
+                foldable: true,
+                open: true,
                 ..Default::default()
             },
             RowView {
@@ -183,38 +195,11 @@ fn a_row_with_running_children_emits_sub_rows_after_it() {
 }
 
 #[test]
-fn only_the_first_three_children_get_a_sub_row() {
-    let mut thread = session_row(
-        "thread",
-        "opus",
-        5.0,
-        Some(utc("2026-11-25T06:16:19Z")),
-        Some(utc("2026-11-25T06:19:58Z")),
-    );
-    thread.children = (0..4)
-        .map(|n| {
-            child_row(
-                &format!("c{n}"),
-                1.0,
-                (n != 1).then_some("2026-11-25T06:19:19Z"),
-                "2026-11-25T06:19:58Z",
-            )
-        })
-        .collect();
-    let rows = expanded(vec![thread], Vec::new()).rows;
-    assert_eq!(rows.len(), 4);
-    assert_eq!(rows[0].name, "thread");
-    assert!(!rows[0].sub);
-    assert_eq!(
-        rows[1..]
-            .iter()
-            .map(|view| view.name.to_string())
-            .collect::<Vec<String>>(),
-        vec!["c0".to_string(), "c1".to_string(), "c2".to_string()]
-    );
-    assert!(rows[1..].iter().all(|view| view.sub));
-    assert_eq!(rows[2].timer, "");
-    assert!(rows[2].running, "a sub row is always shown running");
+fn an_agent_between_its_turns_is_still_shown_running() {
+    let mut thread = running_row("thread");
+    thread.children = vec![child_row("agent", 1.0, None, "2026-11-25T06:19:58Z")];
+    let agent = opened(thread).remove(1);
+    assert_eq!((agent.timer.as_str(), agent.running), ("", true));
 }
 
 #[test]

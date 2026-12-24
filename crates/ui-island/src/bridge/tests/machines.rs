@@ -59,6 +59,8 @@ fn note_of(machine: SeenMachine) -> String {
 fn each_machine_heads_its_own_rows_and_their_subagents() {
     let mut busy = row_on(Some("mac"), "mac/busy");
     busy.children = vec![row_on(Some("mac"), "mac/busy/agent")];
+    let switches = DisplaySwitches::new(SpeedWindowSwitches::default());
+    switches.flip_fold("mac/busy");
     let machines = vec![seen("pc", 0, 1.0), seen("mac", 2, 2.5), seen("nas", 0, 0.0)];
     let rows = vec![
         busy,
@@ -66,7 +68,9 @@ fn each_machine_heads_its_own_rows_and_their_subagents() {
         row_on(Some("mac"), "mac/old"),
         row_on(None, "own second"),
     ];
-    let views = view_of(&snapshot_of(machines, rows)).rows;
+    let views = switches
+        .expanded(&snapshot_of(machines, rows), utc(NOW))
+        .rows;
     let shown: Vec<(&str, bool)> = views
         .iter()
         .map(|row| (row.name.as_str(), row.header))

@@ -60,7 +60,7 @@ fn the_real_share_row_splits_the_panel_the_way_the_probe_measures_it() {
         2,
         "the two coloured share rings did not form two clusters: {means:?} from {clusters:?}",
     );
-    let expected_half = (380.0 - 2.0 * 14.0 - 12.0) / 2.0;
+    let expected_half = (420.0 - 2.0 * 14.0 - 12.0) / 2.0;
     let expected_distance = expected_half + 12.0;
     let distance = means[1] - means[0];
     assert!(
@@ -334,17 +334,17 @@ fn both_legends_show_every_name_in_full_at_the_real_panel_width() {
 }
 
 #[test]
-fn a_wider_amount_elides_the_agent_name_rather_than_overflowing_the_pair() {
+fn a_name_too_long_for_its_pair_is_elided_and_the_pair_keeps_its_half() {
     let island = shares_window(
-        &[("opus", 12345.4)],
-        &[("Claude", 99_400.0), ("OpenCode", 0.04)],
+        &[("a-model-with-a-very-long-name", 99_400.0), ("haiku", 0.04)],
+        &[("Claude", 99_400.0)],
     );
     assert!(
-        island.get_agent_names_width() < island.get_agent_names_preferred(),
-        "the name column was given its full {}px even though the amounts are too wide: \
-         an elided name would be cut and untested",
-        island.get_agent_names_preferred(),
+        island.get_model_names_width() < island.get_model_names_preferred(),
+        "the name column was given its full {}px",
+        island.get_model_names_preferred(),
     );
+    assert_eq!(island.get_model_pair_width(), island.get_agent_pair_width());
 }
 
 #[test]

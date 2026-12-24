@@ -14,6 +14,7 @@ use magic_island_ui_kit::ring::*;
 
 mod collapsed;
 mod expanded;
+mod fold;
 mod hover;
 mod limit_groups;
 mod rows;
@@ -22,6 +23,7 @@ mod shown_model;
 mod switches;
 pub use collapsed::*;
 pub use expanded::*;
+pub use fold::Folds;
 pub use hover::*;
 pub use limit_groups::*;
 pub use rows::*;

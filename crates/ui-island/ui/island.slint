@@ -73,7 +73,7 @@ export component IslandWindow inherits Window {
     in property <bool> update-enabled;
     callback install-update();
     out property <length> expanded-width: max(
-        max(380px, collapsed.open-content-width + panel-padding * 2) + panel.rows-extra-width,
+        max(420px, collapsed.open-content-width + panel-padding * 2) + panel.rows-extra-width,
         panel.machines-width + panel-padding * 2);
     out property <length> collapsed-height: 36px;
     out property <length> expanded-height: root.collapsed-height + root.separator-height + root.panel-height;
@@ -163,6 +163,7 @@ export component IslandWindow inherits Window {
     callback drag-released();
     callback shares-hover(bool);
     callback row-hover(string, bool);
+    callback row-fold(string);
     changed expanded-width => {
         root.expanded-size-changed();
     }
@@ -325,6 +326,9 @@ export component IslandWindow inherits Window {
                 }
                 row-hover(id, hovered) => {
                     root.row-hover(id, hovered);
+                }
+                row-fold(id) => {
+                    root.row-fold(id);
                 }
             }
         }
