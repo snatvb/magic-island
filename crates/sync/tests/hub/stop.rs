@@ -1,5 +1,5 @@
 use std::io::{Read, Write};
-use std::net::{Ipv6Addr, SocketAddr};
+use std::net::Ipv6Addr;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Mutex, mpsc};
 use std::thread;
@@ -136,14 +136,9 @@ fn stop_does_nothing_before_the_start_and_the_second_time() {
     assert_eq!(island.hub.status(), status);
 }
 
-fn port_no_other_test_is_given() -> SocketAddr {
-    let below_the_ports_given_out_by_systems = 20_000 + std::process::id() as u16 % 10_000;
-    (Ipv6Addr::LOCALHOST, below_the_ports_given_out_by_systems).into()
-}
-
 #[test]
 fn a_change_of_the_settings_never_shows_a_failed_port() {
-    let port = port_no_other_test_is_given();
+    let port = listener_on(Ipv6Addr::LOCALHOST).local_addr().unwrap();
     let start = || {
         let mut setup = Setup::new("mac").listens_on(port);
         setup.timings.retry = [LONG; 5];

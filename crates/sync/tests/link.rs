@@ -14,7 +14,6 @@ use magic_island_sync::{
 const PATIENCE: Duration = Duration::from_secs(20);
 const PROMPTLY: Duration = Duration::from_secs(5);
 const PEER_HELLO: &str = "{\"hello\":{\"version\":3,\"name\":\"pc\"}}\n";
-
 const CALM: LinkTimings = LinkTimings {
     greeting: Duration::from_secs(60),
     ping: Duration::from_secs(60),
@@ -109,8 +108,9 @@ fn refused(result: &Greeting) -> LinkEnd {
 
 fn greeting_answered_with(bytes: &[u8]) -> LinkEnd {
     let (ours, mut peer) = connection();
-    peer.write_all(bytes).unwrap();
-    refused(&greeting(ours, "mac", CALM))
+    let greeting = greeting(ours, "mac", CALM);
+    let _ = peer.write_all(bytes);
+    refused(&greeting)
 }
 
 fn two_links(timings: LinkTimings) -> (Link, Link) {
