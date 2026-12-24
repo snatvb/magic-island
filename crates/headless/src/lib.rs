@@ -101,8 +101,11 @@ fn start(
     };
     magic_island_store::carry_over_old_data(options);
     let loaded = magic_island_store::settings_from_options(options);
-    if let Some(warning) = &loaded.warning {
-        log_line!("{warning}");
+    if let Some(unreadable) = loaded.warning {
+        return Err(StartError {
+            exit_code: REFUSED,
+            reason: unreadable.replace(magic_island_store::USING_DEFAULTS, ""),
+        });
     }
     let settings = loaded.settings;
     let hub = Hub::new(hub_settings(&settings.sync).map_err(refused)?);

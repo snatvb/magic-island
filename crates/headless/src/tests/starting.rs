@@ -42,6 +42,21 @@ fn a_refusal_says_what_to_do_and_ends_with_code_2() {
 }
 
 #[test]
+fn settings_that_cannot_be_read_are_the_reason_and_the_only_one() {
+    let folder = Folder::new();
+    let options = folder.options("[[[", &["--no-limits", "--exit-after", "0"]);
+    log_text();
+    assert_eq!(exit_code(&options), 2);
+    let file = folder.settings_file().display().to_string();
+    let log = log_text();
+    let own_lines: Vec<&str> = log.lines().filter(|line| line.contains(&file)).collect();
+    assert_eq!(own_lines.len(), 1, "{own_lines:?}");
+    let reason = format!("cannot start: settings {file}: settings.toml is invalid: ");
+    assert!(own_lines[0].contains(&reason), "{own_lines:?}");
+    assert!(!log.contains("using defaults"), "it does not run: {log}");
+}
+
+#[test]
 fn it_does_not_start_beside_the_app_with_the_same_settings_file() {
     let folder = Folder::new();
     let settings = format!("[sync]\nname = \"mini\"\nport = {PORT}\naccept = [\"mac\"]\n");
