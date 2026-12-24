@@ -2529,6 +2529,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-island-headless"
+version = "0.13.0"
+dependencies = [
+ "magic-island-domain",
+ "magic-island-engine",
+ "magic-island-island",
+ "magic-island-limit-fetch",
+ "magic-island-log",
+ "magic-island-platform",
+ "magic-island-protocol",
+ "magic-island-settings",
+ "magic-island-store",
+ "magic-island-sync",
+]
+
+[[package]]
 name = "magic-island-island"
 version = "0.13.0"
 dependencies = [
@@ -2644,6 +2660,15 @@ dependencies = [
  "magic-island-domain",
  "magic-island-pricing",
  "magic-island-settings",
+]
+
+[[package]]
+name = "magic-island-server"
+version = "0.13.0"
+dependencies = [
+ "magic-island-headless",
+ "magic-island-log",
+ "magic-island-store",
 ]
 
 [[package]]

@@ -1,0 +1,10 @@
+[package]
+name = "magic-island-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+magic-island-headless.workspace = true
+magic-island-log.workspace = true
+magic-island-store.workspace = true
