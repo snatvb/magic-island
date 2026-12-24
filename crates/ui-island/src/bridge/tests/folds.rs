@@ -175,12 +175,12 @@ fn columns_are_there_for_everything_that_can_be_opened() {
         ..busy()
     };
     for (rows, columns) in [
-        (vec![busy()], (false, false)),
+        (vec![busy()], (true, false)),
         (vec![leading(speedy(row_on(None, "agent")))], (true, false)),
-        (vec![leading(sharing(row_on(None, "agent")))], (false, true)),
+        (vec![leading(sharing(row_on(None, "agent")))], (true, true)),
         (
             vec![busy(), sharing(row_on(None, "x")), row_on(None, "y")],
-            (false, true),
+            (true, true),
         ),
         (
             vec![SessionRow {

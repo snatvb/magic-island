@@ -18,6 +18,7 @@ mod fold;
 mod hover;
 mod limit_groups;
 mod limit_tiles;
+mod row_speeds;
 mod rows;
 mod share_flip;
 mod shown_model;

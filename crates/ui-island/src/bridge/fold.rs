@@ -36,6 +36,12 @@ pub(super) fn working_agents(row: &SessionRow) -> &[SessionRow] {
     if works(row) { &row.children } else { &[] }
 }
 
+pub(super) fn working_rows(rows: &[SessionRow]) -> impl Iterator<Item = &SessionRow> {
+    rows.iter()
+        .filter(|row| works(row))
+        .flat_map(|row| std::iter::once(row).chain(&row.children))
+}
+
 pub(super) struct PanelRows<'a> {
     pub(super) snapshot: &'a IslandSnapshot,
     pub(super) now: DateTime<Utc>,
