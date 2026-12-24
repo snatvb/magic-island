@@ -35,6 +35,7 @@ magic-island-testkit = { path = "crates/testkit" }
 magic-island-ui-app = { path = "crates/ui-app" }
 magic-island-ui-island = { path = "crates/ui-island" }
 magic-island-ui-kit = { path = "crates/ui-kit" }
+magic-island-unix = { path = "crates/unix" }
 magic-island-update = { path = "crates/update" }
 magic-island-win = { path = "crates/win" }
 
