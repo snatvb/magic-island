@@ -1,0 +1,19 @@
+[package]
+name = "magic-island-headless"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+magic-island-engine.workspace = true
+magic-island-island.workspace = true
+magic-island-limit-fetch.workspace = true
+magic-island-log.workspace = true
+magic-island-platform.workspace = true
+magic-island-protocol.workspace = true
+magic-island-settings.workspace = true
+magic-island-store.workspace = true
+magic-island-sync.workspace = true
+
+[dev-dependencies]
+magic-island-domain.workspace = true

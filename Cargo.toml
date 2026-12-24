@@ -16,6 +16,7 @@ magic-island-agent-grok = { path = "crates/agent-grok" }
 magic-island-agent-opencode = { path = "crates/agent-opencode" }
 magic-island-domain = { path = "crates/domain" }
 magic-island-engine = { path = "crates/engine" }
+magic-island-headless = { path = "crates/headless" }
 magic-island-island = { path = "crates/island" }
 magic-island-ledger = { path = "crates/ledger" }
 magic-island-limit-fetch = { path = "crates/limit-fetch" }
@@ -27,6 +28,7 @@ magic-island-motion = { path = "crates/motion" }
 magic-island-platform = { path = "crates/platform" }
 magic-island-pricing = { path = "crates/pricing" }
 magic-island-protocol = { path = "crates/protocol" }
+magic-island-server = { path = "crates/server" }
 magic-island-settings = { path = "crates/settings" }
 magic-island-shared = { path = "crates/shared" }
 magic-island-store = { path = "crates/store" }
@@ -51,6 +53,9 @@ debug = "line-tables-only"
 split-debuginfo = "packed"
 panic = "abort"
 opt-level = 3
+
+[profile.release.package.magic-island-headless]
+opt-level = "z"
 
 [profile.release.package.magic-island-sync]
 opt-level = "z"
