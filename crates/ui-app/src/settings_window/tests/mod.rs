@@ -275,21 +275,20 @@ fn hand_edit(path: &Path, from: &str, to: &str) {
 }
 
 fn click(window: &AppWindow, x: f32, y: f32) {
+    click_in(window.window(), x, y);
+}
+
+fn click_in(window: &slint::Window, x: f32, y: f32) {
     let position = slint::LogicalPosition::new(x, y);
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    window.window().dispatch_event(WindowEvent::PointerPressed {
-        position,
-        button: PointerEventButton::Left,
-    });
-    window
-        .window()
-        .dispatch_event(WindowEvent::PointerReleased {
-            position,
-            button: PointerEventButton::Left,
-        });
-    window.window().dispatch_event(WindowEvent::PointerExited);
+    let button = PointerEventButton::Left;
+    for event in [
+        WindowEvent::PointerMoved { position },
+        WindowEvent::PointerPressed { position, button },
+        WindowEvent::PointerReleased { position, button },
+        WindowEvent::PointerExited,
+    ] {
+        window.dispatch_event(event);
+    }
 }
 
 fn segment_x(x: f32, width: f32, segments: f32, index: f32) -> f32 {

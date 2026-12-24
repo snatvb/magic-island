@@ -47,6 +47,7 @@ fn on(host: &str) -> MachineStatus {
         link: LinkStatus::Connected {
             name: host.to_string(),
             icon: MachineIcon::Laptop,
+            takes_icon: true,
             last_change: None,
         },
     }

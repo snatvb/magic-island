@@ -25,6 +25,12 @@ impl MachinesControl for SyncOff {
     fn status(&self) -> Option<HubStatus> {
         None
     }
+
+    fn want_icon(&self, _host: &str, _icon: magic_island_settings::MachineIcon) {}
+
+    fn take_wanted_icon(&self) -> Option<magic_island_settings::MachineIcon> {
+        None
+    }
 }
 
 macro_rules! shares_nothing {

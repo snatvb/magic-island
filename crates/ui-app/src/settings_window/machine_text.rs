@@ -24,6 +24,7 @@ pub fn machine_view(
 ) -> MachineView {
     let mut title = host;
     let mut shown_icon = "";
+    let mut can_take_icon = false;
     let (state, tone) = match link {
         None => (String::new(), MachineTone::Quiet),
         Some(LinkStatus::Waiting) if we_connect => ("Connecting…".to_string(), MachineTone::Quiet),
@@ -34,10 +35,12 @@ pub fn machine_view(
         Some(LinkStatus::Connected {
             name,
             icon,
+            takes_icon,
             last_change,
         }) => {
             title = name;
             shown_icon = icon.word();
+            can_take_icon = *takes_icon;
             let quiet_for = last_change.map(|change| now.saturating_duration_since(change));
             (connected_text(host, name, quiet_for), MachineTone::Good)
         }
@@ -48,6 +51,7 @@ pub fn machine_view(
         state: state.into(),
         tone,
         icon: shown_icon.into(),
+        takes_icon: can_take_icon,
         prices_differ: false,
     }
 }

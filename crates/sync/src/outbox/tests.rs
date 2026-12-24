@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
 use magic_island_protocol::ViewSettings;
-use magic_island_settings::{SharedNews, SharedParts};
+use magic_island_settings::{MachineIcon, SharedNews, SharedParts};
 
 use super::Outbox;
 use crate::fixtures::{empty_usage, idle_snapshot, week_limits};
@@ -73,6 +73,23 @@ fn the_newest_shared_settings_go_after_the_view_and_are_something_to_send_alone(
     let expected = [
         Message::View(Box::default()),
         Message::Shared(Box::new(newest)),
+        Message::UsageWanted(UsagePeriod::Days7),
+    ];
+    assert_eq!(sent, expected);
+}
+
+#[test]
+fn the_newest_wished_icon_goes_before_the_usage_wish_and_is_something_to_send_alone() {
+    let outbox = Outbox::default();
+    outbox.want_icon(MachineIcon::Cloud);
+    outbox.want_icon(MachineIcon::Home);
+    assert!(!outbox.contents().is_empty());
+    outbox.ask_usage(UsagePeriod::Days7);
+
+    let mut contents = outbox.contents();
+    let sent: Vec<Message> = std::iter::from_fn(|| contents.take_next()).collect();
+    let expected = [
+        Message::IconWanted(Some(MachineIcon::Home)),
         Message::UsageWanted(UsagePeriod::Days7),
     ];
     assert_eq!(sent, expected);

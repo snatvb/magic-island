@@ -128,7 +128,7 @@ fn link_with_peer(timings: LinkTimings) -> (Link, Peer) {
         reader: BufReader::new(stream.try_clone().unwrap()),
         stream,
     };
-    let hello = r#"{"hello":{"version":3,"name":"mac"}}"#;
+    let hello = r#"{"hello":{"version":3,"name":"mac","takes_icon":true}}"#;
     assert_eq!(peer.read(), Message::from_line(hello).ok());
     (link, peer)
 }

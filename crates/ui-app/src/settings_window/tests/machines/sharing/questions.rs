@@ -269,7 +269,7 @@ fn prices_kept_here_replace_those_of_a_machine_that_shares_them_later() {
 #[test]
 fn the_question_is_answered_by_clicks_and_left_by_escape_or_a_click_outside() {
     const MIDDLE_X: f32 = 440.0;
-    const PRICES_SWITCH: (f32, f32) = (SWITCH_X, 621.0);
+    const PRICES_SWITCH: (f32, f32) = (SWITCH_X, 559.0);
     const TITLE: (f32, f32) = (MIDDLE_X, 437.0);
     const THIS_MACHINE: (f32, f32) = (MIDDLE_X, 532.0);
     const THE_OTHER_ONE: (f32, f32) = (MIDDLE_X, 578.0);
@@ -314,9 +314,9 @@ fn the_question_is_answered_by_clicks_and_left_by_escape_or_a_click_outside() {
 #[test]
 fn a_click_on_the_link_of_a_row_asks_about_its_prices() {
     let rig = Rig::beside("link", PC, mac(MAC, SharedParts::default(), NOON));
-    rig.click(566.0, 339.0);
+    rig.click(566.0, 277.0);
     assert_eq!(rig.question().0, "Take prices from mac?");
     let same = Rig::beside("no-link", PC, mac(PC, SharedParts::default(), NOON));
-    same.click(566.0, 339.0);
+    same.click(566.0, 277.0);
     assert!(!same.asks());
 }

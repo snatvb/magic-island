@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Write};
 
-use magic_island_domain::period::Period;
+use magic_island_domain::period::{Period, UsagePeriod};
 use magic_island_settings::MachineIcon;
 use magic_island_sync::{LinkStatus, Message};
 
@@ -29,6 +29,7 @@ fn machines_tell_each_other_their_icons_before_anything_else() {
         let connected = LinkStatus::Connected {
             name: "pc".to_string(),
             icon,
+            takes_icon: false,
             last_change: None,
         };
         island.wait_for_link("pc-host", &connected);
@@ -55,6 +56,50 @@ fn a_machine_that_comes_back_under_another_name_tells_its_former_one() {
         eventually("the end of the link", || island.events.left_count() > lefts);
         assert_eq!(*island.events.former_names.lock().unwrap(), former_names);
     }
+}
+
+#[test]
+fn a_wished_icon_goes_to_a_machine_that_takes_it_and_no_other_hears_of_it() {
+    let wish = Message::IconWanted(Some(MachineIcon::Cloud));
+    let period = UsagePeriod::Days7;
+    for (takes_icon, shown, heard) in [
+        (true, MachineIcon::Cloud, vec![wish]),
+        (false, MachineIcon::Home, vec![]),
+    ] {
+        let (pc, address) = peer_host();
+        let island = Setup::new("mac").dials("pc-host", address).start();
+        let fields = format!(r#""name":"pc","icon":"home","takes_icon":{takes_icon}"#);
+        let mut peer = Peer::greet_with(dialled(&pc), &fields);
+        let connected = |icon| LinkStatus::Connected {
+            name: "pc".to_string(),
+            icon,
+            takes_icon,
+            last_change: None,
+        };
+        island.wait_for_link("pc-host", &connected(MachineIcon::Home));
+
+        island.hub.want_icon("nobody", MachineIcon::Gamepad);
+        island.hub.want_icon("PC-host", MachineIcon::Cloud);
+        assert_eq!(island.link_of("pc-host"), connected(shown));
+        island.hub.ask_usage(period);
+        for message in heard.into_iter().chain([Message::UsageWanted(period)]) {
+            assert_eq!(peer.read(), Some(message));
+        }
+    }
+}
+
+#[test]
+fn a_wished_icon_is_told_and_an_unknown_one_does_not_end_the_link() {
+    let island = Setup::new("mac").listens().start();
+    let mut peer = Peer::greet(island.connection(), "pc");
+    for word in ["toaster", "cloud"] {
+        let line = format!("{{\"icon_wanted\":{{\"icon\":\"{word}\"}}}}\n");
+        peer.stream.write_all(line.as_bytes()).unwrap();
+    }
+    peer.send_view(Period::Today);
+    island.events.wait_for(&view_event());
+    let told = Event::IconWanted("pc".to_string(), MachineIcon::Cloud);
+    assert_eq!(island.events.all(), [told, view_event()]);
 }
 
 fn view_event() -> Event {

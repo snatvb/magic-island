@@ -34,6 +34,7 @@ pub(crate) struct SyncBridge {
     hub: Mutex<Option<Hub>>,
     screen: Mutex<Screen>,
     copies: Mutex<Copies>,
+    wanted_icon: Mutex<Option<MachineIcon>>,
     book_file: OnceLock<PathBuf>,
     data_events: OnceLock<Sender<DataEvent>>,
     peer_usage: OnceLock<PeerUsage>,
@@ -147,6 +148,7 @@ impl SyncBridge {
             hub: Mutex::default(),
             screen: Mutex::new(screen),
             copies: Mutex::default(),
+            wanted_icon: Mutex::default(),
             book_file: OnceLock::new(),
             data_events: OnceLock::new(),
             peer_usage: OnceLock::new(),
@@ -270,6 +272,16 @@ impl MachinesControl for BridgeControl {
     fn recount(&self) {
         self.0.recount();
     }
+
+    fn want_icon(&self, host: &str, icon: MachineIcon) {
+        if let Some(hub) = self.0.hub() {
+            hub.want_icon(host, icon);
+        }
+    }
+
+    fn take_wanted_icon(&self) -> Option<MachineIcon> {
+        lock(&self.0.wanted_icon).take()
+    }
 }
 
 impl MachinesLink for BridgeControl {
@@ -342,6 +354,10 @@ impl PeerEvents for HubEvents {
 
     fn shared(&self, peer: &str, news: SharedNews) {
         lock(&self.0.copies).shared(peer, news);
+    }
+
+    fn icon_wanted(&self, _peer: &str, icon: MachineIcon) {
+        *lock(&self.0.wanted_icon) = Some(icon);
     }
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {

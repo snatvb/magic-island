@@ -355,6 +355,12 @@ impl MachinesControl for CountedStatus {
         self.0.set(self.0.get() + 1);
         None
     }
+
+    fn want_icon(&self, _host: &str, _icon: magic_island_settings::MachineIcon) {}
+
+    fn take_wanted_icon(&self) -> Option<magic_island_settings::MachineIcon> {
+        None
+    }
 }
 
 #[test]

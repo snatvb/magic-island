@@ -62,6 +62,9 @@ decides whether the other machines count in the island, the sessions, the totals
 or all of them together. Each island counts the other machine's sessions with its own period, prices and model groups; one
 account used on two machines has its limits shown once. Compare stays local.
 
+The button to the left of each name picks the icon of that machine. It works for a connected machine too: the icon is saved
+there, and all your machines show it. An older Magic Island on the other side keeps its icon until you update it.
+
 Two more switches in **Labs › Machines** keep the machines alike: one for settings, one for prices and model groups. Turn
 a switch on on every machine; if they differ, the page asks whose to start with. After that the latest change wins, model by
 model, and a machine that was offline catches up when it connects. While a row on the Prices page is not finished, the

@@ -1,5 +1,6 @@
 import { Theme, LinkText, MachineIcon } from "@kit/common.slint";
 import { TextField } from "@kit/text_field.slint";
+import { Popover } from "@kit/popover.slint";
 import { IosSwitch } from "settings_prices.slint";
 import { SettingsState, MachineIconView, MachineView, MachineTone } from "settings_state.slint";
 
@@ -62,39 +63,34 @@ export component SwitchRow inherits HorizontalLayout {
     }
 }
 
-component NameRow inherits HorizontalLayout {
+component NameField inherits VerticalLayout {
     property <string> typed: SettingsState.sync.name;
     property <bool> by-enter;
-    spacing: 12px;
-    RowLabel {
-        title: "Name of this machine";
+    width: 240px;
+    alignment: center;
+    spacing: 4px;
+    TextField {
+        placeholder: "Name, for example work-pc";
+        value: root.typed;
+        edited(text) => {
+            root.typed = text;
+        }
+        accepted => {
+            root.by-enter = true;
+        }
+        committed(text) => {
+            SettingsState.machine-name-committed(text);
+            if !root.by-enter {
+                root.typed = SettingsState.sync.name;
+            }
+            root.by-enter = false;
+        }
     }
-    VerticalLayout {
-        width: 240px;
-        spacing: 4px;
-        TextField {
-            placeholder: "For example, work-pc";
-            value: root.typed;
-            edited(text) => {
-                root.typed = text;
-            }
-            accepted => {
-                root.by-enter = true;
-            }
-            committed(text) => {
-                SettingsState.machine-name-committed(text);
-                if !root.by-enter {
-                    root.typed = SettingsState.sync.name;
-                }
-                root.by-enter = false;
-            }
-        }
-        if SettingsState.sync.name-warning != "" : Text {
-            text: SettingsState.sync.name-warning;
-            color: Theme.red;
-            font-size: 13px;
-            wrap: word-wrap;
-        }
+    if SettingsState.sync.name-warning != "" : Text {
+        text: SettingsState.sync.name-warning;
+        color: Theme.red;
+        font-size: 13px;
+        wrap: word-wrap;
     }
 }
 
@@ -134,26 +130,108 @@ component IconButton inherits Rectangle {
     }
 }
 
-component IconRow inherits HorizontalLayout {
-    spacing: 12px;
-    RowLabel {
-        title: "Icon";
-        note: "Other machines show it too";
-    }
-    VerticalLayout {
-        alignment: center;
-        HorizontalLayout {
-            spacing: 2px;
-            for option in SettingsState.machine-icons : IconButton {
-                option: option;
-                shown: option.word == SettingsState.sync.icon;
-                clicked => {
-                    SettingsState.machine-icon-chosen(option.word);
-                    LabsFocus.control-clicked();
+component IconPicker inherits VerticalLayout {
+    in property <string> machine;
+    in property <string> icon;
+    in property <color> ink: Theme.label;
+    in property <bool> enabled: true;
+    callback chosen(string);
+    property <int> columns: 8;
+    property <int> rows: ceil(SettingsState.machine-icons.length / root.columns);
+    property <length> gap: 2px;
+    property <length> step: 28px + root.gap;
+    alignment: center;
+    face := Rectangle {
+        width: 44px;
+        height: 28px;
+        border-radius: 8px;
+        background: !root.enabled
+            ? transparent
+            : touch.pressed
+                ? Theme.pressed
+                : touch.has-hover
+                    ? Theme.separator
+                    : Theme.fill;
+        animate background { duration: Theme.press-time; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: "Icon of " + root.machine;
+        accessible-enabled: root.enabled;
+        accessible-action-default => {
+            if root.enabled {
+                touch.clicked();
+            }
+        }
+        if root.icon != "" : MachineIcon {
+            x: 8px;
+            width: 16px;
+            height: 16px;
+            icon: root.icon;
+            ink: root.ink;
+        }
+        if root.icon == "" : Rectangle {
+            x: 13px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            background: root.ink;
+        }
+        if root.enabled : Path {
+            x: 29px;
+            width: 7px;
+            height: 4px;
+            viewbox-width: 7;
+            viewbox-height: 4;
+            fill: Theme.secondary;
+            MoveTo { x: 0; y: 0; }
+            LineTo { x: 7; y: 0; }
+            LineTo { x: 3.5; y: 4; }
+            Close { }
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                LabsFocus.control-clicked();
+                popover.show();
+            }
+        }
+        popover := Popover {
+            width: 100%;
+            height: parent.height + 5px;
+            popup-width: root.columns * root.step - root.gap + 8px;
+            Rectangle {
+                height: root.rows * root.step - root.gap;
+                for option[index] in SettingsState.machine-icons : IconButton {
+                    x: mod(index, root.columns) * root.step;
+                    y: floor(index / root.columns) * root.step;
+                    option: option;
+                    shown: option.word == root.icon;
+                    clicked => {
+                        root.chosen(option.word);
+                        popover.close();
+                    }
                 }
             }
         }
     }
+    changed enabled => {
+        popover.close();
+    }
+}
+
+component OwnMachineRow inherits HorizontalLayout {
+    spacing: 12px;
+    IconPicker {
+        machine: "this machine";
+        icon: SettingsState.sync.icon;
+        chosen(word) => {
+            SettingsState.machine-icon-chosen(word);
+        }
+    }
+    RowLabel {
+        title: "This machine";
+    }
+    NameField { }
 }
 
 component MachineRow inherits HorizontalLayout {
@@ -163,24 +241,14 @@ component MachineRow inherits HorizontalLayout {
     property <color> state-color: root.machine.tone == MachineTone.good
         ? Theme.green
         : root.machine.tone == MachineTone.bad ? Theme.red : Theme.secondary;
-    spacing: 10px;
-    VerticalLayout {
-        alignment: center;
-        Rectangle {
-            width: 14px;
-            height: 14px;
-            if root.machine.icon != "" : MachineIcon {
-                width: 100%;
-                height: 100%;
-                icon: root.machine.icon;
-                ink: root.state-color;
-            }
-            if root.machine.icon == "" : Rectangle {
-                width: 6px;
-                height: 6px;
-                border-radius: 3px;
-                background: root.machine.tone == MachineTone.quiet ? Theme.tertiary : root.state-color;
-            }
+    spacing: 12px;
+    IconPicker {
+        machine: root.machine.title;
+        icon: root.machine.icon;
+        ink: root.machine.tone == MachineTone.quiet ? Theme.tertiary : root.state-color;
+        enabled: root.machine.takes-icon;
+        chosen(word) => {
+            SettingsState.other-machine-icon-chosen(root.machine.host, word);
         }
     }
     RowLabel {
@@ -265,9 +333,7 @@ export component MachinesCard inherits Rectangle {
             }
         }
         Separator { }
-        NameRow { }
-        Separator { }
-        IconRow { }
+        OwnMachineRow { }
         for machine in SettingsState.machines : VerticalLayout {
             spacing: 12px;
             Separator { }

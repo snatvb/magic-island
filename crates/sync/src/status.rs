@@ -51,9 +51,12 @@ impl Hosts {
         self.0.iter()
     }
 
+    pub fn greeting_of(&self, host: &str) -> Option<&Greeted> {
+        self.get(host)?.greeted.as_ref()
+    }
+
     pub fn peer_key(&self, host: &str) -> Option<&str> {
-        let greeted = self.get(host)?.greeted.as_ref()?;
-        Some(&greeted.peer_key)
+        Some(&self.greeting_of(host)?.peer_key)
     }
 
     pub fn greeted(&mut self, host: &str, peer_key: String, address: IpAddr) -> Option<String> {
