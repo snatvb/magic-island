@@ -48,6 +48,8 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
   Settings: `%APPDATA%\magic-island\settings.toml`.
 - **Windows portable:** run `magic-island-X.Y.Z-win.exe` without installing. To start it with Windows, tick **Start with
   Windows** in the tray menu.
+- **Linux:** there is no island, only a [server without a window](#a-server-without-a-window) that shows its agents on
+  your other machines.
 
 ## Several machines
 
@@ -89,6 +91,39 @@ share_prices = true           # keep prices and model groups the same
 
 One connection serves both directions. The port is 47615; set `port` on both machines to change it. Both machines need the
 same or a close version of Magic Island; the page says which one to update.
+
+## A server without a window
+
+Agents that work on a Linux machine, say a mini-PC at home, can be on the island too. `magic-island-server` reads their logs there
+and shows them to your other machines over Tailscale. It needs x86-64 Linux with systemd and glibc 2.35 or newer (Ubuntu
+22.04, Debian 12) and takes about 6 MB on the disk. Run it as the user who runs the agents, without `sudo`:
+
+```
+curl -fLo magic-island-server https://github.com/snatvb/magic-island/releases/download/vX.Y.Z/magic-island-server-X.Y.Z-linux-x64
+chmod +x magic-island-server
+./magic-island-server install --name mini --accept macbook-pro --accept work-pc
+```
+
+`--name` is what the island shows; `--accept` is the Tailscale name of a machine that may connect. Then add the server by its
+Tailscale name in **Labs › Machines** on each of those machines. It starts with the system and only answers: it never collects
+the sessions of the others. While no machine is connected, it does not ask the agents for limits.
+
+| Command | What it does |
+|---|---|
+| `magic-island-server check` | Shows what works: Tailscale, the machines, the agents, the service |
+| `magic-island-server update` | Installs the newest signed release and goes back if it does not start. Add `--prerelease` for pre-releases |
+| `magic-island-server install --accept NAME` | Lets one more machine connect |
+| `magic-island-server uninstall` | Removes the server, keeps its settings and history |
+
+The program goes to `~/.local/bin`; right after the first install the shell may find it only after you log in again.
+The settings are in `~/.config/magic-island/settings.toml`, the log is in the journal:
+`journalctl --user-unit magic-island-server`. The day starts by the clock of the server: set its time zone if "today" looks wrong.
+The service looks for `claude`, `codex` and the others where the terminal did when you ran `install`: run it again after moving
+one of them.
+
+On Windows and macOS the same is `magic-island --headless`: no window, no tray icon, the settings of the island. It does not run
+together with the island, and tells why it does not start in the log: `%LOCALAPPDATA%\magic-island\logs\magic-island.log`, on a Mac
+`~/Library/Logs/magic-island/magic-island.log`.
 
 ## Privacy
 
@@ -139,8 +174,8 @@ cargo test --workspace
 
 ## Releases
 
-Pushing a tag `v*` makes GitHub Actions build the macOS (arm64) app and the Windows exe, sign them with minisign and
-create a **draft** release (`.github/workflows/release.yml`). Each file comes with a `.minisig`; the symbol files
+Pushing a tag `v*` makes GitHub Actions build the macOS (arm64) app, the Windows exe and the Linux server, sign them with
+minisign and create a **draft** release (`.github/workflows/release.yml`). Each file comes with a `.minisig`; the symbol files
 (`-mac-dSYM.zip`, `-win-pdb.zip`) are for crash reports.
 
 To cut a release:
