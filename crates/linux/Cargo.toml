@@ -1,0 +1,9 @@
+[package]
+name = "magic-island-linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+magic-island-unix.workspace = true
+magic-island-update.workspace = true
