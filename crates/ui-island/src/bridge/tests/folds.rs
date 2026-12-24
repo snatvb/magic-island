@@ -185,6 +185,7 @@ fn with_icons_all_machines_share_one_line_of_quiet_sessions() {
 
 struct Panel {
     island: IslandWindow,
+    odometers: Rc<IslandOdometers>,
     folded: Rc<RefCell<Vec<String>>>,
 }
 
@@ -198,7 +199,7 @@ fn panel_of(snapshot: IslandSnapshot) -> Panel {
         island: island.as_weak(),
         latest: std::sync::Arc::new(std::sync::Mutex::new(Some(snapshot))),
         switches,
-        odometers,
+        odometers: Rc::clone(&odometers),
         clock: Box::new(|| utc(NOW)),
     };
     let folded = Rc::new(RefCell::new(Vec::new()));
@@ -210,10 +211,27 @@ fn panel_of(snapshot: IslandSnapshot) -> Panel {
     let log = Rc::clone(&folded);
     island.on_drag_released(move || log.borrow_mut().push("released".to_string()));
     settle_island();
-    Panel { island, folded }
+    Panel {
+        island,
+        odometers,
+        folded,
+    }
 }
 
 impl Panel {
+    fn scroll(&self, delta_y: f32) {
+        let position = slint::LogicalPosition::new(200.0, FIRST_ROW_CENTRE_Y);
+        let delta_x = 0.0;
+        self.island
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x,
+                delta_y,
+            });
+        settle_island();
+    }
+
     fn point_at(&self, y: f32) {
         let position = slint::LogicalPosition::new(200.0, y);
         let window = self.island.window();
@@ -278,6 +296,73 @@ fn only_a_row_that_folds_takes_a_click_and_the_hand_cursor() {
     panel.click(FIRST_ROW_CENTRE_Y + ROW_STEP_PX);
     assert!(!panel.island.get_wants_pointer());
     assert_eq!(*panel.folded.borrow(), ["released"]);
+}
+
+#[test]
+fn rows_that_do_not_fit_are_reached_by_the_wheel_and_a_closed_list_is_whole_again() {
+    const ROOM_PX: f32 = 100.0;
+    let rows = vec![
+        with_agents(row_on(None, "a"), 9),
+        working(row_on(None, "b")),
+    ];
+    let panel = panel_of(snapshot_with_rows(rows));
+    let closed = panel.island.get_expanded_height();
+    let closed_rows = ROW_STEP_PX * 2.0 - 6.0;
+    panel.island.set_rows_room(ROOM_PX);
+    settle_island();
+    assert_eq!(panel.island.get_expanded_height(), closed);
+    panel.click(FIRST_ROW_CENTRE_Y);
+    let opened = panel.island.get_expanded_height();
+    assert_eq!(opened - closed, ROOM_PX - closed_rows);
+
+    panel.scroll(-1_000.0);
+    panel.click(FIRST_ROW_CENTRE_Y);
+    assert_eq!(*panel.folded.borrow(), ["a", "released", "released"]);
+
+    panel.scroll(1_000.0);
+    panel.click(FIRST_ROW_CENTRE_Y);
+    assert_eq!(panel.island.get_expanded_height(), closed);
+}
+
+#[test]
+fn a_scrolled_list_that_got_shorter_starts_from_its_first_row_again() {
+    let long = vec![with_agents(row_on(None, "a"), 9)];
+    let panel = panel_of(snapshot_with_rows(long));
+    panel.island.set_rows_room(100.0);
+    panel.click(FIRST_ROW_CENTRE_Y);
+    panel.scroll(-1_000.0);
+    let short = snapshot_with_rows(vec![with_agents(row_on(None, "b"), 1)]);
+    let view = switches_with(MachinesLook::Groups).expanded(&short, utc(NOW));
+    panel.odometers.show_expanded(&panel.island, &view);
+    settle_island();
+    panel.click(FIRST_ROW_CENTRE_Y);
+    assert_eq!(
+        panel.folded.borrow().last_chunk(),
+        Some(&["b", "released"].map(str::to_string))
+    );
+}
+
+#[test]
+fn a_list_with_rows_below_its_edge_fades_out_until_they_are_reached() {
+    let rows = vec![with_agents(row_on(None, "a"), 9)];
+    let panel = panel_of(snapshot_with_rows(rows));
+    panel.island.set_loading(false);
+    panel.island.set_rows_room(98.0);
+    panel.click(FIRST_ROW_CENTRE_Y);
+    let brightest_of_last_row = || {
+        let buffer =
+            magic_island_ui_kit::test_platform::render_last_window_to_buffer(ISLAND_W, ISLAND_H);
+        let bottom = 44 + 98;
+        let row = &buffer[(bottom - 12) * ISLAND_W as usize..bottom * ISLAND_W as usize];
+        row.iter().map(|pixel| pixel.g).max().unwrap()
+    };
+    let faded = brightest_of_last_row();
+    panel.scroll(-1_000.0);
+    let whole = brightest_of_last_row();
+    assert!(
+        2 * u32::from(faded) < u32::from(whole),
+        "{faded} against {whole}"
+    );
 }
 
 #[test]

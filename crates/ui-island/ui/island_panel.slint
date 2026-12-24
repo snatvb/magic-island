@@ -3,11 +3,13 @@ import { Odometer, OdometerGlyph } from "odometer.slint";
 import { LegendEntry, LimitTileView, MachineMark, RowView, ShareSlice } from "island_types.slint";
 import { SharesRow } from "island_shares.slint";
 import { LimitTiles } from "island_limits.slint";
+import { ScrollArea } from "@kit/scroll_area.slint";
 import { DragHoverArea, MachinesLine, PanelRow, RowColumns } from "island_row.slint";
 
 export component IslandPanel inherits VerticalLayout {
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
+    in property <length> rows-room: 100000px;
     in property <[MachineMark]> machines;
     out property <length> machines-width: machines-line.needed-width;
     in property <bool> rows-speed-column;
@@ -45,6 +47,7 @@ export component IslandPanel inherits VerticalLayout {
     callback shares-hover(bool);
     callback row-hover(string, bool);
     callback row-fold(string);
+    property <length> rows-below: rows-scroll.content-height + rows-scroll.content-y - rows-scroll.height;
     property <int> pointed-row: -1;
     property <bool> points-at-fold: root.pointed-row >= 0 && root.pointed-row < root.rows.length && root.rows[root.pointed-row].foldable;
     out property <length> footer-width: footer.preferred-width;
@@ -62,53 +65,64 @@ export component IslandPanel inherits VerticalLayout {
     out property <length> shares-row-gap: root.block-gap;
     spacing: root.block-gap;
     Rectangle {
-        height: rows-box.preferred-height + (machines-line.visible ? root.block-gap + machines-line.height : 0px);
-        rows-box := VerticalLayout {
-            x: 0px;
+        height: rows-scroll.height + (machines-line.visible ? root.block-gap + machines-line.height : 0px);
+        rows-scroll := ScrollArea {
+            x: -RowColumns.hover-overhang;
             y: 0px;
-            width: parent.width;
-            height: self.preferred-height;
-            spacing: 6px;
-            for row[index] in root.rows : PanelRow {
-                session: row;
-                first: index == 0;
-                speed-column: root.rows-speed-column;
-                share-column: root.rows-share-column;
-                font-family: root.font-family;
-                share-width: root.share-width;
-                lead-width: root.machines.length > 0 ? RowColumns.machine-icon-size : RowColumns.dot-size;
-                drag-pressed => {
-                    root.shares-drag-pressed();
-                }
-                drag-moved => {
-                    root.shares-drag-moved();
-                }
-                drag-released => {
-                    root.shares-drag-released();
-                }
-                hovered(hovered) => {
-                    if hovered {
-                        root.pointed-row = index;
-                    } else if root.pointed-row == index {
-                        root.pointed-row = -1;
+            width: parent.width + RowColumns.hover-overhang * 2;
+            height: min(self.content-height, root.rows-room);
+            VerticalLayout {
+                padding-left: RowColumns.hover-overhang;
+                padding-right: RowColumns.hover-overhang;
+                spacing: 6px;
+                for row[index] in root.rows : PanelRow {
+                    session: row;
+                    first: index == 0;
+                    speed-column: root.rows-speed-column;
+                    share-column: root.rows-share-column;
+                    font-family: root.font-family;
+                    share-width: root.share-width;
+                    lead-width: root.machines.length > 0 ? RowColumns.machine-icon-size : RowColumns.dot-size;
+                    drag-pressed => {
+                        root.shares-drag-pressed();
                     }
-                    if !row.header {
-                        root.row-hover(row.id, hovered);
+                    drag-moved => {
+                        root.shares-drag-moved();
+                    }
+                    drag-released => {
+                        root.shares-drag-released();
+                    }
+                    hovered(hovered) => {
+                        if hovered {
+                            root.pointed-row = index;
+                        } else if root.pointed-row == index {
+                            root.pointed-row = -1;
+                        }
+                        if !row.header {
+                            root.row-hover(row.id, hovered);
+                        }
+                    }
+                    fold-clicked => {
+                        root.row-fold(row.id);
                     }
                 }
-                fold-clicked => {
-                    root.row-fold(row.id);
+                if root.rows.length == 0 : Text {
+                    text: root.rows-empty-text;
+                    color: Theme.secondary;
+                    font-size: 13px;
                 }
             }
-            if root.rows.length == 0 : Text {
-                text: root.rows-empty-text;
-                color: Theme.secondary;
-                font-size: 13px;
-            }
+        }
+        if root.rows-below > 1px : Rectangle {
+            x: rows-scroll.x;
+            y: rows-scroll.height - self.height;
+            width: rows-scroll.width;
+            height: min(28px, root.rows-below);
+            background: @linear-gradient(180deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
         }
         machines-line := MachinesLine {
             x: 0px;
-            y: rows-box.preferred-height + root.block-gap;
+            y: rows-scroll.height + root.block-gap;
             width: parent.width;
             visible: root.machines.length > 0;
             machines: root.machines;

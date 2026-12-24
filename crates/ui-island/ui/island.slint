@@ -43,6 +43,7 @@ export component IslandWindow inherits Window {
     in property <float> ring-inner-mark;
     in property <[RowView]> rows;
     in property <string> rows-empty-text;
+    in property <length> rows-room: 100000px;
     in property <[MachineMark]> machines;
     in property <bool> rows-speed-column;
     in property <bool> rows-share-column;
@@ -284,6 +285,7 @@ export component IslandWindow inherits Window {
                 padding-bottom: root.details-below ? root.panel-padding : root.pill-side-padding;
                 rows: root.rows;
                 rows-empty-text: root.rows-empty-text;
+                rows-room: root.rows-room;
                 machines: root.machines;
                 rows-speed-column: root.rows-speed-column;
                 rows-share-column: root.rows-share-column;
