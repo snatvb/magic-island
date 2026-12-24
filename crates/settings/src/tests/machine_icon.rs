@@ -20,6 +20,14 @@ fn every_icon_has_its_word_and_its_label() {
         ("briefcase", "Work"),
         ("gamepad", "Games"),
         ("cloud", "Cloud"),
+        ("tower", "Tower"),
+        ("cube", "Cube"),
+        ("robot", "Robot"),
+        ("office", "Office"),
+        ("flask", "Flask"),
+        ("plane", "Plane"),
+        ("bolt", "Bolt"),
+        ("star", "Star"),
     ];
     assert_eq!(known, expected);
 }

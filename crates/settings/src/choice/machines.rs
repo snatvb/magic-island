@@ -49,6 +49,14 @@ pub enum MachineIcon {
     Briefcase,
     Gamepad,
     Cloud,
+    Tower,
+    Cube,
+    Robot,
+    Office,
+    Flask,
+    Plane,
+    Bolt,
+    Star,
 }
 
 impl Choice for MachineIcon {
@@ -61,9 +69,18 @@ impl Choice for MachineIcon {
         MachineIcon::Briefcase,
         MachineIcon::Gamepad,
         MachineIcon::Cloud,
+        MachineIcon::Tower,
+        MachineIcon::Cube,
+        MachineIcon::Robot,
+        MachineIcon::Office,
+        MachineIcon::Flask,
+        MachineIcon::Plane,
+        MachineIcon::Bolt,
+        MachineIcon::Star,
     ];
     const LABELS: &'static [&'static str] = &[
-        "Laptop", "Desktop", "Server", "Terminal", "Home", "Work", "Games", "Cloud",
+        "Laptop", "Desktop", "Server", "Terminal", "Home", "Work", "Games", "Cloud", "Tower",
+        "Cube", "Robot", "Office", "Flask", "Plane", "Bolt", "Star",
     ];
 
     fn word(self) -> &'static str {
@@ -76,6 +93,14 @@ impl Choice for MachineIcon {
             MachineIcon::Briefcase => "briefcase",
             MachineIcon::Gamepad => "gamepad",
             MachineIcon::Cloud => "cloud",
+            MachineIcon::Tower => "tower",
+            MachineIcon::Cube => "cube",
+            MachineIcon::Robot => "robot",
+            MachineIcon::Office => "office",
+            MachineIcon::Flask => "flask",
+            MachineIcon::Plane => "plane",
+            MachineIcon::Bolt => "bolt",
+            MachineIcon::Star => "star",
         }
     }
 }
