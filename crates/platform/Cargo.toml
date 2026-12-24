@@ -9,3 +9,6 @@ magic-island-win.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 magic-island-mac.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+magic-island-linux.workspace = true

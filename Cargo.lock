@@ -2564,6 +2564,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-island-linux"
+version = "0.13.0"
+dependencies = [
+ "magic-island-unix",
+ "magic-island-update",
+]
+
+[[package]]
 name = "magic-island-log"
 version = "0.13.0"
 dependencies = [
@@ -2615,6 +2623,7 @@ version = "0.13.0"
 name = "magic-island-platform"
 version = "0.13.0"
 dependencies = [
+ "magic-island-linux",
  "magic-island-mac",
  "magic-island-win",
 ]
