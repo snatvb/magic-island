@@ -29,6 +29,8 @@ use magic_island_settings::Settings;
 
 use crate::cli::Options;
 
+pub const USING_DEFAULTS: &str = "; using defaults";
+
 #[derive(Debug)]
 pub struct LoadedSettings {
     pub settings: Settings,
@@ -123,7 +125,7 @@ fn fallback(path: &Path, error: &dyn std::error::Error) -> LoadedSettings {
     LoadedSettings {
         settings: Settings::default(),
         warning: Some(format!(
-            "settings {}: {error}; using defaults",
+            "settings {}: {error}{USING_DEFAULTS}",
             path.display()
         )),
     }
