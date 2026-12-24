@@ -2667,9 +2667,14 @@ dependencies = [
 name = "magic-island-server"
 version = "0.13.0"
 dependencies = [
+ "magic-island-domain",
+ "magic-island-engine",
  "magic-island-headless",
  "magic-island-log",
+ "magic-island-platform",
+ "magic-island-settings",
  "magic-island-store",
+ "magic-island-sync",
 ]
 
 [[package]]

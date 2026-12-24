@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+magic-island-domain.workspace = true
+magic-island-engine.workspace = true
 magic-island-headless.workspace = true
 magic-island-log.workspace = true
+magic-island-platform.workspace = true
+magic-island-settings.workspace = true
 magic-island-store.workspace = true
+magic-island-sync.workspace = true
