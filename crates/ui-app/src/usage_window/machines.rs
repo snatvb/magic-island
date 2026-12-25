@@ -132,6 +132,7 @@ pub(super) struct Machines {
     choice: Choice,
     answers_are_late: bool,
     looks_since_question: u32,
+    is_unfolded: bool,
 }
 
 impl Machines {
@@ -141,6 +142,14 @@ impl Machines {
 
     pub(super) fn own_icon(&self) -> MachineIcon {
         self.own.icon
+    }
+
+    pub(super) fn is_unfolded(&self) -> bool {
+        self.is_unfolded
+    }
+
+    pub(super) fn toggle_fold(&mut self) {
+        self.is_unfolded = !self.is_unfolded;
     }
 
     fn ask_anew(&mut self) {

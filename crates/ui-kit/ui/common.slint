@@ -277,6 +277,19 @@ export component SegmentedChoice inherits Rectangle {
     }
 }
 
+export component FoldMark inherits Path {
+    in property <bool> open;
+    in property <color> ink: Theme.secondary;
+    width: 7px;
+    height: 8px;
+    viewbox-width: 7;
+    viewbox-height: 8;
+    fill: transparent;
+    stroke: root.ink;
+    stroke-width: 1.4px;
+    commands: root.open ? "M 0.5 2.5 L 3.5 5.5 L 6.5 2.5" : "M 2 1 L 5 4 L 2 7";
+}
+
 export component LinkText inherits Text {
     in property <bool> enabled: true;
     callback clicked();

@@ -29,6 +29,7 @@ export component TotalsRow inherits Rectangle {
 
 export component UsageAgentRow inherits Rectangle {
     in property <UsageAgent> agent;
+    in property <color> name-ink: Theme.label;
     height: rows.preferred-height;
     rows := VerticalLayout {
         x: 18px;
@@ -39,7 +40,7 @@ export component UsageAgentRow inherits Rectangle {
             spacing: 8px;
             Text {
                 text: agent.name;
-                color: Theme.label;
+                color: root.name-ink;
                 font-size: 13px;
                 horizontal-stretch: 1;
                 overflow: elide;

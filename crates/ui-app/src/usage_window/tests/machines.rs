@@ -11,6 +11,7 @@ use magic_island_settings::{MachineIcon, Settings, SyncSettings};
 use magic_island_ui_kit::test_platform::advance_time;
 
 mod asking;
+mod by_machine;
 mod choosing;
 mod extremes;
 mod harness;

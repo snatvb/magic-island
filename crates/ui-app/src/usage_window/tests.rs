@@ -301,6 +301,12 @@ fn over_point(window: &AppWindow, index: usize, count: usize) -> (f32, f32) {
     )
 }
 
+fn with_agents(count: usize, mut report: UsageReport) -> UsageReport {
+    let agents = report.providers.iter().cycle().take(count);
+    report.providers = agents.cloned().collect();
+    report
+}
+
 fn ridge_report() -> UsageReport {
     let values: Vec<Option<(f64, f64)>> = (0..30)
         .map(|day| Some((560.0 + 40.0 * (day as f64 * 0.5).sin(), 20.0)))

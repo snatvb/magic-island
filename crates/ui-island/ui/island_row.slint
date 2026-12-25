@@ -1,4 +1,4 @@
-import { Theme, AgentIcon, MachineIcon } from "@kit/common.slint";
+import { Theme, AgentIcon, MachineIcon, FoldMark } from "@kit/common.slint";
 import { Odometer } from "odometer.slint";
 import { MachineMark, RowView } from "island_types.slint";
 
@@ -10,18 +10,6 @@ export global RowColumns {
     out property <length> dot-size: 6px;
     out property <length> machine-icon-size: 12px;
     out property <length> hover-overhang: 6px;
-}
-
-component FoldMark inherits Path {
-    in property <bool> open;
-    width: 7px;
-    height: 8px;
-    viewbox-width: 7;
-    viewbox-height: 8;
-    fill: transparent;
-    stroke: Theme.secondary;
-    stroke-width: 1.4px;
-    commands: root.open ? "M 0.5 2.5 L 3.5 5.5 L 6.5 2.5" : "M 2 1 L 5 4 L 2 7";
 }
 
 component AgentsChip inherits Rectangle {

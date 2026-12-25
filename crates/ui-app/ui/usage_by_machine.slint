@@ -1,0 +1,83 @@
+import { Theme, SectionHeader, LinkText, FoldMark } from "@kit/common.slint";
+import { UsageState } from "usage_state.slint";
+import { UsageAgentRow } from "usage_rows.slint";
+
+component MoreMachines inherits Rectangle {
+    accessible-role: button;
+    accessible-label: UsageState.more-machines.name;
+    accessible-action-default => {
+        UsageState.machines-fold-clicked();
+    }
+    opacity: touch.pressed ? Theme.pressed-opacity : touch.has-hover ? Theme.hover-opacity : 1;
+    animate opacity { duration: Theme.press-time; easing: ease-out; }
+    FoldMark {
+        x: 2px;
+        y: 4px;
+        ink: Theme.blue;
+    }
+    UsageAgentRow {
+        y: 0px;
+        width: 100%;
+        agent: UsageState.more-machines;
+        name-ink: Theme.blue;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            UsageState.machines-fold-clicked();
+        }
+    }
+}
+
+export component UsageByMachine inherits VerticalLayout {
+    in property <float> dim;
+    property <length> column-gap: 20px;
+    property <length> narrowest-column: 140px;
+    property <length> cell-height: 34px;
+    property <length> line-pitch: root.cell-height + 8px;
+    property <bool> has-more: UsageState.more-machines.name != "";
+    property <int> count: UsageState.machine-rows.length + (root.has-more ? 1 : 0);
+    property <int> fitting: clamp(Math.floor((root.width + root.column-gap) / (root.narrowest-column + root.column-gap)), 2, 4);
+    property <int> columns: root.count <= root.fitting ? max(root.count, 1) : root.count == 4 ? 2 : root.fitting;
+    property <length> column-width: (root.width + root.column-gap) / root.columns - root.column-gap;
+    pure function cell-x(index: int) -> length {
+        return Math.mod(index, root.columns) * (root.column-width + root.column-gap);
+    }
+    pure function cell-y(index: int) -> length {
+        return Math.floor(index / root.columns) * root.line-pitch;
+    }
+    spacing: 14px;
+    Rectangle { height: 1px; background: Theme.usage-separator; }
+    HorizontalLayout {
+        SectionHeader {
+            text: "By machine";
+            horizontal-stretch: 1;
+        }
+        LinkText {
+            visible: UsageState.machines-unfolded;
+            text: "Show less";
+            font-size: 12px;
+            clicked => {
+                UsageState.machines-fold-clicked();
+            }
+        }
+    }
+    cells := Rectangle {
+        height: root.cell-y(root.count - 1) + root.cell-height;
+        opacity: root.dim;
+        animate opacity { duration: 300ms; }
+        for row[index] in UsageState.machine-rows : UsageAgentRow {
+            x: root.cell-x(index);
+            y: root.cell-y(index);
+            width: root.column-width;
+            agent: row;
+        }
+        MoreMachines {
+            visible: root.has-more;
+            x: root.cell-x(root.count - 1);
+            y: root.cell-y(root.count - 1);
+            width: root.column-width;
+            height: root.cell-height;
+        }
+    }
+}
