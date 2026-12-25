@@ -2,6 +2,7 @@ import { Theme, LinkText, MachineIcon } from "@kit/common.slint";
 import { TextField } from "@kit/text_field.slint";
 import { Popover } from "@kit/popover.slint";
 import { IosSwitch } from "settings_prices.slint";
+import { OwnNameField, OtherMachineName } from "machine_name.slint";
 import { SettingsState, MachineIconView, MachineView, MachineTone } from "settings_state.slint";
 
 export global LabsFocus {
@@ -14,6 +15,12 @@ export global LabsFocus {
 export component Separator inherits Rectangle {
     height: 1px;
     background: Theme.separator;
+}
+
+component RowNote inherits Text {
+    font-size: 13px;
+    wrap: word-wrap;
+    min-width: 0px;
 }
 
 export component RowLabel inherits VerticalLayout {
@@ -29,12 +36,9 @@ export component RowLabel inherits VerticalLayout {
         font-size: 14px;
         overflow: elide;
     }
-    if root.note != "" : Text {
+    if root.note != "" : RowNote {
         text: root.note;
         color: root.note-color;
-        font-size: 13px;
-        wrap: word-wrap;
-        min-width: 0px;
     }
 }
 
@@ -60,37 +64,6 @@ export component SwitchRow inherits HorizontalLayout {
                 LabsFocus.control-clicked();
             }
         }
-    }
-}
-
-component NameField inherits VerticalLayout {
-    property <string> typed: SettingsState.sync.name;
-    property <bool> by-enter;
-    width: 240px;
-    alignment: center;
-    spacing: 4px;
-    TextField {
-        placeholder: "Name, for example work-pc";
-        value: root.typed;
-        edited(text) => {
-            root.typed = text;
-        }
-        accepted => {
-            root.by-enter = true;
-        }
-        committed(text) => {
-            SettingsState.machine-name-committed(text);
-            if !root.by-enter {
-                root.typed = SettingsState.sync.name;
-            }
-            root.by-enter = false;
-        }
-    }
-    if SettingsState.sync.name-warning != "" : Text {
-        text: SettingsState.sync.name-warning;
-        color: Theme.red;
-        font-size: 13px;
-        wrap: word-wrap;
     }
 }
 
@@ -231,7 +204,7 @@ component OwnMachineRow inherits HorizontalLayout {
     RowLabel {
         title: "This machine";
     }
-    NameField { }
+    OwnNameField { }
 }
 
 component MachineRow inherits HorizontalLayout {
@@ -251,10 +224,21 @@ component MachineRow inherits HorizontalLayout {
             SettingsState.other-machine-icon-chosen(root.machine.host, word);
         }
     }
-    RowLabel {
-        title: root.machine.title;
-        note: root.machine.state;
-        note-color: root.state-color;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: root.machine.state == "" ? 0px : 4px;
+        OtherMachineName {
+            host: root.machine.host;
+            name: root.machine.title;
+            takes-name: root.machine.takes-name;
+        }
+        RowNote {
+            visible: root.machine.state != "";
+            height: self.visible ? self.preferred-height : 0px;
+            text: root.machine.state;
+            color: root.state-color;
+        }
     }
     if root.machine.prices-differ : LinkText {
         text: "Take its prices";

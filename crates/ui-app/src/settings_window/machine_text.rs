@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use magic_island_protocol::{LinkStatus, ListenerStatus};
+use magic_island_protocol::{LinkStatus, ListenerStatus, WishRefusal};
 use magic_island_settings::{AddMachineError, Choice, SyncSettings, is_same_machine};
 
 use crate::{MachineTone, MachineView};
@@ -25,6 +25,7 @@ pub fn machine_view(
     let mut title = host;
     let mut shown_icon = "";
     let mut can_take_icon = false;
+    let mut can_take_name = false;
     let (state, tone) = match link {
         None => (String::new(), MachineTone::Quiet),
         Some(LinkStatus::Waiting) if we_connect => ("Connecting…".to_string(), MachineTone::Quiet),
@@ -36,14 +37,19 @@ pub fn machine_view(
             name,
             icon,
             takes_icon,
+            takes_name,
+            renaming_to,
             last_change,
-            ..
         }) => {
             title = name;
             shown_icon = icon.word();
             can_take_icon = *takes_icon;
+            can_take_name = *takes_name;
             let quiet_for = last_change.map(|change| now.saturating_duration_since(change));
-            (connected_text(host, name, quiet_for), MachineTone::Good)
+            match renaming_to {
+                Some(new_name) => (format!("Renaming to {new_name}…"), MachineTone::Quiet),
+                None => (connected_text(host, name, quiet_for), MachineTone::Good),
+            }
         }
     };
     MachineView {
@@ -53,6 +59,7 @@ pub fn machine_view(
         tone,
         icon: shown_icon.into(),
         takes_icon: can_take_icon,
+        takes_name: can_take_name,
         prices_differ: false,
     }
 }
@@ -106,6 +113,13 @@ pub fn name_warning(sync: &SyncSettings) -> &'static str {
         "Needed to connect"
     } else {
         ""
+    }
+}
+
+pub fn rename_refusal_text(name: &str, refusal: WishRefusal) -> String {
+    match refusal {
+        WishRefusal::Taken => format!("{name} is already the name of another machine"),
+        WishRefusal::NotReachable => "This machine is not connected".to_string(),
     }
 }
 

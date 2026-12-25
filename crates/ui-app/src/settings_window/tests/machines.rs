@@ -14,6 +14,7 @@ use std::time::Instant;
 mod focus;
 mod icons;
 mod limits;
+mod names;
 mod removing;
 mod sharing;
 mod status_line;
@@ -42,6 +43,7 @@ struct FakeSync {
     applied: RefCell<Vec<SyncSettings>>,
     recounts: Cell<usize>,
     wished: RefCell<Vec<(String, MachineWish)>>,
+    refusal: Cell<Option<WishRefusal>>,
     wishes: RefCell<Wishes>,
     share: sharing::FakeShare,
 }
@@ -61,7 +63,7 @@ impl MachinesControl for FakeSync {
 
     fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal> {
         self.wished.borrow_mut().push((host.to_string(), wish));
-        Ok(())
+        self.refusal.get().map_or(Ok(()), Err)
     }
 
     fn take_wishes(&self) -> Wishes {
@@ -470,30 +472,4 @@ fn enter_and_the_add_link_add_the_typed_machine() {
         rig.hosts() == ["x1", "y2"]
     })
     .expect("the Add link adds");
-}
-
-#[test]
-fn a_refused_name_stays_for_a_fix_after_enter_and_gives_way_to_the_old_one_after_that() {
-    let rig = Rig::new("machines-name", "[sync]\nname = \"pc\"\n");
-    let y = find_row_y(PAGE_Y.0, PAGE_Y.1, |y| {
-        rig.click(FIELD_X, y);
-        rig.press('/'.into());
-        rig.press(Key::Return.into());
-        rig.status_line() == refused("This name cannot be used")
-    })
-    .expect("the name field takes text");
-    rig.press(Key::Backspace.into());
-    rig.type_text("2");
-    rig.press(Key::Return.into());
-    assert_eq!(rig.stored().name.as_deref(), Some("pc2"));
-
-    rig.press('/'.into());
-    rig.press(Key::Return.into());
-    rig.click(FIELD_X, y + 60.0);
-    assert_eq!(rig.stored().name.as_deref(), Some("pc2"));
-    rig.click(FIELD_X, y);
-    rig.press(Key::End.into());
-    rig.press(Key::Backspace.into());
-    rig.press(Key::Return.into());
-    assert_eq!(rig.stored().name.as_deref(), Some("pc"));
 }

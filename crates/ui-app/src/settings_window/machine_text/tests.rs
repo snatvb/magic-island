@@ -72,6 +72,27 @@ fn a_machine_says_how_its_link_is_doing() {
 }
 
 #[test]
+fn a_machine_on_its_way_to_a_new_name_says_so_quietly_under_the_old_one() {
+    for (takes_name, renaming_to, state, tone) in [
+        (true, None, "Connected · macbook-pro", MachineTone::Good),
+        (true, Some("mini"), "Renaming to mini…", MachineTone::Quiet),
+        (false, None, "Connected · macbook-pro", MachineTone::Good),
+    ] {
+        let link = LinkStatus::Connected {
+            name: "mac".to_string(),
+            icon: MachineIcon::Gamepad,
+            takes_icon: true,
+            takes_name,
+            renaming_to: renaming_to.map(str::to_string),
+            last_change: None,
+        };
+        let view = machine_view(HOST, true, Some(&link), Instant::now());
+        assert_eq!((view.state.as_str(), view.tone), (state, tone));
+        assert_eq!((view.title.as_str(), view.takes_name), ("mac", takes_name));
+    }
+}
+
+#[test]
 fn the_last_change_is_told_in_seconds_then_minutes_then_hours() {
     let change = Instant::now();
     for (seconds, ago) in [

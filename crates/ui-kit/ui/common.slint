@@ -173,6 +173,14 @@ export component RefreshIcon inherits Rectangle {
     }
 }
 
+export component PencilIcon inherits Image {
+    in property <color> ink;
+    width: 13px;
+    height: 13px;
+    source: @image-url("assets/pencil.svg");
+    colorize: root.ink;
+}
+
 export component WarningIcon inherits Rectangle {
     in property <color> ink;
     width: 10px;
