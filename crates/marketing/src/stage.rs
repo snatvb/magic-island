@@ -67,13 +67,12 @@ impl Stage {
         expansion: f32,
         clock: Duration,
     ) {
-        offscreen::set_virtual_time(self.epoch + clock);
         let (collapsed, expanded) = self.switches.views(snapshot, now);
         self.odometers.show_collapsed(&self.island, &collapsed);
         self.odometers.show_expanded(&self.island, &expanded);
         self.island.set_expansion(expansion);
         self.drive_presence(clock);
-        slint::platform::update_timers_and_animations();
+        offscreen::run_until(self.epoch + clock);
     }
 
     fn drive_presence(&self, clock: Duration) {

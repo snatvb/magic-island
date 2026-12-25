@@ -86,6 +86,7 @@ impl OdometerModel {
 mod tests {
     use super::{GlyphRows, OdometerModel, glyph, sync_rows};
     use crate::{OdometerGlyph, OdometerProbe};
+    use magic_island_ui_kit::test_platform::advance_time;
     use slint::Model;
     use std::cell::RefCell;
     use std::time::Duration;
@@ -340,6 +341,120 @@ mod tests {
         assert!(first.iter().any(|value| *value > 0));
         magic_island_ui_kit::test_platform::advance_time(SETTLED);
         assert_eq!(cell_region(&probe, 2), first);
+    }
+
+    const STEP: Duration = Duration::from_millis(30);
+    const ROLL: Duration = Duration::from_millis(420);
+
+    fn settled_drum() -> Vec<u8> {
+        (0..10)
+            .flat_map(|digit| cell_region(&show_number(&digit.to_string()).0, 0))
+            .collect()
+    }
+
+    fn drum_position_and_difference(probe: &OdometerProbe, drum: &[u8]) -> (f32, u64) {
+        let shown = cell_region(probe, 0);
+        let row = shown.len() / probe.get_probe_digit_height() as usize;
+        let difference = |top: usize| -> u64 {
+            let face = &drum[top..];
+            let pairs = shown.iter().zip(face);
+            pairs.map(|(a, b)| u64::from(a.abs_diff(*b))).sum()
+        };
+        let tops = (0..=drum.len() - shown.len()).step_by(row);
+        let (difference, top) = tops
+            .map(|top| (difference(top), top))
+            .min()
+            .expect("the drum has rows");
+        (
+            top as f32 / shown.len() as f32,
+            difference / shown.len() as u64,
+        )
+    }
+
+    fn assert_stands_at(probe: &OdometerProbe, drum: &[u8], wanted: f32) {
+        let (shown, difference) = drum_position_and_difference(probe, drum);
+        assert!((shown - wanted).abs() < 0.1, "{shown} instead of {wanted}");
+        assert_eq!(difference, 0, "a face is missing or wrong at {wanted}");
+    }
+
+    #[test]
+    fn a_rolled_cell_ends_up_as_a_fresh_cell_shows_its_glyph() {
+        let glyphs = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "%", "7"];
+        let fresh = glyphs.map(|text| (text, render(&show_number(text).0)));
+        let (probe, model) = show_number("3");
+        for (text, wanted) in fresh {
+            model.update(text);
+            settle(&probe);
+            assert!(render(&probe) == wanted, "the cell does not show {text}");
+        }
+    }
+
+    #[test]
+    fn nine_to_zero_rolls_back_through_the_digits_and_eases_out() {
+        let drum = settled_drum();
+        let (probe, model) = show_number("9");
+        model.update("0");
+        for (steps, wanted) in [(0, 9.0), (3, 6.0), (3, 3.52), (3, 1.6), (3, 0.34), (2, 0.0)] {
+            advance_time(STEP * steps);
+            assert_stands_at(&probe, &drum, wanted);
+        }
+    }
+
+    #[test]
+    fn a_digit_changed_in_the_middle_of_a_roll_continues_from_where_it_stands() {
+        let drum = settled_drum();
+        let (probe, model) = show_number("2");
+        model.update("8");
+        advance_time(Duration::ZERO);
+        advance_time(ROLL / 2);
+        assert_stands_at(&probe, &drum, 6.13);
+        model.update("3");
+        advance_time(Duration::ZERO);
+        assert_stands_at(&probe, &drum, 6.13);
+        advance_time(STEP);
+        assert_stands_at(&probe, &drum, 5.76);
+    }
+
+    #[test]
+    fn a_digit_changed_right_before_a_due_step_does_not_jump() {
+        const INSTANT: Duration = Duration::from_millis(1);
+        let drum = settled_drum();
+        for (steps_done, after_the_due_step) in [(7, 6.55), (13, 8.0)] {
+            let (probe, model) = show_number("2");
+            model.update("8");
+            advance_time(Duration::ZERO);
+            advance_time(STEP * steps_done);
+            advance_time(STEP - INSTANT);
+            model.update("2");
+            advance_time(INSTANT);
+            assert_stands_at(&probe, &drum, after_the_due_step);
+            advance_time(ROLL);
+            assert_stands_at(&probe, &drum, 2.0);
+        }
+    }
+
+    #[test]
+    fn a_digit_that_replaces_a_symbol_rolls_in_from_an_empty_cell() {
+        let (probe, model) = show_number("%");
+        model.update("7");
+        advance_time(Duration::ZERO);
+        let cell = cell_region(&probe, 0);
+        assert!(cell.iter().all(|byte| *byte == cell[0]), "something shows");
+    }
+
+    #[test]
+    fn a_landed_drum_stops_its_timer_and_asks_for_no_frames() {
+        let (probe, model) = show_number("9");
+        model.update("8");
+        advance_time(Duration::ZERO);
+        advance_time(ROLL - STEP);
+        assert!(slint::platform::duration_until_next_timer_update().is_some());
+        advance_time(STEP);
+        assert_eq!(slint::platform::duration_until_next_timer_update(), None);
+        render(&probe);
+        advance_time(SETTLED);
+        let window = magic_island_ui_kit::test_platform::last_window().expect("the probe window");
+        assert!(!window.draw_if_needed(|_| {}), "it asked for a frame");
     }
 
     fn shown_width(text: &str, font_family: &str) -> f32 {

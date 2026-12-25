@@ -46,6 +46,18 @@ pub fn set_virtual_time(elapsed: Duration) {
     VIRTUAL_NOW.with(|clock| clock.set(Some(elapsed)));
 }
 
+const CLOCK_STEP: Duration = Duration::from_millis(10);
+
+pub fn run_until(until: Duration) {
+    loop {
+        set_virtual_time(until.min(now() + CLOCK_STEP));
+        slint::platform::update_timers_and_animations();
+        if now() >= until {
+            break;
+        }
+    }
+}
+
 pub fn last_window() -> Option<Rc<MinimalSoftwareWindow>> {
     WINDOWS.with(|windows| windows.borrow().last().cloned())
 }
