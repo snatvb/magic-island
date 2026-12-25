@@ -27,6 +27,7 @@ pub(crate) const BACKFILL_POLL: Duration = Duration::from_millis(100);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopTimings {
     pub batch: Duration,
+    pub between_snapshots: Duration,
     pub idle_rebuild: Duration,
     pub link_wait: Duration,
     pub poll: Duration,
@@ -36,10 +37,24 @@ impl Default for LoopTimings {
     fn default() -> LoopTimings {
         LoopTimings {
             batch: Duration::from_millis(250),
+            between_snapshots: Duration::from_secs(1),
             idle_rebuild: Duration::from_secs(30),
             link_wait: Duration::from_secs(30),
             poll: Duration::from_secs(2),
         }
+    }
+}
+
+fn batch_deadline(
+    event: &DataEvent,
+    now: Instant,
+    last_built: Instant,
+    timings: LoopTimings,
+) -> Instant {
+    let batch_end = now + timings.batch;
+    match event {
+        DataEvent::Changed { .. } => batch_end.max(last_built + timings.between_snapshots),
+        _ => batch_end,
     }
 }
 
@@ -397,7 +412,7 @@ pub fn run_loop<Tz, M, S, U, C>(
             }
         };
         let started = Instant::now();
-        let deadline = time.now() + timings.batch;
+        let mut deadline = batch_deadline(&first, time.now(), last_built, timings);
         let mut changes = Changes::default();
         let mut latest_limits = BTreeMap::new();
         let mut latest_prices: Option<PriceSettings> = None;
@@ -417,6 +432,8 @@ pub fn run_loop<Tz, M, S, U, C>(
             }
             match time.recv(&events, deadline - now) {
                 Ok(event) => {
+                    deadline =
+                        deadline.min(batch_deadline(&event, time.now(), last_built, timings));
                     remember_change(&mut changes, &event);
                     remember_limits(&mut latest_limits, &event);
                     remember_prices(&mut latest_prices, &event);

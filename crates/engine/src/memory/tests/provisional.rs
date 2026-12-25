@@ -434,6 +434,7 @@ fn a_recount_settled_by_maintenance_reaches_the_open_usage_window() {
     let time = crate::loop_time::ManualTime::new();
     let loop_time = time.clone();
     let timings = LoopTimings {
+        between_snapshots: Duration::ZERO,
         idle_rebuild: std::time::Duration::from_millis(100),
         ..LoopTimings::default()
     };
