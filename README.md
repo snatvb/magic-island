@@ -1,7 +1,8 @@
 # Magic Island — a Dynamic Island for your AI coding agents
 
 **See what Claude Code, Codex, OpenCode, Grok Build and Antigravity are doing, how fast, how much they cost and how much
-of your limits is left — in a small island at the top of the screen, for all your computers. macOS and Windows.**
+of your limits is left — in a small island at the top of the screen, for all your computers. macOS and Windows, with a server
+for Linux.**
 
 [![macOS, Apple silicon](https://img.shields.io/badge/macOS-Apple%20silicon-000000?style=for-the-badge&logo=apple&logoColor=white)](#install) [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xIDMuNWw5LTEuMnY5SDF6TTExIDIuMkwyMyAuNXYxMC44SDExek0xIDEyLjdoOXY5TDEgMjAuNXpNMTEgMTIuN2gxMnYxMC44bC0xMi0xLjd6Ii8+PC9zdmc+)](#install)
 
@@ -20,7 +21,7 @@ apps.
 |---|---|
 | ![Island while agents run](docs/images/02-running.png) | **Live.** How many agents are working (`×3`), their speed in tokens per second, cost and the limit rings of the agent you choose. |
 | ![Expanded panel](docs/images/03-panel.png) | **Hover for details.** Every working session with its cost; a click opens its agents and the sessions that are done. Limits of every agent, with the reset time under the cursor, shares by model and agent, totals for today, 7 days and 30 days. |
-| ![Panel with two machines](docs/images/05-machines.png) | **All your machines.** Agents, limits and totals of your other computers next to the local ones. See [Several machines](#several-machines). |
+| ![Panel with two machines](docs/images/05-machines.png) | **All your machines.** Agents, limits and totals of your other computers, a [Linux server](#a-server-without-a-window) too, next to the local ones. See [Several machines](#several-machines). |
 | ![Usage window](docs/images/04-usage.png) | **Usage history.** 24 hours, 7 days or 30 days: daily cost chart by agent, tokens, cache savings, cost by type and by model. **Compare** shows what the same tokens would cost at other models' prices. |
 
 - **Agents:** Claude Code (with subagents), Codex, OpenCode, Grok Build (formerly Cursor), Antigravity, T3 Code.
@@ -34,7 +35,8 @@ apps.
 - **Looks:** island size, any system font, limit colours, the colour of overrun stripes.
 - **Move it:** hold **Ctrl** (on a Mac **Ctrl** or **⌘**) and drag the island. It snaps to the corners and edges
   of any monitor. On a Mac, **Settings › Island position** can put it in the menu bar instead.
-- **Updates:** checks GitHub for a new release at start and every 3 hours; installs a signed update in one click.
+- **Updates:** checks GitHub for a new release at start and every 3 hours; installs a signed update in one click, on your
+  other machines too.
 
 ## Install
 
@@ -56,7 +58,7 @@ Download the latest file from [Releases](https://github.com/snatvb/magic-island/
 Magic Island can show the agents of your other machines next to the local ones: their sessions, limits and usage. It is off
 by default and needs [Tailscale](https://tailscale.com) on both machines.
 
-![Machines on the Labs page, with the list of icons open](docs/images/06-labs.png)
+![Machines on the Labs page: a server that can be updated and a laptop with the list of icons open](docs/images/06-labs.png)
 
 1. Open **Labs › Machines** on each of them, name the machine and add the other one by its Tailscale name
    (`tailscale status` lists them).
@@ -207,10 +209,11 @@ rebuilds only what sits above it and each crate's tests run on their own (`cargo
 | domain | `domain` | Sessions, turns, limits, the agent interface, calendar periods. |
 | data | `ledger`, `settings` | Day ledger, settings file format. |
 | agents | `agent-claude`, `agent-codex`, `agent-opencode`, `agent-antigravity`, `agent-grok` | Reading each agent's logs and limits. |
-| platform | `win`, `mac`, `platform` | Win32 and AppKit wrappers; `platform` picks the one for the OS. |
+| platform | `win`, `mac`, `linux`, `unix`, `platform` | Win32, AppKit and Linux wrappers, `unix` is shared by the last two; `platform` picks the one for the OS. |
 | view | `island`, `store`, `protocol` | What the island shows; settings and ledger on disk; messages between the UI and the data thread. |
-| threads | `limit-fetch`, `engine` | Limits from the agent CLIs; the data thread. No Slint. |
+| threads | `limit-fetch`, `engine`, `sync` | Limits from the agent CLIs; the data thread; the links to your other machines. No Slint. |
 | UI | `ui-kit`, `ui-island`, `ui-app`, `marketing` | Shared Slint components (`crates/ui-kit/ui`); the island and tray; the settings, usage and about window; README image renderer. |
+| no window | `headless`, `server` (`magic-island-server`) | The engine and the links without a UI; the commands of the Linux server. |
 | app | `app` (`magic-island`) | `main.rs`: wires the engine to the UI. |
 
 ## License

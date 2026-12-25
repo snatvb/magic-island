@@ -10,7 +10,7 @@ use magic_island_sync::{Counted, Moment, Viewer};
 
 use super::backdrop::{USAGE_SCENE_WIDTH, backdrop, centred_left};
 use super::invented::{self, STILL_NOW, at};
-use super::labs_page::{LABS_LOGICAL_HEIGHT, labs_page};
+use super::labs_page::{LABS_LOGICAL_HEIGHT, MachineNames, labs_page};
 use super::png::write_rgb;
 use super::stage::Stage;
 use super::stills::{SCALE, settle, write_scene};
@@ -18,6 +18,7 @@ use super::window_frame::cast_shadow;
 
 const WORK_PC: &str = "work-pc";
 const MACBOOK: &str = "macbook";
+const MINI_PC: &str = "mini";
 const LABS_SCALE: f32 = 2.5;
 const LABS_MARGIN_LOGICAL: f32 = 48.0;
 
@@ -48,7 +49,12 @@ fn two_machines(now: DateTime<Utc>, prices: &PriceTable) -> IslandSnapshot {
 }
 
 fn render_labs(dir: &Path) -> Result<(), Box<dyn Error>> {
-    let page = labs_page(WORK_PC, MACBOOK, LABS_SCALE);
+    let names = MachineNames {
+        own: WORK_PC,
+        laptop: MACBOOK,
+        server: MINI_PC,
+    };
+    let page = labs_page(&names, LABS_SCALE);
     let height = LABS_LOGICAL_HEIGHT + 2.0 * LABS_MARGIN_LOGICAL;
     let mut background = backdrop(USAGE_SCENE_WIDTH, height, LABS_SCALE);
     let left = centred_left(background.width, page.width);
