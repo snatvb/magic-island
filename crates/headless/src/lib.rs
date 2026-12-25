@@ -3,6 +3,7 @@ extern crate magic_island_log;
 
 use std::path::Path;
 use std::sync::{Arc, mpsc};
+use std::time::Instant;
 
 use magic_island_engine::Outputs;
 use magic_island_engine::sources::source_from_options;
@@ -15,9 +16,12 @@ mod peers;
 mod server;
 #[cfg(test)]
 mod tests;
+mod updates;
 
 use peers::{CurrentHub, EngineEvents, HubOutput, hub_settings};
 use server::Server;
+use updates::ToldUpdates;
+pub use updates::{OwnUpdates, Updater};
 
 const REFUSED: i32 = 2;
 const FAILED: i32 = 1;
@@ -54,12 +58,22 @@ impl StartError {
 // Without inline here and below, this crate compiles the generic engine once more: +120 KB in the exe of the app.
 #[inline]
 pub fn run(options: &Options) -> i32 {
-    run_on(options, Arc::new(Tailnet), HubTimings::default())
+    run_with_updates(options, None)
 }
 
 #[inline]
-fn run_on(options: &Options, network: Arc<dyn Network>, timings: HubTimings) -> i32 {
-    match start(options, network, timings) {
+pub fn run_with_updates(options: &Options, updates: Option<OwnUpdates>) -> i32 {
+    run_on(options, updates, Arc::new(Tailnet), HubTimings::default())
+}
+
+#[inline]
+fn run_on(
+    options: &Options,
+    updates: Option<OwnUpdates>,
+    network: Arc<dyn Network>,
+    timings: HubTimings,
+) -> i32 {
+    match start(options, updates, network, timings) {
         Ok(mut running) => {
             running.server.stay(options.exit_after);
             running.server.hub.stop();
@@ -75,6 +89,7 @@ fn run_on(options: &Options, network: Arc<dyn Network>, timings: HubTimings) -> 
 #[inline]
 fn start(
     options: &Options,
+    updates: Option<OwnUpdates>,
     network: Arc<dyn Network>,
     timings: HubTimings,
 ) -> Result<Running, StartError> {
@@ -98,7 +113,8 @@ fn start(
         });
     }
     let settings = loaded.settings;
-    let hub = CurrentHub::new(Hub::new(hub_settings(&settings.sync).map_err(refused)?));
+    let hub_settings = hub_settings(&settings.sync, updates.is_some()).map_err(refused)?;
+    let hub = CurrentHub::new(Hub::new(hub_settings));
     let source = source_from_options(options, &settings)
         .map_err(StartError::failed)?
         .with_peer_output(Box::new(HubOutput(Arc::clone(&hub))));
@@ -124,6 +140,7 @@ fn start(
         events,
         wishes,
         sync: settings.sync,
+        updates: updates.map(|own| ToldUpdates::at_start(own, Instant::now())),
         settings_file,
         network,
         timings,

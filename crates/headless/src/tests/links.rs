@@ -14,7 +14,13 @@ fn sync(machines: &str) -> String {
 }
 
 fn started(options: &Options, network: &Arc<LocalNetwork>) -> Running {
-    start(options, Arc::clone(network) as Arc<dyn Network>, TIMINGS).unwrap()
+    start(
+        options,
+        None,
+        Arc::clone(network) as Arc<dyn Network>,
+        TIMINGS,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -134,7 +140,7 @@ fn without_exit_after_it_runs_and_keeps_its_settings_file_until_it_is_stopped() 
     let network = LocalNetwork::new();
     let options = folder.options(&sync(ACCEPT), &["--no-limits"]);
     let own_network = Arc::clone(&network);
-    let run = thread::spawn(move || run_on(&options, own_network, TIMINGS));
+    let run = thread::spawn(move || run_on(&options, None, own_network, TIMINGS));
     let machine = Machine::greet(network.stream_to_the_island(), "caller").views(Period::Today);
     assert_eq!(titles(&machine.state()), [TODAY_TITLE]);
     assert!(!run.is_finished());

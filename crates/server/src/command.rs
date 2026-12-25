@@ -1,6 +1,8 @@
 use magic_island_store::cli::{Options, parse};
+use magic_island_update::Version;
 
 use crate::install::InstallRequest;
+use crate::update::Wanted;
 
 #[cfg(test)]
 mod tests;
@@ -13,9 +15,10 @@ magic-island-server install [--name NAME] [--accept MACHINE]...
     NAME is shown on the island, MACHINE is the Tailscale name of a machine that may connect
 magic-island-server check
     shows what works and what does not
-magic-island-server update [--prerelease]
+magic-island-server update [--prerelease | --to X.Y.Z]
     installs the newest version and restarts the server;
-    --prerelease also looks at versions that are not stable yet
+    --prerelease also looks at versions that are not stable yet,
+    --to installs exactly that version if it is newer than this one
 magic-island-server uninstall
     removes the server, keeps its settings and history
 magic-island-server [flags of Magic Island]
@@ -28,7 +31,7 @@ pub enum Request {
     Help,
     Install(InstallRequest),
     Check,
-    Update { prerelease: bool },
+    Update(Wanted),
     Uninstall,
     Run(Box<Options>),
 }
@@ -62,13 +65,23 @@ fn alone(command: &str, rest: &[String], request: Request) -> Result<Request, St
 
 fn update_request(arguments: &[String]) -> Result<Request, String> {
     let mut prerelease = false;
-    for argument in arguments {
+    let mut exactly = None;
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--prerelease" => prerelease = true,
+            "--to" => {
+                let version = arguments.next().and_then(|text| Version::parse(text));
+                exactly = Some(version.ok_or("--to needs a version after it, like 1.2.3")?);
+            }
             unknown => return Err(format!("update does not know: {unknown}")),
         }
     }
-    Ok(Request::Update { prerelease })
+    match exactly {
+        None => Ok(Request::Update(Wanted::Newest { prerelease })),
+        Some(version) if !prerelease => Ok(Request::Update(Wanted::Exactly(version))),
+        Some(_) => Err("update takes --to or --prerelease, not both".to_string()),
+    }
 }
 
 fn install_request(arguments: &[String]) -> Result<InstallRequest, String> {

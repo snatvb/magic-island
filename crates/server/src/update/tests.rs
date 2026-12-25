@@ -1,22 +1,27 @@
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::net::{IpAddr, Ipv4Addr};
+use std::{io, path::PathBuf};
 
 use magic_island_settings::Settings;
-use magic_island_update::{ALL_RELEASES_URL, LATEST_RELEASE_URL, REQUEST_HEADERS};
+use magic_island_update::{
+    ALL_RELEASES_URL, HttpReply, LATEST_RELEASE_URL, REQUEST_HEADERS, UpdateProgress,
+};
 
 use super::*;
 use crate::system::fake::Fake;
-use crate::system::{LimitProgram, Reply};
+use crate::system::{LimitProgram, Reply, update_note};
 
 mod interrupted;
 mod refusals;
 mod service;
+mod told;
 
 const TEST_KEY: &str = include_str!("../../../update/tests/fixtures/update/test.pub");
 const NEW_PROGRAM: &str = include_str!("../../../update/tests/fixtures/update/sample.txt");
 const SIGNATURE: &str = include_str!("../../../update/tests/fixtures/update/sample.txt.minisig");
 const OLD_PROGRAM: &str = "the old program";
+const RELEASES_BY_TAG: &str = "https://api.github.com/repos/snatvb/magic-island/releases/tags";
 const PACKAGE_URL: &str = "https://example.test/server";
 const SIGNATURE_URL: &str = "https://example.test/server.minisig";
 
@@ -31,6 +36,7 @@ struct Machine {
     fake: Fake,
     version_reply: Reply,
     lost_at_restart: Option<PathBuf>,
+    told_at_restarts: RefCell<Vec<Option<UpdateProgress>>>,
 }
 
 impl Machine {
@@ -45,6 +51,7 @@ impl Machine {
                 error: String::new(),
             },
             lost_at_restart: None,
+            told_at_restarts: RefCell::default(),
         }
     }
 
@@ -104,6 +111,8 @@ impl System for Machine {
         }
         if arguments.contains(&"restart") {
             self.assert_the_lock_is_held();
+            let told = update_note(&self.fake).read();
+            self.told_at_restarts.borrow_mut().push(told);
             let previous = self.files().previous;
             if self.program() == NEW_PROGRAM {
                 assert_eq!(fs::read_to_string(previous)?, OLD_PROGRAM);
@@ -190,34 +199,49 @@ impl GitHub {
     }
 
     fn update(&self, machine: &Machine, prerelease: bool) -> Result<Report, String> {
+        self.answer(machine, Wanted::Newest { prerelease })
+    }
+
+    fn update_to(&self, machine: &Machine, version: Version) -> Result<Report, String> {
+        self.answer(machine, Wanted::Exactly(version))
+    }
+
+    fn answer(&self, machine: &Machine, wanted: Wanted) -> Result<Report, String> {
         let get = |url: &str, headers: &[(&str, &str)], _: Duration| {
-            for header in headers {
-                assert!(REQUEST_HEADERS.contains(header), "{header:?}");
-            }
             assert!(!machine.files().previous.is_file(), "{url}");
             let staged = fs::read_to_string(machine.files().staged);
             assert_ne!(staged.ok().as_deref(), Some(NEW_PROGRAM), "{url}");
-            self.asked.borrow_mut().push(url.to_string());
-            let (status, body) = match url {
-                LATEST_RELEASE_URL => self.release.clone()?,
-                ALL_RELEASES_URL => {
-                    let (status, release) = self.release.clone()?;
-                    (status, format!("[{release}]"))
-                }
-                PACKAGE_URL => self.package.clone()?,
-                SIGNATURE_URL => self.signature.clone()?,
-                other => panic!("{other}"),
-            };
-            Ok(HttpReply {
-                status,
-                body: body.into_bytes(),
-            })
+            self.reply(url, headers)
         };
         let source = ReleaseSource {
             get: &get,
             public_key: self.key,
         };
-        update_from(&source, machine, prerelease)
+        update_from(&source, machine, wanted)
+    }
+
+    fn reply(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpReply, String> {
+        for header in headers {
+            assert!(REQUEST_HEADERS.contains(header), "{header:?}");
+        }
+        self.asked.borrow_mut().push(url.to_string());
+        let (status, body) = match url {
+            LATEST_RELEASE_URL => self.release.clone()?,
+            ALL_RELEASES_URL => {
+                let (status, release) = self.release.clone()?;
+                (status, format!("[{release}]"))
+            }
+            PACKAGE_URL => self.package.clone()?,
+            SIGNATURE_URL => self.signature.clone()?,
+            tag => {
+                assert_eq!(tag, format!("{RELEASES_BY_TAG}/v{}", next()));
+                self.release.clone()?
+            }
+        };
+        Ok(HttpReply {
+            status,
+            body: body.into_bytes(),
+        })
     }
 }
 

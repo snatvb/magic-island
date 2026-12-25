@@ -1,3 +1,5 @@
+use magic_island_update::{UpdateFailure, UpdateProgress, Version};
+
 use super::*;
 use crate::system::{LimitProgram, previous, staged};
 
@@ -191,5 +193,28 @@ fn logs_are_found_only_where_the_agent_is_read_from() {
         assert!(!says_found(), "{home}");
         fs::create_dir_all(system.root.join(logs)).unwrap();
         assert!(says_found(), "{logs}");
+    }
+}
+
+#[test]
+fn a_failed_update_to_a_newer_version_is_a_problem() {
+    let newer = Version {
+        major: own_version().major + 1,
+        ..own_version()
+    };
+    let failed = UpdateStep::Failed(UpdateFailure::Signature);
+    let problem = format!("the last update to {newer} failed: its signature is wrong");
+    for (version, step, is_shown) in [
+        (newer, failed, true),
+        (own_version(), failed, false),
+        (newer, UpdateStep::Installing, false),
+    ] {
+        let system = installed(SERVED);
+        let told = UpdateProgress { version, step };
+        update_note(&system).write(told).unwrap();
+        let report = checked(&system);
+        assert_eq!(report.lines.contains(&problem), is_shown, "{told:?}");
+        assert_eq!(report.has_problems, is_shown, "{told:?}");
+        assert_eq!(update_note(&system).read(), Some(told), "only looked at");
     }
 }

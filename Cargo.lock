@@ -2544,6 +2544,7 @@ dependencies = [
  "magic-island-settings",
  "magic-island-store",
  "magic-island-sync",
+ "magic-island-update",
 ]
 
 [[package]]

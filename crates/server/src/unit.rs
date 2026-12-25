@@ -14,16 +14,18 @@ const READ_BY_THE_SERVER: [&str; 6] = [
     "GROK_HOME",
 ];
 
-pub fn unit_text(system: &dyn System, program: &Path) -> String {
-    let program = quoted(&program.to_string_lossy());
-    let environment: String = READ_BY_THE_SERVER
+pub fn environment_of_the_server(system: &dyn System) -> impl Iterator<Item = String> {
+    READ_BY_THE_SERVER
         .iter()
         .filter_map(|name| Some((name, system.variable(name)?)))
         .filter(|(_, value)| !value.is_empty())
-        .map(|(name, value)| {
-            let assignment = format!("{name}={}", value.to_string_lossy());
-            format!("Environment={}\n", quoted(&assignment))
-        })
+        .map(|(name, value)| format!("{name}={}", value.to_string_lossy()))
+}
+
+pub fn unit_text(system: &dyn System, program: &Path) -> String {
+    let program = quoted(&program.to_string_lossy());
+    let environment: String = environment_of_the_server(system)
+        .map(|assignment| format!("Environment={}\n", quoted(&assignment)))
         .collect();
     format!(
         "[Unit]\n\

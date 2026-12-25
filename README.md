@@ -112,12 +112,12 @@ chmod +x magic-island-server
 `--name` is what the island shows, and any of your machines can change it later; `--accept` is the Tailscale name of a machine
 that may connect. Then add the server in **Labs › Machines** on each of those machines, by its Tailscale name: `install` prints
 it at the end. The server starts with the system and only answers: it never collects the sessions of the others. While no
-machine is connected, it does not ask the agents for limits.
+machine is connected, it does not ask the agents for limits. Your other machines can also ask it to update itself.
 
 | Command | What it does |
 |---|---|
 | `magic-island-server check` | Shows what works: Tailscale, the machines, the agents, the service |
-| `magic-island-server update` | Installs the newest signed release and goes back if it does not start. Add `--prerelease` for pre-releases |
+| `magic-island-server update` | Installs the newest signed release and goes back if it does not start. Add `--prerelease` for pre-releases, or `--to X.Y.Z` for exactly that version |
 | `magic-island-server install --accept NAME` | Lets one more machine connect |
 | `magic-island-server uninstall` | Removes the server, keeps its settings and history |
 
