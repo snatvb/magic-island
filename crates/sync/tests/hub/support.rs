@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use magic_island_domain::period::{Period, UsagePeriod};
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
-use magic_island_protocol::ViewSettings;
+use magic_island_protocol::{MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews};
 use magic_island_sync::{
     Hub, HubSettings, HubTimings, LinkStatus, LinkTimings, ListenerStatus, Message, PeerEvents,
@@ -59,7 +59,7 @@ pub enum Event {
     Shared(String, SharedNews),
     Limits(String, Vec<MachineLimits>),
     State(String, f64),
-    IconWanted(String, MachineIcon),
+    Wanted(String, MachineWish),
     UsageWanted(String, UsagePeriod),
     Usage(String, UsageParts),
     Left(String),
@@ -120,8 +120,8 @@ impl PeerEvents for Events {
         self.add(Event::State(peer.to_string(), snapshot.today_usd));
     }
 
-    fn icon_wanted(&self, peer: &str, icon: MachineIcon) {
-        self.add(Event::IconWanted(peer.to_string(), icon));
+    fn wanted(&self, peer: &str, wish: MachineWish) {
+        self.add(Event::Wanted(peer.to_string(), wish));
     }
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {

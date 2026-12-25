@@ -20,6 +20,7 @@ use magic_island_sync::{
 mod events;
 mod links;
 mod starting;
+mod wishes;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const LONG: Duration = Duration::from_secs(60);
@@ -152,6 +153,7 @@ struct LocalNetwork {
     own: SocketAddr,
     dialled: TcpListener,
     tailscale_runs: AtomicBool,
+    before_it_listens: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     questions: AtomicUsize,
 }
 
@@ -163,6 +165,7 @@ impl LocalNetwork {
             own: local_listener().local_addr().unwrap(),
             dialled,
             tailscale_runs: AtomicBool::new(true),
+            before_it_listens: Mutex::default(),
             questions: AtomicUsize::new(0),
         })
     }
@@ -186,6 +189,9 @@ impl LocalNetwork {
 impl Network for LocalNetwork {
     fn listen_on(&self, port: u16) -> Option<SocketAddr> {
         assert_eq!(port, PORT);
+        if let Some(react) = self.before_it_listens.lock().unwrap().take() {
+            react();
+        }
         self.runs().then_some(self.own)
     }
 
@@ -201,6 +207,7 @@ impl Network for LocalNetwork {
 }
 
 struct Machine {
+    name_of_the_island: String,
     icon_of_the_island: MachineIcon,
     outbox: Arc<Outbox>,
     received: Receiver<Received>,
@@ -208,7 +215,11 @@ struct Machine {
 
 impl Machine {
     fn greet(stream: TcpStream, name: &str) -> Machine {
-        let link = Link::greet(stream, name, MachineIcon::Laptop, LINK_TIMINGS).unwrap();
+        Machine::over(Link::greet(stream, name, MachineIcon::Laptop, LINK_TIMINGS).unwrap())
+    }
+
+    fn over(link: Link) -> Machine {
+        let name_of_the_island = link.peer().to_string();
         let icon_of_the_island = link.peer_icon();
         let outbox = Arc::<Outbox>::default();
         let (arrived, received) = mpsc::channel();
@@ -219,6 +230,7 @@ impl Machine {
             });
         });
         Machine {
+            name_of_the_island,
             icon_of_the_island,
             outbox,
             received,

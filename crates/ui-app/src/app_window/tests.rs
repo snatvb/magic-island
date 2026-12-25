@@ -5,10 +5,9 @@ use crate::island_link_tests::{IslandParts, SyncOff, panel_with_machines, shares
 use crate::settings_window::MachinesControl;
 use crate::usage_window::usage_handle;
 use chrono::Utc;
-use magic_island_protocol::Clock;
-use magic_island_protocol::DataEvent;
-use magic_island_protocol::HubStatus;
-use magic_island_protocol::SpeedWindowSwitches;
+use magic_island_protocol::{
+    Clock, DataEvent, HubStatus, MachineWish, SpeedWindowSwitches, WishRefusal, Wishes,
+};
 use magic_island_settings::Settings;
 use magic_island_settings::SyncSettings;
 use magic_island_ui_island::IslandWindow;
@@ -356,10 +355,12 @@ impl MachinesControl for CountedStatus {
         None
     }
 
-    fn want_icon(&self, _host: &str, _icon: magic_island_settings::MachineIcon) {}
+    fn want(&self, _host: &str, _wish: MachineWish) -> Result<(), WishRefusal> {
+        Err(WishRefusal::NotReachable)
+    }
 
-    fn take_wanted_icon(&self) -> Option<magic_island_settings::MachineIcon> {
-        None
+    fn take_wishes(&self) -> Wishes {
+        Wishes::default()
     }
 }
 

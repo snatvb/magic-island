@@ -17,6 +17,7 @@ fn hello(name: &str) -> Message {
         name: name.to_string(),
         icon: MachineIcon::default(),
         takes_icon: false,
+        takes_name: false,
     })
 }
 
@@ -157,6 +158,7 @@ fn the_icon_travels_in_a_hello_that_a_build_without_icons_still_reads() {
             name: "mac".to_string(),
             icon,
             takes_icon: true,
+            takes_name: true,
         };
         let line = Message::Hello(hello.clone()).to_line().unwrap();
         let word = format!(r#""icon":"{}""#, icon.word());
@@ -185,6 +187,7 @@ fn a_hello_without_a_known_icon_comes_from_a_desktop() {
             name: "mac".to_string(),
             icon: MachineIcon::Desktop,
             takes_icon: false,
+            takes_name: false,
         };
         assert_eq!(
             Message::from_line(line).unwrap(),
@@ -215,6 +218,39 @@ fn a_wished_icon_that_this_build_does_not_know_is_read_as_none() {
 }
 
 #[test]
+fn a_wished_name_is_trimmed_and_what_is_not_a_name_is_read_as_none() {
+    let longest = "a".repeat(64);
+    let cyrillic = "я".repeat(64);
+    for name in ["mini-pc", &longest, &cyrillic] {
+        let wish = Message::NameWanted(Some(name.to_string()));
+        let line = wish.to_line().unwrap();
+        assert_eq!(
+            line,
+            json!({"name_wanted": {"name": name}}).to_string() + "\n"
+        );
+        assert_eq!(Message::from_line(&line).unwrap(), wish);
+    }
+    for (value, read_as) in [
+        (json!("  mini pc "), Some("mini pc")),
+        (json!("a".repeat(65)), None),
+        (json!("a/b"), None),
+        (json!("a\u{7}"), None),
+        (json!(""), None),
+        (json!("  "), None),
+        (json!(5), None),
+        (json!(null), None),
+        (json!(["mini"]), None),
+        (json!({"word": "mini"}), None),
+    ] {
+        let line = json!({"name_wanted": {"name": value}}).to_string();
+        let expected = Message::NameWanted(read_as.map(str::to_string));
+        assert_eq!(Message::from_line(&line).unwrap(), expected, "{line}");
+    }
+    let without_name = Message::from_line(r#"{"name_wanted":{}}"#).unwrap();
+    assert_eq!(without_name, Message::NameWanted(None));
+}
+
+#[test]
 fn a_hello_of_another_version_is_readable() {
     let line = r#"{"hello":{"version":99,"name":"mac","mood":"good"}}"#;
     let expected = Hello {
@@ -222,6 +258,7 @@ fn a_hello_of_another_version_is_readable() {
         name: "mac".to_string(),
         icon: MachineIcon::default(),
         takes_icon: false,
+        takes_name: false,
     };
     assert_eq!(Message::from_line(line).unwrap(), Message::Hello(expected));
 }

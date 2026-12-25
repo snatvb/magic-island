@@ -18,9 +18,9 @@ pub(crate) fn keep_connected(station: &Station, host: &str) {
     let mut trouble = Trouble::default();
     loop {
         let pause = match stay_linked(station, host) {
-            Ok(lived) => {
+            Ok(ended) => {
                 trouble.over();
-                pauses.after_link(lived)
+                pauses.after_link(&ended)
             }
             Err(failure) => {
                 if registry.is_stopped() {
@@ -40,23 +40,34 @@ pub(crate) fn keep_connected(station: &Station, host: &str) {
     }
 }
 
-fn stay_linked(station: &Station, host: &str) -> Result<Duration, Failure> {
+struct EndedLink {
+    lived: Duration,
+    we_asked_for_a_new_look: bool,
+}
+
+fn stay_linked(station: &Station, host: &str) -> Result<EndedLink, Failure> {
     let registry = &station.registry;
     let Some(turn) = registry.dial_turn(host) else {
         let linked = Instant::now();
         registry.wait_until_gone(host);
-        return Ok(linked.elapsed());
+        return Ok(EndedLink {
+            lived: linked.elapsed(),
+            we_asked_for_a_new_look: false,
+        });
     };
     let (link, address) = dial(station, host)?;
     let linked = Instant::now();
-    let former_name = registry.greeted(host, link.peer(), address);
+    registry.greeted(host, link.peer(), address);
     let member = registry.join(link.peer_hello(), address, OpenedBy::Us);
     drop(turn);
-    match member {
-        Some(member) => station.talk(link, &member, former_name),
+    match &member {
+        Some(member) => station.talk(link, member),
         None => drop(link),
     }
-    Ok(linked.elapsed())
+    Ok(EndedLink {
+        lived: linked.elapsed(),
+        we_asked_for_a_new_look: member.is_some_and(|member| member.outbox().had_wishes()),
+    })
 }
 
 fn dial(station: &Station, host: &str) -> Result<(Link, IpAddr), Failure> {
@@ -104,8 +115,8 @@ impl Pauses {
         }
     }
 
-    fn after_link(&mut self, lived: Duration) -> Duration {
-        if lived >= self.timings.steady {
+    fn after_link(&mut self, ended: &EndedLink) -> Duration {
+        if ended.lived >= self.timings.steady || ended.we_asked_for_a_new_look {
             self.failures = 0;
         }
         self.next_in_row()

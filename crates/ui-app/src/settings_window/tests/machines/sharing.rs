@@ -90,6 +90,8 @@ impl Rig {
                     name: "mac".to_string(),
                     icon: MachineIcon::Laptop,
                     takes_icon: true,
+                    takes_name: false,
+                    renaming_to: None,
                     last_change: None,
                 },
             )],

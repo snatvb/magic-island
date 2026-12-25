@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use magic_island_protocol::{HubStatus, LinkStatus, MachineCopy};
+use magic_island_protocol::{HubStatus, LinkStatus, MachineCopy, MachineWish, WishRefusal, Wishes};
 use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name, is_same_machine};
 use slint::{Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
@@ -21,8 +21,8 @@ pub trait MachinesControl: ShareControl {
     fn apply(&self, sync: &SyncSettings);
     fn status(&self) -> Option<HubStatus>;
     fn recount(&self);
-    fn want_icon(&self, host: &str, icon: MachineIcon);
-    fn take_wanted_icon(&self) -> Option<MachineIcon>;
+    fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal>;
+    fn take_wishes(&self) -> Wishes;
 }
 
 pub struct MachinesCard {
@@ -136,7 +136,8 @@ impl SettingsPanel {
         let for_other_icon = Rc::clone(self);
         state(window).on_other_machine_icon_chosen(move |host, word| {
             if let Some(icon) = MachineIcon::of_word(&word) {
-                for_other_icon.machines.control.want_icon(&host, icon);
+                let control = &for_other_icon.machines.control;
+                let _ = control.want(&host, MachineWish::Icon(icon));
                 for_other_icon.refresh_machines();
             }
         });
@@ -152,10 +153,9 @@ impl SettingsPanel {
         });
     }
 
-    pub(super) fn take_wanted_icon(&self) {
-        if let Some(icon) = self.machines.control.take_wanted_icon() {
-            self.change_sync(|sync| sync.icon = Some(icon));
-        }
+    pub(super) fn take_wishes(&self) {
+        let wishes = self.machines.control.take_wishes();
+        self.change_sync(|sync| wishes.apply_to(sync));
     }
 
     pub(super) fn recount_machines(&self) {

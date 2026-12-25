@@ -1,11 +1,11 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use magic_island_domain::period::UsagePeriod;
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
-use magic_island_protocol::ViewSettings;
+use magic_island_protocol::{MachineWish, ViewSettings, WishRefusal};
 use magic_island_settings::{MachineIcon, SharedNews};
 
 use crate::registry::Registry;
@@ -29,7 +29,7 @@ pub trait PeerEvents: Send + Sync + 'static {
     fn joined(&self, peer: &str, icon: MachineIcon, former_name: Option<&str>);
     fn view(&self, peer: &str, view: ViewSettings);
     fn shared(&self, peer: &str, news: SharedNews);
-    fn icon_wanted(&self, peer: &str, icon: MachineIcon);
+    fn wanted(&self, peer: &str, wish: MachineWish);
     fn usage_wanted(&self, peer: &str, period: UsagePeriod);
     fn limits(&self, peer: &str, limits: Vec<MachineLimits>);
     fn state(&self, peer: &str, snapshot: IslandSnapshot);
@@ -118,7 +118,7 @@ impl Hub {
     }
 
     pub fn status(&self) -> HubStatus {
-        self.registry.status()
+        self.registry.status(Instant::now())
     }
 
     pub fn own_view(&self, view: ViewSettings) {
@@ -129,8 +129,8 @@ impl Hub {
         self.registry.own_shared(news);
     }
 
-    pub fn want_icon(&self, host: &str, icon: MachineIcon) {
-        self.registry.want_icon(host, icon);
+    pub fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal> {
+        self.registry.want(host, wish, Instant::now())
     }
 
     pub fn limits(&self, peer: &str, limits: &[MachineLimits]) {

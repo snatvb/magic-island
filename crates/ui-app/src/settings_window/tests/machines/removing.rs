@@ -44,6 +44,8 @@ fn link_pixels(name: &str, host: &str, greeting: &str) -> Vec<slint::Rgb8Pixel> 
         name: greeting.to_string(),
         icon: MachineIcon::Server,
         takes_icon: true,
+        takes_name: false,
+        renaming_to: None,
         last_change: None,
     };
     let status = HubStatus {

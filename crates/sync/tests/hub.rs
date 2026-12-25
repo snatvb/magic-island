@@ -3,6 +3,7 @@ mod hub {
     mod exchange;
     mod icon;
     mod limits;
+    mod name;
     mod one_link;
     mod shared;
     mod status;

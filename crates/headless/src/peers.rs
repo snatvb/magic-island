@@ -1,11 +1,11 @@
-use std::sync::Arc;
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use magic_island_engine::PeerOutput;
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
-use magic_island_protocol::{DataEvent, ViewSettings};
+use magic_island_protocol::{DataEvent, MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews, SyncSettings};
 use magic_island_sync::{Hub, HubSettings, PeerEvents, UsagePeriod};
 
@@ -34,30 +34,65 @@ pub(crate) fn hub_settings(sync: &SyncSettings) -> Result<HubSettings, &'static 
     })
 }
 
-pub(crate) struct HubOutput(pub(crate) Hub);
+pub(crate) struct CurrentHub(Mutex<Hub>);
+
+impl CurrentHub {
+    pub fn new(hub: Hub) -> Arc<CurrentHub> {
+        Arc::new(CurrentHub(Mutex::new(hub)))
+    }
+
+    pub fn get(&self) -> Hub {
+        self.lock().clone()
+    }
+
+    pub fn replace(&self, hub: Hub) {
+        *self.lock() = hub;
+    }
+
+    pub fn stop(&self) {
+        self.get().stop();
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Hub> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+pub(crate) struct HubOutput(pub(crate) Arc<CurrentHub>);
 
 impl PeerOutput for HubOutput {
     fn own_view(&mut self, _view: ViewSettings) {}
 
     fn limits(&mut self, peer: &str, limits: &[MachineLimits]) {
-        self.0.limits(peer, limits);
+        self.0.get().limits(peer, limits);
     }
 
     fn state(&mut self, peer: &str, snapshot: &IslandSnapshot) {
-        self.0.state(peer, snapshot);
+        self.0.get().state(peer, snapshot);
     }
 
     fn usage(&mut self, peer: &str, usage: &UsageParts) {
-        self.0.usage(peer, usage);
+        self.0.get().usage(peer, usage);
     }
+}
+
+pub(crate) struct AskedWish {
+    pub peer: String,
+    pub wish: MachineWish,
 }
 
 pub(crate) struct EngineEvents {
     pub data_events: Sender<DataEvent>,
     pub gate: Arc<LimitsGate>,
+    pub wishes: Sender<AskedWish>,
 }
 
 impl EngineEvents {
+    pub fn new_hub_starts(&self) {
+        self.gate.everybody_left();
+        let _ = self.data_events.send(DataEvent::PeersWanted(true));
+    }
+
     fn tell_view(&self, peer: &str, view: Option<ViewSettings>) {
         let _ = self.data_events.send(DataEvent::PeerView {
             peer: peer.to_string(),
@@ -76,7 +111,12 @@ impl PeerEvents for EngineEvents {
 
     fn shared(&self, _peer: &str, _news: SharedNews) {}
 
-    fn icon_wanted(&self, _peer: &str, _icon: MachineIcon) {}
+    fn wanted(&self, peer: &str, wish: MachineWish) {
+        let _ = self.wishes.send(AskedWish {
+            peer: peer.to_string(),
+            wish,
+        });
+    }
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {
         let _ = self.data_events.send(DataEvent::PeerUsageRequested {

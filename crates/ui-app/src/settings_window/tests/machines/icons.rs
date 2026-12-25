@@ -100,7 +100,7 @@ fn an_icon_chosen_for_another_machine_is_wished_there_and_changes_nothing_here()
         assert!(opens_a_list(&rig, MAC_Y));
         choose(&rig, MAC_Y, icon);
         let wished = rig.sync.wished.borrow_mut().pop();
-        assert_eq!(wished, Some(("mac".to_string(), icon)));
+        assert_eq!(wished, Some(("mac".to_string(), MachineWish::Icon(icon))));
     }
     assert_eq!(rig.stored().icon, None);
     assert!(rig.sync.applied.borrow().is_empty());
@@ -116,6 +116,8 @@ fn a_machine_that_cannot_take_an_icon_has_no_list() {
             name: "MacBook".to_string(),
             icon: MachineIcon::Laptop,
             takes_icon: false,
+            takes_name: false,
+            renaming_to: None,
             last_change: None,
         },
     );
@@ -132,13 +134,18 @@ fn an_open_list_closes_when_its_machine_leaves() {
 }
 
 #[test]
-fn an_icon_wished_by_another_machine_is_saved_and_applied_once() {
+fn the_icon_and_the_name_wished_by_another_machine_are_saved_and_applied_at_once() {
     let rig = Rig::new("icons-wished", TWO_MACHINES);
-    rig.sync.wanted_icon.set(Some(MachineIcon::Cloud));
+    *rig.sync.wishes.borrow_mut() = Wishes {
+        icon: Some(MachineIcon::Cloud),
+        name: Some("office".to_string()),
+    };
     for _ in 0..2 {
         rig.panel.keep_shared();
         assert_eq!(rig.stored().icon, Some(MachineIcon::Cloud));
+        assert_eq!(rig.stored().name.as_deref(), Some("office"));
         assert_eq!(rig.view().icon, MachineIcon::Cloud.word());
+        assert_eq!(rig.view().name, "office");
         assert_eq!(*rig.sync.applied.borrow(), [rig.stored()]);
     }
 }

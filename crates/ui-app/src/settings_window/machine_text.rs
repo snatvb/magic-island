@@ -37,6 +37,7 @@ pub fn machine_view(
             icon,
             takes_icon,
             last_change,
+            ..
         }) => {
             title = name;
             shown_icon = icon.word();
