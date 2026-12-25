@@ -9,8 +9,8 @@ use magic_island_store::{codex_home, gemini_home, grok_home, logs_root, opencode
 
 use crate::VERSION_LINE;
 use crate::system::{
-    LimitProgram, PROGRAM, Places, ServiceState, System, has_unproven_update, path_of_service,
-    runs_replaced_program, service_state,
+    LimitProgram, PROGRAM, Places, ServiceState, System, has_unproven_update, own_tailscale_name,
+    path_of_service, runs_replaced_program, service_state,
 };
 
 #[cfg(test)]
@@ -29,6 +29,8 @@ const LISTENING: [&str; 8] = [
 ];
 const NOT_LISTENING: &str = "cannot listen on port ";
 const REFUSAL: &str = "cannot start: ";
+const NAME_UNKNOWN: &str =
+    "on your other machines add this one by its name in Tailscale; tailscale status shows it";
 
 #[derive(Debug, Default)]
 pub struct Report {
@@ -96,7 +98,15 @@ pub fn report(system: &dyn System, places: &Places, service: ServiceState) -> Re
     {
         report.problem(format!("the last update is not finished; {how}"));
     }
+    report.good(what_to_add_elsewhere(system));
     report
+}
+
+fn what_to_add_elsewhere(system: &dyn System) -> String {
+    own_tailscale_name(system).map_or_else(
+        || NAME_UNKNOWN.to_string(),
+        |name| format!("on your other machines add: {name}"),
+    )
 }
 
 fn version_line(system: &dyn System, is_older: bool) -> String {

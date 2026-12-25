@@ -4,7 +4,7 @@ use crate::system::{LimitProgram, previous, staged};
 fn assert_fine(system: &Fake, service_line: &str) {
     let report = checked(system);
     assert!(!report.has_problems, "{:?}", report.lines);
-    assert_eq!(report.lines.last().unwrap(), service_line);
+    assert_eq!(report.lines.iter().rev().nth(1).unwrap(), service_line);
 }
 
 #[test]

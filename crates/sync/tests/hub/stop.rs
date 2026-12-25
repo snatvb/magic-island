@@ -76,7 +76,8 @@ fn stop_ends_long_pauses_of_the_dialler_and_the_listener() {
     setup.network.without_address = usize::MAX;
     setup.timings.retry = [LONG; 5];
     let island = setup.start();
-    island.wait_for_link("pc", &failed("no tailnet address with this name"));
+    let unknown = failed("not found in Tailscale; add it by its name there");
+    island.wait_for_link("pc", &unknown);
     eventually("a listener without an address", || {
         matches!(island.hub.status().listener, ListenerStatus::Failed { .. })
     });

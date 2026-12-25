@@ -31,6 +31,7 @@ pub struct Fake {
     pub main_pid: &'static str,
     pub program_link: &'static str,
     pub environment: String,
+    pub tailscale_status: &'static str,
     pub said: RefCell<Vec<String>>,
     pub states: RefCell<VecDeque<&'static str>>,
     pub calls: RefCell<Vec<String>>,
@@ -69,6 +70,7 @@ impl Fake {
             main_pid: "42",
             program_link: "/home/ann/.local/bin/magic-island-server",
             environment: String::new(),
+            tailscale_status: r#"{"Self":{"DNSName":"sn-machine.tail1a2b3c.ts.net."}}"#,
             said: RefCell::default(),
             states: RefCell::new(VecDeque::from(["active"])),
             calls: RefCell::default(),
@@ -143,6 +145,8 @@ impl System for Fake {
             &self.environment
         } else if program == "journalctl" {
             self.journal
+        } else if program == "tailscale" {
+            self.tailscale_status
         } else {
             ""
         };

@@ -8,7 +8,7 @@ use magic_island_sync::{LinkStatus, ListenerStatus, PROTOCOL_VERSION};
 
 use super::support::*;
 
-const NO_ADDRESS: &str = "no tailnet address with this name";
+const NO_ADDRESS: &str = "not found in Tailscale; add it by its name there";
 const HOST_NO_OTHER_TEST_LOGS: Ipv6Addr = Ipv6Addr::LOCALHOST;
 const VISIBLE_PAUSE: Duration = Duration::from_millis(500);
 
