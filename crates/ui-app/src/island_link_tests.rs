@@ -5,7 +5,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use magic_island_island::IslandSnapshot;
-use magic_island_protocol::{Clock, DataEvent, HubStatus};
+use magic_island_protocol::{Clock, DataEvent, HubStatus, MachineWish, WishRefusal, Wishes};
 use magic_island_settings::{Settings, SyncSettings};
 use magic_island_ui_island::IslandWindow;
 use magic_island_ui_island::bridge::{DisplaySwitches, IslandOdometers};
@@ -26,10 +26,12 @@ impl MachinesControl for SyncOff {
         None
     }
 
-    fn want_icon(&self, _host: &str, _icon: magic_island_settings::MachineIcon) {}
+    fn want(&self, _host: &str, _wish: MachineWish) -> Result<(), WishRefusal> {
+        Err(WishRefusal::NotReachable)
+    }
 
-    fn take_wanted_icon(&self) -> Option<magic_island_settings::MachineIcon> {
-        None
+    fn take_wishes(&self) -> Wishes {
+        Wishes::default()
     }
 }
 

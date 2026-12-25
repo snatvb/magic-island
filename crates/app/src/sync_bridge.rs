@@ -8,7 +8,10 @@ use chrono::Local;
 use magic_island_engine::PeerOutput;
 use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
-use magic_island_protocol::{Clock, DataEvent, HubStatus, SpeedWindowSwitches, ViewSettings};
+use magic_island_protocol::{
+    Clock, DataEvent, HubStatus, MachineWish, SpeedWindowSwitches, ViewSettings, WishRefusal,
+    Wishes,
+};
 use magic_island_settings::{MachineIcon, SharedNews, SyncSettings};
 use magic_island_sync::{
     Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, UsagePeriod,
@@ -34,7 +37,7 @@ pub(crate) struct SyncBridge {
     hub: Mutex<Option<Hub>>,
     screen: Mutex<Screen>,
     copies: Mutex<Copies>,
-    wanted_icon: Mutex<Option<MachineIcon>>,
+    wishes: Mutex<Wishes>,
     book_file: OnceLock<PathBuf>,
     data_events: OnceLock<Sender<DataEvent>>,
     peer_usage: OnceLock<PeerUsage>,
@@ -148,7 +151,7 @@ impl SyncBridge {
             hub: Mutex::default(),
             screen: Mutex::new(screen),
             copies: Mutex::default(),
-            wanted_icon: Mutex::default(),
+            wishes: Mutex::default(),
             book_file: OnceLock::new(),
             data_events: OnceLock::new(),
             peer_usage: OnceLock::new(),
@@ -273,14 +276,13 @@ impl MachinesControl for BridgeControl {
         self.0.recount();
     }
 
-    fn want_icon(&self, host: &str, icon: MachineIcon) {
-        if let Some(hub) = self.0.hub() {
-            hub.want_icon(host, icon);
-        }
+    fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal> {
+        let hub = self.0.hub().ok_or(WishRefusal::NotReachable)?;
+        hub.want(host, wish)
     }
 
-    fn take_wanted_icon(&self) -> Option<MachineIcon> {
-        lock(&self.0.wanted_icon).take()
+    fn take_wishes(&self) -> Wishes {
+        std::mem::take(&mut *lock(&self.0.wishes))
     }
 }
 
@@ -356,8 +358,8 @@ impl PeerEvents for HubEvents {
         lock(&self.0.copies).shared(peer, news);
     }
 
-    fn icon_wanted(&self, _peer: &str, icon: MachineIcon) {
-        *lock(&self.0.wanted_icon) = Some(icon);
+    fn wanted(&self, _peer: &str, wish: MachineWish) {
+        lock(&self.0.wishes).add(wish);
     }
 
     fn usage_wanted(&self, peer: &str, period: UsagePeriod) {

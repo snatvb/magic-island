@@ -3,13 +3,16 @@ use std::net::{IpAddr, Shutdown, TcpStream};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use magic_island_protocol::ViewSettings;
-use magic_island_settings::{MachineIcon, SharedNews};
+use magic_island_protocol::{MachineWish, ViewSettings, WishRefusal};
+use magic_island_settings::SharedNews;
 
 use crate::listen::OpenPort;
 use crate::status::{Greeted, Host, Hosts};
 use crate::{Hello, HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
 
+use live::LiveLink;
+
+mod live;
 #[cfg(test)]
 mod tests;
 
@@ -59,12 +62,12 @@ impl Links {
         self.live.get(self.hosts.peer_key(host)?)
     }
 
-    fn status_of(&self, host: &Host) -> LinkStatus {
+    fn status_of(&self, host: &Host, now: Instant) -> LinkStatus {
         let Some(greeted) = &host.greeted else {
             return host.status_without_link();
         };
         if let Some(link) = self.link_from(greeted) {
-            return link.status();
+            return link.status(now);
         }
         match self.live.get(&greeted.peer_key) {
             Some(link) => LinkStatus::Failed {
@@ -74,6 +77,15 @@ impl Links {
         }
     }
 
+    fn is_name_of_another(&self, name_key: &str, link: &LiveLink, now: Instant) -> bool {
+        if name_key == key_of(&link.name) {
+            return false;
+        }
+        let greeted = self.hosts.iter().filter_map(|host| host.greeted.as_ref());
+        let mut others = greeted.filter(|greeted| greeted.address != link.address);
+        self.live.contains_key(name_key) || others.any(|other| other.is_called(name_key, now))
+    }
+
     fn link_from(&self, greeted: &Greeted) -> Option<&LiveLink> {
         let is_from_there = |link: &&LiveLink| link.address == greeted.address;
         let under_its_name = self.live.get(&greeted.peer_key).filter(is_from_there);
@@ -81,28 +93,6 @@ impl Links {
             let links = self.live.values().filter(is_from_there);
             links.min_by(|one, other| one.name.cmp(&other.name))
         })
-    }
-}
-
-struct LiveLink {
-    name: String,
-    icon: MachineIcon,
-    takes_icon: bool,
-    opened_by: OpenedBy,
-    address: IpAddr,
-    outbox: Arc<Outbox>,
-    in_callback: bool,
-    last_change: Option<Instant>,
-}
-
-impl LiveLink {
-    fn status(&self) -> LinkStatus {
-        LinkStatus::Connected {
-            name: self.name.clone(),
-            icon: self.icon,
-            takes_icon: self.takes_icon,
-            last_change: self.last_change,
-        }
     }
 }
 
@@ -240,11 +230,11 @@ impl Registry {
         !links.is_stopped()
     }
 
-    pub fn status(&self) -> HubStatus {
+    pub fn status(&self, now: Instant) -> HubStatus {
         let links = self.links();
         let machines = links.hosts.iter().map(|host| MachineStatus {
             host: host.name.clone(),
-            link: links.status_of(host),
+            link: links.status_of(host, now),
         });
         HubStatus {
             machines: machines.collect(),
@@ -282,8 +272,12 @@ impl Registry {
         })
     }
 
-    pub fn greeted(&self, host: &str, peer: &str, address: IpAddr) -> Option<String> {
-        self.links().hosts.greeted(host, key_of(peer), address)
+    pub fn greeted(&self, host: &str, peer: &str, address: IpAddr) {
+        self.links().hosts.greeted(host, key_of(peer), address);
+    }
+
+    pub fn take_former_name(&self, member: &Member) -> Option<String> {
+        self.links().hosts.take_former_name(&member.key)
     }
 
     pub fn failed(&self, host: &str, reason: String) {
@@ -315,18 +309,30 @@ impl Registry {
         links.own_shared = Some(news);
     }
 
-    pub fn want_icon(&self, host: &str, icon: MachineIcon) {
+    pub fn want(&self, host: &str, wish: MachineWish, now: Instant) -> Result<(), WishRefusal> {
+        let wish = without_outer_spaces(wish);
         let mut links = self.links();
         let greeted = links.hosts.greeting_of(host);
-        let link = greeted.and_then(|greeted| links.link_from(greeted));
-        let key = link.map(|link| key_of(&link.name));
-        let Some(link) = key.and_then(|key| links.live.get_mut(&key)) else {
-            return;
-        };
-        if link.takes_icon {
-            link.icon = icon;
-            link.outbox.want_icon(icon);
+        let link = greeted
+            .and_then(|greeted| links.link_from(greeted))
+            .filter(|link| link.takes(&wish))
+            .ok_or(WishRefusal::NotReachable)?;
+        let (key, address) = (key_of(&link.name), link.address);
+        if let MachineWish::Name(name) = &wish {
+            let name_key = key_of(name);
+            if name_key == self.own_key || links.is_name_of_another(&name_key, link, now) {
+                return Err(WishRefusal::Taken);
+            }
+            links.hosts.promise(address, &name_key, now);
         }
+        if let Some(link) = links.live.get_mut(&key) {
+            link.want(wish, now);
+        }
+        Ok(())
+    }
+
+    pub fn is_linked_to(&self, name: &str) -> bool {
+        self.links().live.contains_key(&key_of(name))
     }
 
     pub fn outbox(&self, peer: &str) -> Option<Arc<Outbox>> {
@@ -370,19 +376,9 @@ impl Registry {
         if let Some(news) = &links.own_shared {
             outbox.shared(news);
         }
-        links.live.insert(
-            key.clone(),
-            LiveLink {
-                name: name.clone(),
-                icon: peer.icon,
-                takes_icon: peer.takes_icon,
-                opened_by,
-                address,
-                outbox: Arc::clone(&outbox),
-                in_callback: false,
-                last_change,
-            },
-        );
+        let mut link = LiveLink::new(name.clone(), peer, address, opened_by, Arc::clone(&outbox));
+        link.last_change = last_change;
+        links.live.insert(key.clone(), link);
         links.hosts.linked(&key);
         Some(Member {
             key,
@@ -474,6 +470,13 @@ impl Registry {
 
     fn links(&self) -> MutexGuard<'_, Links> {
         self.links.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn without_outer_spaces(wish: MachineWish) -> MachineWish {
+    match wish {
+        MachineWish::Name(name) => MachineWish::Name(name.trim().to_string()),
+        MachineWish::Icon(_) => wish,
     }
 }
 

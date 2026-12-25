@@ -138,9 +138,9 @@ fn serve(station: &Station, incoming: &Incoming, stream: TcpStream, from: IpAddr
     let registry = &station.registry;
     match station.greet(stream) {
         Ok(link) => {
-            let former_name = registry.greeted(&host, link.peer(), from);
+            registry.greeted(&host, link.peer(), from);
             if let Some(member) = registry.join(link.peer_hello(), from, OpenedBy::Them) {
-                station.talk(link, &member, former_name);
+                station.talk(link, &member);
             }
         }
         Err(end @ (LinkEnd::OtherVersion(_) | LinkEnd::SameName)) => {

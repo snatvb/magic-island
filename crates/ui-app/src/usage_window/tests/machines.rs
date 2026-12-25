@@ -48,6 +48,8 @@ fn on(host: &str) -> MachineStatus {
             name: host.to_string(),
             icon: MachineIcon::Laptop,
             takes_icon: true,
+            takes_name: false,
+            renaming_to: None,
             last_change: None,
         },
     }

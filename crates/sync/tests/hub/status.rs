@@ -17,6 +17,8 @@ fn connected(name: &str) -> LinkStatus {
         name: name.to_string(),
         icon: Default::default(),
         takes_icon: false,
+        takes_name: false,
+        renaming_to: None,
         last_change: None,
     }
 }
@@ -71,6 +73,8 @@ fn the_last_change_is_the_moment_of_the_last_state() {
         name: "pc".to_string(),
         icon: Default::default(),
         takes_icon: false,
+        takes_name: false,
+        renaming_to: None,
         last_change: Some(previous),
     };
     assert_eq!(island.link_of("pc-host"), unchanged);

@@ -27,6 +27,7 @@ pub enum Message {
     View(Box<ViewSettings>),
     Shared(Box<SharedNews>),
     IconWanted(Option<MachineIcon>),
+    NameWanted(Option<String>),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -40,6 +41,7 @@ pub struct Hello {
     pub name: String,
     pub icon: MachineIcon,
     pub takes_icon: bool,
+    pub takes_name: bool,
 }
 
 #[derive(Debug)]
@@ -71,6 +73,9 @@ impl Message {
             Message::View(view) => json_of(&Body::View(ViewState::of(view))),
             Message::Shared(news) => json_of(&Body::Shared(news.clone())),
             Message::IconWanted(icon) => json_of(&Body::IconWanted(IconWish::of(*icon))),
+            Message::NameWanted(name) => json_of(&Body::NameWanted(NameWish {
+                name: name.as_deref().into(),
+            })),
             Message::UsageWanted(period) => {
                 json_of(&Body::UsageWanted(UsageWish { period: *period }))
             }
@@ -97,6 +102,7 @@ impl Message {
             Body::View(view) => Message::View(Box::new(view.into_view())),
             Body::Shared(news) => Message::Shared(news),
             Body::IconWanted(wish) => Message::IconWanted(icon_of(&wish.icon)),
+            Body::NameWanted(wish) => Message::NameWanted(name_of(&wish.name)),
             Body::UsageWanted(wish) => Message::UsageWanted(wish.period),
             Body::Limits(states) => Message::Limits(known_limits(states)),
             Body::State(state) => Message::State(state),
@@ -128,6 +134,7 @@ enum Body<State> {
     View(ViewState),
     Shared(Box<SharedNews>),
     IconWanted(IconWish),
+    NameWanted(NameWish),
     UsageWanted(UsageWish),
     Limits(Vec<LimitsState>),
     State(State),
@@ -143,11 +150,19 @@ struct HelloState {
     icon: serde_json::Value,
     #[serde(default)]
     takes_icon: bool,
+    #[serde(default)]
+    takes_name: bool,
 }
 
 #[derive(Serialize, Deserialize)]
 struct IconWish {
     icon: serde_json::Value,
+}
+
+#[derive(Serialize, Deserialize)]
+struct NameWish {
+    #[serde(default)]
+    name: serde_json::Value,
 }
 
 impl IconWish {
@@ -165,6 +180,7 @@ impl HelloState {
             name: hello.name.clone(),
             icon: hello.icon.word().into(),
             takes_icon: hello.takes_icon,
+            takes_name: hello.takes_name,
         }
     }
 
@@ -174,6 +190,7 @@ impl HelloState {
             name: self.name,
             icon: icon_of(&self.icon).unwrap_or_default(),
             takes_icon: self.takes_icon,
+            takes_name: self.takes_name,
         }
     }
 }
@@ -182,10 +199,15 @@ fn icon_of(word: &serde_json::Value) -> Option<MachineIcon> {
     word.as_str().and_then(MachineIcon::of_word)
 }
 
+fn name_of(value: &serde_json::Value) -> Option<String> {
+    usable_name(value.as_str()?)
+}
+
+fn usable_name(raw: &str) -> Option<String> {
+    is_machine_name(raw).then(|| raw.trim().to_string())
+}
+
 fn machine_name<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let raw = String::deserialize(deserializer)?;
-    if !is_machine_name(&raw) {
-        return Err(D::Error::custom("not a machine name"));
-    }
-    Ok(raw.trim().to_string())
+    usable_name(&raw).ok_or_else(|| D::Error::custom("not a machine name"))
 }

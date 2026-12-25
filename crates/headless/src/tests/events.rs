@@ -1,6 +1,6 @@
 use std::sync::mpsc::TryRecvError;
 
-use magic_island_protocol::DataEvent;
+use magic_island_protocol::{DataEvent, MachineWish};
 use magic_island_settings::{SharedNews, SyncSettings};
 use magic_island_sync::{PeerEvents, UsagePeriod};
 
@@ -30,13 +30,20 @@ fn the_icon_is_the_chosen_one_or_a_server() {
 fn only_views_and_usage_wishes_reach_the_engine_and_only_a_view_asks_limits() {
     let (data_events, engine) = mpsc::channel();
     let (gate, wake) = LimitsGate::new();
-    let events = EngineEvents { data_events, gate };
+    let (asked, wishes) = mpsc::channel();
+    let events = EngineEvents {
+        data_events,
+        gate,
+        wishes: asked,
+    };
 
     events.joined("mac", MachineIcon::Laptop, Some("old-mac"));
     events.shared("mac", SharedNews::default());
     events.limits("mac", Vec::new());
     events.state("mac", foreign_state().into_snapshot());
     events.usage("mac", foreign_usage());
+    events.wanted("mac", MachineWish::Icon(MachineIcon::Cloud));
+    assert_eq!(wishes.try_recv().unwrap().peer, "mac");
     assert_eq!(engine.try_recv(), Err(TryRecvError::Empty));
     assert_eq!(wake.try_recv(), Err(TryRecvError::Empty), "no view yet");
 

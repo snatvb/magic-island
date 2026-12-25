@@ -2,30 +2,29 @@
 extern crate magic_island_log;
 
 use std::path::Path;
-use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
+use std::sync::{Arc, mpsc};
 
 use magic_island_engine::Outputs;
 use magic_island_engine::sources::source_from_options;
 use magic_island_platform::instance::{InstanceGuard, claim_instance};
-use magic_island_protocol::DataEvent;
 use magic_island_store::cli::Options;
 use magic_island_sync::{Hub, HubTimings, Network, Tailnet};
 
 mod limits;
 mod peers;
+mod server;
 #[cfg(test)]
 mod tests;
 
-use peers::{EngineEvents, HubOutput, hub_settings};
+use peers::{CurrentHub, EngineEvents, HubOutput, hub_settings};
+use server::Server;
 
 const REFUSED: i32 = 2;
 const FAILED: i32 = 1;
 const ALREADY_RUNNING: &str = "Magic Island already runs with this settings file; stop it or pass another file with --settings";
 
 struct Running {
-    hub: Hub,
+    server: Server,
     _instance: Option<InstanceGuard>,
 }
 
@@ -61,24 +60,15 @@ pub fn run(options: &Options) -> i32 {
 #[inline]
 fn run_on(options: &Options, network: Arc<dyn Network>, timings: HubTimings) -> i32 {
     match start(options, network, timings) {
-        Ok(running) => {
-            stay(options.exit_after);
-            running.hub.stop();
+        Ok(mut running) => {
+            running.server.stay(options.exit_after);
+            running.server.hub.stop();
             0
         }
         Err(StartError { exit_code, reason }) => {
             log_line!("cannot start: {reason}");
             exit_code
         }
-    }
-}
-
-fn stay(exit_after: Option<Duration>) {
-    match exit_after {
-        Some(delay) => thread::sleep(delay),
-        None => loop {
-            thread::park();
-        },
     }
 }
 
@@ -108,10 +98,10 @@ fn start(
         });
     }
     let settings = loaded.settings;
-    let hub = Hub::new(hub_settings(&settings.sync).map_err(refused)?);
+    let hub = CurrentHub::new(Hub::new(hub_settings(&settings.sync).map_err(refused)?));
     let source = source_from_options(options, &settings)
         .map_err(StartError::failed)?
-        .with_peer_output(Box::new(HubOutput(hub.clone())));
+        .with_peer_output(Box::new(HubOutput(Arc::clone(&hub))));
     let switches = source.speed_switches();
     let outputs = Outputs {
         on_maintenance: |_: &mut _| {},
@@ -123,11 +113,24 @@ fn start(
         magic_island_engine::spawn_data_thread(source, outputs).map_err(StartError::failed)?;
     let gate =
         limits::start(options, &settings, switches, &data_events).map_err(StartError::failed)?;
-    let _ = data_events.send(DataEvent::PeersWanted(true));
-    let events = EngineEvents { data_events, gate };
-    hub.start_on(Arc::new(events), network, timings);
-    Ok(Running {
+    let (asked, wishes) = mpsc::channel();
+    let events = Arc::new(EngineEvents {
+        data_events,
+        gate,
+        wishes: asked,
+    });
+    let server = Server {
         hub,
+        events,
+        wishes,
+        sync: settings.sync,
+        settings_file,
+        network,
+        timings,
+    };
+    server.start_links();
+    Ok(Running {
+        server,
         _instance: instance,
     })
 }

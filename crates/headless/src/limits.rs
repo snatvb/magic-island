@@ -35,6 +35,10 @@ impl Demand {
         self.viewers.remove(&peer.to_lowercase());
     }
 
+    fn everybody_left(&mut self) {
+        self.viewers.clear();
+    }
+
     fn round_starts(&mut self, now: Instant) {
         self.round_fetches = !self.viewers.is_empty();
         if self.round_fetches {
@@ -63,6 +67,10 @@ impl LimitsGate {
 
     pub fn left(&self, peer: &str) {
         self.demand().left(peer);
+    }
+
+    pub fn everybody_left(&self) {
+        self.demand().everybody_left();
     }
 
     fn demand(&self) -> MutexGuard<'_, Demand> {

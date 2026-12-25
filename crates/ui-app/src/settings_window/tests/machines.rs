@@ -1,7 +1,9 @@
 use super::*;
 use crate::island_link_tests::panel_with_machines;
 use crate::{MachineTone, SyncView};
-use magic_island_protocol::{HubStatus, LinkStatus, ListenerStatus, MachineStatus};
+use magic_island_protocol::{
+    HubStatus, LinkStatus, ListenerStatus, MachineStatus, MachineWish, WishRefusal, Wishes,
+};
 use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_ui_kit::test_platform::{
     advance_time, render_last_window, render_last_window_to_buffer,
@@ -39,8 +41,8 @@ struct FakeSync {
     status: RefCell<Option<HubStatus>>,
     applied: RefCell<Vec<SyncSettings>>,
     recounts: Cell<usize>,
-    wished: RefCell<Vec<(String, MachineIcon)>>,
-    wanted_icon: Cell<Option<MachineIcon>>,
+    wished: RefCell<Vec<(String, MachineWish)>>,
+    wishes: RefCell<Wishes>,
     share: sharing::FakeShare,
 }
 
@@ -57,12 +59,13 @@ impl MachinesControl for FakeSync {
         self.recounts.set(self.recounts.get() + 1);
     }
 
-    fn want_icon(&self, host: &str, icon: MachineIcon) {
-        self.wished.borrow_mut().push((host.to_string(), icon));
+    fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal> {
+        self.wished.borrow_mut().push((host.to_string(), wish));
+        Ok(())
     }
 
-    fn take_wanted_icon(&self) -> Option<MachineIcon> {
-        self.wanted_icon.take()
+    fn take_wishes(&self) -> Wishes {
+        self.wishes.take()
     }
 }
 
@@ -187,18 +190,21 @@ fn linked(host: &str, link: LinkStatus) -> MachineStatus {
     }
 }
 
+fn connected(name: &str, icon: MachineIcon, last_change: Option<Instant>) -> LinkStatus {
+    LinkStatus::Connected {
+        name: name.to_string(),
+        icon,
+        takes_icon: true,
+        takes_name: false,
+        renaming_to: None,
+        last_change,
+    }
+}
+
 fn mac_connected_nas_failed() -> Option<HubStatus> {
     Some(HubStatus {
         machines: vec![
-            linked(
-                "mac",
-                LinkStatus::Connected {
-                    name: "MacBook".to_string(),
-                    icon: MachineIcon::Laptop,
-                    takes_icon: true,
-                    last_change: None,
-                },
-            ),
+            linked("mac", connected("MacBook", MachineIcon::Laptop, None)),
             linked(
                 "nas",
                 LinkStatus::Failed {
@@ -366,12 +372,7 @@ fn a_new_state_appears_within_a_second_and_an_old_one_is_not_drawn_again() {
     assert_ne!(rig.machines(), shown);
 
     if let Some(status) = rig.sync.status.borrow_mut().as_mut() {
-        status.machines[1].link = LinkStatus::Connected {
-            name: "nas".to_string(),
-            icon: MachineIcon::Server,
-            takes_icon: true,
-            last_change: Some(Instant::now()),
-        };
+        status.machines[1].link = connected("nas", MachineIcon::Server, Some(Instant::now()));
     }
     rig.panel.watch_machines(false);
     assert!(!drawn_after_a_second());

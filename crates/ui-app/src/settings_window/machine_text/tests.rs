@@ -12,6 +12,8 @@ fn connected_taking(name: &str, last_change: Option<Instant>, takes_icon: bool) 
         name: name.to_string(),
         icon: MachineIcon::Gamepad,
         takes_icon,
+        takes_name: false,
+        renaming_to: None,
         last_change,
     }
 }

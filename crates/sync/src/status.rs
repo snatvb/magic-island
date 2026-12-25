@@ -1,4 +1,5 @@
 use std::net::IpAddr;
+use std::time::{Duration, Instant};
 
 use magic_island_protocol::LinkStatus;
 
@@ -6,6 +7,8 @@ use crate::registry::key_of;
 
 #[cfg(test)]
 mod tests;
+
+const PROMISE_KEPT_FOR: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(crate) struct Hosts(Vec<Host>);
@@ -19,6 +22,31 @@ pub(crate) struct Host {
 pub(crate) struct Greeted {
     pub peer_key: String,
     pub address: IpAddr,
+    untold_former: Option<String>,
+    promised: Option<Promise>,
+}
+
+struct Promise {
+    key: String,
+    made: Instant,
+}
+
+impl Greeted {
+    pub fn is_called(&self, name_key: &str, now: Instant) -> bool {
+        self.peer_key == name_key || self.is_promised(name_key, now)
+    }
+
+    fn is_promised(&self, name_key: &str, now: Instant) -> bool {
+        self.promised.as_ref().is_some_and(|promise| {
+            let is_kept = now.saturating_duration_since(promise.made) < PROMISE_KEPT_FOR;
+            is_kept && promise.key == name_key
+        })
+    }
+
+    fn former_name(self, new_key: &str) -> Option<String> {
+        let known_as = self.untold_former.unwrap_or(self.peer_key);
+        (known_as != new_key).then_some(known_as)
+    }
 }
 
 impl Host {
@@ -59,14 +87,40 @@ impl Hosts {
         Some(&self.greeting_of(host)?.peer_key)
     }
 
-    pub fn greeted(&mut self, host: &str, peer_key: String, address: IpAddr) -> Option<String> {
-        let host = self.get_mut(host)?;
+    pub fn greeted(&mut self, host: &str, peer_key: String, address: IpAddr) {
+        let Some(host) = self.get_mut(host) else {
+            return;
+        };
         host.failure = None;
-        let is_renamed =
-            |before: &Greeted| before.address == address && before.peer_key != peer_key;
-        let former = host.greeted.take().filter(is_renamed);
-        host.greeted = Some(Greeted { peer_key, address });
-        former.map(|before| before.peer_key)
+        let before = host.greeted.take();
+        let same_machine = before.filter(|before| before.address == address);
+        host.greeted = Some(Greeted {
+            untold_former: same_machine.and_then(|before| before.former_name(&peer_key)),
+            peer_key,
+            address,
+            promised: None,
+        });
+    }
+
+    pub fn take_former_name(&mut self, peer_key: &str) -> Option<String> {
+        let greeted = self.0.iter_mut().filter_map(|host| host.greeted.as_mut());
+        let mut former_name = None;
+        for greeted in greeted.filter(|greeted| greeted.peer_key == peer_key) {
+            former_name = greeted.untold_former.take().or(former_name);
+        }
+        former_name
+    }
+
+    pub fn promise(&mut self, address: IpAddr, name_key: &str, now: Instant) {
+        for host in &mut self.0 {
+            let greeted = host.greeted.as_mut();
+            if let Some(greeted) = greeted.filter(|greeted| greeted.address == address) {
+                greeted.promised = Some(Promise {
+                    key: name_key.to_string(),
+                    made: now,
+                });
+            }
+        }
     }
 
     pub fn linked(&mut self, peer_key: &str) {

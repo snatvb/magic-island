@@ -1,4 +1,4 @@
-use magic_island_protocol::LinkStatus;
+use magic_island_protocol::{LinkStatus, MachineWish, WishRefusal, Wishes};
 use magic_island_ui_app::settings_window::MachinesControl;
 
 use super::*;
@@ -49,12 +49,13 @@ fn another_icon_starts_the_link_again_and_the_usual_one_made_explicit_does_not()
 }
 
 #[test]
-fn a_wished_icon_reaches_the_other_machine() {
+fn wishes_reach_the_other_machine_once_it_is_connected() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap();
     let desk = Desk::switched_off(Arc::new(OnlyMac(Some(address))));
     let control = BridgeControl(Arc::clone(&desk.bridge));
-    control.want_icon("mac", MachineIcon::Home);
+    let icon = |icon| control.want("mac", MachineWish::Icon(icon));
+    assert_eq!(icon(MachineIcon::Home), Err(WishRefusal::NotReachable));
     desk.bridge.apply(&named(Some("pc")));
     let mut mac = Mac::dialled(listener);
     assert_eq!(mac.read(), hello("pc"));
@@ -68,19 +69,34 @@ fn a_wished_icon_reaches_the_other_machine() {
         assert!(Instant::now() < deadline, "never connected");
         thread::yield_now();
     }
-    control.want_icon("mac", MachineIcon::Cloud);
+    assert_eq!(icon(MachineIcon::Cloud), Ok(()));
     assert_eq!(mac.read(), Message::IconWanted(Some(MachineIcon::Cloud)));
+    let name = |name: &str| control.want("mac", MachineWish::Name(name.to_string()));
+    assert_eq!(name("PC"), Err(WishRefusal::Taken));
+    assert_eq!(name("office"), Ok(()));
+    let wanted = Message::NameWanted(Some("office".to_string()));
+    assert_eq!(mac.read(), wanted);
 }
 
 #[test]
-fn the_newest_icon_another_machine_wished_is_taken_once() {
+fn the_newest_wishes_of_other_machines_are_taken_once() {
     let desk = Desk::new();
     let control = BridgeControl(Arc::clone(&desk.bridge));
-    assert_eq!(control.take_wanted_icon(), None);
-    desk.hub_events.icon_wanted("mac", MachineIcon::Cloud);
-    desk.hub_events.icon_wanted("mac", MachineIcon::Home);
-    assert_eq!(control.take_wanted_icon(), Some(MachineIcon::Home));
-    assert_eq!(control.take_wanted_icon(), None);
+    assert_eq!(control.take_wishes(), Wishes::default());
+    for (peer, wish) in [
+        ("mac", MachineWish::Icon(MachineIcon::Cloud)),
+        ("mac", MachineWish::Name("study".to_string())),
+        ("nas", MachineWish::Icon(MachineIcon::Home)),
+        ("nas", MachineWish::Name("office".to_string())),
+    ] {
+        desk.hub_events.wanted(peer, wish);
+    }
+    let newest = Wishes {
+        icon: Some(MachineIcon::Home),
+        name: Some("office".to_string()),
+    };
+    assert_eq!(control.take_wishes(), newest);
+    assert_eq!(control.take_wishes(), Wishes::default());
 }
 
 #[test]

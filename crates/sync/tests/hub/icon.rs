@@ -1,6 +1,7 @@
 use std::io::{BufRead, BufReader, Write};
 
 use magic_island_domain::period::{Period, UsagePeriod};
+use magic_island_protocol::{MachineWish, WishRefusal};
 use magic_island_settings::MachineIcon;
 use magic_island_sync::{LinkStatus, Message};
 
@@ -30,6 +31,8 @@ fn machines_tell_each_other_their_icons_before_anything_else() {
             name: "pc".to_string(),
             icon,
             takes_icon: false,
+            takes_name: false,
+            renaming_to: None,
             last_change: None,
         };
         island.wait_for_link("pc-host", &connected);
@@ -74,12 +77,17 @@ fn a_wished_icon_goes_to_a_machine_that_takes_it_and_no_other_hears_of_it() {
             name: "pc".to_string(),
             icon,
             takes_icon,
+            takes_name: false,
+            renaming_to: None,
             last_change: None,
         };
         island.wait_for_link("pc-host", &connected(MachineIcon::Home));
 
-        island.hub.want_icon("nobody", MachineIcon::Gamepad);
-        island.hub.want_icon("PC-host", MachineIcon::Cloud);
+        let want = |host, icon| island.hub.want(host, MachineWish::Icon(icon));
+        let not_reachable = Err(WishRefusal::NotReachable);
+        assert_eq!(want("nobody", MachineIcon::Gamepad), not_reachable);
+        let answer = if takes_icon { Ok(()) } else { not_reachable };
+        assert_eq!(want("PC-host", MachineIcon::Cloud), answer);
         assert_eq!(island.link_of("pc-host"), connected(shown));
         island.hub.ask_usage(period);
         for message in heard.into_iter().chain([Message::UsageWanted(period)]) {
@@ -98,7 +106,7 @@ fn a_wished_icon_is_told_and_an_unknown_one_does_not_end_the_link() {
     }
     peer.send_view(Period::Today);
     island.events.wait_for(&view_event());
-    let told = Event::IconWanted("pc".to_string(), MachineIcon::Cloud);
+    let told = Event::Wanted("pc".to_string(), MachineWish::Icon(MachineIcon::Cloud));
     assert_eq!(island.events.all(), [told, view_event()]);
 }
 

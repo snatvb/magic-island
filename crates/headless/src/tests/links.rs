@@ -44,7 +44,7 @@ fn every_listed_machine_gets_the_state_counted_with_its_own_view() {
             assert_eq!(state.period, Period::Days7, "{machines}");
             assert_eq!(titles(&state), [TODAY_TITLE, EARLIER_TITLE], "{machines}");
         }
-        running.hub.stop();
+        running.server.hub.stop();
     }
 }
 
@@ -101,7 +101,7 @@ fn a_machine_gets_limits_and_usage_and_its_news_change_nothing() {
     );
     assert!(!log.contains("Secret"), "{log}");
     assert!(!log.contains("session-02"), "{log}");
-    running.hub.stop();
+    running.server.hub.stop();
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn machines_link_once_tailscale_starts_after_the_server() {
         let machine = Machine::greet(stream, name).views(Period::Today);
         assert_eq!(titles(&machine.state()), [TODAY_TITLE], "{name}");
     }
-    running.hub.stop();
+    running.server.hub.stop();
 }
 
 #[test]

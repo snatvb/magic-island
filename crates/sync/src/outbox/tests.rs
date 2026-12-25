@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use magic_island_domain::period::UsagePeriod;
 use magic_island_domain::session::Provider;
-use magic_island_protocol::ViewSettings;
+use magic_island_protocol::{MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews, SharedParts};
 
 use super::Outbox;
@@ -79,17 +79,29 @@ fn the_newest_shared_settings_go_after_the_view_and_are_something_to_send_alone(
 }
 
 #[test]
-fn the_newest_wished_icon_goes_before_the_usage_wish_and_is_something_to_send_alone() {
+fn the_newest_wishes_go_before_the_usage_wish_and_each_is_something_to_send_alone() {
+    let name = |name: &str| MachineWish::Name(name.to_string());
+    for wish in [name("mini"), MachineWish::Icon(MachineIcon::Cloud)] {
+        let outbox = Outbox::default();
+        outbox.want(wish);
+        assert!(!outbox.contents().is_empty());
+    }
     let outbox = Outbox::default();
-    outbox.want_icon(MachineIcon::Cloud);
-    outbox.want_icon(MachineIcon::Home);
-    assert!(!outbox.contents().is_empty());
+    for wish in [
+        name("mini"),
+        MachineWish::Icon(MachineIcon::Cloud),
+        name("office"),
+        MachineWish::Icon(MachineIcon::Home),
+    ] {
+        outbox.want(wish);
+    }
     outbox.ask_usage(UsagePeriod::Days7);
 
     let mut contents = outbox.contents();
     let sent: Vec<Message> = std::iter::from_fn(|| contents.take_next()).collect();
     let expected = [
         Message::IconWanted(Some(MachineIcon::Home)),
+        Message::NameWanted(Some("office".to_string())),
         Message::UsageWanted(UsagePeriod::Days7),
     ];
     assert_eq!(sent, expected);

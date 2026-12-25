@@ -178,6 +178,7 @@ fn hello(name: &str) -> Message {
         name: name.to_string(),
         icon: usual_icon(),
         takes_icon: true,
+        takes_name: true,
     })
 }
 

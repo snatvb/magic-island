@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use super::{Failure, Pauses};
+use super::{EndedLink, Failure, Pauses};
 use crate::hub::Trouble;
 use crate::{HubTimings, LinkEnd};
 
@@ -38,7 +38,13 @@ fn only_a_steady_link_starts_the_pauses_again() {
     let mut pauses = pauses();
     let just_short = STEADY - Duration::from_millis(1);
     let lives = [just_short, just_short, STEADY, just_short];
-    let taken = lives.map(|lived| pauses.after_link(lived).as_secs());
+    let taken = lives.map(|lived| {
+        let ended = EndedLink {
+            lived,
+            we_asked_for_a_new_look: false,
+        };
+        pauses.after_link(&ended).as_secs()
+    });
     assert_eq!(taken, [1, 2, 1, 2]);
 }
 

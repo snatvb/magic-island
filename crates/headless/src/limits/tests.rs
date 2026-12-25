@@ -13,16 +13,17 @@ const PATIENCE: Duration = Duration::from_secs(20);
 enum Step {
     Views(&'static str),
     Leaves(&'static str),
+    EverybodyLeaves,
     RoundStarts,
 }
 
 type Steps = &'static [(u64, Step, bool)];
 
-use Step::{Leaves, RoundStarts, Views};
+use Step::{EverybodyLeaves, Leaves, RoundStarts, Views};
 
 #[test]
 fn limits_are_asked_only_for_a_machine_that_sent_its_view() {
-    let cases: [(&str, Steps); 7] = [
+    let cases: [(&str, Steps); 8] = [
         ("nobody is linked", &[(0, RoundStarts, false)]),
         (
             "the first link asks at once, the second waits for the round",
@@ -44,6 +45,18 @@ fn limits_are_asked_only_for_a_machine_that_sent_its_view() {
                 (300, RoundStarts, true),
                 (360, Leaves("pc"), false),
                 (600, RoundStarts, false),
+            ],
+        ),
+        (
+            "a restart of the links leaves nobody to ask for until one is back",
+            &[
+                (0, Views("mac"), true),
+                (0, Views("pc"), false),
+                (0, RoundStarts, true),
+                (60, EverybodyLeaves, false),
+                (300, RoundStarts, false),
+                (360, Views("mac"), true),
+                (360, RoundStarts, true),
             ],
         ),
         (
@@ -98,6 +111,10 @@ fn limits_are_asked_only_for_a_machine_that_sent_its_view() {
                 Views(peer) => demand.viewed(peer, now),
                 Leaves(peer) => {
                     demand.left(peer);
+                    false
+                }
+                EverybodyLeaves => {
+                    demand.everybody_left();
                     false
                 }
                 RoundStarts => {
