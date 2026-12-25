@@ -169,6 +169,7 @@ fn every_flag_in_one_run() {
             log_file: None,
             render_marketing: None,
             headless: false,
+            finish_update: None,
         }
     );
 }
@@ -318,5 +319,25 @@ fn valueless_flags_set_only_their_option() {
     ];
     for (flag, expected) in cases {
         assert_eq!(parse_strs(&[flag]), Ok(expected), "{flag}");
+    }
+}
+
+#[test]
+fn finish_update_takes_a_process_and_a_version() {
+    let options = parse_strs(&["--finish-update", "4242", "0.14.1"]).unwrap();
+    let expected = FinishUpdate {
+        old_app: 4242,
+        version: "0.14.1".to_string(),
+    };
+    assert_eq!(options.finish_update, Some(expected));
+    let broken: [&[&str]; 4] = [
+        &["--finish-update"],
+        &["--finish-update", "4242"],
+        &["--finish-update", "island", "0.14.1"],
+        &["--finish-update", "-1", "0.14.1"],
+    ];
+    for arguments in broken {
+        let error = parse_strs(arguments).unwrap_err();
+        assert!(error.starts_with("--finish-update"), "{error}");
     }
 }

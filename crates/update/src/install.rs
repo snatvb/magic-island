@@ -1,6 +1,8 @@
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use super::{Asset, Release, Version};
+use super::{Asset, Release, UpdateFailure, Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageKind {
@@ -49,25 +51,78 @@ pub fn is_offered_version(plist_value: &str, offered: Version) -> bool {
     Version::parse(plist_value.trim()) == Some(offered)
 }
 
-pub struct ExeSwap {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallError {
+    pub failure: UpdateFailure,
+    pub reason: String,
+}
+
+impl InstallError {
+    pub fn new(failure: UpdateFailure, reason: impl Into<String>) -> InstallError {
+        InstallError {
+            failure,
+            reason: reason.into(),
+        }
+    }
+}
+
+pub struct ProgramSwap {
     pub running: PathBuf,
     pub staged: PathBuf,
     pub aside: PathBuf,
 }
 
-impl ExeSwap {
-    pub fn for_running(running: &Path) -> ExeSwap {
-        ExeSwap {
+impl ProgramSwap {
+    pub fn for_running(running: &Path) -> ProgramSwap {
+        ProgramSwap {
             running: running.to_path_buf(),
             staged: running.with_file_name("magic-island.new.exe"),
             aside: running.with_file_name("magic-island.old.exe"),
         }
     }
 
-    pub fn renames(&self) -> [(&Path, &Path); 2] {
-        [
-            (self.running.as_path(), self.aside.as_path()),
-            (self.staged.as_path(), self.running.as_path()),
-        ]
+    pub fn for_bundle(bundle: &Path, new_app: &Path, staging: &Path) -> ProgramSwap {
+        ProgramSwap {
+            running: bundle.to_path_buf(),
+            staged: new_app.to_path_buf(),
+            aside: staging.join("previous"),
+        }
     }
+
+    pub fn hand_over(
+        &self,
+        start_supervisor: &dyn Fn() -> io::Result<()>,
+    ) -> Result<(), InstallError> {
+        exchange(&self.running, &self.aside, &self.staged)
+            .map_err(|reason| InstallError::new(UpdateFailure::Replace, reason))?;
+        start_supervisor().map_err(|error| {
+            let _ = self.put_back();
+            InstallError::new(
+                UpdateFailure::Other,
+                format!("cannot start the installer: {error}"),
+            )
+        })
+    }
+
+    pub fn put_back(&self) -> Result<(), String> {
+        if !self.aside.exists() {
+            return Err(format!("{} is gone", self.aside.display()));
+        }
+        if self.running.exists() {
+            exchange(&self.running, &self.staged, &self.aside)
+        } else {
+            move_to(&self.aside, &self.running)
+        }
+    }
+}
+
+fn exchange(place: &Path, parked: &Path, incoming: &Path) -> Result<(), String> {
+    move_to(place, parked)?;
+    move_to(incoming, place).inspect_err(|_| {
+        let _ = fs::rename(parked, place);
+    })
+}
+
+fn move_to(from: &Path, to: &Path) -> Result<(), String> {
+    fs::rename(from, to).map_err(|error| format!("cannot move {}: {error}", from.display()))
 }

@@ -7,6 +7,7 @@ use magic_island_platform::HOME_VAR;
 pub(super) const DATA_FOLDER: &str = "magic-island";
 pub(super) const SETTINGS_FILE: &str = "settings.toml";
 pub(super) const LEDGER_FILE: &str = "days.json";
+pub(super) const UPDATE_NOTE_FILE: &str = "update.json";
 pub(super) const LOG_FILE: &str = "magic-island.log";
 
 pub fn logs_root(flag: Option<&Path>, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
@@ -121,6 +122,11 @@ pub fn settings_path(
 
 pub fn log_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     data_dirs::log_file(&env)
+}
+
+pub fn update_note_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let base = data_dirs::ledger_base(&env)?;
+    Some(base.join(DATA_FOLDER).join(UPDATE_NOTE_FILE))
 }
 
 pub fn settings_file(options: &Options) -> Option<PathBuf> {

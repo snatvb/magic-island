@@ -1,12 +1,13 @@
 use std::time::Duration;
 
-use super::{CheckError, Release, parse_newest_release, parse_release};
+use super::{CheckError, Release, Version, parse_newest_release, parse_release};
 use crate::UpdateChannel;
 
 pub const LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/snatvb/magic-island/releases/latest";
 pub const ALL_RELEASES_URL: &str =
     "https://api.github.com/repos/snatvb/magic-island/releases?per_page=30";
+const RELEASE_BY_TAG_URL: &str = "https://api.github.com/repos/snatvb/magic-island/releases/tags/v";
 pub const REQUEST_HEADERS: [(&str, &str); 2] = [
     ("User-Agent", "magic-island-update-check"),
     ("Accept", "application/vnd.github+json"),
@@ -45,6 +46,15 @@ pub fn fetch_latest(
     fetch_at(LATEST_RELEASE_URL, get, |body| {
         parse_release(body).map(Some)
     })
+}
+
+pub fn fetch_version(
+    version: Version,
+    get: impl FnOnce(&str, &[(&str, &str)], Duration) -> Result<HttpReply, String>,
+) -> Result<Option<Release>, CheckError> {
+    let url = format!("{RELEASE_BY_TAG_URL}{version}");
+    let found = fetch_at(&url, get, |body| parse_release(body).map(Some))?;
+    Ok(found.filter(|release| release.version == version))
 }
 
 fn fetch_at(

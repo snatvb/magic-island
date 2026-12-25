@@ -213,6 +213,23 @@ fn the_check_reads_each_answer_from_github() {
 }
 
 #[test]
+fn one_version_is_asked_by_its_tag_and_another_one_is_no_answer() {
+    let cases = [
+        (version(0, 2, 0), reply(200, LATEST_JSON), true),
+        (version(0, 2, 1), reply(200, LATEST_JSON), false),
+        (version(0, 2, 0), reply(404, ""), false),
+    ];
+    for (wanted, answer, is_found) in cases {
+        let github = FakeGitHub::default();
+        let found = fetch_version(wanted, github.answer(Ok(answer))).unwrap();
+        assert_eq!(found.is_some(), is_found, "{wanted}");
+        let expected =
+            format!("https://api.github.com/repos/snatvb/magic-island/releases/tags/v{wanted}");
+        assert_eq!(github.asked.borrow()[0].url, expected);
+    }
+}
+
+#[test]
 fn a_failed_check_names_its_kind() {
     let cases = [
         (
