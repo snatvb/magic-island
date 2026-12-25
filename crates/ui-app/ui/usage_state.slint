@@ -95,6 +95,8 @@ export global UsageState {
     in property <string> period-caption;
     in property <[UsageAgent]> agents;
     in property <[UsageAgent]> machine-rows;
+    in property <UsageAgent> more-machines;
+    in property <bool> machines-unfolded;
     in property <[string]> machines;
     in property <bool> machines-fit;
     in property <int> machine-index;
@@ -132,6 +134,7 @@ export global UsageState {
     callback period-chosen(int);
     callback tab-chosen(int);
     callback machine-chosen(int);
+    callback machines-fold-clicked();
     callback breakdown-chosen(int);
     callback breakdown-search-changed();
     callback breakdown-harness-chosen(int);

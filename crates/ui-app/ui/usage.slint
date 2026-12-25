@@ -5,6 +5,7 @@ import { TextField } from "@kit/text_field.slint";
 import { UsageState } from "usage_state.slint";
 import { TotalsRow, UsageAgentRow, TypeLegend } from "usage_rows.slint";
 import { MachinePicker, NameSelect } from "usage_machines.slint";
+import { UsageByMachine } from "usage_by_machine.slint";
 import { LimitStrip } from "usage_limits.slint";
 import { UsageChart, ChartAxisLabels, ChartXLabels } from "usage_chart.slint";
 import { ChartTipLayer } from "chart_tip_layer.slint";
@@ -19,6 +20,7 @@ export component UsagePage inherits Rectangle {
     out property <length> chart-x: for-chart.absolute-position.x;
     out property <length> chart-y: for-chart.absolute-position.y;
     out property <length> chart-width: for-chart.width;
+    out property <length> chart-height: for-chart.height;
     out property <length> line-x: for-chart.line-x;
     out property <length> card-x: chart-tip.card-x-in-chart;
     out property <length> card-y: chart-tip.card-y-in-chart;
@@ -198,19 +200,9 @@ export component UsagePage inherits Rectangle {
                                     opacity: root.dim-opacity;
                                     animate opacity { duration: 300ms; }
                                 }
-                                if UsageState.machine-rows.length > 0 : VerticalLayout {
-                                    padding-top: 8px;
-                                    SectionHeader { text: "By machine"; }
-                                }
-                                for row in UsageState.machine-rows : UsageAgentRow {
-                                    agent: row;
-                                    opacity: root.dim-opacity;
-                                    animate opacity { duration: 300ms; }
-                                }
                             }
                             VerticalLayout {
                                 horizontal-stretch: 1;
-                                alignment: start;
                                 spacing: 6px;
                                 Text {
                                     text: UsageState.chart-title;
@@ -223,13 +215,13 @@ export component UsagePage inherits Rectangle {
                                     spacing: 8px;
                                     ChartAxisLabels {
                                         width: 40px;
-                                        height: 150px;
-                                        plot-height: 150px;
+                                        plot-height: for-chart.height;
                                         ticks: UsageState.ticks;
                                     }
                                     for-chart := UsageChart {
                                         horizontal-stretch: 1;
-                                        height: 150px;
+                                        vertical-stretch: 1;
+                                        min-height: 150px;
                                         layers: UsageState.layers;
                                         ticks: UsageState.ticks;
                                         hovered: UsageState.hovered;
@@ -260,6 +252,7 @@ export component UsagePage inherits Rectangle {
                                 }
                             }
                         }
+                        if UsageState.machine-rows.length > 0 : UsageByMachine { dim: root.dim-opacity; }
                         Rectangle { height: 1px; background: Theme.usage-separator; }
                         SectionHeader { text: "Totals"; }
                         totals-row := TotalsRow {

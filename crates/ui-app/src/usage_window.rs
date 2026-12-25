@@ -23,6 +23,9 @@ mod limit_name;
 mod limits;
 pub use limits::*;
 
+mod machine_cells;
+use machine_cells::machine_cells;
+
 mod machines;
 use machines::{Machines, Shown, Watch};
 pub use machines::{MachinesLink, deliver_of_machine};
@@ -36,7 +39,7 @@ mod breakdown;
 
 mod rows;
 mod series;
-use rows::{agent_rows, machine_rows, totals_rows, type_rows};
+use rows::{agent_rows, totals_rows, type_rows};
 use series::x_labels;
 pub(crate) use series::{chart_axis, chart_layers, chart_ticks, provider_value, stamp};
 
@@ -77,13 +80,19 @@ impl UsageShared {
         show_limits(window, &self.limits, &self.machines);
     }
 
-    fn show(&mut self, window: &AppWindow, redraw: Redraw) {
-        let own = self.report.as_ref();
+    fn show_by_machine(&self, window: &AppWindow) {
+        let shares = self.machines.shares(self.report.as_ref());
         let tokens = state(window).get_tab() == 1;
-        let shown = self.machines.shown(own);
+        let cells = machine_cells(shares, tokens, self.machines.is_unfolded());
+        state(window).set_machine_rows(model(cells.machines));
+        state(window).set_more_machines(cells.rest.unwrap_or_default());
+        state(window).set_machines_unfolded(cells.can_be_folded);
+    }
+
+    fn show(&mut self, window: &AppWindow, redraw: Redraw) {
+        let shown = self.machines.shown(self.report.as_ref());
         self.machines.show_picker(window);
-        let rows = machine_rows(&self.machines.shares(own), tokens);
-        state(window).set_machine_rows(model(rows));
+        self.show_by_machine(window);
         state(window).set_loading(matches!(shown, Shown::Loading));
         state(window).set_unanswered(match &shown {
             Shown::NotAnswered(name) => slint::format!("{name} has not answered"),
@@ -183,6 +192,14 @@ impl UsagePanel {
         state(window).on_machine_chosen(move |index| {
             if let Some(window) = for_machine.window() {
                 for_machine.choose_machine(&window, index);
+            }
+        });
+        let for_fold = Rc::clone(self);
+        state(window).on_machines_fold_clicked(move || {
+            if let Some(window) = for_fold.window() {
+                let mut shared = for_fold.handle.lock().unwrap();
+                shared.machines.toggle_fold();
+                shared.show_by_machine(&window);
             }
         });
         let for_breakdown = Rc::clone(self);

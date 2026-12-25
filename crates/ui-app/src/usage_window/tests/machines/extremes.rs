@@ -29,7 +29,7 @@ fn tokens_beyond_the_largest_number_do_not_break_the_page() {
 
 #[test]
 fn a_long_name_of_a_machine_stays_in_its_column() {
-    const COLUMN_END: usize = SIDEBAR + 20 + 220;
+    const COLUMN_END: usize = SIDEBAR + 20 + 326;
     let lit_beside_the_column = |name: &str| {
         let desk = Desk::with_own(vec![on(name)]);
         let beside = || {
@@ -42,7 +42,8 @@ fn a_long_name_of_a_machine_stays_in_its_column() {
                 .map(|line| line[COLUMN_END..COLUMN_END + 20].to_vec())
                 .collect::<Vec<_>>()
         };
-        desk.answer(name, mac_usage());
+        desk.answer(name, small_usage(9_000.0));
+        assert_eq!(desk.machine_rows()[0].0, name);
         beside()
     };
     let long = "attic-machine-".repeat(4);
