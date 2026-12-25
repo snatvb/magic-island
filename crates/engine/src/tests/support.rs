@@ -155,6 +155,7 @@ pub(crate) fn spawn_loop_counting(
 
 pub(crate) fn loop_timings(batch: u64, idle_rebuild: u64) -> LoopTimings {
     LoopTimings {
+        between_snapshots: Duration::ZERO,
         batch: Duration::from_millis(batch),
         idle_rebuild: Duration::from_millis(idle_rebuild),
         ..LoopTimings::default()
@@ -163,6 +164,7 @@ pub(crate) fn loop_timings(batch: u64, idle_rebuild: u64) -> LoopTimings {
 
 pub(crate) fn poll_timings(poll: u64) -> LoopTimings {
     LoopTimings {
+        between_snapshots: Duration::ZERO,
         batch: Duration::from_millis(20),
         idle_rebuild: Duration::from_millis(10_000),
         poll: Duration::from_millis(poll),

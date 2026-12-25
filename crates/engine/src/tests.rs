@@ -19,6 +19,7 @@ mod peers;
 mod prices;
 mod report_requests;
 mod reports;
+mod snapshot_spacing;
 pub(crate) mod support;
 mod t3_links;
 mod t3_updates;

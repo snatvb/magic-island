@@ -32,6 +32,7 @@ fn the_backfill_thread_fills_the_month_and_writes_the_ledger_file() {
     });
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
+        between_snapshots: Duration::ZERO,
         batch: Duration::from_millis(20),
         idle_rebuild: Duration::from_millis(50),
         ..LoopTimings::default()

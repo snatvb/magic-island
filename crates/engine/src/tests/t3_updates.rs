@@ -178,6 +178,7 @@ fn an_unlinked_session_stops_reading_t3_after_the_link_wait() {
     let mut source = linked_source(&fixture);
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
+        between_snapshots: Duration::ZERO,
         link_wait: Duration::from_millis(200),
         ..loop_timings(20, 60_000)
     };

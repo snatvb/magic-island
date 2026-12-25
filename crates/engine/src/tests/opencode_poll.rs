@@ -168,6 +168,7 @@ fn a_quiet_opencode_poll_publishes_nothing_until_something_is_read() {
         .with_agent(Arc::new(opencode_spec(db.clone())));
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
+        between_snapshots: Duration::ZERO,
         idle_rebuild: Duration::from_secs(3_600),
         ..poll_timings(50)
     };
@@ -229,6 +230,7 @@ fn a_late_t3_link_read_by_a_quiet_poll_reaches_the_island() {
         .with_t3(t3_path.clone());
     source.cold_scan().expect("the scan succeeds");
     let timings = LoopTimings {
+        between_snapshots: Duration::ZERO,
         batch: Duration::from_millis(20),
         idle_rebuild: Duration::from_millis(10_000),
         poll: Duration::from_millis(50),
