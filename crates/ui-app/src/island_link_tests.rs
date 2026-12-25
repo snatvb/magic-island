@@ -11,6 +11,7 @@ use magic_island_ui_island::IslandWindow;
 use magic_island_ui_island::bridge::{DisplaySwitches, IslandOdometers};
 use magic_island_ui_island::control::IslandLink;
 use magic_island_ui_island::placement::Placed;
+use magic_island_update::Version;
 
 use crate::settings_window::{MachinesControl, SettingsPanel, SettingsPanelParams};
 use crate::test_prices::test_prices;
@@ -32,6 +33,14 @@ impl MachinesControl for SyncOff {
 
     fn take_wishes(&self) -> Wishes {
         Wishes::default()
+    }
+
+    fn newest_version(&self) -> Version {
+        Version {
+            major: 0,
+            minor: 14,
+            patch: 0,
+        }
     }
 }
 

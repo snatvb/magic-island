@@ -49,6 +49,12 @@ export struct MachineView {
     takes-icon: bool,
     takes-name: bool,
     prices-differ: bool,
+    update: string,
+}
+
+export struct UpdateAllView {
+    title: string,
+    note: string,
 }
 
 export struct MachineIconView {
@@ -84,6 +90,9 @@ export global SettingsState {
     callback machine-icon-chosen(string);
     callback other-machine-icon-chosen(string, string);
     callback other-machine-renamed(string, string) -> bool;
+    in property <UpdateAllView> update-all;
+    callback machine-update-wanted(string);
+    callback all-updates-wanted();
     callback add-machine(string);
     callback machine-removed(string);
     callback incoming-toggled(bool);

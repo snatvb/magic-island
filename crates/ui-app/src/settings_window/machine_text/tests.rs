@@ -59,7 +59,7 @@ fn a_machine_says_how_its_link_is_doing() {
             Good,
         ),
     ] {
-        let view = machine_view(HOST, we_connect, link.as_ref(), Instant::now());
+        let view = machine_view(HOST, we_connect, link.as_ref(), None, Instant::now());
         let shown = (view.title.as_str(), view.state.as_str(), view.tone);
         assert_eq!(shown, (title, state, tone), "{link:?} {we_connect}");
         assert_eq!(view.host, HOST);
@@ -68,7 +68,7 @@ fn a_machine_says_how_its_link_is_doing() {
         assert_eq!(view.takes_icon, tone == Good, "{link:?}");
     }
     let older = connected_taking("mac", None, false);
-    assert!(!machine_view(HOST, true, Some(&older), Instant::now()).takes_icon);
+    assert!(!machine_view(HOST, true, Some(&older), None, Instant::now()).takes_icon);
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn a_machine_on_its_way_to_a_new_name_says_so_quietly_under_the_old_one() {
             renaming_to: renaming_to.map(str::to_string),
             last_change: None,
         };
-        let view = machine_view(HOST, true, Some(&link), Instant::now());
+        let view = machine_view(HOST, true, Some(&link), None, Instant::now());
         assert_eq!((view.state.as_str(), view.tone), (state, tone));
         assert_eq!((view.title.as_str(), view.takes_name), ("mac", takes_name));
     }
@@ -108,7 +108,7 @@ fn the_last_change_is_told_in_seconds_then_minutes_then_hours() {
         for (name, ending) in [(HOST, ""), ("mac", " · macbook-pro")] {
             let link = connected(name, Some(change));
             assert_eq!(
-                machine_view(HOST, true, Some(&link), now).state,
+                machine_view(HOST, true, Some(&link), None, now).state,
                 format!("Connected · last change {ago}{ending}"),
             );
         }

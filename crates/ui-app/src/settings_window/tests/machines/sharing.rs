@@ -31,7 +31,7 @@ pub(super) struct FakeShare {
     stores: Cell<usize>,
     told: RefCell<Vec<SharedNews>>,
     has_news: Cell<bool>,
-    copies: RefCell<Vec<MachineCopy>>,
+    pub(super) copies: RefCell<Vec<MachineCopy>>,
     copies_read: Cell<usize>,
 }
 

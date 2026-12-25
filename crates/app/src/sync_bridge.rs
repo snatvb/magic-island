@@ -19,13 +19,16 @@ use magic_island_sync::{
 };
 use magic_island_ui_app::settings_window::MachinesControl;
 use magic_island_ui_app::usage_window::MachinesLink;
+use magic_island_update::{UpdateProgress, Version};
 
 use copies::Copies;
+use updates::OwnProgram;
 
 mod copies;
 mod share_control;
 #[cfg(test)]
 mod tests;
+mod updates;
 
 pub(crate) type Show = Arc<dyn Fn(IslandSnapshot) + Send + Sync>;
 pub(crate) type Latest = Arc<Mutex<Option<IslandSnapshot>>>;
@@ -38,6 +41,8 @@ pub(crate) struct SyncBridge {
     screen: Mutex<Screen>,
     copies: Mutex<Copies>,
     wishes: Mutex<Wishes>,
+    own_update: Mutex<Option<UpdateProgress>>,
+    own_program: OnceLock<Box<dyn OwnProgram>>,
     book_file: OnceLock<PathBuf>,
     data_events: OnceLock<Sender<DataEvent>>,
     peer_usage: OnceLock<PeerUsage>,
@@ -152,6 +157,8 @@ impl SyncBridge {
             screen: Mutex::new(screen),
             copies: Mutex::default(),
             wishes: Mutex::default(),
+            own_update: Mutex::default(),
+            own_program: OnceLock::new(),
             book_file: OnceLock::new(),
             data_events: OnceLock::new(),
             peer_usage: OnceLock::new(),
@@ -177,7 +184,9 @@ impl SyncBridge {
     }
 
     pub(crate) fn apply(self: &Arc<Self>, sync: &SyncSettings) {
-        let wanted = hub_settings(sync);
+        let own_program = self.own_program.get();
+        let takes_update = own_program.is_some_and(|program| program.can_install());
+        let wanted = hub_settings(sync, takes_update);
         let mut hub = lock(&self.hub);
         if hub.as_ref().map(Hub::settings) == wanted.as_ref() {
             return;
@@ -197,6 +206,7 @@ impl SyncBridge {
         if let Some(shared) = shared {
             new.own_shared(shared);
         }
+        new.own_update(*lock(&self.own_update));
         self.tell_engine(DataEvent::PeersWanted(true));
         new.start_on(
             Arc::new(HubEvents(Arc::clone(self))),
@@ -244,7 +254,7 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn hub_settings(sync: &SyncSettings) -> Option<HubSettings> {
+fn hub_settings(sync: &SyncSettings, takes_update: bool) -> Option<HubSettings> {
     if !sync.is_on() {
         return None;
     }
@@ -259,7 +269,7 @@ fn hub_settings(sync: &SyncSettings) -> Option<HubSettings> {
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
         version: own_version(),
-        takes_update: false,
+        takes_update,
     })
 }
 
@@ -284,7 +294,17 @@ impl MachinesControl for BridgeControl {
     }
 
     fn take_wishes(&self) -> Wishes {
-        std::mem::take(&mut *lock(&self.0.wishes))
+        let mut wishes = lock(&self.0.wishes);
+        Wishes {
+            icon: wishes.icon.take(),
+            name: wishes.name.take(),
+            update: None,
+        }
+    }
+
+    fn newest_version(&self) -> Version {
+        let own_program = self.0.own_program.get();
+        own_program.map_or_else(own_version, |program| program.newest_version())
     }
 }
 
