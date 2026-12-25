@@ -1,4 +1,4 @@
-use magic_island_platform::HOME_VAR;
+use magic_island_store::update_note_file;
 use magic_island_update::{UpdateNote, installing};
 
 use super::service::{RESTART, after_the_restart};
@@ -266,14 +266,10 @@ fn a_named_update_beside_another_one_is_told_as_failed() {
 
 #[test]
 fn a_note_that_cannot_be_written_does_not_stop_the_update() {
-    let mut machine = after_the_restart(&[("active", 1)]);
-    let no_folder = machine.fake.root.join("a file");
-    fs::write(&no_folder, "").unwrap();
-    for data_folder in ["LOCALAPPDATA", "XDG_DATA_HOME"] {
-        let blocked = no_folder.clone().into_os_string();
-        machine.fake.variables.insert(data_folder, blocked);
-    }
-    assert!(machine.fake.variables.contains_key(HOME_VAR));
+    let machine = after_the_restart(&[("active", 1)]);
+    let note_file = update_note_file(|name| machine.fake.variable(name)).unwrap();
+    let file_in_place_of_the_folder = note_file.parent().unwrap();
+    machine.fake.write(file_in_place_of_the_folder, "");
     GitHub::offering(next())
         .update_to(&machine, next())
         .unwrap();
