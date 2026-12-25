@@ -2,8 +2,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use magic_island_motion::Side;
 use magic_island_motion::hover::{CollapsedRect, HoverMotion, pointer_inside};
+use magic_island_motion::{LogicalSize, Side};
 use magic_island_shared::cursor::{CursorFacts, ShownCursor, island_cursor};
 use magic_island_shared::screen::ScreenRect;
 
@@ -25,6 +25,7 @@ use pointer_feed::{PointerFeed, window_local};
 pub const POLL_NEAR: Duration = Duration::from_millis(30);
 pub const POLL_FAR: Duration = Duration::from_millis(200);
 pub const NEAR_MARGIN: f64 = 64.0;
+const NEAR_PILL_MARGIN: f64 = 160.0;
 pub const FRAME_EVERY: Duration = Duration::from_millis(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +66,31 @@ pub fn poll_interval(
         && cursor.1 >= window.top - margin
         && cursor.1 < window.bottom + margin;
     if near { POLL_NEAR } else { POLL_FAR }
+}
+
+fn watched_area_and_margin(
+    side: Side,
+    pill: CollapsedRect,
+    frame: LogicalSize,
+    window_origin: (i32, i32),
+    scale: f64,
+) -> (ScreenRect, i32) {
+    let (area, margin) = match side {
+        Side::Collapsed => (pill, NEAR_PILL_MARGIN),
+        Side::Expanded => (
+            CollapsedRect {
+                x: 0.0,
+                y: 0.0,
+                width: frame.width,
+                height: frame.height,
+            },
+            NEAR_MARGIN,
+        ),
+    };
+    (
+        island_screen_rect(window_origin, area, scale),
+        (margin * scale).round() as i32,
+    )
 }
 
 pub struct HoverDriver {
@@ -147,18 +173,15 @@ impl HoverDriver {
             if let Some(kind) = shown_cursor.change_to(wanted) {
                 set_island_cursor(kind);
             }
-            let window = island_screen_rect(
+            let motion = poll_motion.borrow();
+            let (area, margin) = watched_area_and_margin(
+                motion.side(),
+                collapsed,
+                placed.frame,
                 origin,
-                CollapsedRect {
-                    x: 0.0,
-                    y: 0.0,
-                    width: placed.frame.width,
-                    height: placed.frame.height,
-                },
                 placed.scale,
             );
-            let margin = (NEAR_MARGIN * placed.scale).round() as i32;
-            let wanted = poll_interval(cursor, window, margin, poll_motion.borrow().is_settled());
+            let wanted = poll_interval(cursor, area, margin, motion.is_settled());
             if let Some(poll_self) = poll_self.upgrade()
                 && wanted != poll_self.interval()
             {
@@ -256,6 +279,45 @@ mod tests {
                 expected,
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn a_collapsed_island_watches_its_pill_and_an_expanded_one_its_frame() {
+        use Side::{Collapsed, Expanded};
+        let pill = CollapsedRect {
+            x: 200.0,
+            y: 8.0,
+            width: 100.0,
+            height: 36.0,
+        };
+        let frame = LogicalSize {
+            width: 500.0,
+            height: 1_000.0,
+        };
+        let beside_the_frame_only = (1_510, 700);
+        let far = (3_000, 1_400);
+        let rows = [
+            (Collapsed, 1.0, (1_250, 20), POLL_NEAR),
+            (Collapsed, 1.0, (1_040, 20), POLL_NEAR),
+            (Collapsed, 1.0, (1_039, 20), POLL_FAR),
+            (Collapsed, 1.0, (1_250, 203), POLL_NEAR),
+            (Collapsed, 1.0, (1_250, 204), POLL_FAR),
+            (Collapsed, 1.0, beside_the_frame_only, POLL_FAR),
+            (Collapsed, 1.0, far, POLL_FAR),
+            (Collapsed, 1.5, (1_060, 20), POLL_NEAR),
+            (Collapsed, 1.5, (1_059, 20), POLL_FAR),
+            (Expanded, 1.0, beside_the_frame_only, POLL_NEAR),
+            (Expanded, 1.0, (936, 700), POLL_NEAR),
+            (Expanded, 1.0, (935, 700), POLL_FAR),
+            (Expanded, 1.0, far, POLL_FAR),
+            (Expanded, 1.5, (904, 700), POLL_NEAR),
+            (Expanded, 1.5, (903, 700), POLL_FAR),
+        ];
+        for (side, scale, cursor, expected) in rows {
+            let (area, margin) = watched_area_and_margin(side, pill, frame, (1_000, 0), scale);
+            let interval = poll_interval(cursor, area, margin, true);
+            assert_eq!(interval, expected, "{side:?}, scale {scale}, {cursor:?}");
         }
     }
 
