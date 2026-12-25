@@ -47,6 +47,7 @@ export struct MachineView {
     tone: MachineTone,
     icon: string,
     takes-icon: bool,
+    takes-name: bool,
     prices-differ: bool,
 }
 
@@ -82,6 +83,7 @@ export global SettingsState {
     callback machine-name-committed(string);
     callback machine-icon-chosen(string);
     callback other-machine-icon-chosen(string, string);
+    callback other-machine-renamed(string, string) -> bool;
     callback add-machine(string);
     callback machine-removed(string);
     callback incoming-toggled(bool);

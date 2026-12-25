@@ -8,13 +8,16 @@ use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name, 
 use slint::{Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::groups::SettingsFile;
-use super::machine_text::{incoming_note, machine_view, name_warning, refusal_text};
+use super::machine_text::{
+    incoming_note, machine_view, name_warning, refusal_text, rename_refusal_text,
+};
 use super::share_question::with_shared;
 pub use super::sharing::ShareControl;
 use super::sharing::Sharing;
 use super::{SettingsPanel, state};
 use crate::{AppWindow, MachineIconView, MachineView, SyncView};
 
+const NOT_A_NAME: &str = "This name cannot be used";
 const REFRESH_EVERY: Duration = Duration::from_secs(1);
 
 pub trait MachinesControl: ShareControl {
@@ -141,6 +144,10 @@ impl SettingsPanel {
                 for_other_icon.refresh_machines();
             }
         });
+        let for_other_name = Rc::clone(self);
+        state(window).on_other_machine_renamed(move |host, text| {
+            for_other_name.rename_other_machine(&host, &text)
+        });
         let for_add = Rc::clone(self);
         state(window).on_add_machine(move |text| for_add.add_machine(&text));
         let for_remove = Rc::clone(self);
@@ -208,10 +215,26 @@ impl SettingsPanel {
             return;
         }
         if !is_machine_name(name) {
-            self.set_status("This name cannot be used", false);
+            self.set_status(NOT_A_NAME, false);
             return;
         }
         self.change_sync(|sync| sync.name = Some(name.to_string()));
+    }
+
+    fn rename_other_machine(&self, host: &str, text: &str) -> bool {
+        let name = text.trim();
+        if !is_machine_name(name) {
+            self.set_status(NOT_A_NAME, false);
+            return false;
+        }
+        let wish = MachineWish::Name(name.to_string());
+        if let Err(refusal) = self.machines.control.want(host, wish) {
+            self.set_status(&rename_refusal_text(name, refusal), false);
+            return false;
+        }
+        self.set_status("", true);
+        self.refresh_machines();
+        true
     }
 
     fn add_machine(&self, text: &str) {

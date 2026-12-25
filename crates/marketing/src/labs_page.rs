@@ -53,6 +53,7 @@ fn fill(window: &AppWindow, own_name: &str, other_name: &str) {
         tone: MachineTone::Good,
         icon: MachineIcon::Laptop.word().into(),
         takes_icon: true,
+        takes_name: true,
         prices_differ: false,
     }]));
 }
