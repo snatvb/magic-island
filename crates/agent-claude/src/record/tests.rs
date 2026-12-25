@@ -300,3 +300,65 @@ fn custom_title_without_title_is_ignored() {
         ClaudeRecord::Ignored { at: None }
     );
 }
+
+#[test]
+fn every_shape_of_user_content_is_read() {
+    let prompt = ClaudeRecord::Prompt { at: at(0, 0) };
+    let interrupt = ClaudeRecord::Interrupt { at: at(0, 0) };
+    let tool_result = ClaudeRecord::ToolResult { at: at(0, 0) };
+    let command = ClaudeRecord::Ignored { at: Some(at(0, 0)) };
+    let interrupt_block = r#"{"type":"text","text":"[Request interrupted by user]"}"#;
+    let cases = [
+        (r#""hello""#, &prompt),
+        (r#""\u005bRequest interrupted by user]""#, &interrupt),
+        (r#""<command\u002dname>x""#, &command),
+        (r#""\ud800 is half a pair""#, &prompt),
+        (r#"{"type":"tool_result"}"#, &prompt),
+        ("null", &prompt),
+        (r#"[{"type":"image","source":{"data":"x"}}]"#, &prompt),
+        (
+            r#"[{"type":"thinking","text":"[Request interrupted by user]"}]"#,
+            &prompt,
+        ),
+        (
+            &format!(r#"[{{"type":"text","text":7}},{interrupt_block}]"#),
+            &interrupt,
+        ),
+        (
+            &format!(r#"[{{"type":"text","text":"\ud800"}},{interrupt_block}]"#),
+            &interrupt,
+        ),
+        (r#"["note",7,null,{"type":"tool_result"}]"#, &tool_result),
+        (r#"[{"type":["tool_result"]}]"#, &prompt),
+        (r#"[{"t\u0079pe":"tool\u005fresult"}]"#, &tool_result),
+        (r#"[{"type":"text","type":"tool_result"}]"#, &tool_result),
+        (r#"[{"type":"tool_result","type":"text"}]"#, &prompt),
+    ];
+    let line = |message: &str| {
+        format!(r#"{{"type":"user","timestamp":"2026-11-30T10:00:00.000Z","message":{message}}}"#)
+    };
+    assert_eq!(parse(&line("{}")), prompt, "no content");
+    for (content, expected) in cases {
+        let written = line(&format!(r#"{{"content":{content}}}"#));
+        assert_eq!(&parse(&written), expected, "{content}");
+    }
+}
+
+#[test]
+fn escaped_fields_are_unescaped() {
+    let line = r#"{"type":"assistant","timestamp":"2026-11-30T10:00:00.000Z","cwd":"J:\\proj\\\u0434","requestId":"r\u0031","message":{"id":"m\u0031","model":"claude\u002dopus","stop_reason":"end\u005fturn","usage":{"speed":"f\u0061st"}}}"#;
+    let parsed = parse_line(line).expect("line parses");
+    assert_eq!(parsed.cwd.as_deref(), Some("J:\\proj\\д"));
+    let ClaudeRecord::Assistant(message) = parsed.record else {
+        panic!("expected assistant, got {:?}", parsed.record);
+    };
+    assert_eq!(message.message_id, "m1");
+    assert_eq!(message.model, "claude-opus");
+    assert_eq!(message.stop_reason.as_deref(), Some("end_turn"));
+    assert_eq!(message.request_id.as_deref(), Some("r1"));
+    assert_eq!(message.speed, Speed::Fast);
+    assert_eq!(
+        parse(r#"{"type":"custom-title","customTitle":"A \"quoted\" title\n\u0434"}"#),
+        ClaudeRecord::Title("A \"quoted\" title\nд".to_string())
+    );
+}
