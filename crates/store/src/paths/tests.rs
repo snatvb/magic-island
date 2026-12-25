@@ -440,3 +440,17 @@ fn linux_data_paths_follow_xdg() {
     let log = "/home/u/.local/state/magic-island/magic-island.log";
     assert_eq!(log_file(env(&home)), Some(path(log)));
 }
+
+#[test]
+fn the_update_note_lies_in_the_folder_of_the_ledger() {
+    let base = if cfg!(target_os = "windows") {
+        "LOCALAPPDATA"
+    } else {
+        "HOME"
+    };
+    let variables = [(base, "/Data Папка")];
+    let ledger = ledger_path(None, None, None, env(&variables)).unwrap();
+    let expected = ledger.with_file_name("update.json");
+    assert_eq!(update_note_file(env(&variables)), Some(expected));
+    assert_eq!(update_note_file(env(&[])), None);
+}

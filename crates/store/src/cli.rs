@@ -27,6 +27,13 @@ pub struct Options {
     pub log_file: Option<PathBuf>,
     pub render_marketing: Option<PathBuf>,
     pub headless: bool,
+    pub finish_update: Option<FinishUpdate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishUpdate {
+    pub old_app: u32,
+    pub version: String,
 }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, String> {
@@ -107,6 +114,15 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Options, Str
                     .next()
                     .ok_or("--render-marketing needs a directory")?;
                 options.render_marketing = Some(PathBuf::from(path));
+            }
+            "--finish-update" => {
+                let (Some(process), Some(version)) = (arguments.next(), arguments.next()) else {
+                    return Err("--finish-update needs a process id and a version".to_string());
+                };
+                let old_app = process
+                    .parse()
+                    .map_err(|_| format!("--finish-update: not a process id: {process}"))?;
+                options.finish_update = Some(FinishUpdate { old_app, version });
             }
             "--ledger" => {
                 let path = arguments.next().ok_or("--ledger needs a path")?;

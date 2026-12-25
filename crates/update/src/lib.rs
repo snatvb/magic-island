@@ -1,6 +1,8 @@
 mod channel;
 mod failure;
+mod finish;
 mod install;
+mod note;
 mod progress;
 mod release;
 mod request;
@@ -11,7 +13,9 @@ mod version;
 
 pub use channel::*;
 pub use failure::*;
+pub use finish::*;
 pub use install::*;
+pub use note::*;
 pub use progress::*;
 pub use release::*;
 pub use request::*;

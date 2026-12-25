@@ -1,7 +1,10 @@
-use magic_island_update::{Asset, CheckError, Release, UpdateStatus, Version};
+use magic_island_update::{
+    Asset, CheckError, Release, UpdateFailure, UpdateStatus, Version, installing,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::install::tests::Folder;
 use super::install::{SIGNATURE_FAILED, Step};
 use super::*;
 
@@ -216,4 +219,142 @@ fn start_install_does_nothing_while_an_install_runs() {
         lock_state(&hub.shared).install,
         InstallState::Working(Step::Verifying)
     );
+}
+
+fn next_version() -> Version {
+    let running = current_version();
+    Version {
+        patch: running.patch + 1,
+        ..running
+    }
+}
+
+fn view_of(hub: &UpdateHub) -> HubView {
+    hub_view(&lock_state(&hub.shared))
+}
+
+#[test]
+fn the_version_that_came_back_tells_why_and_offers_another_try() {
+    let folder = Folder::new("came-back");
+    let told = UpdateProgress {
+        version: next_version(),
+        step: UpdateStep::Failed(UpdateFailure::DidNotStart),
+    };
+    let note = UpdateNote::in_file(Some(folder.note_file()));
+    note.write(told).unwrap();
+    let hub = UpdateHub::new().with_note(Some(folder.note_file()));
+    lock_state(&hub.shared).installable = true;
+    let view = view_of(&hub);
+    let (next, running) = (next_version(), current_version());
+    assert_eq!(
+        view.install.error,
+        format!("Update failed: {next} did not start, {running} is back")
+    );
+    assert!(view.install.enabled);
+    assert_eq!(view.progress, Some(told));
+}
+
+#[test]
+fn a_note_that_tells_no_failure_shows_nothing() {
+    let folder = Folder::new("nothing-told");
+    let note = UpdateNote::in_file(Some(folder.note_file()));
+    let outdated = UpdateProgress {
+        version: current_version(),
+        step: UpdateStep::Failed(UpdateFailure::DidNotStart),
+    };
+    for told in [outdated, installing(next_version())] {
+        note.write(told).unwrap();
+        let hub = UpdateHub::new().with_note(Some(folder.note_file()));
+        let view = view_of(&hub);
+        assert_eq!((view.install.error.as_str(), view.progress), ("", None));
+    }
+}
+
+#[test]
+fn a_normal_quit_proves_the_new_version_at_once() {
+    let folder = Folder::new("quits");
+    let note = UpdateNote::in_file(Some(folder.note_file()));
+    note.write(installing(current_version())).unwrap();
+    let hub = UpdateHub::new().with_note(Some(folder.note_file()));
+    assert!(note.read().is_some(), "the start alone proves nothing");
+    hub.quits_normally();
+    assert_eq!(note.read(), None);
+}
+
+#[test]
+fn an_install_tells_its_progress_to_other_machines() {
+    let hub = UpdateHub::new();
+    let mut state = lock_state(&hub.shared);
+    assert!(!hub_is_begun(&mut state), "a debug build installs nothing");
+    state.installable = true;
+    assert!(hub_is_begun(&mut state));
+    assert!(!hub_is_begun(&mut state), "one install at a time");
+    let steps = [
+        (Step::Downloading, UpdateStep::Downloading),
+        (Step::Verifying, UpdateStep::Installing),
+        (Step::Installing, UpdateStep::Installing),
+    ];
+    for (step, told) in steps {
+        set_step(&mut state, step);
+        let progress = hub_view(&state).progress.unwrap();
+        assert_eq!((progress.version, progress.step), (next_version(), told));
+    }
+    drop(state);
+    let refused = InstallError::new(UpdateFailure::Signature, SIGNATURE_FAILED);
+    finish_install(&hub.shared, Err(refused));
+    let view = view_of(&hub);
+    let told = view.progress.map(|progress| progress.step);
+    assert_eq!(told, Some(UpdateStep::Failed(UpdateFailure::Signature)));
+    assert_eq!(view.install.error, "Update failed: signature check failed");
+    assert!(
+        hub_is_begun(&mut lock_state(&hub.shared)),
+        "it can be tried again"
+    );
+}
+
+fn hub_is_begun(state: &mut HubState) -> bool {
+    begins_install(state, next_version())
+}
+
+#[test]
+fn a_version_is_installed_only_when_it_is_newer_and_can_be_installed() {
+    let running = current_version();
+    let older = Version {
+        major: 0,
+        minor: 0,
+        patch: 1,
+    };
+    let cases = [(true, running), (true, older), (false, next_version())];
+    for (installable, version) in cases {
+        let hub = UpdateHub::new();
+        lock_state(&hub.shared).installable = installable;
+        assert_eq!(hub.can_install(), installable);
+        hub.install_version(version);
+        assert_eq!(view_of(&hub).progress, None, "{version}");
+    }
+}
+
+#[test]
+fn the_newest_version_is_the_offered_one_or_the_running_one() {
+    let hub = UpdateHub::new();
+    assert_eq!(hub.newest(), current_version());
+    finish(&hub.shared, Ok(Some(release(next_version()))));
+    assert_eq!(hub.newest(), next_version());
+}
+
+#[test]
+fn nothing_is_swept_while_an_install_works() {
+    let hub = UpdateHub::new();
+    let sweeps = std::cell::Cell::new(0);
+    let sweep = || {
+        sweeps.set(sweeps.get() + 1);
+        true
+    };
+    let mut state = lock_state(&hub.shared);
+    state.install = InstallState::Working(Step::Installing);
+    settle(&mut state, Instant::now(), &sweep);
+    assert_eq!(sweeps.get(), 0);
+    state.install = InstallState::Idle;
+    settle(&mut state, Instant::now(), &sweep);
+    assert_eq!(sweeps.get(), 1);
 }

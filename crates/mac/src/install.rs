@@ -1,41 +1,73 @@
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
-use magic_island_update::{PackageKind, Version, bundle_root, is_offered_version};
+use magic_island_update::{
+    InstallError, PackageKind, ProgramSwap, UpdateFailure, Version, bundle_root,
+    is_offered_version, supervisor_command, write_whole_file,
+};
 
 mod swap;
 #[cfg(test)]
 mod tests;
+
+pub use swap::UpdateHandover;
 
 pub const PACKAGE_KIND: PackageKind = PackageKind::MacBundle;
 
 const DITTO: &str = "/usr/bin/ditto";
 const PLUTIL: &str = "/usr/bin/plutil";
 const XATTR: &str = "/usr/bin/xattr";
-const OPEN: &str = "/usr/bin/open";
+const STAGING_PREFIX: &str = ".magic-island-update-";
 const QUARANTINE: &str = "com.apple.quarantine";
 
 pub fn install_supported() -> bool {
     current_bundle().is_some()
 }
 
-pub fn discard_leftover_update() {}
+pub fn discard_leftover_update() -> bool {
+    let bundle = current_bundle();
+    let Some(folder) = bundle.as_deref().and_then(Path::parent) else {
+        return true;
+    };
+    discard_stagings(folder)
+}
+
+fn discard_stagings(folder: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().starts_with(STAGING_PREFIX)
+        })
+        .all(|entry| fs::remove_dir_all(entry.path()).is_ok())
+}
 
 fn current_bundle() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     bundle_root(&exe).map(Path::to_path_buf)
 }
 
-pub fn install_package(package: &[u8], version: Version) -> Result<(), String> {
-    let bundle = current_bundle().ok_or("the app is not running from an app bundle")?;
-    let parent = bundle
-        .parent()
-        .ok_or_else(|| format!("cannot write {}", bundle.display()))?;
-    let staging = parent.join(format!(".magic-island-update-{}", std::process::id()));
-    fs::create_dir(&staging).map_err(|_| format!("cannot write {}", parent.display()))?;
+pub fn install_package(package: &[u8], version: Version) -> Result<(), InstallError> {
+    let other = |reason| InstallError::new(UpdateFailure::Other, reason);
+    let cannot_write = |place: &Path| {
+        InstallError::new(
+            UpdateFailure::Replace,
+            format!("cannot write {}", place.display()),
+        )
+    };
+    let bundle = current_bundle()
+        .ok_or_else(|| other("the app is not running from an app bundle".to_string()))?;
+    let parent = bundle.parent().ok_or_else(|| cannot_write(&bundle))?;
+    let staging = parent.join(format!("{STAGING_PREFIX}{}", std::process::id()));
+    fs::create_dir(&staging).map_err(|_| cannot_write(parent))?;
     let outcome = stage_bundle(&staging, package, version)
-        .and_then(|new_app| launch_swap(&bundle, &new_app, &staging));
+        .map_err(other)
+        .and_then(|new_app| launch_supervisor(&bundle, &new_app, &staging, version));
     if outcome.is_err() {
         let _ = fs::remove_dir_all(&staging);
     }
@@ -44,7 +76,8 @@ pub fn install_package(package: &[u8], version: Version) -> Result<(), String> {
 
 fn stage_bundle(staging: &Path, package: &[u8], version: Version) -> Result<PathBuf, String> {
     let archive = staging.join(PACKAGE_KIND.file_name(version));
-    fs::write(&archive, package).map_err(|error| format!("cannot save the package: {error}"))?;
+    write_whole_file(&archive, package)
+        .map_err(|error| format!("cannot save the package: {error}"))?;
     let unpacked = staging.join("unpacked");
     run(Command::new(DITTO)
         .arg("-x")
@@ -98,20 +131,24 @@ fn check_quarantine(app: &Path) -> Result<(), String> {
     }
 }
 
-fn launch_swap(bundle: &Path, new_app: &Path, staging: &Path) -> Result<(), String> {
-    swap::swap_command(
-        std::process::id(),
-        bundle,
-        new_app,
-        staging,
-        Path::new(OPEN),
-    )
-    .stdin(Stdio::null())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .spawn()
-    .map(drop)
-    .map_err(|error| format!("cannot start the installer: {error}"))
+fn launch_supervisor(
+    bundle: &Path,
+    new_app: &Path,
+    staging: &Path,
+    version: Version,
+) -> Result<(), InstallError> {
+    let swap = ProgramSwap::for_bundle(bundle, new_app, staging);
+    swap.hand_over(&|| {
+        let program = std::env::current_exe()?;
+        let program = program
+            .strip_prefix(bundle)
+            .map_err(std::io::Error::other)?;
+        // When a job of launchd ends, launchd kills what is left of its process group.
+        supervisor_command(&swap.aside.join(program), bundle, version)
+            .process_group(0)
+            .spawn()
+            .map(drop)
+    })
 }
 
 fn run(command: &mut Command) -> Result<(), String> {

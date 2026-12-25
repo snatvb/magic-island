@@ -3,6 +3,7 @@ use std::time::Duration;
 use std::path::Path;
 
 use super::*;
+use crate::note::tests::Folder;
 
 fn asset(name: &str) -> Asset {
     Asset {
@@ -105,22 +106,13 @@ fn the_offered_version_must_match_the_bundle_plist() {
 
 #[test]
 fn the_exe_swap_moves_the_running_exe_aside_then_the_staged_one_in() {
-    let swap = ExeSwap::for_running(Path::new("apps/magic-island.exe"));
+    let swap = ProgramSwap::for_running(Path::new("apps/magic-island.exe"));
     assert_eq!(swap.staged, Path::new("apps/magic-island.new.exe"));
     assert_eq!(swap.aside, Path::new("apps/magic-island.old.exe"));
-    assert_eq!(
-        swap.renames(),
-        [
-            (
-                Path::new("apps/magic-island.exe"),
-                Path::new("apps/magic-island.old.exe")
-            ),
-            (
-                Path::new("apps/magic-island.new.exe"),
-                Path::new("apps/magic-island.exe")
-            ),
-        ]
-    );
+    let folder = Folder::new("swap-order");
+    let swap = swap_in(&folder);
+    swap.hand_over(&|| Ok(())).unwrap();
+    assert_eq!(contents(&swap), [Some("new"), None, Some("old")]);
 }
 
 #[test]
@@ -146,4 +138,61 @@ fn a_download_is_kept_only_when_the_answer_is_ok() {
         Err("offline".to_string())
     };
     assert!(fetch_bytes("https://example.test/a", broken).is_err());
+}
+
+fn swap_in(folder: &Folder) -> ProgramSwap {
+    let bundle = folder.path().join("Мой остров 1");
+    let staging = folder.path().join("staging");
+    std::fs::create_dir(&staging).unwrap();
+    let swap = ProgramSwap::for_bundle(&bundle, &staging.join("new"), &staging);
+    for (place, text) in [(&swap.running, "old"), (&swap.staged, "new")] {
+        std::fs::create_dir(place).unwrap();
+        std::fs::write(place.join("program"), text).unwrap();
+    }
+    swap
+}
+
+fn contents(swap: &ProgramSwap) -> [Option<&'static str>; 3] {
+    [&swap.running, &swap.staged, &swap.aside].map(|place| {
+        let text = std::fs::read_to_string(place.join("program")).ok()?;
+        ["old", "new"].into_iter().find(|known| *known == text)
+    })
+}
+
+#[test]
+fn a_supervisor_that_cannot_start_puts_the_old_program_back() {
+    let folder = Folder::new("swap-supervisor");
+    let swap = swap_in(&folder);
+    let error = swap
+        .hand_over(&|| Err(std::io::Error::other("refused")))
+        .unwrap_err();
+    assert_eq!(error.failure, UpdateFailure::Other);
+    assert_eq!(contents(&swap), [Some("old"), Some("new"), None]);
+}
+
+#[test]
+fn a_new_program_that_cannot_be_moved_leaves_the_old_one_in_place() {
+    let folder = Folder::new("swap-half");
+    let swap = swap_in(&folder);
+    std::fs::remove_dir_all(&swap.staged).unwrap();
+    let error = swap.hand_over(&|| panic!("nothing to finish")).unwrap_err();
+    assert_eq!(error.failure, UpdateFailure::Replace);
+    assert_eq!(contents(&swap), [Some("old"), None, None]);
+}
+
+#[test]
+fn the_old_program_comes_back_also_when_the_new_one_vanished_and_only_once() {
+    for vanishes in [false, true] {
+        let folder = Folder::new("swap-back");
+        let swap = swap_in(&folder);
+        swap.hand_over(&|| Ok(())).unwrap();
+        if vanishes {
+            std::fs::remove_dir_all(&swap.running).unwrap();
+        }
+        let parked = (!vanishes).then_some("new");
+        swap.put_back().unwrap();
+        assert_eq!(contents(&swap), [Some("old"), parked, None]);
+        assert!(swap.put_back().is_err());
+        assert_eq!(contents(&swap), [Some("old"), parked, None]);
+    }
 }

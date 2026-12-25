@@ -1,10 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use magic_island_update::Version;
+use magic_island_update::{ProgramSwap, UpdateHost, Version};
 
-use super::swap::swap_command;
+use super::swap::staging_of;
 use super::*;
 
 struct Scratch {
@@ -38,35 +37,85 @@ fn fake_app(dir: &Path, marker: &str, version: &str) {
     fs::write(dir.join("Contents/Info.plist"), plist).expect("plist");
 }
 
-fn exited_pid() -> u32 {
-    let mut child = Command::new("/usr/bin/true").spawn().expect("true");
-    child.wait().expect("wait");
-    child.id()
-}
+const NOBODY: u32 = u32::MAX;
 
-#[test]
-fn the_helper_puts_the_new_bundle_in_place_of_the_old_one() {
-    let scratch = Scratch::new("swap");
-    let bundle = scratch.root.join("Magic Island.app");
-    let staging = scratch.root.join(".magic-island-update-1");
+fn set_aside(scratch: &Scratch) -> (PathBuf, PathBuf) {
+    let bundle = scratch.root.join("Мой Island.app");
+    let staging = scratch.root.join(format!("{STAGING_PREFIX}1"));
     let new_app = staging.join("unpacked/Magic Island.app");
     fake_app(&bundle, "old", "0.1.0");
     fake_app(&new_app, "new", "0.2.0");
-    let status = swap_command(
-        exited_pid(),
-        &bundle,
-        &new_app,
-        &staging,
-        Path::new("/usr/bin/true"),
-    )
-    .status()
-    .expect("helper runs");
-    assert!(status.success());
-    assert_eq!(
-        fs::read_to_string(bundle.join("marker")).expect("marker"),
-        "new"
-    );
+    let swap = ProgramSwap::for_bundle(&bundle, &new_app, &staging);
+    swap.hand_over(&|| Ok(())).expect("the bundles are swapped");
+    (bundle, staging)
+}
+
+fn marker(bundle: &Path) -> String {
+    fs::read_to_string(bundle.join("marker")).expect("marker")
+}
+
+#[test]
+fn the_old_bundle_comes_back_from_the_staging_folder() {
+    let scratch = Scratch::new("back");
+    let (bundle, staging) = set_aside(&scratch);
+    assert_eq!(marker(&bundle), "new");
+    let mut handover = UpdateHandover::in_staging(NOBODY, &bundle, &staging, String::new());
+    handover
+        .put_old_program_back()
+        .expect("the old bundle is back");
+    assert_eq!(marker(&bundle), "old");
     assert!(!staging.exists());
+}
+
+#[test]
+fn the_new_bundle_is_watched_as_long_as_its_opener_lives() {
+    let scratch = Scratch::new("watch");
+    let (bundle, staging) = set_aside(&scratch);
+    let handover = |opener: &str| {
+        UpdateHandover::in_staging(NOBODY, &bundle, &staging, String::new()).opened_by(opener)
+    };
+    assert!(handover("/usr/bin/nothing-here").start_program().is_err());
+    let mut waiting = handover("/usr/bin/yes");
+    waiting.start_program().expect("the opener starts");
+    assert!(waiting.program_is_running());
+    waiting.stop_watching();
+    assert!(!waiting.program_is_running());
+}
+
+#[test]
+fn the_old_app_is_the_parent_of_the_supervisor() {
+    let scratch = Scratch::new("parent");
+    let parent = std::os::unix::process::parent_id();
+    for (old_app, is_gone) in [(parent, false), (NOBODY, true)] {
+        let mut handover =
+            UpdateHandover::in_staging(old_app, &scratch.root, &scratch.root, String::new());
+        assert_eq!(handover.old_app_is_gone(), is_gone);
+    }
+}
+
+#[test]
+fn the_supervisor_finds_the_staging_folder_from_its_own_place() {
+    let cases = [
+        (
+            "/Apps/.s-1/previous/Contents/MacOS/magic-island",
+            Some("/Apps/.s-1"),
+        ),
+        ("/Apps/Magic Island.app/Contents/MacOS/magic-island", None),
+        ("/magic-island", None),
+    ];
+    for (supervisor, staging) in cases {
+        assert_eq!(staging_of(Path::new(supervisor)), staging.map(Path::new));
+    }
+}
+
+#[test]
+fn only_staging_folders_are_swept() {
+    let scratch = Scratch::new("sweep");
+    let (bundle, staging) = set_aside(&scratch);
+    assert!(discard_stagings(&scratch.root));
+    assert!(!staging.exists());
+    assert_eq!(marker(&bundle), "new");
+    assert!(discard_stagings(&scratch.root));
 }
 
 #[test]

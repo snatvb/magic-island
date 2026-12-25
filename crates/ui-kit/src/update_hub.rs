@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -6,8 +7,8 @@ use std::time::{Duration, Instant};
 use magic_island_settings::Settings;
 use magic_island_update::UpdateChannel;
 use magic_island_update::{
-    CheckError, CheckPlan, CheckSchedule, FailureLog, Release, UpdateStatus, Version, fetch_newest,
-    judge,
+    CheckError, CheckPlan, CheckSchedule, FailureLog, InstallError, Release, UpdateFailure,
+    UpdateNote, UpdateProgress, UpdateStatus, UpdateStep, Version, fetch_newest, judge,
 };
 use slint::{Timer, TimerMode};
 
@@ -17,8 +18,9 @@ mod install;
 #[cfg(test)]
 mod tests;
 
-use install::install_release;
-pub use install::{SIGNATURE_FAILED, Step};
+use install::{FirstMinute, Installer, Wanted, failure_text};
+pub use install::{SIGNATURE_FAILED, Step, finish_update};
+pub use magic_island_update::supervisor_command;
 
 const TICK_EVERY: Duration = Duration::from_secs(1);
 const PACKAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -44,6 +46,9 @@ struct HubState {
     checking: bool,
     check_error: Option<String>,
     install: InstallState,
+    progress: Option<UpdateProgress>,
+    note: UpdateNote,
+    first_minute: FirstMinute,
     installable: bool,
     listeners: Vec<Listener>,
 }
@@ -56,6 +61,7 @@ pub struct HubView {
     pub install: InstallView,
     pub check: CheckView,
     pub island_button: Option<InstallView>,
+    pub progress: Option<UpdateProgress>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,10 +170,48 @@ impl UpdateHub {
                     checking: false,
                     check_error: None,
                     install: InstallState::Idle,
+                    progress: None,
+                    note: UpdateNote::default(),
+                    first_minute: FirstMinute::default(),
                     installable: !cfg!(debug_assertions) && platform::install_supported(),
                     listeners: Vec::new(),
                 }),
             }),
+        }
+    }
+
+    pub fn with_note(self, file: Option<PathBuf>) -> UpdateHub {
+        let note = UpdateNote::in_file(file);
+        let running = current_version();
+        let mut state = lock_state(&self.shared);
+        if let Some(told) = note.failure_at_start(running) {
+            let reason = failure_text(told, running);
+            log_line!("update failed: {reason}");
+            state.install = InstallState::Failed(reason);
+            state.progress = Some(told);
+        }
+        state.note = note;
+        drop(state);
+        self
+    }
+
+    pub fn newest(&self) -> Version {
+        let running = current_version();
+        lock_state(&self.shared)
+            .status
+            .as_ref()
+            .and_then(UpdateStatus::offered)
+            .map_or(running, |release| release.version.max(running))
+    }
+
+    pub fn can_install(&self) -> bool {
+        lock_state(&self.shared).installable
+    }
+
+    pub fn quits_normally(&self) {
+        let note = lock_state(&self.shared).note.clone();
+        if let Err(error) = note.prove(current_version()) {
+            log_line!("update: the note cannot be removed: {error}");
         }
     }
 
@@ -195,33 +239,43 @@ impl UpdateHub {
     }
 
     pub fn start_install(&self) {
-        let release = {
+        let offered = lock_state(&self.shared)
+            .status
+            .as_ref()
+            .and_then(UpdateStatus::offered)
+            .cloned();
+        if let Some(release) = offered {
+            self.install(Wanted::Offered(release));
+        }
+    }
+
+    pub fn install_version(&self, version: Version) {
+        if version > current_version() {
+            self.install(Wanted::Tagged(version));
+        }
+    }
+
+    fn install(&self, wanted: Wanted) {
+        let note = {
             let mut state = lock_state(&self.shared);
-            let Some(release) = state
-                .status
-                .as_ref()
-                .and_then(UpdateStatus::offered)
-                .cloned()
-            else {
-                return;
-            };
-            if !state.installable || matches!(state.install, InstallState::Working(_)) {
+            if !begins_install(&mut state, wanted.version()) {
                 return;
             }
-            state.install = InstallState::Working(Step::Downloading);
             publish(&mut state);
-            release
+            state.note.clone()
         };
         let worker = Arc::clone(&self.shared);
         let spawned = std::thread::Builder::new()
             .name("update-install".to_string())
             .spawn(move || {
-                let outcome = install_release(&release, &|step| report_step(&worker, step));
+                let installer = Installer::of_this_system(note);
+                let outcome = installer.install(wanted, &|step| report_step(&worker, step));
                 let _ = slint::invoke_from_event_loop(move || finish_install(&worker, outcome));
             });
         if let Err(error) = spawned {
             log_line!("update install cannot start: {error}");
-            set_install(&self.shared, InstallState::Failed(error.to_string()));
+            let error = InstallError::new(UpdateFailure::Other, error.to_string());
+            fail_install(&self.shared, error);
         }
     }
 
@@ -229,6 +283,7 @@ impl UpdateHub {
         let due = {
             let mut state = lock_state(&self.shared);
             state.channel = channel;
+            settle(&mut state, now, &platform::discard_leftover_update);
             state.schedule.check_due(now, plan)
         };
         if due {
@@ -268,7 +323,6 @@ impl UpdateHub {
 }
 
 pub fn start_ticks(hub: &UpdateHub, settings: Rc<RefCell<Settings>>) -> Timer {
-    platform::discard_leftover_update();
     let timer = Timer::default();
     let hub = hub.clone();
     timer.start(TimerMode::Repeated, TICK_EVERY, move || {
@@ -310,26 +364,58 @@ fn finish(shared: &Shared, outcome: Result<Option<Release>, CheckError>) {
 fn report_step(shared: &Arc<Shared>, step: Step) {
     let shared = Arc::clone(shared);
     let _ = slint::invoke_from_event_loop(move || {
-        set_install(&shared, InstallState::Working(step));
+        let mut state = lock_state(&shared);
+        set_step(&mut state, step);
+        publish(&mut state);
     });
 }
 
-fn set_install(shared: &Shared, install: InstallState) {
+fn begins_install(state: &mut HubState, version: Version) -> bool {
+    if !state.installable || matches!(state.install, InstallState::Working(_)) {
+        return false;
+    }
+    state.progress = Some(UpdateProgress {
+        version,
+        step: UpdateStep::Downloading,
+    });
+    set_step(state, Step::Downloading);
+    true
+}
+
+fn set_step(state: &mut HubState, step: Step) {
+    state.install = InstallState::Working(step);
+    if let Some(progress) = &mut state.progress {
+        progress.step = step.told();
+    }
+}
+
+fn settle(state: &mut HubState, now: Instant, discard_leftovers: &dyn Fn() -> bool) {
+    if !matches!(state.install, InstallState::Working(_)) {
+        state
+            .first_minute
+            .tick(now, &state.note, current_version(), discard_leftovers);
+    }
+}
+
+fn fail_install(shared: &Shared, error: InstallError) {
     let mut state = lock_state(shared);
-    state.install = install;
+    state.install = InstallState::Failed(error.reason);
+    if let Some(progress) = &mut state.progress {
+        progress.step = UpdateStep::Failed(error.failure);
+    }
     publish(&mut state);
 }
 
-fn finish_install(shared: &Shared, outcome: Result<(), String>) {
+fn finish_install(shared: &Shared, outcome: Result<(), InstallError>) {
     match outcome {
         Ok(()) => {
             if let Err(error) = slint::quit_event_loop() {
                 log_line!("update cannot quit the app: {error}");
             }
         }
-        Err(reason) => {
-            log_line!("update install failed: {reason}");
-            set_install(shared, InstallState::Failed(reason));
+        Err(error) => {
+            log_line!("update install failed: {}", error.reason);
+            fail_install(shared, error);
         }
     }
 }
@@ -351,6 +437,7 @@ fn hub_view(state: &HubState) -> HubView {
         install: install_view(&state.install, state.installable),
         check: check_view(state.checking, state.check_error.as_deref()),
         island_button,
+        progress: state.progress,
     }
 }
 

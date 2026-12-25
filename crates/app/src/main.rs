@@ -3,6 +3,7 @@
 #[macro_use]
 extern crate magic_island_log;
 
+mod startup;
 mod sync_bridge;
 
 use magic_island_ui_app::app_window::NORMAL_WINDOW;
@@ -11,7 +12,6 @@ use magic_island_ui_island::control::IslandLink;
 use magic_island_ui_island::*;
 use magic_island_ui_kit::{palette, platform, update_hub};
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -35,10 +35,13 @@ const DEMO_STEP_EVERY: Duration = Duration::from_secs(2);
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     magic_island_log::install_panic_hook();
     let options = magic_island_store::cli::parse(std::env::args().skip(1))?;
-    start_log(&options);
+    if let Some(finish) = &options.finish_update {
+        return Ok(startup::finish_update(finish)?);
+    }
+    startup::start_log(&options);
     log_line!("magic-island {} started", env!("CARGO_PKG_VERSION"));
     if options.dump_snapshot {
-        return dump_snapshot(&options);
+        return startup::dump_snapshot(&options);
     }
     if let Some(dir) = &options.render_marketing {
         return magic_island_marketing::render(dir);
@@ -328,7 +331,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let updates = update_hub::UpdateHub::new();
+    let updates = update_hub::UpdateHub::new().with_note(magic_island_store::update_note_file(
+        magic_island_store::environment,
+    ));
     let _update_timer = update_hub::start_ticks(&updates, settings.clone());
     let island_tray = if options.no_tray {
         None
@@ -356,8 +361,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             usage: Rc::clone(&usage_panel),
             compare: Rc::clone(&compare_panel),
             settings: Rc::clone(&settings_panel),
-            log_file: log_path(&options),
-            updates,
+            log_file: startup::log_path(&options),
+            updates: updates.clone(),
             policy: Rc::new(platform::set_activation_policy),
         })
         .with_backfill_urgency(backfill_urgency),
@@ -405,72 +410,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     settings_panel.flush_pending();
     settings_panel.keep_shared();
     ran?;
+    updates.quits_normally();
     drop(island_tray);
     drop(data_events);
     Ok(())
-}
-
-fn log_path(options: &magic_island_store::cli::Options) -> Option<PathBuf> {
-    options
-        .log_file
-        .clone()
-        .or_else(|| magic_island_store::log_file(|name| std::env::var_os(name)))
-}
-
-fn start_log(options: &magic_island_store::cli::Options) {
-    if let Some(path) = log_path(options) {
-        magic_island_log::start(&path);
-    }
-}
-
-fn dump_snapshot(
-    options: &magic_island_store::cli::Options,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let loaded = magic_island_store::settings_from_options(options);
-    if let Some(warning) = &loaded.warning {
-        log_line!("{warning}");
-    }
-    let mut source = magic_island_engine::sources::source_from_options(options, &loaded.settings)?;
-    let report = source.cold_scan();
-    log_line!("{}", magic_island_engine::cold_scan_message(&report));
-    source.run_ledger_backfill_sync();
-    source.capture_ledger_days();
-    let limit_sources = magic_island_engine::sources::limit_sources(options, &loaded.settings);
-    apply_dump_limits(options, &limit_sources, &mut source);
-    print!(
-        "{}",
-        dump::render_snapshot(
-            &source.snapshot(),
-            loaded.settings.limit_ring,
-            loaded.settings.outer_ring,
-            loaded.settings.island_speed_window,
-        )
-    );
-    Ok(())
-}
-
-fn apply_dump_limits(
-    options: &magic_island_store::cli::Options,
-    sources: &[magic_island_limit_fetch::LimitsSource],
-    source: &mut DataSource<Local>,
-) {
-    if options.no_limits {
-        return;
-    }
-    if let Some(path) = &options.fake_limits {
-        match magic_island_limit_fetch::read_first_fake_limits(path, sources) {
-            Ok((provider, windows)) => source.set_limits(provider, windows, None),
-            Err(error) => log_line!("limits: {error}"),
-        }
-        return;
-    }
-    for limit_source in sources {
-        let reading = magic_island_limit_fetch::read_once(
-            limit_source,
-            magic_island_limit_fetch::FetchTimings::default(),
-        );
-        source.set_limits(limit_source.provider, reading.windows, reading.problem);
-    }
 }
 
 fn select_backend() -> Result<(), slint::PlatformError> {
