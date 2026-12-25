@@ -6,11 +6,13 @@ use magic_island_domain::session::Provider;
 use magic_island_platform::HOME_VAR;
 use magic_island_settings::{Settings, SyncSettings};
 use magic_island_store::{codex_home, gemini_home, grok_home, logs_root, opencode_db};
+use magic_island_sync::own_version;
+use magic_island_update::UpdateStep;
 
 use crate::VERSION_LINE;
 use crate::system::{
     LimitProgram, PROGRAM, Places, ServiceState, System, has_unproven_update, own_tailscale_name,
-    path_of_service, runs_replaced_program, service_state,
+    path_of_service, runs_replaced_program, service_state, update_note,
 };
 
 #[cfg(test)]
@@ -98,8 +100,22 @@ pub fn report(system: &dyn System, places: &Places, service: ServiceState) -> Re
     {
         report.problem(format!("the last update is not finished; {how}"));
     }
+    if let Some(problem) = failed_update(system) {
+        report.problem(problem);
+    }
     report.good(what_to_add_elsewhere(system));
     report
+}
+
+fn failed_update(system: &dyn System) -> Option<String> {
+    let told = update_note(system).read()?;
+    match told.step {
+        UpdateStep::Failed(failure) if told.version > own_version() => {
+            let version = told.version;
+            Some(format!("the last update to {version} failed: {failure}"))
+        }
+        _ => None,
+    }
 }
 
 fn what_to_add_elsewhere(system: &dyn System) -> String {

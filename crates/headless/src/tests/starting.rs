@@ -3,7 +3,7 @@ use super::*;
 use crate::{StartError, run_on};
 
 fn exit_code(options: &Options) -> i32 {
-    run_on(options, LocalNetwork::new(), TIMINGS)
+    run_on(options, None, LocalNetwork::new(), TIMINGS)
 }
 
 #[test]

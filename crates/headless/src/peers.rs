@@ -17,7 +17,10 @@ const NO_NAME: &str =
 const NO_MACHINES: &str =
     "no other machine is listed; add its Tailscale name to accept or connect in [sync]";
 
-pub(crate) fn hub_settings(sync: &SyncSettings) -> Result<HubSettings, &'static str> {
+pub(crate) fn hub_settings(
+    sync: &SyncSettings,
+    takes_update: bool,
+) -> Result<HubSettings, &'static str> {
     if !sync.enabled {
         return Err(SWITCHED_OFF);
     }
@@ -32,7 +35,7 @@ pub(crate) fn hub_settings(sync: &SyncSettings) -> Result<HubSettings, &'static 
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
         version: own_version(),
-        takes_update: false,
+        takes_update,
     })
 }
 

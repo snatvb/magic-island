@@ -8,6 +8,7 @@ use magic_island_store::cli::Options;
 mod check;
 mod command;
 mod install;
+mod remote;
 mod system;
 #[cfg(test)]
 mod tests;
@@ -31,12 +32,13 @@ fn main() {
         Ok(Request::Help) => println!("{HELP}"),
         Ok(Request::Install(request)) => finish(install(&ThisMachine, &request)),
         Ok(Request::Check) => finish(check(&ThisMachine)),
-        Ok(Request::Update { prerelease }) => finish(update(&ThisMachine, prerelease)),
+        Ok(Request::Update(wanted)) => finish(update(&ThisMachine, wanted)),
         Ok(Request::Uninstall) => finish(uninstall(&ThisMachine)),
         Ok(Request::Run(options)) => {
             start_log(&options);
             log_line!("{VERSION_LINE} started");
-            exit(magic_island_headless::run(&options));
+            let updates = remote::updates_of_the_service(&ThisMachine, std::process::id());
+            exit(magic_island_headless::run_with_updates(&options, updates));
         }
         Err(error) => {
             eprintln!("{error}\n\n{HELP}");

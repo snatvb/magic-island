@@ -51,7 +51,6 @@ fn without_a_running_service_the_previous_program_stays_and_the_next_step_is_sho
     );
     for (case, machine, line, has_problems) in [
         ("stopped", Machine::installed(&["inactive"]), start, false),
-        ("failed", Machine::installed(&["failed"]), start, false),
         (
             "no answer",
             Machine::installed(&["surprise"]),
@@ -75,6 +74,20 @@ fn without_a_running_service_the_previous_program_stays_and_the_next_step_is_sho
         assert!(!files.staged.exists(), "{case}");
         assert!(machine.calls("restart").is_empty(), "{case}");
     }
+}
+
+#[test]
+fn a_service_that_failed_gets_the_new_program_tried_too() {
+    let machine = Machine::installed(&["failed", "active"]);
+    let report = GitHub::offering(next()).update(&machine, false).unwrap();
+    assert_eq!(report.lines, [&updated(), "service: running"]);
+    assert_eq!(machine.program(), NEW_PROGRAM);
+    machine.assert_no_leftovers("failed, then works");
+
+    let machine = Machine::installed(&["failed"]);
+    let refused = GitHub::offering(next()).update(&machine, false);
+    assert!(refused.unwrap_err().contains("does not work here"));
+    assert_eq!(machine.program(), OLD_PROGRAM);
 }
 
 #[test]

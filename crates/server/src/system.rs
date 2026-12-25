@@ -11,8 +11,9 @@ use magic_island_engine::sources::limit_sources;
 use magic_island_platform::HOME_VAR;
 use magic_island_settings::{Settings, is_machine_name};
 use magic_island_store::cli::Options;
-use magic_island_store::{ledger_path, settings_path, xdg};
+use magic_island_store::{ledger_path, settings_path, update_note_file, xdg};
 use magic_island_sync::{Network, Tailnet, tailnet_address};
+use magic_island_update::UpdateNote;
 use serde_json::Value;
 
 #[cfg(test)]
@@ -138,6 +139,10 @@ impl Places {
     }
 }
 
+pub fn update_note(system: &dyn System) -> UpdateNote {
+    UpdateNote::in_file(update_note_file(|name| system.variable(name)))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServiceState {
     Running,
@@ -215,11 +220,15 @@ pub fn path_of_service(system: &dyn System) -> Option<String> {
     variables.find_map(|variable| Some(variable.strip_prefix("PATH=")?.to_string()))
 }
 
-fn of_main_process(system: &dyn System, reader: &str, what: &str) -> Option<String> {
-    let main_process = ["show", "--property=MainPID", "--value", SERVICE];
-    let shown = user_systemctl(system, &main_process).ok()?;
+pub fn main_process(system: &dyn System) -> Option<u32> {
+    let arguments = ["show", "--property=MainPID", "--value", SERVICE];
+    let shown = user_systemctl(system, &arguments).ok()?;
     let pid = shown.output.trim().parse::<u32>().ok();
-    let pid = pid.filter(|pid| *pid != 0)?;
+    pid.filter(|pid| *pid != 0)
+}
+
+fn of_main_process(system: &dyn System, reader: &str, what: &str) -> Option<String> {
+    let pid = main_process(system)?;
     let read = system.run(reader, &[&format!("/proc/{pid}/{what}")]);
     read.ok().map(|read| read.output)
 }
@@ -260,7 +269,7 @@ pub fn make_executable(_file: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn user_systemctl(system: &dyn System, arguments: &[&str]) -> Result<Reply, String> {
+pub fn user_systemctl(system: &dyn System, arguments: &[&str]) -> Result<Reply, String> {
     let arguments = [&["--user"], arguments].concat();
     system
         .run("systemctl", &arguments)

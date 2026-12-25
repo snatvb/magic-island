@@ -8,6 +8,9 @@ use crate::limits::LimitsGate;
 use crate::peers::{CurrentHub, EngineEvents, hub_settings};
 use crate::server::Server;
 use crate::start;
+use crate::updates::ToldUpdates;
+
+mod update;
 
 fn name(name: &str) -> MachineWish {
     MachineWish::Name(name.to_string())
@@ -34,6 +37,10 @@ struct Desk {
 
 impl Desk {
     fn new() -> Desk {
+        Desk::with(None)
+    }
+
+    fn with(updates: Option<ToldUpdates>) -> Desk {
         let folder = Folder::new();
         fs::write(folder.settings_file(), settings_text("")).unwrap();
         let loaded = magic_island_store::load_settings(Some(&folder.settings_file()));
@@ -43,7 +50,7 @@ impl Desk {
         let (gate, woken) = LimitsGate::new();
         let (asked, wishes) = mpsc::channel();
         let server = Server {
-            hub: CurrentHub::new(Hub::new(hub_settings(&sync).unwrap())),
+            hub: CurrentHub::new(Hub::new(hub_settings(&sync, updates.is_some()).unwrap())),
             events: Arc::new(EngineEvents {
                 data_events,
                 gate,
@@ -51,6 +58,7 @@ impl Desk {
             }),
             wishes,
             sync,
+            updates,
             settings_file: Some(folder.settings_file()),
             network: Arc::clone(&network) as Arc<dyn Network>,
             timings: TIMINGS,
@@ -100,7 +108,7 @@ fn a_linked_machine_names_the_server_and_its_other_settings_stay() {
     let network = LocalNetwork::new();
     let options = folder.options(&settings_text(""), &["--no-limits"]);
     let own_network = Arc::clone(&network) as Arc<dyn Network>;
-    let mut running = start(&options, own_network, TIMINGS).unwrap();
+    let mut running = start(&options, None, own_network, TIMINGS).unwrap();
     let machine = Machine::greet(network.stream_to_the_island(), "naming-mac");
     assert_eq!(machine.name_of_the_island, "mini");
 

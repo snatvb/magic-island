@@ -22,7 +22,7 @@ fn the_icon_is_the_chosen_one_or_a_server() {
             accept: vec!["mac".to_string()],
             ..SyncSettings::default()
         };
-        let settings = hub_settings(&sync).unwrap();
+        let settings = hub_settings(&sync, false).unwrap();
         assert_eq!(settings.icon, expected);
         assert_eq!(settings.version, own_version());
         assert!(!settings.takes_update);
