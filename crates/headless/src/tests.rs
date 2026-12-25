@@ -14,7 +14,8 @@ use magic_island_protocol::ViewSettings;
 use magic_island_settings::MachineIcon;
 use magic_island_store::cli::{Options, parse};
 use magic_island_sync::{
-    HubTimings, Link, LinkTimings, MachineState, Message, Network, Outbox, Received, UsagePeriod,
+    Hello, HubTimings, Link, LinkEnd, LinkTimings, MachineState, Meeting, Message, Network, Outbox,
+    Received, UsagePeriod,
 };
 
 mod events;
@@ -206,6 +207,11 @@ impl Network for LocalNetwork {
     }
 }
 
+fn greeted(stream: TcpStream, name: &str) -> Result<Link, LinkEnd> {
+    let own = Hello::new(name, MachineIcon::Laptop);
+    Meeting::greet(stream, own, LINK_TIMINGS)?.into_link()
+}
+
 struct Machine {
     name_of_the_island: String,
     icon_of_the_island: MachineIcon,
@@ -215,7 +221,7 @@ struct Machine {
 
 impl Machine {
     fn greet(stream: TcpStream, name: &str) -> Machine {
-        Machine::over(Link::greet(stream, name, MachineIcon::Laptop, LINK_TIMINGS).unwrap())
+        Machine::over(greeted(stream, name).unwrap())
     }
 
     fn over(link: Link) -> Machine {

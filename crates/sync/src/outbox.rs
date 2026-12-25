@@ -7,6 +7,7 @@ use magic_island_island::MachineLimits;
 use magic_island_island::usage::UsageParts;
 use magic_island_protocol::{MachineWish, ViewSettings, Wishes};
 use magic_island_settings::SharedNews;
+use magic_island_update::UpdateProgress;
 
 use crate::{LinkEnd, MachineState, Message};
 
@@ -25,6 +26,7 @@ struct Contents {
     shared: Option<Box<SharedNews>>,
     wishes: Wishes,
     had_wishes: bool,
+    update_state: Option<Option<UpdateProgress>>,
     usage_wanted: Option<UsagePeriod>,
     limits: Option<Vec<MachineLimits>>,
     state: Option<Box<MachineState>>,
@@ -39,6 +41,7 @@ impl Contents {
         self.view.is_none()
             && self.shared.is_none()
             && self.wishes == Wishes::default()
+            && self.update_state.is_none()
             && self.usage_wanted.is_none()
             && self.limits.is_none()
             && self.state.is_none()
@@ -52,11 +55,17 @@ impl Contents {
         if let Some(news) = self.shared.take() {
             return Some(Message::Shared(news));
         }
+        if let Some(version) = self.wishes.update.take() {
+            return Some(Message::UpdateWanted(Some(version)));
+        }
         if let Some(icon) = self.wishes.icon.take() {
             return Some(Message::IconWanted(Some(icon)));
         }
         if let Some(name) = self.wishes.name.take() {
             return Some(Message::NameWanted(Some(name)));
+        }
+        if let Some(progress) = self.update_state.take() {
+            return Some(Message::UpdateState(progress));
         }
         if let Some(period) = self.usage_wanted.take() {
             return Some(Message::UsageWanted(period));
@@ -91,6 +100,10 @@ impl Outbox {
 
     pub(crate) fn had_wishes(&self) -> bool {
         self.contents().had_wishes
+    }
+
+    pub fn update_state(&self, progress: Option<UpdateProgress>) {
+        self.put(|contents| contents.update_state = Some(progress));
     }
 
     pub fn ask_usage(&self, period: UsagePeriod) {

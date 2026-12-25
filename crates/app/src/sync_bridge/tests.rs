@@ -16,7 +16,7 @@ use magic_island_protocol::{DataEvent, SpeedWindowSwitches, ViewSettings};
 use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_sync::{
     Counted, Hello, HubSettings, HubTimings, LinkTimings, Machine, MachineState, Message, Network,
-    PROTOCOL_VERSION, PeerEvents, merged,
+    PROTOCOL_VERSION, PeerEvents, merged, own_version,
 };
 
 use super::{HubEvents, Latest, Screen, Show, SyncBridge, hub_settings};
@@ -179,6 +179,8 @@ fn hello(name: &str) -> Message {
         icon: usual_icon(),
         takes_icon: true,
         takes_name: true,
+        app: Some(own_version()),
+        ..Hello::default()
     })
 }
 
@@ -428,6 +430,8 @@ fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
             port: expected_port,
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],
+            version: own_version(),
+            takes_update: false,
         };
         assert_eq!(hub_settings(&sync), Some(expected));
     }

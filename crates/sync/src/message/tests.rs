@@ -7,6 +7,8 @@ use magic_island_domain::session::Provider;
 use magic_island_island::{IslandSnapshot, SessionRow};
 use magic_island_settings::{Choice, MachineIcon, Settings, SharedBook, SharedNews, SharedParts};
 
+use magic_island_update::{UpdateProgress, UpdateStep, Version};
+
 use super::{Hello, MAX_LINE_BYTES, Message, MessageError, PROTOCOL_VERSION};
 use crate::MachineState;
 use crate::fixtures::{full_snapshot, idle_snapshot};
@@ -18,6 +20,7 @@ fn hello(name: &str) -> Message {
         icon: MachineIcon::default(),
         takes_icon: false,
         takes_name: false,
+        ..Hello::default()
     })
 }
 
@@ -159,6 +162,7 @@ fn the_icon_travels_in_a_hello_that_a_build_without_icons_still_reads() {
             icon,
             takes_icon: true,
             takes_name: true,
+            ..Hello::default()
         };
         let line = Message::Hello(hello.clone()).to_line().unwrap();
         let word = format!(r#""icon":"{}""#, icon.word());
@@ -188,6 +192,7 @@ fn a_hello_without_a_known_icon_comes_from_a_desktop() {
             icon: MachineIcon::Desktop,
             takes_icon: false,
             takes_name: false,
+            ..Hello::default()
         };
         assert_eq!(
             Message::from_line(line).unwrap(),
@@ -259,6 +264,7 @@ fn a_hello_of_another_version_is_readable() {
         icon: MachineIcon::default(),
         takes_icon: false,
         takes_name: false,
+        ..Hello::default()
     };
     assert_eq!(Message::from_line(line).unwrap(), Message::Hello(expected));
 }
@@ -318,4 +324,71 @@ fn the_error_text_never_quotes_the_line() {
     assert!(cause.to_string().contains(session), "{cause}");
     assert!(!error.to_string().contains(session), "{error}");
     assert!(error.source().is_none());
+}
+
+fn version_14() -> Option<Version> {
+    Version::parse("0.14.1")
+}
+
+#[test]
+fn every_later_version_reads_the_frozen_hello_and_the_frozen_wish() {
+    let frozen_hello = r#"{"hello":{"version":3,"name":"mac","icon":"cloud","takes_icon":true,"takes_name":true,"app":"0.14.1","takes_update":true,"update":{"step":"installing","version":"0.14.1"}}}"#;
+    let hello = Hello {
+        app: version_14(),
+        takes_update: true,
+        update: version_14().map(|version| UpdateProgress {
+            version,
+            step: UpdateStep::Installing,
+        }),
+        ..Hello::new(" mac ", MachineIcon::Cloud)
+    };
+    for (line, message) in [
+        (frozen_hello, Message::Hello(hello.clone())),
+        (
+            r#"{"update_wanted":{"version":"0.14.1"}}"#,
+            Message::UpdateWanted(version_14()),
+        ),
+        (
+            r#"{"update_state":{"step":"installing","version":"0.14.1"}}"#,
+            Message::UpdateState(hello.update),
+        ),
+        (r#"{"update_state":null}"#, Message::UpdateState(None)),
+    ] {
+        assert_eq!(message.to_line().unwrap(), format!("{line}\n"));
+        assert_eq!(Message::from_line(line).unwrap(), message, "{line}");
+    }
+    let of_a_later_version = frozen_hello
+        .replace(r#""version":3"#, r#""version":99,"mood":[1]"#)
+        .replace("installing\"", "installing\",\"why\":{}");
+    let read = Message::from_line(&of_a_later_version).unwrap();
+    let version = 99;
+    assert_eq!(read, Message::Hello(Hello { version, ..hello }));
+}
+
+#[test]
+fn what_cannot_be_read_about_updates_is_unknown_and_never_spoils_the_message() {
+    let long = json!("1".repeat(50_000));
+    for value in [
+        json!(null),
+        json!(5),
+        json!("newest"),
+        json!("0.14"),
+        json!("0.14.1-rc1"),
+        json!({"version": 1}),
+        json!(["0.14.1"]),
+        long,
+    ] {
+        let fields = json!({"version": 3, "name": "mac", "app": value,
+            "takes_update": value, "update": value});
+        let line = json!({ "hello": fields }).to_string();
+        assert_eq!(Message::from_line(&line).unwrap(), hello("mac"));
+        let line = json!({"update_wanted": {"version": value}}).to_string();
+        let read = Message::from_line(&line).unwrap();
+        assert_eq!(read, Message::UpdateWanted(None));
+        let line = json!({ "update_state": value }).to_string();
+        let read = Message::from_line(&line).unwrap();
+        assert_eq!(read, Message::UpdateState(None));
+    }
+    let without_version = Message::from_line(r#"{"update_wanted":{}}"#).unwrap();
+    assert_eq!(without_version, Message::UpdateWanted(None));
 }

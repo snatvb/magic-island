@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::{EndedLink, Failure, Pauses};
 use crate::hub::Trouble;
-use crate::{HubTimings, LinkEnd};
+use crate::{HubTimings, LinkEnd, LinkTimings};
 
 const STEADY: Duration = Duration::from_secs(30);
 const REFUSED: u64 = 60;
@@ -24,6 +24,13 @@ fn default_timings() {
     assert_eq!(timings.retry, [1, 2, 5, 10, 30].map(Duration::from_secs));
     let others = [timings.connect, timings.refused, timings.steady];
     assert_eq!(others, [5, 30, 30].map(Duration::from_secs));
+}
+
+#[test]
+fn default_timings_of_a_link() {
+    let timings = LinkTimings::default();
+    let limits = [timings.greeting, timings.ping, timings.silence];
+    assert_eq!(limits, [5, 5, 15].map(Duration::from_secs));
 }
 
 #[test]

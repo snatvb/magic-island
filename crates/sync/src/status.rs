@@ -16,6 +16,7 @@ pub(crate) struct Hosts(Vec<Host>);
 pub(crate) struct Host {
     pub name: String,
     pub greeted: Option<Greeted>,
+    pub met_at: Option<IpAddr>,
     failure: Option<String>,
 }
 
@@ -68,6 +69,7 @@ impl Hosts {
                 hosts.0.push(Host {
                     name: name.clone(),
                     greeted: None,
+                    met_at: None,
                     failure: None,
                 });
             }
@@ -87,11 +89,22 @@ impl Hosts {
         Some(&self.greeting_of(host)?.peer_key)
     }
 
+    pub fn met_at(&self, host: &str) -> Option<IpAddr> {
+        self.get(host)?.met_at
+    }
+
+    pub fn met(&mut self, host: &str, address: IpAddr) {
+        if let Some(host) = self.get_mut(host) {
+            host.met_at = Some(address);
+        }
+    }
+
     pub fn greeted(&mut self, host: &str, peer_key: String, address: IpAddr) {
         let Some(host) = self.get_mut(host) else {
             return;
         };
         host.failure = None;
+        host.met_at = Some(address);
         let before = host.greeted.take();
         let same_machine = before.filter(|before| before.address == address);
         host.greeted = Some(Greeted {

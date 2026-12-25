@@ -5,16 +5,22 @@ use std::time::{Duration, Instant};
 
 use magic_island_protocol::{MachineWish, ViewSettings, WishRefusal};
 use magic_island_settings::SharedNews;
+use magic_island_update::UpdateProgress;
 
 use crate::listen::OpenPort;
 use crate::status::{Greeted, Host, Hosts};
 use crate::{Hello, HubSettings, HubStatus, LinkStatus, ListenerStatus, MachineStatus, Outbox};
 
+use builds::Builds;
+pub(crate) use guards::{DialTurn, Greeting, Member};
 use live::LiveLink;
 
+mod builds;
+mod guards;
 mod live;
 #[cfg(test)]
 mod tests;
+mod updates;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OpenedBy {
@@ -44,10 +50,14 @@ struct Links {
     phase: Phase,
     own_view: Option<ViewSettings>,
     own_shared: Option<SharedNews>,
+    own_update: Option<UpdateProgress>,
     live: HashMap<String, LiveLink>,
     dialled: HashSet<String>,
     shared_names: HashSet<String>,
     hosts: Hosts,
+    builds: Builds,
+    refused_askers: HashSet<IpAddr>,
+    callbacks_without_link: usize,
     greetings: Vec<Arc<TcpStream>>,
     listener: ListenerStatus,
     open_port: Option<OpenPort>,
@@ -93,55 +103,6 @@ impl Links {
             let links = self.live.values().filter(is_from_there);
             links.min_by(|one, other| one.name.cmp(&other.name))
         })
-    }
-}
-
-pub(crate) struct Member {
-    key: String,
-    name: String,
-    outbox: Arc<Outbox>,
-    name_found_shared: bool,
-}
-
-impl Member {
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn outbox(&self) -> &Outbox {
-        &self.outbox
-    }
-
-    pub fn name_found_shared(&self) -> bool {
-        self.name_found_shared
-    }
-}
-
-pub(crate) struct DialTurn<'a> {
-    registry: &'a Registry,
-    peer_key: Option<String>,
-}
-
-impl Drop for DialTurn<'_> {
-    fn drop(&mut self) {
-        if let Some(key) = &self.peer_key {
-            self.registry.links().dialled.remove(key);
-            self.registry.dial_ended.notify_all();
-        }
-    }
-}
-
-pub(crate) struct Greeting<'a> {
-    registry: &'a Registry,
-    stream: Arc<TcpStream>,
-}
-
-impl Drop for Greeting<'_> {
-    fn drop(&mut self) {
-        let mut links = self.registry.links();
-        links
-            .greetings
-            .retain(|stream| !Arc::ptr_eq(stream, &self.stream));
     }
 }
 
@@ -210,7 +171,7 @@ impl Registry {
         let mut links = self
             .callback_ended
             .wait_while(self.links(), |links| {
-                links.is_stopped() && links.live.values().any(|link| link.in_callback)
+                links.is_stopped() && links.has_a_callback_running()
             })
             .unwrap_or_else(PoisonError::into_inner);
         if links.is_stopped() {
@@ -235,6 +196,7 @@ impl Registry {
         let machines = links.hosts.iter().map(|host| MachineStatus {
             host: host.name.clone(),
             link: links.status_of(host, now),
+            build: links.build_of(host, now),
         });
         HubStatus {
             machines: machines.collect(),
@@ -273,7 +235,9 @@ impl Registry {
     }
 
     pub fn greeted(&self, host: &str, peer: &str, address: IpAddr) {
-        self.links().hosts.greeted(host, key_of(peer), address);
+        let mut links = self.links();
+        links.hosts.greeted(host, key_of(peer), address);
+        links.forget_builds_met_nowhere();
     }
 
     pub fn take_former_name(&self, member: &Member) -> Option<String> {
@@ -315,8 +279,10 @@ impl Registry {
         let greeted = links.hosts.greeting_of(host);
         let link = greeted
             .and_then(|greeted| links.link_from(greeted))
-            .filter(|link| link.takes(&wish))
-            .ok_or(WishRefusal::NotReachable)?;
+            .filter(|link| link.takes(&wish));
+        let Some(link) = link else {
+            return links.want_at_the_next_meeting(host, &wish, now);
+        };
         let (key, address) = (key_of(&link.name), link.address);
         if let MachineWish::Name(name) = &wish {
             let name_key = key_of(name);
@@ -324,6 +290,9 @@ impl Registry {
                 return Err(WishRefusal::Taken);
             }
             links.hosts.promise(address, &name_key, now);
+        }
+        if let MachineWish::Update(version) = wish {
+            links.builds.asked_now(address, version, now);
         }
         if let Some(link) = links.live.get_mut(&key) {
             link.want(wish, now);
@@ -380,6 +349,7 @@ impl Registry {
         link.last_change = last_change;
         links.live.insert(key.clone(), link);
         links.hosts.linked(&key);
+        links.learn_the_build(peer, address, &outbox);
         Some(Member {
             key,
             name,
@@ -476,7 +446,7 @@ impl Registry {
 fn without_outer_spaces(wish: MachineWish) -> MachineWish {
     match wish {
         MachineWish::Name(name) => MachineWish::Name(name.trim().to_string()),
-        MachineWish::Icon(_) => wish,
+        MachineWish::Icon(_) | MachineWish::Update(_) => wish,
     }
 }
 

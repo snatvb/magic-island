@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use magic_island_domain::period::Period;
 use magic_island_protocol::ViewSettings;
 use magic_island_sync::{
-    Link, LinkEnd, LinkTimings, MAX_LINE_BYTES, MachineState, Message, Outbox, Received,
+    Hello, Link, LinkEnd, LinkTimings, MAX_LINE_BYTES, MachineState, Meeting, Message, Outbox,
+    Received,
 };
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -85,7 +86,8 @@ fn connection() -> (TcpStream, TcpStream) {
 type Greeting = Receiver<Result<Link, LinkEnd>>;
 
 fn greeting(stream: TcpStream, name: &'static str, timings: LinkTimings) -> Greeting {
-    in_background(move || Link::greet(stream, name, Default::default(), timings))
+    let own = Hello::new(name, Default::default());
+    in_background(move || Meeting::greet(stream, own, timings)?.into_link())
 }
 
 fn assert_end(end: &LinkEnd, expected: &str) {
@@ -198,13 +200,6 @@ fn outbox_with(today_usd: usize, period: Period) -> Arc<Outbox> {
     outbox.state(*state(today_usd));
     outbox.view(&view_of(period));
     Arc::new(outbox)
-}
-
-#[test]
-fn default_timings() {
-    let timings = LinkTimings::default();
-    let limits = [timings.greeting, timings.ping, timings.silence];
-    assert_eq!(limits, [5, 5, 15].map(Duration::from_secs));
 }
 
 #[test]

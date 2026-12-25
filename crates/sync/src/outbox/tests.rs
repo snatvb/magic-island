@@ -7,6 +7,8 @@ use magic_island_domain::session::Provider;
 use magic_island_protocol::{MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews, SharedParts};
 
+use magic_island_update::{UpdateProgress, UpdateStep, Version};
+
 use super::Outbox;
 use crate::fixtures::{empty_usage, idle_snapshot, week_limits};
 use crate::{MachineState, Message};
@@ -131,4 +133,31 @@ fn a_ping_that_is_due_goes_before_what_waits_to_be_sent() {
     assert_eq!(outbox.next(due), Some(Message::Ping));
     let later = due + Duration::from_secs(60);
     assert_eq!(outbox.next(later), Some(Message::State(Box::new(state))));
+}
+
+#[test]
+fn the_newest_update_wish_goes_before_a_name_that_would_end_the_link_and_the_state_after_it() {
+    let version = |text| Version::parse(text).unwrap();
+    let state = |step| {
+        let version = version("0.14.1");
+        Some(UpdateProgress { version, step })
+    };
+    let outbox = Outbox::default();
+    outbox.update_state(None);
+    assert!(!outbox.contents().is_empty(), "nothing to tell is news too");
+    outbox.want(MachineWish::Name("mini".to_string()));
+    outbox.update_state(state(UpdateStep::Downloading));
+    outbox.update_state(state(UpdateStep::Installing));
+    for wished in ["0.14.1", "0.14.2"] {
+        outbox.want(MachineWish::Update(version(wished)));
+    }
+
+    let mut contents = outbox.contents();
+    let sent: Vec<Message> = std::iter::from_fn(|| contents.take_next()).collect();
+    let expected = [
+        Message::UpdateWanted(Some(version("0.14.2"))),
+        Message::NameWanted(Some("mini".to_string())),
+        Message::UpdateState(state(UpdateStep::Installing)),
+    ];
+    assert_eq!(sent, expected);
 }

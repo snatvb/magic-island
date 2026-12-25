@@ -94,6 +94,7 @@ fn the_newest_wishes_of_other_machines_are_taken_once() {
     let newest = Wishes {
         icon: Some(MachineIcon::Home),
         name: Some("office".to_string()),
+        update: None,
     };
     assert_eq!(control.take_wishes(), newest);
     assert_eq!(control.take_wishes(), Wishes::default());

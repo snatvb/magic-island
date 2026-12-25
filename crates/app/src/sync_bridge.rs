@@ -15,7 +15,7 @@ use magic_island_protocol::{
 use magic_island_settings::{MachineIcon, SharedNews, SyncSettings};
 use magic_island_sync::{
     Counted, Hub, HubSettings, HubTimings, Moment, Network, PeerEvents, Tailnet, UsagePeriod,
-    Viewer,
+    Viewer, own_version,
 };
 use magic_island_ui_app::settings_window::MachinesControl;
 use magic_island_ui_app::usage_window::MachinesLink;
@@ -258,6 +258,8 @@ fn hub_settings(sync: &SyncSettings) -> Option<HubSettings> {
         port: sync.port(),
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
+        version: own_version(),
+        takes_update: false,
     })
 }
 

@@ -89,6 +89,7 @@ fn described(wish: &MachineWish) -> String {
     match wish {
         MachineWish::Icon(icon) => format!("icon: {}", icon.word()),
         MachineWish::Name(name) => format!("name: {name}"),
+        MachineWish::Update(version) => format!("update: {version}"),
     }
 }
 

@@ -9,3 +9,4 @@ chrono = { version = "=0.4.45", default-features = false, features = ["std", "cl
 magic-island-domain.workspace = true
 magic-island-pricing.workspace = true
 magic-island-settings.workspace = true
+magic-island-update.workspace = true

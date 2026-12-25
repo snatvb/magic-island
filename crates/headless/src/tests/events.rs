@@ -2,7 +2,7 @@ use std::sync::mpsc::TryRecvError;
 
 use magic_island_protocol::{DataEvent, MachineWish};
 use magic_island_settings::{SharedNews, SyncSettings};
-use magic_island_sync::{PeerEvents, UsagePeriod};
+use magic_island_sync::{PeerEvents, UsagePeriod, own_version};
 
 use super::*;
 
@@ -22,7 +22,10 @@ fn the_icon_is_the_chosen_one_or_a_server() {
             accept: vec!["mac".to_string()],
             ..SyncSettings::default()
         };
-        assert_eq!(hub_settings(&sync).unwrap().icon, expected);
+        let settings = hub_settings(&sync).unwrap();
+        assert_eq!(settings.icon, expected);
+        assert_eq!(settings.version, own_version());
+        assert!(!settings.takes_update);
     }
 }
 

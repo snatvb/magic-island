@@ -35,6 +35,11 @@ fn the_last_wish_of_each_kind_is_applied_and_nothing_else_changes() {
         for wish in asked {
             wishes.add(wish);
         }
+        let version = |text| Version::parse(text).unwrap();
+        for asked in ["0.14.1", "0.14.2", "0.14.1"] {
+            wishes.add(MachineWish::Update(version(asked)));
+        }
+        assert_eq!(wishes.update, Some(version("0.14.2")), "the newest one");
         let mut after = before.clone();
         wishes.apply_to(&mut after);
         let expected = SyncSettings {

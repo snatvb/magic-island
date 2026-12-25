@@ -13,7 +13,9 @@ use magic_island_protocol::{MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews};
 use magic_island_sync::{
     Hub, HubSettings, HubTimings, LinkStatus, LinkTimings, ListenerStatus, Message, PeerEvents,
+    own_version,
 };
+use magic_island_update::Version;
 
 mod ports;
 mod relay;
@@ -144,6 +146,8 @@ pub struct Setup {
     pub network: TestNetwork,
     pub timings: HubTimings,
     pub view: Option<Period>,
+    pub version: Version,
+    pub takes_update: bool,
     pub reaction: Reaction,
 }
 
@@ -162,6 +166,8 @@ impl Setup {
             network: TestNetwork::default(),
             timings: TIMINGS,
             view: None,
+            version: own_version(),
+            takes_update: false,
             reaction: Box::new(|_, _| {}),
         }
     }
@@ -213,6 +219,8 @@ impl Setup {
                 .iter()
                 .map(|_| self.accept.into())
                 .collect(),
+            version: self.version,
+            takes_update: self.takes_update,
         });
         if let Some(period) = self.view {
             hub.own_view(view_of(period));

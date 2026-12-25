@@ -139,6 +139,7 @@ fn the_icon_and_the_name_wished_by_another_machine_are_saved_and_applied_at_once
     *rig.sync.wishes.borrow_mut() = Wishes {
         icon: Some(MachineIcon::Cloud),
         name: Some("office".to_string()),
+        update: None,
     };
     for _ in 0..2 {
         rig.panel.keep_shared();

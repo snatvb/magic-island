@@ -2661,6 +2661,7 @@ dependencies = [
  "magic-island-domain",
  "magic-island-pricing",
  "magic-island-settings",
+ "magic-island-update",
 ]
 
 [[package]]
@@ -2724,6 +2725,7 @@ dependencies = [
  "magic-island-pricing",
  "magic-island-protocol",
  "magic-island-settings",
+ "magic-island-update",
  "serde",
  "serde_json",
 ]

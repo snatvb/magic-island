@@ -136,7 +136,7 @@ fn serve(station: &Station, incoming: &Incoming, stream: TcpStream, from: IpAddr
         return;
     };
     let registry = &station.registry;
-    match station.greet(stream) {
+    match station.greet(stream, &host, from) {
         Ok(link) => {
             registry.greeted(&host, link.peer(), from);
             if let Some(member) = registry.join(link.peer_hello(), from, OpenedBy::Them) {
