@@ -9,6 +9,27 @@ export component CapCentredText inherits Text {
     out property <length> cap-offset: (self.font-metrics.ascent + self.font-metrics.descent - self.font-metrics.cap-height) / 2;
 }
 
+global DrumRoll {
+    out property <int> step-count: 14;
+    out property <duration> step-time: 30ms;
+    out property <float> ease-out-power: 1.68;
+
+    public pure function eased(step: int) -> float {
+        return 1 - Math.pow(1 - step / root.step-count, root.ease-out-power);
+    }
+}
+
+component DrumFace inherits Text {
+    in property <int> face;
+    in property <length> digit-height;
+    y: root.face * root.digit-height;
+    width: 100%;
+    height: root.digit-height;
+    text: root.face < 0 || root.face > 9 ? "" : "\{root.face}";
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
 component OdometerCell inherits Rectangle {
     in property <int> digit;
     in property <string> text;
@@ -19,6 +40,33 @@ component OdometerCell inherits Rectangle {
     in property <length> digit-width;
     in property <length> digit-height;
     in property <length> cap-offset;
+    property <int> roll-step: DrumRoll.step-count;
+    property <float> rolled-from;
+    property <int> rolled-to;
+    property <float> shown-digit;
+    property <int> upper-face;
+    function show(digit: float) {
+        root.shown-digit = digit;
+        root.upper-face = Math.floor(digit);
+    }
+    init => {
+        root.show(root.digit);
+    }
+    changed digit => {
+        root.rolled-from = root.shown-digit;
+        root.rolled-to = root.digit;
+        root.roll-step = 0;
+    }
+    Timer {
+        interval: DrumRoll.step-time;
+        running: root.roll-step < DrumRoll.step-count;
+        triggered => {
+            root.roll-step += 1;
+            root.show(root.roll-step >= DrumRoll.step-count
+                ? root.rolled-to
+                : root.rolled-from + (root.rolled-to - root.rolled-from) * DrumRoll.eased(root.roll-step));
+        }
+    }
     width: root.digit >= 0 ? root.digit-width : glyph-ink.preferred-width;
     height: root.digit-height;
     clip: root.digit >= 0;
@@ -35,25 +83,25 @@ component OdometerCell inherits Rectangle {
 
     strip := Rectangle {
         x: 0px;
-        y: -root.digit * root.digit-height - root.cap-offset;
+        y: -root.shown-digit * root.digit-height - root.cap-offset;
         width: 100%;
         height: 10 * root.digit-height;
         visible: root.digit >= 0;
-        animate y {
-            duration: 420ms;
-            easing: ease-out;
-        }
-        for face in 10 : Text {
-            y: face * root.digit-height;
-            width: 100%;
-            height: root.digit-height;
-            text: "\{face}";
+        DrumFace {
+            face: root.upper-face;
+            digit-height: root.digit-height;
             color: root.ink;
             font-family: root.font-family;
             font-size: root.font-size;
             font-weight: root.font-weight;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        }
+        DrumFace {
+            face: root.upper-face + 1;
+            digit-height: root.digit-height;
+            color: root.ink;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
         }
     }
 }
