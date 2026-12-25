@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use magic_island_protocol::{LinkStatus, ListenerStatus, WishRefusal};
 use magic_island_settings::{AddMachineError, Choice, SyncSettings, is_same_machine};
+use magic_island_update::Version;
 
 use crate::{MachineTone, MachineView};
 
@@ -10,6 +11,8 @@ mod tests;
 
 const INCOMING_HINT: &str =
     "Turn it on on one machine of each pair. The system may ask about the firewall.";
+
+pub const NOT_CONNECTED: &str = "This machine is not connected";
 
 pub struct IncomingNote {
     pub text: String,
@@ -20,6 +23,7 @@ pub fn machine_view(
     host: &str,
     we_connect: bool,
     link: Option<&LinkStatus>,
+    outdated: Option<Version>,
     now: Instant,
 ) -> MachineView {
     let mut title = host;
@@ -48,7 +52,10 @@ pub fn machine_view(
             let quiet_for = last_change.map(|change| now.saturating_duration_since(change));
             match renaming_to {
                 Some(new_name) => (format!("Renaming to {new_name}…"), MachineTone::Quiet),
-                None => (connected_text(host, name, quiet_for), MachineTone::Good),
+                None => (
+                    connected_text(host, name, outdated, quiet_for),
+                    MachineTone::Good,
+                ),
             }
         }
     };
@@ -61,11 +68,20 @@ pub fn machine_view(
         takes_icon: can_take_icon,
         takes_name: can_take_name,
         prices_differ: false,
+        update: Default::default(),
     }
 }
 
-fn connected_text(host: &str, name: &str, quiet_for: Option<Duration>) -> String {
+fn connected_text(
+    host: &str,
+    name: &str,
+    outdated: Option<Version>,
+    quiet_for: Option<Duration>,
+) -> String {
     let mut text = "Connected".to_string();
+    if let Some(version) = outdated {
+        text.push_str(&format!(" · {version}"));
+    }
     if let Some(quiet_for) = quiet_for {
         text.push_str(&format!(" · last change {}", ago(quiet_for)));
     }
@@ -119,7 +135,7 @@ pub fn name_warning(sync: &SyncSettings) -> &'static str {
 pub fn rename_refusal_text(name: &str, refusal: WishRefusal) -> String {
     match refusal {
         WishRefusal::Taken => format!("{name} is already the name of another machine"),
-        WishRefusal::NotReachable => "This machine is not connected".to_string(),
+        WishRefusal::NotReachable => NOT_CONNECTED.to_string(),
     }
 }
 

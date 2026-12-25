@@ -2428,6 +2428,7 @@ dependencies = [
  "magic-island-ui-app",
  "magic-island-ui-island",
  "magic-island-ui-kit",
+ "magic-island-update",
  "rusqlite",
  "slint",
  "winresource",
@@ -2758,6 +2759,7 @@ dependencies = [
  "magic-island-store",
  "magic-island-ui-island",
  "magic-island-ui-kit",
+ "magic-island-update",
  "slint",
  "slint-build",
 ]

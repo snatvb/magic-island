@@ -207,10 +207,44 @@ component OwnMachineRow inherits HorizontalLayout {
     OwnNameField { }
 }
 
+component UpdateAllRow inherits Rectangle {
+    in property <bool> links-work;
+    callback rows-moved();
+    property <bool> is-shown: SettingsState.update-all.title != "";
+    visible: root.is-shown;
+    height: root.is-shown ? content.preferred-height : 0px;
+    changed is-shown => {
+        root.rows-moved();
+    }
+    content := VerticalLayout {
+        padding-top: 12px;
+        spacing: 12px;
+        Separator { }
+        HorizontalLayout {
+            spacing: 12px;
+            RowLabel {
+                title: SettingsState.update-all.title;
+                note: SettingsState.update-all.note;
+            }
+            LinkText {
+                text: "Update all";
+                enabled: root.links-work;
+                font-size: 14px;
+                vertical-alignment: center;
+                clicked => {
+                    root.rows-moved();
+                    LabsFocus.control-clicked();
+                    SettingsState.all-updates-wanted();
+                }
+            }
+        }
+    }
+}
+
 component MachineRow inherits HorizontalLayout {
     in property <MachineView> machine;
-    in property <bool> removable;
-    callback removed();
+    in property <bool> links-work;
+    callback rows-moved();
     property <color> state-color: root.machine.tone == MachineTone.good
         ? Theme.green
         : root.machine.tone == MachineTone.bad ? Theme.red : Theme.secondary;
@@ -224,20 +258,40 @@ component MachineRow inherits HorizontalLayout {
             SettingsState.other-machine-icon-chosen(root.machine.host, word);
         }
     }
-    VerticalLayout {
+    HorizontalLayout {
         horizontal-stretch: 1;
-        alignment: center;
-        spacing: root.machine.state == "" ? 0px : 4px;
-        OtherMachineName {
-            host: root.machine.host;
-            name: root.machine.title;
-            takes-name: root.machine.takes-name;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: root.machine.state == "" ? 0px : 4px;
+            OtherMachineName {
+                host: root.machine.host;
+                name: root.machine.title;
+                takes-name: root.machine.takes-name;
+            }
+            RowNote {
+                visible: root.machine.state != "";
+                height: self.visible ? self.preferred-height : 0px;
+                text: root.machine.state;
+                color: root.state-color;
+            }
         }
-        RowNote {
-            visible: root.machine.state != "";
-            height: self.visible ? self.preferred-height : 0px;
-            text: root.machine.state;
-            color: root.state-color;
+        Rectangle {
+            visible: root.machine.update != "";
+            width: self.visible ? update-link.preferred-width + 12px : 0px;
+            update-link := LinkText {
+                x: 12px;
+                height: 100%;
+                text: root.machine.update;
+                enabled: root.links-work;
+                font-size: 14px;
+                vertical-alignment: center;
+                clicked => {
+                    root.rows-moved();
+                    LabsFocus.control-clicked();
+                    SettingsState.machine-update-wanted(root.machine.host);
+                }
+            }
         }
     }
     if root.machine.prices-differ : LinkText {
@@ -251,11 +305,11 @@ component MachineRow inherits HorizontalLayout {
     }
     LinkText {
         text: "Remove";
-        enabled: root.removable;
+        enabled: root.links-work;
         font-size: 14px;
         vertical-alignment: center;
         clicked => {
-            root.removed();
+            root.rows-moved();
             LabsFocus.control-clicked();
             SettingsState.machine-removed(root.machine.host);
         }
@@ -290,12 +344,12 @@ component AddMachineRow inherits HorizontalLayout {
 }
 
 export component MachinesCard inherits Rectangle {
-    property <bool> removed-just-now;
+    property <bool> rows-just-moved;
     Timer {
         interval: 500ms;
-        running: root.removed-just-now;
+        running: root.rows-just-moved;
         triggered => {
-            root.removed-just-now = false;
+            root.rows-just-moved = false;
         }
     }
     background: Theme.card;
@@ -317,15 +371,23 @@ export component MachinesCard inherits Rectangle {
             }
         }
         Separator { }
-        OwnMachineRow { }
+        VerticalLayout {
+            OwnMachineRow { }
+            UpdateAllRow {
+                links-work: !root.rows-just-moved;
+                rows-moved => {
+                    root.rows-just-moved = true;
+                }
+            }
+        }
         for machine in SettingsState.machines : VerticalLayout {
             spacing: 12px;
             Separator { }
             MachineRow {
                 machine: machine;
-                removable: !root.removed-just-now;
-                removed => {
-                    root.removed-just-now = true;
+                links-work: !root.rows-just-moved;
+                rows-moved => {
+                    root.rows-just-moved = true;
                 }
             }
         }

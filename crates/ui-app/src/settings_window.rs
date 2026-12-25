@@ -29,6 +29,7 @@ mod cursor_key;
 mod groups;
 mod limit_alerts;
 mod machine_text;
+mod machine_updates;
 mod machines;
 mod panel_limits;
 mod panel_params;

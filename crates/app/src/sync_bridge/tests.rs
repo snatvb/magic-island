@@ -26,6 +26,7 @@ mod counting;
 mod icon;
 mod limits;
 mod sharing;
+mod updates;
 mod usage;
 
 const ROUNDS: u32 = 500;
@@ -414,7 +415,7 @@ fn the_last_shown_snapshot_holds_the_newest_numbers_of_both_threads() {
 
 #[test]
 fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
-    for (port, expected_port) in [(Some(5_000), 5_000), (None, 47_615)] {
+    for (port, expected_port, takes_update) in [(Some(5_000), 5_000, false), (None, 47_615, true)] {
         let sync = SyncSettings {
             enabled: true,
             name: Some("pc".to_string()),
@@ -431,9 +432,9 @@ fn the_hub_gets_the_name_the_port_and_both_lists_of_the_settings() {
             connect: vec!["mac".to_string(), "laptop".to_string()],
             accept: vec!["server".to_string()],
             version: own_version(),
-            takes_update: false,
+            takes_update,
         };
-        assert_eq!(hub_settings(&sync), Some(expected));
+        assert_eq!(hub_settings(&sync, takes_update), Some(expected));
     }
 }
 

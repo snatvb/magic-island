@@ -3,13 +3,17 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use magic_island_protocol::{HubStatus, LinkStatus, MachineCopy, MachineWish, WishRefusal, Wishes};
-use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name, is_same_machine};
+use magic_island_protocol::{HubStatus, MachineCopy, MachineWish, WishRefusal, Wishes};
+use magic_island_settings::{Choice, MachineIcon, SyncSettings, is_machine_name};
+use magic_island_update::Version;
 use slint::{Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::groups::SettingsFile;
 use super::machine_text::{
     incoming_note, machine_view, name_warning, refusal_text, rename_refusal_text,
+};
+use super::machine_updates::{
+    machine_of, outdated_version, update_all_view, update_of, with_update,
 };
 use super::share_question::with_shared;
 pub use super::sharing::ShareControl;
@@ -26,6 +30,7 @@ pub trait MachinesControl: ShareControl {
     fn recount(&self);
     fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal>;
     fn take_wishes(&self) -> Wishes;
+    fn newest_version(&self) -> Version;
 }
 
 pub struct MachinesCard {
@@ -73,25 +78,21 @@ impl MachinesCard {
     }
 }
 
-fn link_to<'a>(status: Option<&'a HubStatus>, host: &str) -> Option<&'a LinkStatus> {
-    let machines = &status?.machines;
-    let machine = machines
-        .iter()
-        .find(|machine| is_same_machine(&machine.host, host))?;
-    Some(&machine.link)
-}
-
 fn machine_views(
     sync: &SyncSettings,
     status: Option<&HubStatus>,
     copies: &[MachineCopy],
+    newest: Version,
     now: Instant,
 ) -> Vec<MachineView> {
     sync.machines()
         .iter()
         .map(|host| {
-            let view = machine_view(host, sync.connects_to(host), link_to(status, host), now);
-            with_shared(view, sync, copies)
+            let machine = machine_of(status, host);
+            let link = machine.map(|machine| &machine.link);
+            let outdated = outdated_version(machine, newest);
+            let view = machine_view(host, sync.connects_to(host), link, outdated, now);
+            with_update(with_shared(view, sync, copies), update_of(machine, newest))
         })
         .collect()
 }
@@ -148,6 +149,10 @@ impl SettingsPanel {
         state(window).on_other_machine_renamed(move |host, text| {
             for_other_name.rename_other_machine(&host, &text)
         });
+        let for_update = Rc::clone(self);
+        state(window).on_machine_update_wanted(move |host| for_update.update_machine(&host));
+        let for_all = Rc::clone(self);
+        state(window).on_all_updates_wanted(move || for_all.update_all_machines());
         let for_add = Rc::clone(self);
         state(window).on_add_machine(move |text| for_add.add_machine(&text));
         let for_remove = Rc::clone(self);
@@ -191,12 +196,15 @@ impl SettingsPanel {
             return;
         };
         let status = self.machines.control.status();
+        let newest = self.machines.control.newest_version();
         let sync = self.settings.borrow().sync.clone();
         state(&window).set_sync(sync_view(&sync, status.as_ref()));
+        state(&window).set_update_all(update_all_view(&sync, status.as_ref(), newest));
         self.machines.show(machine_views(
             &sync,
             status.as_ref(),
             &self.machines.control.copies(),
+            newest,
             Instant::now(),
         ));
     }

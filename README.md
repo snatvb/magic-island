@@ -72,6 +72,10 @@ The button to the left of each name picks the icon of that machine. It works for
 there, and all your machines show it. An older Magic Island on the other side keeps its icon until you update it.
 The pencil after its name renames it the same way, a server without a window too.
 
+When a machine has an older version, its row says which one and shows **Update to X**: that machine downloads the release from
+GitHub, checks its signature and restarts. The row follows the steps, and if something goes wrong, it says what and offers
+**Try again**. With two or more such machines there is also **Update all** above them.
+
 Two more switches in **Labs › Machines** keep the machines alike: one for settings, one for prices and model groups. Turn
 a switch on on every machine; if they differ, the page asks whose to start with. After that the latest change wins, model by
 model, and a machine that was offline catches up when it connects. While a row on the Prices page is not finished, the

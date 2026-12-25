@@ -55,6 +55,7 @@ fn fill(window: &AppWindow, own_name: &str, other_name: &str) {
         takes_icon: true,
         takes_name: true,
         prices_differ: false,
+        update: Default::default(),
     }]));
 }
 

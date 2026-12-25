@@ -8,6 +8,7 @@ use magic_island_settings::{MachineIcon, SyncSettings};
 use magic_island_ui_kit::test_platform::{
     advance_time, render_last_window, render_last_window_to_buffer,
 };
+use magic_island_update::Version;
 use slint::platform::Key;
 use std::time::Instant;
 
@@ -18,6 +19,7 @@ mod names;
 mod removing;
 mod sharing;
 mod status_line;
+mod updates;
 
 const SIZE: (u32, u32) = (720, 1080);
 const SECOND: Duration = Duration::from_secs(1);
@@ -62,12 +64,24 @@ impl MachinesControl for FakeSync {
     }
 
     fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal> {
-        self.wished.borrow_mut().push((host.to_string(), wish));
-        self.refusal.get().map_or(Ok(()), Err)
+        self.wished
+            .borrow_mut()
+            .push((host.to_string(), wish.clone()));
+        if let Some(refusal) = self.refusal.get() {
+            return Err(refusal);
+        }
+        if let MachineWish::Update(version) = wish {
+            updates::note_the_question(&self.status, host, version);
+        }
+        Ok(())
     }
 
     fn take_wishes(&self) -> Wishes {
         self.wishes.take()
+    }
+
+    fn newest_version(&self) -> Version {
+        updates::NEWEST
     }
 }
 

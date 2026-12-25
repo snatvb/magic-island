@@ -200,6 +200,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Rc::new(BridgeControl(sync_bridge.clone())),
         settings.clone(),
     );
+    let updates = update_hub::UpdateHub::new().with_note(magic_island_store::update_note_file(
+        magic_island_store::environment,
+    ));
+    sync_bridge.connect_updates(&updates);
     sync_bridge.apply(&loaded.settings.sync);
 
     let island_link = IslandLink {
@@ -272,9 +276,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tick_switches = switches.clone();
     let tick_odometers = odometers.clone();
     let tick_settings = Rc::clone(&settings_panel);
+    let tick_updates = updates.clone();
     let turn_timer = Timer::default();
     turn_timer.start(TimerMode::Repeated, TURN_TICK_EVERY, move || {
         tick_settings.keep_shared();
+        if let Some(version) = sync_bridge.take_wanted_update() {
+            tick_updates.install_version(version);
+        }
         sync_bridge.tick(tick_driver.side() == Side::Expanded);
         let Ok(guard) = tick_latest.lock() else {
             return;
@@ -331,9 +339,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let updates = update_hub::UpdateHub::new().with_note(magic_island_store::update_note_file(
-        magic_island_store::environment,
-    ));
     let _update_timer = update_hub::start_ticks(&updates, settings.clone());
     let island_tray = if options.no_tray {
         None
