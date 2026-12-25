@@ -1,4 +1,4 @@
-use serde_json::Value;
+use super::content::{Block, Content};
 
 struct IdMarker {
     result_start: &'static str,
@@ -45,23 +45,23 @@ pub struct TaskChanges {
     pub ended: Vec<String>,
 }
 
-pub(super) fn user_task_changes(content: Option<&Value>) -> TaskChanges {
+pub(super) fn user_task_changes(content: &Content<'_>) -> TaskChanges {
     let mut changes = TaskChanges::default();
     match content {
-        Some(Value::String(text)) => changes.ended.extend(ended_task(text)),
-        Some(Value::Array(blocks)) => {
+        Content::Text(text) => changes.ended.extend(ended_task(text)),
+        Content::Blocks(blocks) => {
             for block in blocks {
                 read_block(block, &mut changes);
             }
         }
-        _ => {}
+        Content::Other => {}
     }
     changes
 }
 
-pub(super) fn queued_task_changes(operation: Option<&str>, content: Option<&Value>) -> TaskChanges {
+pub(super) fn queued_task_changes(operation: Option<&str>, content: &Content<'_>) -> TaskChanges {
     let ended = match (operation, content) {
-        (Some("enqueue"), Some(Value::String(text))) => ended_task(text).into_iter().collect(),
+        (Some("enqueue"), Content::Text(text)) => ended_task(text).into_iter().collect(),
         _ => Vec::new(),
     };
     TaskChanges {
@@ -70,33 +70,40 @@ pub(super) fn queued_task_changes(operation: Option<&str>, content: Option<&Valu
     }
 }
 
-fn read_block(block: &Value, changes: &mut TaskChanges) {
-    match block.get("type").and_then(Value::as_str) {
-        Some("text") => {
-            if let Some(Value::String(text)) = block.get("text") {
-                changes.ended.extend(ended_task(text));
-            }
-        }
-        Some("tool_result") => {
-            let Some(text) = first_text(block.get("content")) else {
-                return;
-            };
-            let failed = block.get("is_error").and_then(Value::as_bool) == Some(true);
-            if !failed {
-                changes.started.extend(marked_task(&LAUNCHES, text));
-            }
-            changes.ended.extend(marked_task(&STOPS, text));
-        }
-        _ => {}
+fn read_block(block: &Block<'_>, changes: &mut TaskChanges) {
+    if block.is("text") {
+        changes
+            .ended
+            .extend(block.text().and_then(|text| ended_task(&text)));
+        return;
     }
+    if !block.is("tool_result") {
+        return;
+    }
+    let Some(text) = block.first_result_text(may_name_a_task) else {
+        return;
+    };
+    if !block.failed() {
+        changes.started.extend(marked_task(&LAUNCHES, &text));
+    }
+    changes.ended.extend(marked_task(&STOPS, &text));
 }
 
-fn first_text(content: Option<&Value>) -> Option<&str> {
-    match content? {
-        Value::String(text) => Some(text),
-        Value::Array(blocks) => blocks.first()?.get("text")?.as_str(),
-        _ => None,
-    }
+fn may_name_a_task(json: &str) -> bool {
+    LAUNCHES
+        .iter()
+        .chain(&STOPS)
+        .any(|marker| may_start_with(json, marker.result_start))
+}
+
+fn may_start_with(json: &str, start: &str) -> bool {
+    json.strip_prefix('"').is_some_and(|written| {
+        written
+            .bytes()
+            .zip(start.bytes())
+            .take_while(|(written, _)| *written != b'\\')
+            .all(|(written, wanted)| written == wanted)
+    })
 }
 
 fn marked_task(markers: &[IdMarker], result: &str) -> Option<String> {

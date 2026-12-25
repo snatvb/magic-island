@@ -1,10 +1,10 @@
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, Read, Seek, SeekFrom};
 use std::path::Path;
 
 pub mod files;
 
-const CHUNK: usize = 64 * 1024;
+const CHUNK: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TailStatus {
@@ -89,10 +89,7 @@ impl LineTail {
     fn absorb(&mut self, bytes: &[u8], on_line: &mut impl FnMut(&str)) {
         self.partial.extend_from_slice(bytes);
         let mut start = 0;
-        while let Some(at) = self.partial[self.search_from..]
-            .iter()
-            .position(|&b| b == b'\n')
-        {
+        while let Some(at) = newline_in(&self.partial[self.search_from..]) {
             let newline = self.search_from + at;
             self.scanned_bytes += (at + 1) as u64;
             emit_line(&self.partial[start..newline], on_line);
@@ -113,12 +110,21 @@ impl LineTail {
     }
 }
 
+fn newline_in(bytes: &[u8]) -> Option<usize> {
+    let mut rest = bytes;
+    let read = rest.skip_until(b'\n').ok()?;
+    read.checked_sub(1).filter(|&last| bytes[last] == b'\n')
+}
+
 fn emit_line(bytes: &[u8], on_line: &mut impl FnMut(&str)) {
     let line = match bytes.strip_suffix(b"\r") {
         Some(stripped) => stripped,
         None => bytes,
     };
-    on_line(&String::from_utf8_lossy(line));
+    match std::str::from_utf8(line) {
+        Ok(text) => on_line(text),
+        Err(_) => on_line(&String::from_utf8_lossy(line)),
+    }
 }
 
 #[cfg(test)]
@@ -188,6 +194,7 @@ mod tests {
     }
 
     fn single_read_cases() -> Vec<ReadCase> {
+        let chunk_but_a_byte = "k".repeat(CHUNK - 1);
         vec![
             ReadCase {
                 name: "whole-lines",
@@ -224,6 +231,24 @@ mod tests {
                 content: "x\n".repeat(200_000).into_bytes(),
                 lines: vec!["x".to_string(); 200_000],
                 offset: 400_000,
+            },
+            ReadCase {
+                name: "character-cut-by-a-chunk-border",
+                content: format!("{chunk_but_a_byte}дa\nb\n").into_bytes(),
+                lines: vec![format!("{chunk_but_a_byte}дa"), "b".to_string()],
+                offset: (CHUNK + 5) as u64,
+            },
+            ReadCase {
+                name: "crlf-cut-by-a-chunk-border",
+                content: format!("{chunk_but_a_byte}\r\n\nb\n").into_bytes(),
+                lines: vec![chunk_but_a_byte.clone(), String::new(), "b".to_string()],
+                offset: (CHUNK + 4) as u64,
+            },
+            ReadCase {
+                name: "invalid-byte-inside-a-line-and-a-byte-order-mark",
+                content: b"\xef\xbb\xbfa\nb\xffc\nd\n".to_vec(),
+                lines: strings(&["\u{feff}a", "b\u{fffd}c", "d"]),
+                offset: 11,
             },
         ]
     }

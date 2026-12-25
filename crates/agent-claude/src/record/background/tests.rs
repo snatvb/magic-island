@@ -130,3 +130,43 @@ fn background_tasks_start_and_end_by_their_task_id() {
         assert_eq!(tasks(&line), expected, "{line}");
     }
 }
+
+#[test]
+fn a_task_result_is_recognised_however_its_text_is_written() {
+    let cases = [
+        (
+            r#""\u0043ommand running in background with ID: b2.""#,
+            started("b2"),
+        ),
+        (
+            r#""Command running\u0020in background with ID: b3.""#,
+            started("b3"),
+        ),
+        (
+            r#""\u007b\u0022message\":\"Successfully stopped task: b4 (x)\"}""#,
+            ended("b4"),
+        ),
+        (
+            r#"[{"text":"\u003ctool_use_error>No task found with ID: b5<"}]"#,
+            ended("b5"),
+        ),
+        (
+            r#"[{},{"text":"Monitor started (task b6, x)"}]"#,
+            TaskChanges::default(),
+        ),
+        (
+            r#"["Monitor started (task b7, x)"]"#,
+            TaskChanges::default(),
+        ),
+        (
+            r#"{"text":"Monitor started (task b8, x)"}"#,
+            TaskChanges::default(),
+        ),
+        (r#""Command""#, TaskChanges::default()),
+    ];
+    for (content, expected) in cases {
+        let block = format!(r#"{{"type":"tool_result","content":{content}}}"#);
+        let line = format!(r#"{{"type":"user","message":{{"content":[{block}]}}}}"#);
+        assert_eq!(tasks(&line), expected, "{content}");
+    }
+}

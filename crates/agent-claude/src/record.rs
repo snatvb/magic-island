@@ -1,10 +1,15 @@
+use std::borrow::Cow;
+
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::value::RawValue;
 
 use magic_island_pricing::{Speed, TokenUsage};
 
+use content::{Content, Text};
+
 mod background;
+mod content;
 pub use background::TaskChanges;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,45 +61,45 @@ const COMMAND_PREFIXES: [&str; 4] = [
 ];
 
 #[derive(Deserialize)]
-struct Raw {
-    #[serde(default, rename = "type")]
-    kind: String,
-    #[serde(default)]
-    timestamp: Option<String>,
-    #[serde(default)]
-    cwd: Option<String>,
+struct Raw<'a> {
+    #[serde(default, borrow, rename = "type")]
+    kind: Cow<'a, str>,
+    #[serde(default, borrow)]
+    timestamp: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    cwd: Option<Text<'a>>,
     #[serde(default, rename = "isMeta")]
     is_meta: bool,
     #[serde(default, rename = "isCompactSummary")]
     is_compact_summary: bool,
-    #[serde(default, rename = "customTitle")]
-    custom_title: Option<String>,
-    #[serde(default)]
-    operation: Option<String>,
-    #[serde(default)]
-    content: Option<Value>,
-    #[serde(default, rename = "requestId")]
-    request_id: Option<String>,
-    #[serde(default)]
-    message: Option<RawMessage>,
+    #[serde(default, borrow, rename = "customTitle")]
+    custom_title: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    operation: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    content: Option<&'a RawValue>,
+    #[serde(default, borrow, rename = "requestId")]
+    request_id: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    message: Option<RawMessage<'a>>,
 }
 
 #[derive(Deserialize)]
-struct RawMessage {
-    #[serde(default)]
-    id: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    stop_reason: Option<String>,
-    #[serde(default)]
-    usage: Option<RawUsage>,
-    #[serde(default)]
-    content: Option<Value>,
+struct RawMessage<'a> {
+    #[serde(default, borrow)]
+    id: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    model: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    stop_reason: Option<Text<'a>>,
+    #[serde(default, borrow)]
+    usage: Option<RawUsage<'a>>,
+    #[serde(default, borrow)]
+    content: Option<&'a RawValue>,
 }
 
 #[derive(Default, Deserialize)]
-struct RawUsage {
+struct RawUsage<'a> {
     #[serde(default)]
     input_tokens: u64,
     #[serde(default)]
@@ -105,8 +110,8 @@ struct RawUsage {
     cache_creation_input_tokens: u64,
     #[serde(default)]
     cache_creation: Option<RawCacheCreation>,
-    #[serde(default)]
-    speed: Option<String>,
+    #[serde(default, borrow)]
+    speed: Option<Text<'a>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -115,11 +120,6 @@ struct RawCacheCreation {
     ephemeral_5m_input_tokens: u64,
     #[serde(default)]
     ephemeral_1h_input_tokens: u64,
-}
-
-struct UserContent<'a> {
-    texts: Vec<&'a str>,
-    has_tool_result: bool,
 }
 
 pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
@@ -131,19 +131,31 @@ pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
             tasks: TaskChanges::default(),
         });
     }
-    let mut raw: Raw = serde_json::from_str(line).map_err(|err| RecordError(err.to_string()))?;
-    let cwd = raw.cwd.take();
+    let mut raw: Raw<'_> =
+        serde_json::from_str(line).map_err(|err| RecordError(err.to_string()))?;
+    let cwd = raw.cwd.take().map(Text::into_owned);
     let at = raw
         .timestamp
-        .as_deref()
-        .and_then(|timestamp| DateTime::parse_from_rfc3339(timestamp).ok())
+        .as_ref()
+        .and_then(|timestamp| DateTime::parse_from_rfc3339(timestamp.as_str()).ok())
         .map(|timestamp| timestamp.with_timezone(&Utc));
-    let tasks = task_changes(&raw);
-    let record = match raw.kind.as_str() {
+    let mut tasks = TaskChanges::default();
+    let record = match raw.kind.as_ref() {
         "assistant" => assistant(raw, at),
-        "user" => user(raw, at),
+        "user" => {
+            let content = Content::read(raw.message.as_ref().and_then(|message| message.content));
+            tasks = background::user_task_changes(&content);
+            user(&raw, &content, at)
+        }
+        "queue-operation" => {
+            tasks = background::queued_task_changes(
+                raw.operation.as_ref().map(Text::as_str),
+                &Content::read(raw.content),
+            );
+            ClaudeRecord::Ignored { at }
+        }
         "custom-title" => match raw.custom_title {
-            Some(title) => ClaudeRecord::Title(title),
+            Some(title) => ClaudeRecord::Title(title.into_owned()),
             None => ClaudeRecord::Ignored { at },
         },
         _ => ClaudeRecord::Ignored { at },
@@ -151,21 +163,7 @@ pub fn parse_line(line: &str) -> Result<ClaudeLine, RecordError> {
     Ok(ClaudeLine { cwd, record, tasks })
 }
 
-fn task_changes(raw: &Raw) -> TaskChanges {
-    match raw.kind.as_str() {
-        "user" => background::user_task_changes(
-            raw.message
-                .as_ref()
-                .and_then(|message| message.content.as_ref()),
-        ),
-        "queue-operation" => {
-            background::queued_task_changes(raw.operation.as_deref(), raw.content.as_ref())
-        }
-        _ => TaskChanges::default(),
-    }
-}
-
-fn assistant(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
+fn assistant(raw: Raw<'_>, at: Option<DateTime<Utc>>) -> ClaudeRecord {
     match (raw.message, at) {
         (
             Some(RawMessage {
@@ -187,10 +185,10 @@ fn assistant(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
             };
             ClaudeRecord::Assistant(AssistantMessage {
                 at,
-                message_id,
-                request_id: raw.request_id,
-                model,
-                stop_reason,
+                message_id: message_id.into_owned(),
+                request_id: raw.request_id.map(Text::into_owned),
+                model: model.into_owned(),
+                stop_reason: stop_reason.map(Text::into_owned),
                 usage: TokenUsage {
                     input: usage.input_tokens,
                     output: usage.output_tokens,
@@ -198,7 +196,7 @@ fn assistant(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
                     cache_write_5m,
                     cache_write_1h,
                 },
-                speed: if usage.speed.as_deref() == Some("fast") {
+                speed: if usage.speed.as_ref().map(Text::as_str) == Some("fast") {
                     Speed::Fast
                 } else {
                     Speed::Standard
@@ -209,26 +207,21 @@ fn assistant(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
     }
 }
 
-fn user(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
+fn user(raw: &Raw<'_>, content: &Content<'_>, at: Option<DateTime<Utc>>) -> ClaudeRecord {
     let Some(at) = at else {
         return ClaudeRecord::Ignored { at: None };
     };
     if raw.is_meta || raw.is_compact_summary {
         return ClaudeRecord::Ignored { at: Some(at) };
     }
-    let content_value = raw.message.and_then(|message| message.content);
-    let content = read_user_content(content_value.as_ref());
-    if content
-        .texts
-        .iter()
-        .any(|text| text.starts_with(INTERRUPT_PREFIX))
-    {
+    let texts = content.texts();
+    if texts.iter().any(|text| text.starts_with(INTERRUPT_PREFIX)) {
         return ClaudeRecord::Interrupt { at };
     }
-    if content.has_tool_result {
+    if content.has_tool_result() {
         return ClaudeRecord::ToolResult { at };
     }
-    if content.texts.first().is_some_and(|text| {
+    if texts.first().is_some_and(|text| {
         COMMAND_PREFIXES
             .iter()
             .any(|prefix| text.starts_with(prefix))
@@ -236,38 +229,6 @@ fn user(raw: Raw, at: Option<DateTime<Utc>>) -> ClaudeRecord {
         return ClaudeRecord::Ignored { at: Some(at) };
     }
     ClaudeRecord::Prompt { at }
-}
-
-fn read_user_content(content: Option<&Value>) -> UserContent<'_> {
-    match content {
-        Some(Value::String(text)) => UserContent {
-            texts: vec![text.as_str()],
-            has_tool_result: false,
-        },
-        Some(Value::Array(blocks)) => {
-            let mut texts = Vec::new();
-            let mut has_tool_result = false;
-            for block in blocks {
-                match block.get("type").and_then(Value::as_str) {
-                    Some("text") => {
-                        if let Some(Value::String(text)) = block.get("text") {
-                            texts.push(text.as_str());
-                        }
-                    }
-                    Some("tool_result") => has_tool_result = true,
-                    _ => {}
-                }
-            }
-            UserContent {
-                texts,
-                has_tool_result,
-            }
-        }
-        _ => UserContent {
-            texts: Vec::new(),
-            has_tool_result: false,
-        },
-    }
 }
 
 #[cfg(test)]
