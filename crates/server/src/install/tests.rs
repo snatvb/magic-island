@@ -62,6 +62,7 @@ fn install_puts_everything_in_place_starts_the_service_and_checks_it() {
             "macbook-pro: 100.64.1.3",
             "agents: no logs found yet",
             "service: running",
+            "on your other machines add: sn-machine",
         ]
     );
     assert!(!report.has_problems);
@@ -95,7 +96,7 @@ fn a_service_that_dies_after_the_start_is_not_called_running() {
     system.answer_states(&["active", "active", "failed"]);
     let report = install(&system, &accept_mac()).unwrap();
     assert!(report.has_problems);
-    let service = report.lines.last().unwrap();
+    let service = report.lines.iter().rev().nth(1).unwrap();
     assert!(
         service.starts_with("service: stopped by an error"),
         "{service}"

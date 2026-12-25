@@ -6,6 +6,7 @@ use super::*;
 use crate::system::fake::Fake;
 
 mod findings;
+mod tailscale_name;
 
 const SERVED: &str = "[sync]\nname = \"mini\"\naccept = [\"macbook-pro\"]\n";
 
@@ -54,6 +55,7 @@ fn a_working_server_is_described_line_by_line() {
             "OpenCode: logs found",
             "Codex: logs found, limits: codex not found",
             "service: running",
+            "on your other machines add: sn-machine",
         ]
     );
     assert!(!report.has_problems);
@@ -66,6 +68,7 @@ fn a_working_server_is_described_line_by_line() {
             "systemctl --user show --property=MainPID --value magic-island-server.service",
             "cat /proc/42/environ",
             "journalctl --user-unit magic-island-server --grep sync: (listening|cannot listen) on port --lines 1 --output cat",
+            "tailscale status --json --peers=false",
         ],
         "no agent program is started"
     );
@@ -158,7 +161,7 @@ fn a_service_stopped_by_an_error_gives_its_last_reason_and_the_command_for_more(
             &format!("service: stopped by an error{reason}{see_more}"),
         );
         assert_eq!(
-            system.calls.borrow().last().unwrap(),
+            system.calls.borrow().iter().rev().nth(1).unwrap(),
             "journalctl --user-unit magic-island-server --lines 20 --output cat"
         );
     }

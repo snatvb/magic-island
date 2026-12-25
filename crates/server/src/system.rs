@@ -9,10 +9,11 @@ use std::{fs, io, thread};
 use magic_island_domain::session::Provider;
 use magic_island_engine::sources::limit_sources;
 use magic_island_platform::HOME_VAR;
-use magic_island_settings::Settings;
+use magic_island_settings::{Settings, is_machine_name};
 use magic_island_store::cli::Options;
 use magic_island_store::{ledger_path, settings_path, xdg};
 use magic_island_sync::{Network, Tailnet, tailnet_address};
+use serde_json::Value;
 
 #[cfg(test)]
 pub mod fake;
@@ -221,6 +222,15 @@ fn of_main_process(system: &dyn System, reader: &str, what: &str) -> Option<Stri
     let pid = pid.filter(|pid| *pid != 0)?;
     let read = system.run(reader, &[&format!("/proc/{pid}/{what}")]);
     read.ok().map(|read| read.output)
+}
+
+pub fn own_tailscale_name(system: &dyn System) -> Option<String> {
+    let only_this_machine = ["status", "--json", "--peers=false"];
+    let reply = system.run("tailscale", &only_this_machine).ok()?;
+    let status: Value = serde_json::from_str(&reply.output).ok()?;
+    let full_name = status["Self"]["DNSName"].as_str()?;
+    let name = full_name.split('.').next()?;
+    is_machine_name(name).then(|| name.to_string())
 }
 
 pub fn has_unproven_update(program: &Path) -> bool {

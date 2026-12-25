@@ -2676,6 +2676,7 @@ dependencies = [
  "magic-island-store",
  "magic-island-sync",
  "magic-island-update",
+ "serde_json",
 ]
 
 [[package]]

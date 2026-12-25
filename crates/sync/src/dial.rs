@@ -96,7 +96,9 @@ enum Failure {
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Failure::NoAddress => write!(f, "no tailnet address with this name"),
+            Failure::NoAddress => {
+                write!(f, "not found in Tailscale; add it by its name there")
+            }
             Failure::Link(end) => write!(f, "{end}"),
         }
     }

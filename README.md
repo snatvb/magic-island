@@ -70,6 +70,7 @@ account used on two machines has its limits shown once. Compare stays local.
 
 The button to the left of each name picks the icon of that machine. It works for a connected machine too: the icon is saved
 there, and all your machines show it. An older Magic Island on the other side keeps its icon until you update it.
+The pencil after its name renames it the same way, a server without a window too.
 
 Two more switches in **Labs › Machines** keep the machines alike: one for settings, one for prices and model groups. Turn
 a switch on on every machine; if they differ, the page asks whose to start with. After that the latest change wins, model by
@@ -104,9 +105,10 @@ chmod +x magic-island-server
 ./magic-island-server install --name mini --accept macbook-pro --accept work-pc
 ```
 
-`--name` is what the island shows; `--accept` is the Tailscale name of a machine that may connect. Then add the server by its
-Tailscale name in **Labs › Machines** on each of those machines. It starts with the system and only answers: it never collects
-the sessions of the others. While no machine is connected, it does not ask the agents for limits.
+`--name` is what the island shows, and any of your machines can change it later; `--accept` is the Tailscale name of a machine
+that may connect. Then add the server in **Labs › Machines** on each of those machines, by its Tailscale name: `install` prints
+it at the end. The server starts with the system and only answers: it never collects the sessions of the others. While no
+machine is connected, it does not ask the agents for limits.
 
 | Command | What it does |
 |---|---|
