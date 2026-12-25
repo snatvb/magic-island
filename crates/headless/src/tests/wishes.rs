@@ -1,6 +1,6 @@
 use magic_island_protocol::{DataEvent, MachineWish};
 use magic_island_settings::SyncSettings;
-use magic_island_sync::{Hub, PeerEvents};
+use magic_island_sync::{Hub, PeerEvents, own_version};
 
 use super::*;
 
@@ -20,8 +20,7 @@ fn settings_text(sync: &str) -> String {
 fn greets_again(network: &LocalNetwork) -> Machine {
     wait_for("a greeting of the new links", || {
         let stream = TcpStream::connect(network.own).ok()?;
-        let link = Link::greet(stream, "caller", MachineIcon::Laptop, LINK_TIMINGS);
-        link.ok().map(Machine::over)
+        greeted(stream, "caller").ok().map(Machine::over)
     })
 }
 
@@ -176,6 +175,7 @@ fn what_the_server_already_has_is_not_saved_and_only_a_new_look_restarts_the_lin
     for (wish, is_saved, restarts) in [
         (name("mini"), false, 0),
         (MachineWish::Icon(MachineIcon::Server), true, 0),
+        (MachineWish::Update(own_version()), false, 0),
         (name("Mini"), true, 1),
     ] {
         fs::write(desk.folder.settings_file(), &before).unwrap();

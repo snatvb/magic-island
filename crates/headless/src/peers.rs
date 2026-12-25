@@ -7,7 +7,7 @@ use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{DataEvent, MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews, SyncSettings};
-use magic_island_sync::{Hub, HubSettings, PeerEvents, UsagePeriod};
+use magic_island_sync::{Hub, HubSettings, PeerEvents, UsagePeriod, own_version};
 
 use crate::limits::LimitsGate;
 
@@ -31,6 +31,8 @@ pub(crate) fn hub_settings(sync: &SyncSettings) -> Result<HubSettings, &'static 
         port: sync.port(),
         connect: sync.connect.clone(),
         accept: sync.accept.clone(),
+        version: own_version(),
+        takes_update: false,
     })
 }
 

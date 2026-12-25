@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpStream};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,6 +13,7 @@ use magic_island_island::usage::UsageParts;
 use magic_island_log::log_line;
 use magic_island_protocol::{MachineWish, ViewSettings};
 use magic_island_settings::{MachineIcon, SharedNews};
+use magic_island_update::{UpdateProgress, Version};
 
 use crate::registry::key_of;
 use crate::{Hello, MAX_LINE_BYTES, MachineState, Message, MessageError, Outbox, PROTOCOL_VERSION};
@@ -20,6 +21,7 @@ use crate::{Hello, MAX_LINE_BYTES, MachineState, Message, MessageError, Outbox, 
 const LONGEST_LINE_BREAK: &str = "\r\n";
 const WRITER_THREAD: &str = "sync-writer";
 const SHUTDOWN_CHECK: Duration = Duration::from_secs(1);
+const LAST_WORDS: Duration = Duration::from_secs(2);
 const RETRY_PAUSE: Duration = Duration::from_millis(10);
 
 #[derive(Clone, Copy, Debug)]
@@ -39,17 +41,26 @@ impl Default for LinkTimings {
     }
 }
 
-pub struct Link {
+pub struct Meeting {
     reader: BufReader<TcpStream>,
     writer: Arc<TcpStream>,
     peer: Hello,
+    own: Hello,
     timings: LinkTimings,
+}
+
+pub struct Link(Meeting);
+
+pub(crate) struct Parting {
+    pub is_wish_sent: bool,
+    pub wanted: Option<Version>,
 }
 
 pub enum Received {
     View(Box<ViewSettings>),
     Shared(Box<SharedNews>),
     Wanted(MachineWish),
+    UpdateState(Option<UpdateProgress>),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -109,71 +120,101 @@ fn macos_refuses_options_of_a_closed_socket(kind: ErrorKind) -> bool {
     cfg!(target_os = "macos") && kind == ErrorKind::InvalidInput
 }
 
-impl Link {
-    pub fn greet(
-        stream: TcpStream,
-        own_name: &str,
-        own_icon: MachineIcon,
-        timings: LinkTimings,
-    ) -> Result<Link, LinkEnd> {
+impl Meeting {
+    pub fn greet(stream: TcpStream, own: Hello, timings: LinkTimings) -> Result<Meeting, LinkEnd> {
         let deadline = Instant::now() + timings.greeting;
-        let own_name = own_name.trim();
         stream.set_nodelay(true)?;
-        let own_hello = Message::Hello(Hello {
-            version: PROTOCOL_VERSION,
-            name: own_name.to_string(),
-            icon: own_icon,
-            takes_icon: true,
-            takes_name: true,
-        });
+        let own_hello = Message::Hello(own.clone());
         let own_line = own_hello.to_line().map_err(LinkEnd::Message)?;
         write_until(deadline, &stream, &own_line)?;
 
         let mut reader = BufReader::new(stream.try_clone()?);
         let first = read_message(&mut reader, || deadline)?;
-        let Message::Hello(hello) = first else {
+        let Message::Hello(peer) = first else {
             return Err(LinkEnd::Unexpected);
         };
-        if hello.version != PROTOCOL_VERSION {
-            return Err(LinkEnd::OtherVersion(hello.version));
-        }
-        if key_of(&hello.name) == key_of(own_name) {
-            return Err(LinkEnd::SameName);
-        }
-        Ok(Link {
+        Ok(Meeting {
             reader,
             writer: Arc::new(stream),
-            peer: hello,
+            peer,
+            own,
             timings,
         })
     }
 
-    pub fn peer(&self) -> &str {
-        &self.peer.name
-    }
-
-    pub(crate) fn peer_hello(&self) -> &Hello {
+    pub(crate) fn peer(&self) -> &Hello {
         &self.peer
     }
 
+    pub(crate) fn speaks_other_protocol(&self) -> bool {
+        self.peer.version != PROTOCOL_VERSION
+    }
+
+    pub(crate) fn part(&mut self, wish: Option<Version>) -> Parting {
+        let deadline = Instant::now() + LAST_WORDS;
+        let is_wish_sent = wish.is_some_and(|version| {
+            let line = Message::UpdateWanted(Some(version)).to_line();
+            line.is_ok_and(|line| write_until(deadline, &self.writer, &line).is_ok())
+        });
+        let _ = self.writer.shutdown(Shutdown::Write);
+        let wanted = match read_message(&mut self.reader, || deadline) {
+            Ok(Message::UpdateWanted(version)) => version,
+            _ => None,
+        };
+        Parting {
+            is_wish_sent,
+            wanted,
+        }
+    }
+
+    pub fn into_link(self) -> Result<Link, LinkEnd> {
+        if self.speaks_other_protocol() {
+            return Err(LinkEnd::OtherVersion(self.peer.version));
+        }
+        if key_of(&self.peer.name) == key_of(&self.own.name) {
+            return Err(LinkEnd::SameName);
+        }
+        Ok(Link(self))
+    }
+}
+
+impl Link {
+    pub fn peer(&self) -> &str {
+        &self.0.peer.name
+    }
+
+    pub(crate) fn peer_hello(&self) -> &Hello {
+        &self.0.peer
+    }
+
+    pub(crate) fn own_hello(&self) -> &Hello {
+        &self.0.own
+    }
+
     pub fn peer_icon(&self) -> MachineIcon {
-        self.peer.icon
+        self.0.peer.icon
     }
 
     pub fn talk(self, outbox: &Outbox, received: impl FnMut(Received)) -> LinkEnd {
-        if !outbox.connect(Arc::clone(&self.writer)) {
+        let Meeting {
+            reader,
+            writer,
+            timings,
+            ..
+        } = self.0;
+        if !outbox.connect(Arc::clone(&writer)) {
             return LinkEnd::Stopped;
         }
         thread::scope(|scope| {
             let writing = thread::Builder::new()
                 .name(WRITER_THREAD.to_string())
                 .spawn_scoped(scope, || {
-                    if let Err(end) = send_all(&self.writer, outbox, self.timings) {
+                    if let Err(end) = send_all(&writer, outbox, timings) {
                         outbox.disconnect(end);
                     }
                 });
             let end = match writing {
-                Ok(_) => receive_all(self.reader, self.timings.silence, received),
+                Ok(_) => receive_all(reader, timings.silence, received),
                 Err(error) => LinkEnd::Io(error),
             };
             outbox.disconnect(end);
@@ -197,11 +238,20 @@ fn receive_all(
             Ok(Message::NameWanted(Some(name))) => {
                 received(Received::Wanted(MachineWish::Name(name)));
             }
+            Ok(Message::UpdateWanted(Some(version))) => {
+                received(Received::Wanted(MachineWish::Update(version)));
+            }
+            Ok(Message::UpdateState(progress)) => received(Received::UpdateState(progress)),
             Ok(Message::UsageWanted(period)) => received(Received::UsageWanted(period)),
             Ok(Message::Limits(limits)) => received(Received::Limits(limits)),
             Ok(Message::State(state)) => received(Received::State(state)),
             Ok(Message::Usage(usage)) => received(Received::Usage(usage)),
-            Ok(Message::IconWanted(None) | Message::NameWanted(None) | Message::Ping) => {}
+            Ok(
+                Message::IconWanted(None)
+                | Message::NameWanted(None)
+                | Message::UpdateWanted(None)
+                | Message::Ping,
+            ) => {}
             Ok(Message::Hello(_)) => return LinkEnd::Unexpected,
             Err(end) => return end,
         }

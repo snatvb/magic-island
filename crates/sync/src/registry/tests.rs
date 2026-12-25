@@ -2,7 +2,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
 
 use super::{OpenedBy, Registry};
-use crate::{Hello, HubSettings, LinkStatus, PROTOCOL_VERSION};
+use crate::{Hello, HubSettings, LinkStatus, PROTOCOL_VERSION, own_version};
 use magic_island_protocol::{MachineWish, WishRefusal};
 use magic_island_settings::MachineIcon;
 
@@ -17,6 +17,7 @@ fn hello(name: &str) -> Hello {
         icon: Default::default(),
         takes_icon: false,
         takes_name: false,
+        ..Hello::default()
     }
 }
 
@@ -51,6 +52,8 @@ fn mac_with(hosts: &[&str]) -> Registry {
         port: 1,
         connect: hosts.iter().map(|host| host.to_string()).collect(),
         accept: Vec::new(),
+        version: own_version(),
+        takes_update: false,
     })
 }
 

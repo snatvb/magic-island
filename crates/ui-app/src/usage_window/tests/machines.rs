@@ -52,6 +52,7 @@ fn on(host: &str) -> MachineStatus {
             renaming_to: None,
             last_change: None,
         },
+        build: None,
     }
 }
 
@@ -59,6 +60,7 @@ fn off(host: &str) -> MachineStatus {
     MachineStatus {
         host: host.to_string(),
         link: LinkStatus::Waiting,
+        build: None,
     }
 }
 

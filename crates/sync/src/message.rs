@@ -9,6 +9,7 @@ use magic_island_island::MachineLimits;
 use magic_island_island::usage::UsageParts;
 use magic_island_protocol::ViewSettings;
 use magic_island_settings::{Choice, MachineIcon, SharedNews, is_machine_name};
+use magic_island_update::{UpdateProgress, Version};
 
 use crate::MachineState;
 use crate::limits::{LimitsState, known_limits, limits_states};
@@ -28,6 +29,8 @@ pub enum Message {
     Shared(Box<SharedNews>),
     IconWanted(Option<MachineIcon>),
     NameWanted(Option<String>),
+    UpdateWanted(Option<Version>),
+    UpdateState(Option<UpdateProgress>),
     UsageWanted(UsagePeriod),
     Limits(Vec<MachineLimits>),
     State(Box<MachineState>),
@@ -35,13 +38,29 @@ pub enum Message {
     Ping,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hello {
     pub version: u32,
     pub name: String,
     pub icon: MachineIcon,
     pub takes_icon: bool,
     pub takes_name: bool,
+    pub app: Option<Version>,
+    pub takes_update: bool,
+    pub update: Option<UpdateProgress>,
+}
+
+impl Hello {
+    pub fn new(name: &str, icon: MachineIcon) -> Hello {
+        Hello {
+            version: PROTOCOL_VERSION,
+            name: name.trim().to_string(),
+            icon,
+            takes_icon: true,
+            takes_name: true,
+            ..Hello::default()
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -76,6 +95,10 @@ impl Message {
             Message::NameWanted(name) => json_of(&Body::NameWanted(NameWish {
                 name: name.as_deref().into(),
             })),
+            Message::UpdateWanted(version) => json_of(&Body::UpdateWanted(UpdateWish {
+                version: json_version(*version),
+            })),
+            Message::UpdateState(progress) => json_of(&Body::UpdateState(json_progress(*progress))),
             Message::UsageWanted(period) => {
                 json_of(&Body::UsageWanted(UsageWish { period: *period }))
             }
@@ -103,6 +126,8 @@ impl Message {
             Body::Shared(news) => Message::Shared(news),
             Body::IconWanted(wish) => Message::IconWanted(icon_of(&wish.icon)),
             Body::NameWanted(wish) => Message::NameWanted(name_of(&wish.name)),
+            Body::UpdateWanted(wish) => Message::UpdateWanted(version_of(&wish.version)),
+            Body::UpdateState(progress) => Message::UpdateState(UpdateProgress::of_json(&progress)),
             Body::UsageWanted(wish) => Message::UsageWanted(wish.period),
             Body::Limits(states) => Message::Limits(known_limits(states)),
             Body::State(state) => Message::State(state),
@@ -135,6 +160,8 @@ enum Body<State> {
     Shared(Box<SharedNews>),
     IconWanted(IconWish),
     NameWanted(NameWish),
+    UpdateWanted(UpdateWish),
+    UpdateState(serde_json::Value),
     UsageWanted(UsageWish),
     Limits(Vec<LimitsState>),
     State(State),
@@ -152,6 +179,12 @@ struct HelloState {
     takes_icon: bool,
     #[serde(default)]
     takes_name: bool,
+    #[serde(default)]
+    app: serde_json::Value,
+    #[serde(default)]
+    takes_update: serde_json::Value,
+    #[serde(default)]
+    update: serde_json::Value,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -163,6 +196,12 @@ struct IconWish {
 struct NameWish {
     #[serde(default)]
     name: serde_json::Value,
+}
+
+#[derive(Serialize, Deserialize)]
+struct UpdateWish {
+    #[serde(default)]
+    version: serde_json::Value,
 }
 
 impl IconWish {
@@ -181,6 +220,9 @@ impl HelloState {
             icon: hello.icon.word().into(),
             takes_icon: hello.takes_icon,
             takes_name: hello.takes_name,
+            app: json_version(hello.app),
+            takes_update: hello.takes_update.into(),
+            update: json_progress(hello.update),
         }
     }
 
@@ -191,12 +233,27 @@ impl HelloState {
             icon: icon_of(&self.icon).unwrap_or_default(),
             takes_icon: self.takes_icon,
             takes_name: self.takes_name,
+            app: version_of(&self.app),
+            takes_update: self.takes_update.as_bool().unwrap_or_default(),
+            update: UpdateProgress::of_json(&self.update),
         }
     }
 }
 
 fn icon_of(word: &serde_json::Value) -> Option<MachineIcon> {
     word.as_str().and_then(MachineIcon::of_word)
+}
+
+fn json_version(version: Option<Version>) -> serde_json::Value {
+    version.map(|version| version.to_string()).into()
+}
+
+fn version_of(value: &serde_json::Value) -> Option<Version> {
+    Version::parse(value.as_str()?)
+}
+
+fn json_progress(progress: Option<UpdateProgress>) -> serde_json::Value {
+    progress.map(UpdateProgress::to_json).into()
 }
 
 fn name_of(value: &serde_json::Value) -> Option<String> {

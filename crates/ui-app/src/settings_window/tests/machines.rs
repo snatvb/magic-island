@@ -189,6 +189,7 @@ fn linked(host: &str, link: LinkStatus) -> MachineStatus {
     MachineStatus {
         host: host.to_string(),
         link,
+        build: None,
     }
 }
 

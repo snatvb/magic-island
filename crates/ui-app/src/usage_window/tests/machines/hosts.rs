@@ -6,6 +6,7 @@ fn at_address(link: LinkStatus) -> MachineStatus {
     MachineStatus {
         host: ADDRESS.to_string(),
         link,
+        build: None,
     }
 }
 

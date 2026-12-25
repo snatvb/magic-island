@@ -8,6 +8,7 @@ fn name_from_outside(rig: &Rig, name: &str) {
     *rig.sync.wishes.borrow_mut() = Wishes {
         icon: None,
         name: Some(name.to_string()),
+        update: None,
     };
     rig.panel.keep_shared();
     advance_time(Duration::ZERO);

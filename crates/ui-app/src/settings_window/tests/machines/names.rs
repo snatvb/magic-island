@@ -82,7 +82,7 @@ fn wished_names(rig: &Rig) -> Vec<(String, String)> {
     let wished = rig.sync.wished.borrow_mut().split_off(0).into_iter();
     let names = wished.map(|(host, wish)| match wish {
         MachineWish::Name(name) => (host, name),
-        MachineWish::Icon(icon) => panic!("an icon was wished: {icon:?}"),
+        other => panic!("not a name was wished: {other:?}"),
     });
     names.collect()
 }

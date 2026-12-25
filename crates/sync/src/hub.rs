@@ -7,6 +7,7 @@ use magic_island_island::usage::UsageParts;
 use magic_island_island::{IslandSnapshot, MachineLimits};
 use magic_island_protocol::{MachineWish, ViewSettings, WishRefusal};
 use magic_island_settings::{MachineIcon, SharedNews};
+use magic_island_update::{UpdateProgress, Version};
 
 use crate::registry::Registry;
 use crate::station::{Station, spawn};
@@ -23,6 +24,12 @@ pub struct HubSettings {
     pub port: u16,
     pub connect: Vec<String>,
     pub accept: Vec<String>,
+    pub version: Version,
+    pub takes_update: bool,
+}
+
+pub fn own_version() -> Version {
+    Version::parse(env!("CARGO_PKG_VERSION")).expect("the package version is X.Y.Z")
 }
 
 pub trait PeerEvents: Send + Sync + 'static {
@@ -127,6 +134,10 @@ impl Hub {
 
     pub fn own_shared(&self, news: SharedNews) {
         self.registry.own_shared(news);
+    }
+
+    pub fn own_update(&self, progress: Option<UpdateProgress>) {
+        self.registry.own_update(progress);
     }
 
     pub fn want(&self, host: &str, wish: MachineWish) -> Result<(), WishRefusal> {

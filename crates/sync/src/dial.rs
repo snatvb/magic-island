@@ -78,7 +78,9 @@ fn dial(station: &Station, host: &str) -> Result<(Link, IpAddr), Failure> {
         }
         match TcpStream::connect_timeout(&address, station.timings.connect) {
             Ok(stream) => {
-                let link = station.greet(stream).map_err(Failure::Link)?;
+                let link = station
+                    .greet(stream, host, address.ip())
+                    .map_err(Failure::Link)?;
                 return Ok((link, address.ip()));
             }
             Err(error) => failure = Failure::Link(LinkEnd::from(error)),

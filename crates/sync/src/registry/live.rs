@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use magic_island_protocol::{LinkStatus, MachineWish};
 use magic_island_settings::MachineIcon;
+use magic_island_update::{UpdateProgress, Version};
 
 use super::OpenedBy;
 use crate::{Hello, Outbox};
@@ -20,6 +21,8 @@ pub(super) struct LiveLink {
     icon: MachineIcon,
     takes_icon: bool,
     takes_name: bool,
+    app: Option<Version>,
+    takes_update: bool,
     renaming: Option<Renaming>,
 }
 
@@ -46,6 +49,8 @@ impl LiveLink {
             icon: peer.icon,
             takes_icon: peer.takes_icon,
             takes_name: peer.takes_name,
+            app: peer.app,
+            takes_update: peer.takes_update,
             renaming: None,
         }
     }
@@ -69,6 +74,15 @@ impl LiveLink {
         match wish {
             MachineWish::Icon(_) => self.takes_icon,
             MachineWish::Name(_) => self.takes_name,
+            MachineWish::Update(version) => {
+                self.takes_update && self.app.is_some_and(|app| app < *version)
+            }
+        }
+    }
+
+    pub fn tell_update(&self, progress: Option<UpdateProgress>) {
+        if self.app.is_some() {
+            self.outbox.update_state(progress);
         }
     }
 
@@ -86,6 +100,7 @@ impl LiveLink {
                     asked: now,
                 });
             }
+            MachineWish::Update(_) => {}
         }
         self.outbox.want(wish);
     }

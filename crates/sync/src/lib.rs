@@ -18,8 +18,8 @@ mod usage;
 mod view;
 mod viewer;
 
-pub use hub::{Hub, HubSettings, HubTimings, Network, PeerEvents};
-pub use link::{Link, LinkEnd, LinkTimings, Received};
+pub use hub::{Hub, HubSettings, HubTimings, Network, PeerEvents, own_version};
+pub use link::{Link, LinkEnd, LinkTimings, Meeting, Received};
 pub use magic_island_domain::period::UsagePeriod;
 pub use magic_island_protocol::{HubStatus, LinkStatus, ListenerStatus, MachineStatus};
 pub use merge::{Counted, Machine, merged};

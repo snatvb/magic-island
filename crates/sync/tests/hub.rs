@@ -9,5 +9,6 @@ mod hub {
     mod status;
     mod stop;
     mod support;
+    mod update;
     mod usage;
 }

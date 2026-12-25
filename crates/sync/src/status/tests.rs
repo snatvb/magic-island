@@ -1,7 +1,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use super::{Hosts, LinkStatus};
-use crate::{Hub, HubSettings, HubStatus};
+use crate::{Hub, HubSettings, HubStatus, own_version};
 use magic_island_protocol::{ListenerStatus, MachineStatus};
 
 fn names(names: &[&str]) -> Vec<String> {
@@ -31,10 +31,13 @@ fn every_listed_machine_waits_once_in_settings_order_before_the_start() {
             port: 1,
             connect: names(&connect),
             accept: names(&accept),
+            version: own_version(),
+            takes_update: false,
         });
         let machines = hosts.into_iter().map(|host| MachineStatus {
             host: host.to_string(),
             link: LinkStatus::Waiting,
+            build: None,
         });
         let expected = HubStatus {
             machines: machines.collect(),
